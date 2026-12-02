@@ -3,6 +3,39 @@
 - Xmas variants: #083 Teepug-u (Santa hat), #034 Rahlie (antlers + red nose), #048 Peep (snowy) - base, evo, shiny (waiting on Heads' art)
 - December spawn window, Firebase toggle
 - Swap in Heads' cleaned-up drone art (PNG -> webp) when ready
+- JakeFPV: add glasses
+- New random encounter pilots (art DONE Dec 2, staged in art-src: metalcraft-full/bust.webp = Opt 2, kiwi-full/bust.webp = Opt 1 with shorter hair; 264x352 full, 256x256 bust; copy to game-web/img/pilots and add to pilots.js):
+  - MetalCraft Jr.: young teen boy, slightly tanned white skin, black hair, Minecraft sword in one hand and a drone in the other, fighting pose
+  - Kiwi: preteen boy, dirty blonde hair, half-shaved head with long hair combed over (skater look), blue eyes, black shirt with a sliced kiwi on it, with his light brown black-mouthed cur dog
+- New Big Gym Boss "The Mist": large head, skinny, bald, black suit, purple tie, purple mist coming off him. Same anime boss style as the other Big Gym Bosses (art DONE Dec 2: Option 2 power pose, staged at art-src/the_mist-full.webp 300x400 + the_mist-bust.webp 288x288; copy to game-web/img/bosses and wire up)
+- Win reward: every wild encounter win gives 1 Drone Part matching the drone's type, shown at the top of the win screen with the XP and $H, whether or not you buy the drone
+- Snowmen on the map (Dec event loot spot, replaces the "present drops" idea): snowmen holding a gift, placed around the map. Tap one and it falls apart and disappears, giving the player a reward (items, parts, sometimes a GoodBang GiftCard). Art: Heads sent final PNG Dec 2, saved at art-src/snowman_gift.png (transparent, top hat, red scarf, red gift with green bow).
+- GoodBang GiftCard ships with the Xmas update; can drop from snowmen.
+- Xmas weather: Heads thought there was already an Xmas weather effect. There isn't one; the game only has its normal "snow" weather (live weather or the Settings demo weather). On the test branch the event switch now plays that existing snow weather as the event weather (no new system).
+
+### BUILT Dec 2 on `test/stick-time` (no APK)
+All of these sit behind data.js config. Smokes 56 (extended), 57 and 58 added. Smokes 9, 27, 31, 36, 47 and 50-58 all pass. Smokes 3 and 15 already failed before these changes.
+- GiftCard HP split: `GIFTCARD.fullHpChance: 0.5`. Each order rolls when it is placed. The reveal reads "📦✨ Arrived in perfect shape! Full HP" (the drone is at max HP) or "📦💥 Took a beating in shipping. Repair before flying" (crashed, hp 0). Shot: dex/giftcard_arrived_fullhp.png
+- The Mist: 12th Big Gym Boss, id `themist`. Title "Phantom of the Static", badge "Phantom Fog Badge", intro line "You can't dodge what you can't see. The fog rolls in... and so do I." He has 3 loser lines.
+  - Fixed squad: Static #011 (rare, signal ghost), Failshee #012 (epic, banshee), Octoisdy #098 (epic ace, fights evolved as Octoisdoom, squid specter). All three are Analog.
+  - Reward cosmetic: "Mist Carbon Jacket". It's the Carbon Freestyle Jacket recolored smoke-black with purple trim, made with tools/art/make_mist_jacket.py.
+  - He also gets a purple arena theme. He joins the normal 2 h gym rotation, so every gym's rotation shifts a bit because there are now 12 bosses.
+  - Shot: dex/mist_gym.png
+- Encounter pilots, regular roster pilots in PILOT_SIGNATURES:
+  - MetalCraft Jr. (p078). Minecraft/sword lines. Community Field team: Standtis, Carbrex, Wolveryn.
+  - Kiwi (p079). Skater lines with his dog, which we named "Biscuit". Community Field team: Bellpup, Teepug-u, Foxel.
+  - Each has his own lines when he loses a wild fight ("Want it?" offer) and when he loses a Community Field duel.
+  - Shots: dex/pilot_metalcraft.png, dex/pilot_kiwi.png
+- JakeFPV glasses: thin dark frames on the full and bust art. The edit only replaced the eye area, so the rest of each image is identical. Originals are kept in art-src/jake-originals/. Shot: dex/jake_glasses.png (before/after)
+- Wild-win Drone Part: `WILD_WIN_PARTS: 1`. Every wild win gives +1 Part of the beaten species (the existing per-species Parts). The chip shows at the top of the win screen next to XP and $H, whether you buy the drone or not. Shot: dex/win_drone_part.png
+- Snowmen: `XMAS_EVENT.enabled` (ON on the test branch; `?xmas=0` turns it off for testing).
+  - Spawning: 2-4 per ~670 m map tile, about 24 within roughly 1 km of you. Everyone sees the same snowmen at the same time.
+  - Respawn: a new set every 6 h per tile. Collected ones are saved and stay gone until then.
+  - Tap within 60 m: he shakes and crumbles into snow chunks, disappears, and the reward sheet opens.
+  - Reward: $H 40-140 every time, plus 1-2 items (LiPo/E6000 common, Iron/VTX/Props, Beacon/Stick Time rare). About 60% of snowmen add 2-5 Drone Parts of a random species, and 6% add a GoodBang GiftCard.
+  - `GIFTCARD_SOURCE` stays 'regular' on the test branch. For the real event set it to 'snowman' (snowmen still give cards).
+  - Shots: dex/snowman_map.png, dex/snowman_crumble.png
+- Xmas weather: `XMAS_EVENT.weather: 'snow'`. While the event is on, the existing snow weather plays: snow particles, snowy map tint, snow spawn boosts such as Yawti. A demo weather picked in Settings still overrides it. Shot: dex/xmas_weather.png
 ## Fixes (Heads' picks, Dec 1)
 1. Old trades replay after 80 trades (keep full applied list + delete collected results; rules update)
 2. Forced friendship + gift without OK + broken gift drone crashes bag
@@ -21,7 +54,7 @@
 ## Skipped by Heads
 3, 4, 6, 7, 15, 19
 ## Release notes
-- Next versionCode 69+. Rules deploy same day as release.
+- Next versionCode 70+ (69 used by Stick Time test APK). Rules deploy same day as release.
 
 ## Ideas (added Dec 2)
 - GoodBang GiftCard (rare item, in item bag): activating it "orders a drone from China" that arrives in 24 hours, with a slightly higher chance of a rarer drone.

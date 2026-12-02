@@ -1452,6 +1452,7 @@ window.WhoopSprites.drawHeroFront = function (ctx, cx, cy, size, gear = {}, avat
     nickburns:  { sky: '#134E4A', floor: '#0F766E', glow: '#2DD4BF', accent: '#FDE047' },
     uavfutures: { sky: '#1E3A1E', floor: '#365314', glow: '#FACC15', accent: '#84CC16' },
     botgrinder: { sky: '#581C87', floor: '#7E22CE', glow: '#FBBF24', accent: '#EF4444' },
+    themist:    { sky: '#1E1030', floor: '#2E1A47', glow: '#A855F7', accent: '#E9D5FF' },
   };
   ARENA_THEMES.__respawn = { sky: '#1F2937', floor: '#334155', glow: '#94A3B8', accent: '#F59E0B' };
   const RESPAWN_SIL = 'img/bosses/generic-flex-full.webp';

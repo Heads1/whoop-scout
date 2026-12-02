@@ -1,4 +1,4 @@
-// Auto-generated 77-pilot roster (p077 Windchill added by hand, pt298u; art: tools/pilots/make_windchill_pilot.py) & portrait/full-body WebP asset manifest.
+// Auto-generated 77-pilot roster (p077 Windchill added by hand, pt298u; p078 MetalCraft Jr. + p079 Kiwi added by hand for the Xmas update; art: tools/pilots/make_windchill_pilot.py) & portrait/full-body WebP asset manifest.
 (function () {
   const LIST = [
   {
@@ -770,6 +770,26 @@
     ],
     "bust": "img/pilots/p077-bust.webp",
     "full": "img/pilots/p077-full.webp"
+  },
+  {
+    "id": "p078",
+    "name": "MetalCraft Jr.",
+    "pastel": [
+      "pixel green",
+      "#BBF7D0"
+    ],
+    "bust": "img/pilots/p078-bust.webp",
+    "full": "img/pilots/p078-full.webp"
+  },
+  {
+    "id": "p079",
+    "name": "Kiwi",
+    "pastel": [
+      "kiwi lime",
+      "#D9F99D"
+    ],
+    "bust": "img/pilots/p079-bust.webp",
+    "full": "img/pilots/p079-full.webp"
   }
 ];
   const BY_ID = Object.create(null);

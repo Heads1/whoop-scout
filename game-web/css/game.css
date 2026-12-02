@@ -2146,3 +2146,34 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 .gb-arrive-tap { position: relative; margin-top: 16px; font-size: 12px; font-weight: 900; color: #0F172A; background: rgba(255,255,255,.85); padding: 5px 14px; border-radius: 999px; opacity: 0; transition: opacity .35s ease .8s; }
 .gb-arrive-wrap.open .gb-arrive-tap { opacity: 1; }
 @keyframes gb-shake { 0%, 100% { transform: rotate(-4deg) translateY(0); } 50% { transform: rotate(4deg) translateY(-6px); } }
+.gb-arrive-hp { margin-top: 6px; font-size: 12.5px; font-weight: 900; border-radius: 10px; padding: 5px 8px; }
+.gb-arrive-hp.ok { color: #15803D; background: #DCFCE7; border: 1.5px solid #86EFAC; }
+.gb-arrive-hp.hurt { color: #C2410C; background: #FFEDD5; border: 1.5px solid #FDBA74; }
+/* Xmas update: wild-win Drone Part chip */
+.reward-icon-chip.part { background: #EDE9FE; color: #5B21B6; border: 1px solid #C4B5FD; }
+.reward-icon-chip.part canvas { flex: none; }
+/* Xmas event: snowman map loot spots */
+.spot-marker.kind-snowman { cursor: pointer; }
+.snowman-pin { position: relative; width: 100%; height: 100%; transform-origin: 50% 100%; animation: snowBob 2.6s ease-in-out infinite; }
+.snowman-pin img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 3px rgba(15,23,42,.35)); pointer-events: none; user-select: none; }
+@keyframes snowBob { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg) translateY(-1px); } }
+.spot-marker.kind-snowman.crumbling { pointer-events: none; }
+.spot-marker.kind-snowman.crumbling .snowman-pin { animation: none; }
+.spot-marker.kind-snowman.crumbling .snowman-pin img { animation: snowCrumble 1s linear forwards; }
+@keyframes snowCrumble {
+  0% { transform: none; opacity: 1; clip-path: inset(0 0 0 0); }
+  12% { transform: translateX(-3px) rotate(-5deg); }
+  24% { transform: translateX(3px) rotate(5deg); }
+  30% { transform: translateX(-2px) rotate(-3deg); opacity: 1; clip-path: inset(0 0 0 0); }
+  60% { transform: translateY(8px) scale(1.12, .55) rotate(2deg); opacity: .85; clip-path: inset(18% 0 0 0); }
+  100% { transform: translateY(16px) scale(1.25, .15); opacity: 0; clip-path: inset(40% 0 0 0); }
+}
+.snow-crumble-fx { position: absolute; left: 50%; top: 55%; width: 0; height: 0; pointer-events: none; }
+.snow-crumble-fx i { position: absolute; left: 0; top: 0; width: var(--s, 8px); height: var(--s, 8px); margin: calc(var(--s, 8px) / -2); border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #FFFFFF, #DBEAFE 70%); border: 1px solid rgba(147,197,253,.9); box-shadow: 0 1px 3px rgba(30,58,138,.35); opacity: 0;
+  animation: snowChunk .9s ease-out .25s forwards; }
+@keyframes snowChunk { 0% { opacity: 1; transform: translate(0, 0) scale(1); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.55); } }
+.snow-reward { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 4px; }
+.snow-reward-art { width: 92px; height: 92px; object-fit: contain; opacity: .9; filter: drop-shadow(0 3px 4px rgba(15,23,42,.25)); }
+.snow-reward .bando-finds { justify-content: center; }
+.bando-find.snow-gift { box-shadow: 0 0 0 2px #F59E0B, 0 4px 14px rgba(245,158,11,.35); }

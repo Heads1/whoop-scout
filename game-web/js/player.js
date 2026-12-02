@@ -99,6 +99,7 @@
     { id: 'leader_vest',     label: 'Field Vest',              tintable: false, hoodColor: '#94A3B8', cosmetic: 'Field Vest' },
     { id: 'leader_flannel',  label: 'Backyard Flannel',        tintable: false, hoodColor: '#0D9488', cosmetic: 'Backyard Flannel' },
     { id: 'leader_gold',     label: 'Gold Challenge Hoodie',   tintable: false, hoodColor: '#EAB308', cosmetic: 'Gold Challenge Hoodie' },
+    { id: 'leader_mist',     label: 'Mist Carbon Jacket',      tintable: false, hoodColor: '#3B1F5C', cosmetic: 'Mist Carbon Jacket' },
     // t239u merch (store-bought at Infinity Loops Merch; printed art, so no colour picker)
     { id: 'merch_stickerbomb', label: 'Stickerbomb Hoodie', tintable: false, hoodColor: '#1F2937', cosmetic: null, merch: true },
     { id: 'merch_il_tee',      label: 'Infinity Loops Tee', tintable: false, hoodColor: '#1E1B4B', cosmetic: null, merch: true },

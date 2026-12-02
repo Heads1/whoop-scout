@@ -28,17 +28,39 @@ window.WS_DATA = {
   // GoodBang GiftCard: rare item. Using it ALWAYS orders 1 drone from "China via GoodBang" that arrives 24 h later.
   // GIFTCARD_SOURCE decides where cards can drop:
   //   'regular' = Bando pool + Community Field wins (test branch default, behaves like the other rare items)
-  //   'snowman' = Xmas event: NO regular drops; cards come ONLY from snowmen (snowmen are not built yet; when they are,
-  //               they should award { giftcard: 1 } through awardItems and nothing else should drop it).
+  //   'snowman' = Xmas event: NO regular drops; cards come ONLY from snowmen (see XMAS_EVENT.snowmen.giftcardChance).
+  //   Snowmen can give cards in both modes; the event build should switch this to 'snowman'.
   GIFTCARD_SOURCE: 'regular',
   GIFTCARD: {
     delayMs: 24 * 3600 * 1000,
     // Drone pool: uncommon..epic only (no common, no mythic; starters excluded). Natural spawn weights are 28/12/4
     // (63.6/27.3/9.1%); these lean uncommon but give a "slightly increased chance of a rarer drone".
     rarityWeights: { uncommon: 55, rare: 33, epic: 12 },
+    fullHpChance: 0.5,          // share of deliveries that arrive at full HP; the rest arrive crashed (HP 0, repair before flying)
     shinyOdds: null,            // null = use the game's normal shiny odds (1 in 4096, 1 in 2048 on a 10+ win streak)
     parkDropRate: 0.0075        // Community Field win, only when GIFTCARD_SOURCE === 'regular' (Stick Time is 1%, Beacon 1.875%)
   },  // Community Field win: 1% (Beacon is 1.875%)
+  // Xmas / December event switch. ON for the test branch. For the real event, also set GIFTCARD_SOURCE to 'snowman'.
+  //  - snowmen: tappable map loot spots (img/npc/snowman_gift.webp). Tap in range: crumble animation, reward, gone until respawn.
+  //  - weather: the game's existing snow weather plays as the event weather (unless a demo weather is picked in Settings).
+  XMAS_EVENT: {
+    enabled: true,
+    weather: 'snow',            // null = keep live weather
+    snowmen: {
+      countWeights: [{ n: 2, w: 50 }, { n: 3, w: 35 }, { n: 4, w: 15 }],  // per ~670 m map tile (3x3 tiles around you = ~24 snowmen)
+      respawnMs: 6 * 3600 * 1000, // a new set of snowmen is built every 6 h (per-tile stagger); collected ones stay gone until then
+      minSpotGapM: 35,            // keep clear of other map spots
+      bux: [40, 140],             // always some $H
+      itemRolls: [{ n: 1, w: 60 }, { n: 2, w: 40 }],
+      itemPool: [
+        { k: 'lipo', w: 30 }, { k: 'glue', w: 30 }, { k: 'iron', w: 12 }, { k: 'vtx', w: 10 }, { k: 'props', w: 10 },
+        { k: 'beacon', w: 4 }, { k: 'stick', w: 4 }
+      ],
+      partsChance: 0.6, parts: [2, 5],   // Drone Parts of a random common-rare species
+      giftcardChance: 0.06               // GoodBang GiftCard (always possible from snowmen, whatever GIFTCARD_SOURCE is)
+    }
+  },
+  WILD_WIN_PARTS: 1,           // Xmas update: Drone Parts of the beaten species on every wild win (0 = off)
   BEACON_WAVE_MINUTES: 2,      // t477u: Beacon drones arrive in a small wave every 2 min (same 30-min total as before)
   // t335u: drones that always spawn with a specific pilot (species num -> pilot name). Invertix #100 is always with Metal craft Fpv.
   MON_PILOTS: { 100: 'Metal craft Fpv' },
@@ -47,7 +69,14 @@ window.WS_DATA = {
   //  - drop: first win against him gives this cosmetic (shown with the normal win screen + toast).
   PILOT_SIGNATURES: {
     Windchill: { team: [33, 13, 60], drop: 'Windchill Cap',  // Galeforce (gale falcon), Yawti (snow beast), Voltpup (storm wolf)
-      lines: ["Brrr... that one stung worse than a January breeze!", "Shorts season never ends, bro. Neither does this rematch."] }
+      lines: ["Brrr... that one stung worse than a January breeze!", "Shorts season never ends, bro. Neither does this rematch."] },
+    // Xmas update encounter pilots (regular roster pilots, p078 / p079)
+    'MetalCraft Jr.': { team: [38, 40, 87],   // Standtis (twin-blade mantis), Carbrex (armored), Wolveryn: sword-and-armor crafters
+      offerLines: ["Ugh, respawn time. Want my drone? I can craft another.", "You broke my build! Fine... want it?"],
+      lines: ["Aw man, my diamond sword couldn't save me! Respawning for a rematch!", "GG! You out-crafted me. Time to go mine some better props.", "That was more intense than the Ender Dragon, bro!"] },
+    'Kiwi': { team: [73, 83, 31],             // Bellpup (corgi), Teepug-u (pug), Foxel: dog-park crew, like his dog Biscuit
+      offerLines: ["Sick flying, dude! Biscuit says you can have it. Want it?", "Gnarly! Okay, want my drone? I gotta go skate anyway."],
+      lines: ["Dude, nice line! Biscuit even barked for you.", "Bailed it! Gonna grab my board and try that gap again.", "Okay okay, you win. Biscuit says good game too!"] }
   },
   // Robot Lady: rare overworld NPC (0.5% per spawn generation, takes one wild-drone slot). XP = flat 5000
   // (set Dec 1, 2026), plus these Rare items.
@@ -497,7 +526,7 @@ window.WS_DATA = {
     return out;
   },
 
-  // 11 Celebrity FPV Gym Bosses. Big Gym Battles ONLY, 3-drone scaled squads + signature cosmetics.
+  // 12 Celebrity FPV Gym Bosses (The Mist added for the Xmas update). Big Gym Battles ONLY, 3-drone scaled squads + signature cosmetics.
   // Optional `team` = fixed species nums [rare, epic, ace]. (pt298u: Windchill is a regular wild pilot, see PILOT_SIGNATURES.)
   LEADERS: [
     { id: 'heads',      name: 'Heads',           title: 'Infinity Loops Duo Lead', badge: 'Infinity Loop Badge', duoWith: 'og', duoName: 'Team Infinity Loops · Heads & OG', duoTitle: 'Team Infinity Loops Duo', line: 'Prepare for double powerloops! Heads & OG — Team Infinity Loops, taking the airspace!', cosmetic: '90% Frog Hoodie', bust: 'img/bosses/heads-bust.webp', full: 'img/bosses/heads-full.webp',
@@ -533,6 +562,16 @@ window.WS_DATA = {
       ]
     },
     { id: 'botgrinder', name: 'Botgrinder',      title: 'Bando King',           badge: 'Bot-Skull Badge',     line: 'Concrete pillars, bent standoffs, full throttle — welcome to the bando!', cosmetic: 'Gold Challenge Hoodie', bust: 'img/bosses/botgrinder-bust.webp', full: 'img/bosses/botgrinder-full.webp' },
+    // Xmas update: The Mist, 12th Big Gym Boss. Fixed spooky Analog squad: Static (signal ghost, rare), Failshee (banshee, epic),
+    // Octoisdy (squid specter, epic ace, fields evolved as Octoisdoom).
+    { id: 'themist',    name: 'The Mist',        title: 'Phantom of the Static', badge: 'Phantom Fog Badge', line: "You can't dodge what you can't see. The fog rolls in... and so do I.", cosmetic: 'Mist Carbon Jacket', bust: 'img/bosses/themist-bust.webp', full: 'img/bosses/themist-full.webp',
+      team: [11, 12, 98],
+      loserLines: [
+        "The mist... is lifting? Impossible. You flew right through it.",
+        "Hmph. Even phantoms lose signal sometimes. Take the badge, pilot.",
+        "I'll drift back in when you least expect it. Until then — well flown."
+      ]
+    },
   ],
 
   COSMETICS: {
@@ -547,6 +586,7 @@ window.WS_DATA = {
     'Backyard Flannel':        { leaderId: 'nickburns',  slot: 'top',     style: 'flannel',        color: '#0D9488', accent: '#0F172A', desc: "Nick Burns's backyard whoop-testing flannel." },
     'Sunny Field Hat':         { leaderId: 'uavfutures', slot: 'hat',     style: 'bushhat',        color: '#4D7C0F', accent: '#FEF3C7', desc: "UAVFutures's Aussie sunny field hat." },
     'Gold Challenge Hoodie':   { leaderId: 'botgrinder', slot: 'top',     style: 'gold_hoodie',    color: '#F59E0B', accent: '#581C87', desc: "Botgrinder's gold-trimmed bando champion hoodie." },
+    'Mist Carbon Jacket':      { leaderId: 'themist',    slot: 'top',     style: 'carbon_jacket',  color: '#1C1726', accent: '#A855F7', desc: "The Mist's smoke-black carbon jacket with phantom-purple trim." },
     'Windchill Cap':           { pilot: 'Windchill',     slot: 'hat',     style: 'cap',            color: '#93C5FD', accent: '#FFFFFF', desc: "Windchill's icy-blue cap with a white snowflake." }
   },
 

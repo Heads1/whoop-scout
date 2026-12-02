@@ -150,7 +150,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     shinyEx.odds1 === false && shinyEx.hitShiny === true && shinyEx.hitRoll < 1 && Math.abs(shinyEx.halfRate - 0.5) < 0.06, JSON.stringify(shinyEx));
 
   // 8. delivery: fast-forward -> reveal -> drone in bag like a caught one
-  await p.evaluate(() => { __ws.closeAll(); __ws.save.giftOrders.length = 0; __ws.save.items.giftcard = 2; __ws.orderGiftCard(); __ws.orderGiftCard(); __ws.save.giftOrders[0].drone = { mon: 9, sex: 'f', shiny: false, ivs: [5, 6, 7], rarity: 'uncommon' }; __ws.save.giftOrders[1].drone = { mon: 14, sex: 'm', shiny: true, ivs: [11, 11, 11], rarity: 'rare' }; });
+  await p.evaluate(() => { __ws.closeAll(); __ws.save.giftOrders.length = 0; __ws.save.items.giftcard = 2; __ws.orderGiftCard(); __ws.orderGiftCard(); __ws.save.giftOrders[0].drone = { mon: 9, sex: 'f', shiny: false, ivs: [5, 6, 7], rarity: 'uncommon' }; __ws.save.giftOrders[1].drone = { mon: 14, sex: 'm', shiny: true, ivs: [11, 11, 11], rarity: 'rare', fullHp: true }; });
   const notYet = await p.evaluate(() => ({ r: __ws.checkGiftOrders(), orders: __ws.save.giftOrders.length, open: __ws.giftArrivalOpen }));
   const bagN = await p.evaluate(() => __ws.save.drones.length);
   await p.evaluate(() => __ws.giftDebugFastForward(__ws.save.giftOrders[0].id));
@@ -160,7 +160,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   await clean(p);
   const arr = await p.evaluate(() => {
     const el = document.getElementById('gb-arrival'), S = __ws.save, d = S.drones[S.drones.length - 1];
-    return { open: !!el, title: el && el.querySelector('.gb-arrive-title').textContent, opened: el && el.classList.contains('open'), name: el && el.querySelector('.gb-arrive-name').innerText, imgOk: !!el && Array.from(el.querySelectorAll('.gb-arrive-mon img')).every(i => i.complete && i.naturalWidth > 0),
+    return { hpTxt: el && el.querySelector('.gb-arrive-hp') ? el.querySelector('.gb-arrive-hp').innerText : '', hurtCls: !!(el && el.querySelector('.gb-arrive-hp.hurt')), open: !!el, title: el && el.querySelector('.gb-arrive-title').textContent, opened: el && el.classList.contains('open'), name: el && el.querySelector('.gb-arrive-name').innerText, imgOk: !!el && Array.from(el.querySelectorAll('.gb-arrive-mon img')).every(i => i.complete && i.naturalWidth > 0),
       drone: d && { id: d.id, mon: d.mon, name: d.name, origin: d.origin, hp: d.hp, rarity: d.rarity, sex: d.sex, shiny: d.shiny, ivs: d.ivs, base: !!d.base && d.base.hp > 0, place: d.caughtPlace }, orders: S.giftOrders.length, bag: S.drones.length, dex: S.dex[9], journal: S.journal.giftDrones };
   });
   await p.screenshot({ path: path.join(DEX, 'giftcard_arrived.png') });
@@ -168,6 +168,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     notYet.r === null && notYet.orders === 2 && !notYet.open && arr.open && /package arrived/i.test(arr.title) && arr.opened && /Mon|\S/.test(arr.name) && arr.imgOk, JSON.stringify({ notYet, arr: { open: arr.open, title: arr.title, opened: arr.opened, name: arr.name } }));
   check('8b. The drone is in the Drone Bag like a caught one (crashed, GoodBang origin, valid base stats/IVs, Dex owned), the order is removed, only 1 drone arrived',
     arr.drone && arr.drone.mon === 9 && arr.drone.hp === 0 && arr.drone.origin === 'GoodBang' && arr.drone.base && arr.drone.ivs.length === 3 && arr.drone.sex === 'f' && arr.drone.shiny === false && arr.drone.rarity === 'uncommon' && arr.orders === 1 && arr.bag === bagN + 1 && arr.dex === 2 && arr.journal >= 1, JSON.stringify(arr.drone) + ' bag ' + arr.bag + '/' + bagN);
+  check('8c. A crashed arrival says so on the reveal ("Took a beating in shipping. Repair before flying")', arr.hurtCls && /Took a beating in shipping/.test(arr.hpTxt) && /Repair before flying/.test(arr.hpTxt), arr.hpTxt);
   await p.click('#gb-arrival');
   await w(300);
   const closed = await p.evaluate(() => ({ gone: !document.getElementById('gb-arrival'), orders: __ws.save.giftOrders.length }));
@@ -178,10 +179,19 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   await p.evaluate(() => { if (!__ws.giftArrivalOpen) __ws.checkGiftOrders(); });
   await w(1900);
   await clean(p);
-  const sh = await p.evaluate(() => { const el = document.getElementById('gb-arrival'), S = __ws.save, d = S.drones[S.drones.length - 1]; return { open: !!el, shinyCls: el && el.classList.contains('shiny'), banner: el && el.querySelector('.gb-arrive-banner').innerText, pill: !!(el && el.querySelector('.shiny-pill')), drone: d && { mon: d.mon, shiny: d.shiny, rarity: d.rarity, dexShiny: S.dexShiny[d.mon] }, orders: S.giftOrders.length }; });
+  const sh = await p.evaluate(() => { const el = document.getElementById('gb-arrival'), S = __ws.save, d = S.drones[S.drones.length - 1]; return { hpTxt: el && el.querySelector('.gb-arrive-hp') ? el.querySelector('.gb-arrive-hp').innerText : '', okCls: !!(el && el.querySelector('.gb-arrive-hp.ok')), hp: d && d.hp, maxHp: d && __ws.droneStats(d).maxHp, open: !!el, shinyCls: el && el.classList.contains('shiny'), banner: el && el.querySelector('.gb-arrive-banner').innerText, pill: !!(el && el.querySelector('.shiny-pill')), drone: d && { mon: d.mon, shiny: d.shiny, rarity: d.rarity, dexShiny: S.dexShiny[d.mon] }, orders: S.giftOrders.length }; });
   await p.screenshot({ path: path.join(DEX, 'giftcard_arrived_shiny.png') });
   check('9. A shiny arrival is highlighted (gold shiny banner + SHINY pill), flagged shiny in the bag and the Dex; the next order was delivered after the first reveal was closed',
     closed.gone && sh.open && sh.shinyCls && /SHINY/.test(sh.banner) && sh.pill && sh.drone && sh.drone.shiny && sh.drone.mon === 14 && sh.drone.dexShiny === 1 && sh.orders === 0, JSON.stringify({ closed, sh }));
+  await p.screenshot({ path: path.join(DEX, 'giftcard_arrived_fullhp.png') });
+  check('9b. A full-HP arrival says "Arrived in perfect shape!" and the drone is at max HP, ready to fly', sh.okCls && /Arrived in perfect shape/.test(sh.hpTxt) && sh.hp > 0 && sh.hp === sh.maxHp, JSON.stringify({ t: sh.hpTxt, hp: sh.hp, max: sh.maxHp }));
+  const split = await p.evaluate(() => {
+    let full = 0; for (let i = 0; i < 4000; i++) if (__ws.giftRollDrone().fullHp) full++;
+    const seq = (...v) => { let i = 0; return () => (i < v.length ? v[i++] : 0.5); };
+    const lo = __ws.giftRollDrone(seq(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.1)).fullHp, hi = __ws.giftRollDrone(seq(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.9)).fullHp;
+    return { rate: full / 4000, cfg: WS_DATA.GIFTCARD.fullHpChance, lo, hi };
+  });
+  check('9c. HP split is a config value (fullHpChance 0.5): ~50% of orders arrive at full HP, the rest crashed', split.cfg === 0.5 && Math.abs(split.rate - 0.5) < 0.04 && split.lo === true && split.hi === false, JSON.stringify(split));
   await p.click('#gb-arrival'); await w(300);
 
   // 10. bag full: order waits, player is told, delivered once there is room

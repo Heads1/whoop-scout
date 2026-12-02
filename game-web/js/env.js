@@ -874,6 +874,11 @@
       }
     }
 
+    // Xmas event (data.js XMAS_EVENT.weather): when no demo override is set, the existing snow weather plays as the
+    // event weather (same particles, map tint and snow spawn boosts as real snow).
+    const eventWeather = !demoWeather && o.eventWeather && WEATHER_LABELS[o.eventWeather] ? o.eventWeather : null;
+    if (eventWeather) { weather = eventWeather; windy = false; weatherSource = 'event'; }
+
     const weatherTags = [weather];
     if (weather === 'drizzle' || weather === 'heavy_rain') weatherTags.push('rain');
     if (windy) weatherTags.push('wind');
@@ -895,7 +900,8 @@
       fxEnabled,
       demoOverride: !!(demoTime || demoWeather),
       demoTime: demoTime || 'auto',
-      demoWeather: demoWeather || 'auto'
+      demoWeather: demoWeather || 'auto',
+      eventWeather: eventWeather || null
     };
     lastState = state;
     return state;
