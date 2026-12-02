@@ -74,9 +74,9 @@ window.WS_DATA = {
     'MetalCraft Jr.': { team: [38, 40, 87],   // Standtis (twin-blade mantis), Carbrex (armored), Wolveryn: sword-and-armor crafters
       offerLines: ["Ugh, respawn time. Want my drone? I can craft another.", "You broke my build! Fine... want it?"],
       lines: ["Aw man, my diamond sword couldn't save me! Respawning for a rematch!", "GG! You out-crafted me. Time to go mine some better props.", "That was more intense than the Ender Dragon, bro!"] },
-    'Kiwi': { team: [73, 83, 31],             // Bellpup (corgi), Teepug-u (pug), Foxel: dog-park crew, like his dog Biscuit
-      offerLines: ["Sick flying, dude! Biscuit says you can have it. Want it?", "Gnarly! Okay, want my drone? I gotta go skate anyway."],
-      lines: ["Dude, nice line! Biscuit even barked for you.", "Bailed it! Gonna grab my board and try that gap again.", "Okay okay, you win. Biscuit says good game too!"] }
+    'Kiwi': { team: [73, 83, 31],             // Bellpup (corgi), Teepug-u (pug), Foxel: dog-park crew, like his dog Maverick
+      offerLines: ["Sick flying, dude! Maverick says you can have it. Want it?", "Gnarly! Okay, want my drone? I gotta go skate anyway."],
+      lines: ["Dude, nice line! Maverick even barked for you.", "Bailed it! Gonna grab my board and try that gap again.", "Okay okay, you win. Maverick says good game too!"] }
   },
   // Robot Lady: rare overworld NPC (0.5% per spawn generation, takes one wild-drone slot). XP = flat 5000
   // (set Dec 1, 2026), plus these Rare items.

@@ -109,7 +109,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     mc.id === 'p078' && kw.id === 'p079' && mc.inRoster && kw.inRoster && mc.full[0] === 264 && kw.full[0] === 264 && mc.bust[0] === 256 && kw.bust[0] === 256 && mc.teamOk && kw.teamOk && mc.lines >= 2 && kw.lines >= 2 && mc.offer >= 2 && kw.offer >= 2 && pd.total === 79, JSON.stringify(pd));
 
   // 6. encounter + win screen for each
-  for (const [name, shot, re] of [['MetalCraft Jr.', 'pilot_metalcraft.png', /sword|craft|respawn|build/i], ['Kiwi', 'pilot_kiwi.png', /Biscuit|skate|dude|gnarly/i]]) {
+  for (const [name, shot, re] of [['MetalCraft Jr.', 'pilot_metalcraft.png', /sword|craft|respawn|build/i], ['Kiwi', 'pilot_kiwi.png', /Maverick|skate|dude|gnarly/i]]) {
     await p.evaluate(n => { __ws.closeAll(); __ws.save.recentPilots = []; __ws.startWildFight(Object.assign({}, __ws.spawns[0], { pilot: n, key: 'pt-' + n, seed: 'pt-' + n })); }, name);
     await p.waitForFunction(() => __ws.fight && !__ws.fight.over, { timeout: 15000 }).catch(() => {});
     await w(600);

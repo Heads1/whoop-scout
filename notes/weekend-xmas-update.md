@@ -23,7 +23,7 @@ All of these sit behind data.js config. Smokes 56 (extended), 57 and 58 added. S
   - Shot: dex/mist_gym.png
 - Encounter pilots, regular roster pilots in PILOT_SIGNATURES:
   - MetalCraft Jr. (p078). Minecraft/sword lines. Community Field team: Standtis, Carbrex, Wolveryn.
-  - Kiwi (p079). Skater lines with his dog, which we named "Biscuit". Community Field team: Bellpup, Teepug-u, Foxel.
+  - Kiwi (p079). Skater lines with his dog, which we named "Maverick". Community Field team: Bellpup, Teepug-u, Foxel.
   - Each has his own lines when he loses a wild fight ("Want it?" offer) and when he loses a Community Field duel.
   - Shots: dex/pilot_metalcraft.png, dex/pilot_kiwi.png
 - JakeFPV glasses: thin dark frames on the full and bust art. The edit only replaced the eye area, so the rest of each image is identical. Originals are kept in art-src/jake-originals/. Shot: dex/jake_glasses.png (before/after)
