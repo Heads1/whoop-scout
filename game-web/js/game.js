@@ -2752,6 +2752,7 @@
       lastBeaconHudSec = sec;
       tm.textContent = formatBeaconTimer(rem);
     }
+    matchStickPillToBeacon();
   }
   function checkBeaconExpiry(now = Date.now()) {
     if (!save || !(Number(save.beaconUntil) > 0)) return false;
@@ -2783,7 +2784,28 @@
     return true;
   }
   // ---- Stick Time (2x XP). Boost end time lives in save.stickTimeUntil so it survives restarts.
-  let lastStickHudSec = -1, lastStickSolo = null;
+  let lastStickHudSec = -1, lastStickSolo = null, lastBeaconPillBox = null;
+  // Stick Time pill is icon + MM:SS only, and must be the exact same width and height as the Beacon pill above it.
+  function matchStickPillToBeacon() {
+    const bc = $('#hud-beacon'), st = $('#hud-stick');
+    if (!st) return;
+    if (st.classList.contains('hidden')) {
+      st.style.width = '';
+      st.style.height = '';
+      return;
+    }
+    if (bc && !bc.classList.contains('hidden')) {
+      st.style.width = '';
+      st.style.height = '';
+      const r = bc.getBoundingClientRect();
+      lastBeaconPillBox = { w: r.width, h: r.height };
+    }
+    if (lastBeaconPillBox) {
+      st.style.boxSizing = 'border-box';
+      st.style.width = lastBeaconPillBox.w + 'px';
+      st.style.height = lastBeaconPillBox.h + 'px';
+    }
+  }
   function updateStickHud(now = Date.now()) {
     const pill = $('#hud-stick'), tm = $('#hud-stick-time');
     if (!pill || !tm) return;
@@ -2791,6 +2813,7 @@
     if (rem <= 0) {
       pill.classList.add('hidden');
       lastStickHudSec = -1;
+      matchStickPillToBeacon();
       return;
     }
     const sec = Math.ceil(rem / 1000);
@@ -2801,6 +2824,7 @@
       lastStickHudSec = sec;
       tm.textContent = formatBeaconTimer(rem);
     }
+    matchStickPillToBeacon();
   }
   function checkStickTimeExpiry(now = Date.now()) {
     if (!save || !(Number(save.stickTimeUntil) > 0)) return false;

@@ -108,13 +108,16 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     const bc = document.getElementById('hud-beacon'), st = document.getElementById('hud-stick');
     const a = bc.getBoundingClientRect(), c = st.getBoundingClientRect();
     return { bTop: a.top, bBottom: a.bottom, bRight: a.right, sTop: c.top, sBottom: c.bottom, sRight: c.right, sLeft: c.left, bLeft: a.left, gap: c.top - a.bottom,
+      bW: a.width, bH: a.height, sW: c.width, sH: c.height,
       bVis: !bc.classList.contains('hidden'), sVis: !st.classList.contains('hidden'), solo: st.classList.contains('solo'),
+      hasXLabel: !!st.querySelector('.hud-stick-x') || /2\s*[×x]\s*XP/i.test(st.innerText),
+      pillText: st.innerText.replace(/\s+/g, ' ').trim(),
       bBorder: getComputedStyle(bc).borderTopColor, sBorder: getComputedStyle(st).borderTopColor, bTxt: document.getElementById('hud-beacon-time').textContent, sTxt: document.getElementById('hud-stick-time').textContent,
       level: document.getElementById('hud-level').getBoundingClientRect().bottom };
   });
   await p.screenshot({ path: path.join(DEX, 'stick_time_overworld.png') });
-  check('5. With a Beacon running, the blue Stick Time timer sits directly below the green Beacon timer (same right edge, small gap, no overlap)',
-    hud.bVis && hud.sVis && !hud.solo && hud.gap >= 0 && hud.gap <= 12 && Math.abs(hud.sRight - hud.bRight) < 1 && hud.bBorder === 'rgb(74, 222, 128)' && hud.sBorder === 'rgb(96, 165, 250)' && hud.bTop > hud.level - 2, JSON.stringify(hud));
+  check('5. With a Beacon running, the blue Stick Time timer sits directly below the green Beacon timer (same size, same right edge, icon + MM:SS only, no 2× XP label)',
+    hud.bVis && hud.sVis && !hud.solo && hud.gap >= 0 && hud.gap <= 12 && Math.abs(hud.sRight - hud.bRight) < 1 && Math.abs(hud.sW - hud.bW) < 0.5 && Math.abs(hud.sH - hud.bH) < 0.5 && !hud.hasXLabel && /^\d{2}:\d{2}$/.test(hud.pillText) && hud.bBorder === 'rgb(74, 222, 128)' && hud.sBorder === 'rgb(96, 165, 250)' && hud.bTop > hud.level - 2, JSON.stringify(hud));
 
   // 6. Stack: second use while active adds 30 min
   const before2 = await p.evaluate(() => __ws.stickTimeRemainingMs());
