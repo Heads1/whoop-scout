@@ -71,8 +71,8 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     const tiles = {}; all.forEach(s => { const mm = /^snow-(-?\d+)-(-?\d+)-/.exec(s.id); const k = mm[1] + ',' + mm[2]; tiles[k] = (tiles[k] || 0) + 1; });
     return { enabled: X.enabled, on: __ws.xmasOn(), n: all.length, same: JSON.stringify(all) === JSON.stringify(again), tiles, perTile: Object.values(tiles), src: WS_DATA.GIFTCARD_SOURCE };
   });
-  check('1. XMAS_EVENT switch is ON on the test branch; ~2-4 snowmen per map tile (9 tiles around you), same for everyone at the same time; GIFTCARD_SOURCE stays "regular"',
-    s1.enabled === true && s1.on && s1.n >= 18 && s1.n <= 36 && Object.keys(s1.tiles).length === 9 && s1.perTile.every(c => c >= 2 && c <= 4) && s1.same && s1.src === 'regular', JSON.stringify(s1));
+  check('1. XMAS_EVENT switch is ON on the test branch; ~1-2 snowmen per map tile (9 tiles around you), same for everyone at the same time; GIFTCARD_SOURCE stays "regular"',
+    s1.enabled === true && s1.on && s1.n >= 9 && s1.n <= 18 && Object.keys(s1.tiles).length === 9 && s1.perTile.every(c => c >= 1 && c <= 2) && s1.same && s1.src === 'regular', JSON.stringify(s1));
 
   // 2. on the map
   const near = await p.evaluate(() => __ws.forceSnowmanNear());
@@ -80,6 +80,21 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   const mk = await p.evaluate(() => { const els = Array.from(document.querySelectorAll('.spot-marker.kind-snowman')); const im = els.map(e => e.querySelector('img')); return { n: els.length, ok: im.every(i => i && i.complete && i.naturalWidth > 0), near: !!document.querySelector('.kind-snowman[data-snow^="snow-near-"]') }; });
   await p.screenshot({ path: path.join(DEX, 'snowman_map.png') });
   check('2. Snowmen are drawn on the map as POIs with the snowman art (a test one ~25 m away)', near && mk.n >= 1 && mk.ok && mk.near, JSON.stringify({ near, mk }));
+  const sz = await p.evaluate(() => {
+    const el = document.querySelector('.kind-snowman[data-snow^="snow-near-"]');
+    const z0 = __ws.map.getZoom();
+    const box = el && el.getBoundingClientRect();
+    const s0 = Number(el && el.dataset.scale) || 1;
+    __ws.map.setZoom(z0 + 1.2); __ws.updateMapPerspective();
+    const sIn = Number(el && el.dataset.scale) || 1;
+    __ws.map.setZoom(z0 - 1.2); __ws.updateMapPerspective();
+    const sOut = Number(el && el.dataset.scale) || 1;
+    __ws.map.setZoom(z0); __ws.updateMapPerspective();
+    const sBack = Number(el && el.dataset.scale) || 1;
+    return { w: el && parseFloat(el.style.width), h: el && parseFloat(el.style.height), hasDist: !!(el && el.querySelector('.sm-dist')), z0, s0, sIn, sOut, sBack };
+  });
+  check('2b. Snowmen are half the original pin size (31×35, was 62×70) and scale with map zoom like other spots (bigger when zoomed in, smaller when zoomed out)',
+    sz.w === 31 && sz.h === 35 && sz.hasDist && sz.sIn > sz.s0 && sz.sOut < sz.s0 && Math.abs(sz.sBack - sz.s0) < 0.02, JSON.stringify(sz));
 
   // 3. out of range: nothing happens except a toast
   const far = await p.evaluate(async () => {
@@ -119,8 +134,8 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     for (let i = 0; i < N; i++) { const r = __ws.snowmanReward({ id: 'snow-mix-' + i }); if (r.bux > 0) c.bux++; minB = Math.min(minB, r.bux); maxB = Math.max(maxB, r.bux); if (Object.keys(r.items).filter(k => k !== 'giftcard').length) c.items++; if (r.parts) c.parts++; if (r.items.giftcard) c.gift++; Object.keys(r.items).forEach(k => c.kinds[k] = (c.kinds[k] || 0) + 1); }
     return { bux: c.bux / N, items: c.items / N, parts: c.parts / N, gift: c.gift / N, minB, maxB, kinds: c.kinds };
   });
-  check('5. Reward mix (4000 snowmen): always $H (40-140), always 1-2 items, Drone Parts ~60%, GoodBang GiftCard ~6%',
-    mix.bux === 1 && mix.minB >= 40 && mix.maxB <= 140 && mix.items === 1 && Math.abs(mix.parts - 0.6) < 0.04 && Math.abs(mix.gift - 0.06) < 0.015 && mix.kinds.giftcard > 0, JSON.stringify(mix));
+  check('5. Reward mix (4000 snowmen): always $H (40-140), always 1-2 items, Drone Parts ~60%, GoodBang GiftCard ~8%',
+    mix.bux === 1 && mix.minB >= 40 && mix.maxB <= 140 && mix.items === 1 && Math.abs(mix.parts - 0.6) < 0.04 && Math.abs(mix.gift - 0.08) < 0.015 && mix.kinds.giftcard > 0, JSON.stringify(mix));
 
   // 6. a GiftCard snowman pays the card (works in snowman-only mode too)
   const gc = await p.evaluate(async () => {
@@ -151,7 +166,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   // 8. persists across reload
   await boot(p, '&autologin=1&any=1&snowhere=1');
   const rl = await p.evaluate(id => ({ saved: !!(__ws.save.snowmen || {})[id], back: __ws.computeSnowmen().some(s => s.id === id), others: __ws.computeSnowmen().length, onMap: !!document.querySelector(`.kind-snowman[data-snow="${id}"]`) }), pre.id);
-  check('8. After an app reload the collected snowman stays gone (others still there)', rl.saved && !rl.back && !rl.onMap && rl.others >= 18, JSON.stringify(rl));
+  check('8. After an app reload the collected snowman stays gone (others still there)', rl.saved && !rl.back && !rl.onMap && rl.others >= 9, JSON.stringify(rl));
 
   // 9. event weather
   await w(800);

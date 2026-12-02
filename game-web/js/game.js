@@ -2580,7 +2580,7 @@
   // it crumbles, disappears and pays out (items / Drone Parts / $H / sometimes a GoodBang GiftCard). Collected ids are
   // saved in save.snowmen { id: collectedAt } until their window rolls over.
   let snowmen = [], snowmenKey = '', snowBusy = false, snowForce = params.get('snowhere') === '1';
-  const SNOW_PIN = [62, 70];
+  const SNOW_PIN = [31, 35];   // half of the original 62×70; zoom/distance scale is applied like other map spots
   const snowCfg = () => (D.XMAS_EVENT && D.XMAS_EVENT.snowmen) || {};
   const snowRespawnMs = () => Number(snowCfg().respawnMs) || 6 * 3600 * 1000;
   function snowWindow(tx, ty, now = Date.now()) {
@@ -2592,7 +2592,7 @@
     const C = snowCfg(), b = tileBounds(tx, ty);
     const { win, nextAt } = snowWindow(tx, ty, now);
     const r = rngFrom(`${D.WORLD_SEED}|snow|${tx}|${ty}|${win}`);
-    const n = pickWeighted(C.countWeights || [{ n: 2, w: 1 }], r).n;
+    const n = pickWeighted(C.countWeights || [{ n: 1, w: 1 }], r).n;
     const gap = Number(C.minSpotGapM) || 35, out = [];
     for (let i = 0; i < n; i++) {
       let p = null;
@@ -2633,12 +2633,13 @@
       el.className = 'spot-marker kind-snowman';
       el.dataset.snow = sm.id;
       el.style.width = w + 'px'; el.style.height = h + 'px';
-      el.innerHTML = `<div class="snowman-pin"><img src="img/npc/snowman_gift.webp" alt="Snowman" draggable="false" /></div>`;
+      el.innerHTML = `<div class="sm-dist"><div class="snowman-pin"><img src="img/npc/snowman_gift.webp" alt="Snowman" draggable="false" /></div></div>`;
       el.addEventListener('click', ev => { ev.stopPropagation(); interactSnowman(sm.id); });
       const m = new maplibregl.Marker({ element: el, anchor: 'bottom', pitchAlignment: 'viewport', rotationAlignment: 'viewport' }).setLngLat([sm.lon, sm.lat]).addTo(map);
       markers.set(mk, m);
     }
     for (const [id, m] of markers) if (id.startsWith('x:') && !keep.has(id) && !m.getElement().classList.contains('crumbling')) { m.remove(); markers.delete(id); }
+    updateMapPerspective();
   }
   function snowmanReward(sm) {
     const C = snowCfg();
@@ -3070,7 +3071,7 @@
   function giftDelayMs() { return (D.GIFTCARD && D.GIFTCARD.delayMs) || 24 * 3600 * 1000; }
   function rollParkGiftDrop(rngFn = rand) {
     if (!giftCardRegular()) return null;
-    const rate = Number(D.GIFTCARD && D.GIFTCARD.parkDropRate) || 0.0075;
+    const rate = Number(D.GIFTCARD && D.GIFTCARD.parkDropRate) || 0.01;
     return rngFn() < rate ? 'giftcard' : null;
   }
   // Rolls the mystery drone for one order. rarity first (weights from data.js), then a species of that rarity.
@@ -3762,6 +3763,13 @@
       const smDist = el.querySelector('.sm-dist'); if (!smDist) continue;
       const dist = distM(ref, s);
       items.push({ s, el, smDist, dist });
+    }
+    // Xmas snowmen use the same .sm-dist zoom/distance scale as Gyms, Fields and Prop-Stops (not a fixed pixel size)
+    for (const sm of snowmen) {
+      const mk = markers.get('x:' + sm.id); if (!mk) continue;
+      const el = mk.getElement(); if (!el) continue;
+      const smDist = el.querySelector('.sm-dist'); if (!smDist) continue;
+      items.push({ s: sm, el, smDist, dist: distM(ref, sm) });
     }
     items.sort((a, b) => (a.dist - b.dist) || ((SPOT_PRIO[b.s.kind] || 0) - (SPOT_PRIO[a.s.kind] || 0)));
     for (const it of items) {

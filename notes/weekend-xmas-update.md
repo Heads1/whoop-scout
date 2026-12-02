@@ -33,6 +33,8 @@ All of these sit behind data.js config. Smokes 56 (extended), 57 and 58 added. S
   - Respawn: a new set every 6 h per tile. Collected ones are saved and stay gone until then.
   - Tap within 60 m: he shakes and crumbles into snow chunks, disappears, and the reward sheet opens.
   - Reward: $H 40-140 every time, plus 1-2 items (LiPo/E6000 common, Iron/VTX/Props, Beacon/Stick Time rare). About 60% of snowmen add 2-5 Drone Parts of a random species, and 6% add a GoodBang GiftCard.
+  - Balance tweak (Dec 2, after first Xmas test APK): snowmen are half size (31×35, was 62×70) and now scale with map zoom like other map spots; spawn rate halved to 1-2 per tile (~14 nearby, was 2-4 / ~24). GiftCard rates nudged up: snowmen 6%→8%, Bando weight 1.2→1.5, Community Field 0.75%→1%.
+
   - `GIFTCARD_SOURCE` stays 'regular' on the test branch. For the real event set it to 'snowman' (snowmen still give cards).
   - Shots: dex/snowman_map.png, dex/snowman_crumble.png
 - Xmas weather: `XMAS_EVENT.weather: 'snow'`. While the event is on, the existing snow weather plays: snow particles, snowy map tint, snow spawn boosts such as Yawti. A demo weather picked in Settings still overrides it. Shot: dex/xmas_weather.png

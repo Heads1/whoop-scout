@@ -38,7 +38,7 @@ window.WS_DATA = {
     rarityWeights: { uncommon: 55, rare: 33, epic: 12 },
     fullHpChance: 0.5,          // share of deliveries that arrive at full HP; the rest arrive crashed (HP 0, repair before flying)
     shinyOdds: null,            // null = use the game's normal shiny odds (1 in 4096, 1 in 2048 on a 10+ win streak)
-    parkDropRate: 0.0075        // Community Field win, only when GIFTCARD_SOURCE === 'regular' (Stick Time is 1%, Beacon 1.875%)
+    parkDropRate: 0.01          // Community Field win, only when GIFTCARD_SOURCE === 'regular' (Stick Time is 1%, Beacon 1.875%)
   },  // Community Field win: 1% (Beacon is 1.875%)
   // Xmas / December event switch. ON for the test branch. For the real event, also set GIFTCARD_SOURCE to 'snowman'.
   //  - snowmen: tappable map loot spots (img/npc/snowman_gift.webp). Tap in range: crumble animation, reward, gone until respawn.
@@ -47,7 +47,7 @@ window.WS_DATA = {
     enabled: true,
     weather: 'snow',            // null = keep live weather
     snowmen: {
-      countWeights: [{ n: 2, w: 50 }, { n: 3, w: 35 }, { n: 4, w: 15 }],  // per ~670 m map tile (3x3 tiles around you = ~24 snowmen)
+      countWeights: [{ n: 1, w: 50 }, { n: 2, w: 50 }],  // per ~670 m map tile (halved: was 2-4 / ~24 nearby; now 1-2 / ~14)
       respawnMs: 6 * 3600 * 1000, // a new set of snowmen is built every 6 h (per-tile stagger); collected ones stay gone until then
       minSpotGapM: 35,            // keep clear of other map spots
       bux: [40, 140],             // always some $H
@@ -57,7 +57,7 @@ window.WS_DATA = {
         { k: 'beacon', w: 4 }, { k: 'stick', w: 4 }
       ],
       partsChance: 0.6, parts: [2, 5],   // Drone Parts of a random common-rare species
-      giftcardChance: 0.06               // GoodBang GiftCard (always possible from snowmen, whatever GIFTCARD_SOURCE is)
+      giftcardChance: 0.08               // GoodBang GiftCard (always possible from snowmen, whatever GIFTCARD_SOURCE is)
     }
   },
   WILD_WIN_PARTS: 1,           // Xmas update: Drone Parts of the beaten species on every wild win (0 = off)
@@ -473,7 +473,7 @@ window.WS_DATA = {
       { k: 'props',  w: 6 },   // rare
       { k: 'beacon', w: 2.49 }, // rare (t477u: was 4 of 98 = 4.08%; now 2.49 of 81.49 = 3.06%, i.e. -25% after the LiPo cut)
       { k: 'stick',  w: 1.5 },
-      { k: 'giftcard', w: 1.2 },  // rare (GoodBang GiftCard; skipped when GIFTCARD_SOURCE is 'snowman')  // rare (Stick Time: ~1.8% per find slot, between Beacon and Karen)
+      { k: 'giftcard', w: 1.5 },  // rare (GoodBang GiftCard; skipped when GIFTCARD_SOURCE is 'snowman')
       { k: 'karen',  w: 1 }    // ultra-rare
     ]
   },

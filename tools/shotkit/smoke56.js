@@ -50,7 +50,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     d0.name === 'GoodBang GiftCard' && d0.rarity === 'rare' && /giftcard\.webp$/.test(d0.img) && /24 hours/.test(d0.desc) && d0.delay === 86400000 && d0.source === 'regular' && d0.qty === 0 && Array.isArray(d0.orders) && d0.orders.length === 0 && d0.legacyQty === 0 && d0.legacyOrders.length === 0, JSON.stringify(d0));
   check('0b. Bad saved orders are dropped (null, missing fields, duplicates, starters); a good one keeps clamped IVs and an uncommon-epic rarity',
     d0.badKept.length === 1 && d0.badKept[0].id === 'ok' && d0.badKept[0].mon === 9 && d0.badKept[0].ivs[2] === 11 && ['uncommon', 'rare', 'epic'].includes(d0.badKept[0].rarity), JSON.stringify(d0.badKept));
-  check('0c. Drops: Bando pool weight + Community Field win rate are rare-level (Bando 1.2, field 0.75%)', d0.bando.length === 1 && d0.bando[0] === 1.2 && d0.park === 0.0075 && d0.shinyOdds === null, JSON.stringify({ b: d0.bando, p: d0.park }));
+  check('0c. Drops: Bando pool weight + Community Field win rate are rare-level (Bando 1.5, field 1%)', d0.bando.length === 1 && d0.bando[0] === 1.5 && d0.park === 0.01 && d0.shinyOdds === null, JSON.stringify({ b: d0.bando, p: d0.park }));
 
   // 1. bag tile + icon
   await p.evaluate(() => { __ws.save.items.giftcard = 3; __ws.save.items.stick = 1; __ws.openItemBag('map'); });
