@@ -26,3 +26,4 @@
 ## Ideas (added Dec 2)
 - GoodBang GiftCard (rare item, in item bag): activating it "orders a drone from China" that arrives in 24 hours, with a slightly higher chance of a rarer drone.
 - Stick Time (rare item, gamepad controller icon): 30-minute 2x XP boost, with a blue-highlighted countdown under the Beacon timer on the overworld screen.
+  - BUILT (Dec 2) on git branch `test/stick-time` in /workspace/fpv-gps-game-stick-time (live tree untouched, no APK built). Smoke55 added. Drops: Bando pool w1.5, Community Field 1%. Stacks +30 min. Merge into the weekend release when approved.
