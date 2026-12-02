@@ -2177,3 +2177,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 .snow-reward-art { width: 92px; height: 92px; object-fit: contain; opacity: .9; filter: drop-shadow(0 3px 4px rgba(15,23,42,.25)); }
 .snow-reward .bando-finds { justify-content: center; }
 .bando-find.snow-gift { box-shadow: 0 0 0 2px #F59E0B, 0 4px 14px rgba(245,158,11,.35); }
+
+/* $H pickup in the left-side item-orb column (snowmen, same bubble style as items) */
+.item-orb-bux { flex-direction: column; gap: 1px; background: radial-gradient(circle at 35% 30%, #FFFFFF, #DCFCE7 55%, #BBF7D0); }
+.item-orb-bux .orb-bux-amt { font-size: 11px; font-weight: 900; color: #15803D; line-height: 1; }
+.item-orb-bux .orb-bux-lab { font-size: 9px; font-weight: 900; color: #166534; letter-spacing: .04em; }

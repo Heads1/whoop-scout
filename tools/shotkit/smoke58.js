@@ -1,7 +1,7 @@
 // Smoke test 58: Xmas update loot. Wild-win Drone Part (every wild win, top of the win screen, buy or not), snowmen map
 // loot spots behind the XMAS_EVENT switch (spawn density, tap range, crumble, rewards incl. GiftCard, persistence,
 // respawn, switch off), and the event snow weather. Screenshots: dex/win_drone_part.png, dex/snowman_map.png,
-// dex/snowman_crumble.png, dex/xmas_weather.png
+// dex/snowman_crumble.png, dex/snowman_bubbles.png, dex/xmas_weather.png
 const http = require('http'), fs = require('fs'), path = require('path'), puppeteer = require('puppeteer-core');
 const ROOT = path.resolve(__dirname, '../../game-web');
 const DEX = path.resolve(__dirname, '../../dex');
@@ -115,18 +115,29 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   // captureBeyondViewport:false grabs the live frame (the default re-render restarts the CSS animation)
   await p.screenshot({ path: path.join(DEX, 'snowman_crumble.png'), captureBeyondViewport: false });
   const cr = await p.evaluate(id => { const el = document.querySelector(`.kind-snowman[data-snow="${id}"]`); return { crumbling: !!el && el.classList.contains('crumbling'), chunks: el ? el.querySelectorAll('.snow-crumble-fx i').length : 0 }; }, pre.id);
+  check('4. Tap in range: the snowman shakes and crumbles into snow chunks', cr.crumbling && cr.chunks >= 10, JSON.stringify(cr));
   await w(1500); await clean(p);
   const post = await p.evaluate(id => {
-    const sheet = document.getElementById('snow-reward');
+    const orbs = Array.from(document.querySelectorAll('#orbs .item-orb'));
+    const bux = document.querySelector('.item-orb-bux');
+    const imgs = orbs.map(o => o.querySelector('img')).filter(Boolean);
     return { gone: !document.querySelector(`.kind-snowman[data-snow="${id}"]`), inList: __ws.snowmen.some(s => s.id === id), saved: !!(__ws.save.snowmen || {})[id], bux: __ws.save.bux, items: __ws.save.items, parts: __ws.save.parts || {},
-      sheet: sheet && (/Snowman crumbled/.test(document.body.innerText) ? 'Snowman crumbled! ' : '') + sheet.innerText, sheetImgs: sheet ? Array.from(sheet.querySelectorAll('img')).every(i => i.complete && i.naturalWidth > 0) : false, rw: __ws.snowmanReward({ id }) };
+      sheet: !!(document.getElementById('snow-reward') || document.querySelector('.snow-reward') || document.querySelector('.layer')),
+      orbN: orbs.length, hasBux: !!bux, buxTxt: bux ? bux.innerText.replace(/\s+/g, ' ').trim() : '',
+      imgsOk: imgs.length > 0 && imgs.every(i => i.complete && i.naturalWidth > 0),
+      partOrbs: orbs.filter(o => o.querySelector('canvas') && !o.classList.contains('item-orb-bux')).length,
+      rw: __ws.snowmanReward({ id }) };
   }, pre.id);
   const gotItems = Object.keys(post.rw.items).every(k => post.items[k] === (pre.items[k] || 0) + post.rw.items[k]);
   const gotParts = !post.rw.parts || post.parts[post.rw.parts.num] === (pre.parts[post.rw.parts.num] || 0) + post.rw.parts.qty;
-  check('4. Tap in range: the snowman shakes and crumbles into snow chunks', cr.crumbling && cr.chunks >= 10, JSON.stringify(cr));
-  check('4b. Then he is gone from the map, the collect is saved, and the reward ($H + items + maybe Drone Parts) is paid and shown', post.gone && !post.inList && post.saved && post.bux === pre.bux + post.rw.bux && gotItems && gotParts && /Snowman crumbled/.test(post.sheet) && post.sheetImgs,
-    JSON.stringify({ gone: post.gone, saved: post.saved, rw: post.rw, sheet: post.sheet }));
-  await p.evaluate(() => __ws.closeAll());
+  const expectParts = post.rw.parts ? post.rw.parts.qty : 0;
+  const expectItemOrbs = Object.values(post.rw.items).reduce((a, q) => a + q, 0);
+  await p.screenshot({ path: path.join(DEX, 'snowman_bubbles.png') });
+  check('4b. Then he is gone from the map, the collect is saved, and the rewards show as left-side item bubbles ($H, items, Drone Parts) with no popup',
+    post.gone && !post.inList && post.saved && post.bux === pre.bux + post.rw.bux && gotItems && gotParts && !post.sheet
+    && post.hasBux && post.buxTxt.includes('$H') && post.buxTxt.includes(String(post.rw.bux))
+    && post.orbN === 1 + expectItemOrbs + expectParts && post.imgsOk && post.partOrbs === expectParts,
+    JSON.stringify({ gone: post.gone, saved: post.saved, rw: post.rw, orbs: { n: post.orbN, bux: post.buxTxt, imgsOk: post.imgsOk, parts: post.partOrbs }, sheet: post.sheet }));
 
   // 5. reward mix
   const mix = await p.evaluate(() => {
@@ -145,15 +156,15 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     // drop a fake snowman into the live list so the normal collect path runs
     __ws.snowmen.push({ id, kind: 'snowman', lat: 0, lon: 0 });
     const res = __ws.collectSnowman(id);
-    __ws.openSnowmanReward(res);
-    await new Promise(r => setTimeout(r, 500));
-    const t = (document.getElementById('snow-reward') || {}).innerText || '';
+    __ws.showSnowmanOrbs(res);
+    await new Promise(r => setTimeout(r, 400));
+    const giftImgs = Array.from(document.querySelectorAll('#orbs .item-orb img')).filter(i => /giftcard/.test(i.src));
     WS_DATA.GIFTCARD_SOURCE = 'regular';
-    return { id, gained: (__ws.save.items.giftcard || 0) - before, banner: /GoodBang GiftCard/.test(t) };
+    return { id, gained: (__ws.save.items.giftcard || 0) - before, sheet: !!(document.getElementById('snow-reward') || document.querySelector('.snow-reward')),
+      orb: giftImgs.length > 0 && giftImgs.every(i => i.complete && i.naturalWidth > 0) };
   });
   await clean(p);
-  check('6. Snowmen can hand out a GoodBang GiftCard (also with GIFTCARD_SOURCE = "snowman"), with a gift banner on the reward', gc.id && gc.gained === 1 && gc.banner, JSON.stringify(gc));
-  await p.evaluate(() => __ws.closeAll());
+  check('6. Snowmen can hand out a GoodBang GiftCard (also with GIFTCARD_SOURCE = "snowman"), shown as a left-side item bubble with no popup', gc.id && gc.gained === 1 && gc.orb && !gc.sheet, JSON.stringify(gc));
 
   // 7. respawn window
   const rs = await p.evaluate(() => {

@@ -31,12 +31,12 @@ All of these sit behind data.js config. Smokes 56 (extended), 57 and 58 added. S
 - Snowmen: `XMAS_EVENT.enabled` (ON on the test branch; `?xmas=0` turns it off for testing).
   - Spawning: 2-4 per ~670 m map tile, about 24 within roughly 1 km of you. Everyone sees the same snowmen at the same time.
   - Respawn: a new set every 6 h per tile. Collected ones are saved and stay gone until then.
-  - Tap within 60 m: he shakes and crumbles into snow chunks, disappears, and the reward sheet opens.
+  - Tap within 60 m: he shakes and crumbles into snow chunks, then disappears. Rewards ($H, items, Drone Parts, and a GiftCard if rolled) show as the normal left-side item bubbles, like Prop-Stop pickups — no popup. Out of range shows "Too far — walk closer".
   - Reward: $H 40-140 every time, plus 1-2 items (LiPo/E6000 common, Iron/VTX/Props, Beacon/Stick Time rare). About 60% of snowmen add 2-5 Drone Parts of a random species, and 6% add a GoodBang GiftCard.
   - Balance tweak (Dec 2, after first Xmas test APK): snowmen are half size (31×35, was 62×70) and now scale with map zoom like other map spots; spawn rate halved to 1-2 per tile (~14 nearby, was 2-4 / ~24). GiftCard rates nudged up: snowmen 6%→8%, Bando weight 1.2→1.5, Community Field 0.75%→1%.
 
   - `GIFTCARD_SOURCE` stays 'regular' on the test branch. For the real event set it to 'snowman' (snowmen still give cards).
-  - Shots: dex/snowman_map.png, dex/snowman_crumble.png
+  - Shots: dex/snowman_map.png, dex/snowman_crumble.png, dex/snowman_bubbles.png
 - Xmas weather: `XMAS_EVENT.weather: 'snow'`. While the event is on, the existing snow weather plays: snow particles, snowy map tint, snow spawn boosts such as Yawti. A demo weather picked in Settings still overrides it. Shot: dex/xmas_weather.png
 ## Fixes (Heads' picks, Dec 1)
 1. Old trades replay after 80 trades (keep full applied list + delete collected results; rules update)

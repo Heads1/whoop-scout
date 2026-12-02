@@ -2695,26 +2695,30 @@
     }
     setTimeout(() => { m.remove(); markers.delete('x:' + id); }, 1100 * SLOWMO);
   }
-  function openSnowmanReward(res) {
-    const it = Object.entries(res.items).map(([k, q]) => {
-      const I = D.ITEMS[k];
-      return `<div class="bando-find r-${I.rarity}${k === 'giftcard' ? ' snow-gift' : ''}">${itemIcon(k, 44)}<b>${q > 1 ? `${q}× ` : ''}${esc(I.name)}</b><small>${k === 'giftcard' ? 'rare find!' : esc(I.rarity)}</small></div>`;
-    }).join('');
-    const pt = res.parts ? `<div class="bando-find r-parts">${partsIcon(res.parts.num, 44)}<b>${res.parts.qty}× ${esc(res.parts.name)} Parts</b><small>drone parts</small></div>` : '';
-    const html = `<div class="row" style="justify-content:space-between;"><div><div class="big-title">Snowman crumbled!</div>
-        <div class="muted">He was hiding a gift for you</div></div>${closeBtn}</div>
-      <div class="snow-reward" id="snow-reward">
-        <img class="snow-reward-art" src="img/npc/snowman_gift.webp" alt="" />
-        <div class="compact-rewards" style="justify-content:center;"><span class="reward-icon-chip bux">🪙 +$H ${fmt(res.bux)}</span></div>
-        <div class="bando-finds pop">${it}${pt}</div>
-        ${res.items.giftcard ? `<div class="rare-drop-banner giftcard"><img src="img/items/giftcard.webp" alt="GoodBang GiftCard" /><div><div class="rare-drop-kicker">🎄 Snowman Gift!</div><div class="rare-drop-title">+1 GoodBang GiftCard</div></div></div>` : ''}
-        <button class="btn-primary" style="width:100%;" id="snow-ok">Nice!</button>
-      </div>`;
-    const el = openLayer(html, { sheet: true });
-    wireClose(el);
-    $('#snow-ok', el).onclick = () => closeTop();
-    hydrate(el);
-    return el;
+  // After the crumble, rewards show as the normal left-side item orbs (same bubbles as Prop-Stops / walk Parts).
+  // collectSnowman already added the $H / items / Parts to the save; this only displays them.
+  function showBuxOrb(amount, delayIndex = 0) {
+    if (levelUpShowing || !amount) return;
+    const col = $('#orbs');
+    if (!col) return;
+    const orb = document.createElement('div');
+    orb.className = 'item-orb item-orb-bux';
+    orb.style.animationDelay = `${delayIndex * 110}ms`;
+    orb.innerHTML = `<span class="orb-bux-amt">+${fmt(amount)}</span><span class="orb-bux-lab">$H</span>`;
+    col.appendChild(orb);
+    setTimeout(() => {
+      orb.classList.add('pop');
+      setTimeout(() => orb.remove(), 420);
+    }, (3600 + Math.random() * 800) * SLOWMO);
+  }
+  function showSnowmanOrbs(res) {
+    if (!res) return;
+    if (res.bux) showBuxOrb(res.bux);
+    if (res.items && Object.keys(res.items).length) showOrbs(res.items);
+    if (res.parts && res.parts.qty) {
+      const c = partsColorFor(res.parts.num);
+      for (let i = 0; i < res.parts.qty; i++) showCustomOrb('parts', c.p, c.a);
+    }
   }
   function interactSnowman(id, opts = {}) {
     if (snowBusy || (!opts.force && (justDragged() || stack.length))) return null;
@@ -2728,9 +2732,8 @@
     setTimeout(() => {
       snowBusy = false;
       if (!res) return;
-      if (res.items.giftcard) playSfx('super');
-      toast(`Snowman: +$H ${fmt(res.bux)}${res.items.giftcard ? ' · GoodBang GiftCard!' : ''}`, 'good');
-      if (!opts.noSheet) openSnowmanReward(res);
+      if (res.items && res.items.giftcard) playSfx('super');
+      showSnowmanOrbs(res);
     }, (opts.delayMs != null ? opts.delayMs : 900) * SLOWMO);
     return res;
   }
@@ -9648,7 +9651,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, openSnowmanReward, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
     // v0.7 hooks
     MON, monSrc, movesFor, makeMonDrone, pickStarter, openStarterPicker, needsStarter, startWildFight, shinyOdds, playShinyIntro, enemyTurn, applyMove, afterPlayerAction,
     forceShiny: (on = true) => { forceShinyNext = !!on; return forceShinyNext; }, get shinyIntro() { return shinyIntroEl; }, get radio() { return window.WhoopRadio; }, get sfx() { return window.WhoopSfx; }, wildRewards, updateSpawnScales, isNaturalShiny, swapDroneIntoFight, spotVisibleSpawns, openDexEntry, renderSpawns,
