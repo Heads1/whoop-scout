@@ -462,16 +462,35 @@
     d.resetEpoch = currentResetEpoch();
     return d;
   }
+  // GoodBang orders: [{ id, orderedAt, readyAt, drone: { mon, sex, shiny, ivs[3], rarity } }]. Bad entries are dropped.
+  function sanitizeGiftOrders(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [], seen = new Set();
+    for (const o of list) {
+      if (!o || typeof o !== 'object' || !o.drone || typeof o.drone !== 'object') continue;
+      const id = String(o.id || '').slice(0, 40);
+      const mon = Number(o.drone.mon);
+      const readyAt = Number(o.readyAt), orderedAt = Number(o.orderedAt);
+      if (!id || seen.has(id) || !Number.isFinite(readyAt) || readyAt <= 0 || !MON.some(m => m.num === mon && !m.starter)) continue;
+      const ivs = Array.isArray(o.drone.ivs) && o.drone.ivs.length === 3 ? o.drone.ivs.map(v => clamp(Math.round(Number(v) || 0), 0, 11)) : [8, 8, 8];
+      const rarity = ['uncommon', 'rare', 'epic'].includes(o.drone.rarity) ? o.drone.rarity : monByNum(mon).rarity;
+      seen.add(id);
+      out.push({ id, orderedAt: Number.isFinite(orderedAt) && orderedAt > 0 ? orderedAt : readyAt - ((D.GIFTCARD && D.GIFTCARD.delayMs) || 86400000), readyAt, drone: { mon, sex: o.drone.sex === 'f' ? 'f' : 'm', shiny: !!o.drone.shiny, ivs, rarity } });
+      if (out.length >= 50) break;
+    }
+    return out;
+  }
   function defaultSaveRaw() {
     return {
       schemaVersion: 1, playerId: uuid(), createdAt: Date.now(), updatedAt: 0, ownerUid: null,
       level: 1, xp: 0, bux: 300,
-      items: { props: 1, lipo: 2, glue: 2, iron: 0, vtx: 0, beacon: 0, stick: 0, karen: 0 },
+      items: { props: 1, lipo: 2, glue: 2, iron: 0, vtx: 0, beacon: 0, stick: 0, giftcard: 0, karen: 0 },
       bandoSearched: {},
       lastSeenVersion: APP_VERSION, // brand-new players don't get patch notes for the version they installed
       resetEpoch: 0, resetAtMs: 0, resetNoticePending: false, resetIgnoreTrades: false,
       beaconUntil: 0,
       stickTimeUntil: 0,
+      giftOrders: [],
       beaconGiftClaimed: false,
       drones: [starterDrone()], activeDroneId: 'd-starter',
       battleTeam: ['d-starter'],
@@ -508,12 +527,13 @@
     if (!Number.isFinite(s.walkPartM) || s.walkPartM < 0) s.walkPartM = 0;
     if (!s.parts || typeof s.parts !== 'object') s.parts = {};
     if (!s.shopBought || typeof s.shopBought !== 'object') s.shopBought = {};
-    s.items = Object.assign({ props: 0, lipo: 0, glue: 0, iron: 0, vtx: 0, beacon: 0, stick: 0, karen: 0 }, s.items || {});
+    s.items = Object.assign({ props: 0, lipo: 0, glue: 0, iron: 0, vtx: 0, beacon: 0, stick: 0, giftcard: 0, karen: 0 }, s.items || {});
     if (!s.bandoSearched || typeof s.bandoSearched !== 'object') s.bandoSearched = {}; // b43: { [bandoId]: windowId }
     // 0.9.6: saves from before patch notes existed came from an older build, so they see the notes once
     if (!obj || typeof obj.lastSeenVersion !== 'string') s.lastSeenVersion = obj ? '0.9.5' : APP_VERSION;
     s.beaconUntil = (Number.isFinite(Number(s.beaconUntil)) && Number(s.beaconUntil) > 0) ? Number(s.beaconUntil) : 0;
     s.stickTimeUntil = (Number.isFinite(Number(s.stickTimeUntil)) && Number(s.stickTimeUntil) > 0) ? Number(s.stickTimeUntil) : 0;
+    s.giftOrders = sanitizeGiftOrders(s.giftOrders);
     s.beaconGiftClaimed = !!s.beaconGiftClaimed;
     s.journal = Object.assign(defaultSave().journal, s.journal || {});
     if (!s.journal.pilotsMet || typeof s.journal.pilotsMet !== 'object') s.journal.pilotsMet = {};
@@ -1055,7 +1075,7 @@
     setCloudStatus(st, msg);
   };
   window.onNativePause = () => { flushCloud('pause'); if (window.WhoopRadio) window.WhoopRadio.nativePause(); };
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushCloud('pause'); if (typeof syncEnv === 'function') syncEnv(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushCloud('pause'); if (typeof syncEnv === 'function') syncEnv(); if (document.visibilityState === 'visible' && typeof checkGiftOrders === 'function') checkGiftOrders(); });
   window.addEventListener('online', () => { if (account && cloudReady && lastLoadStatus !== 'ok' && lastLoadStatus !== 'none') { reconciling = true; Cloud.load(); } else if (account && cloudReady) flushCloud('force'); });
   let reconciling = false;
 
@@ -2433,7 +2453,8 @@
     const cfg = D.BANDO;
     const n = pickWeighted(cfg.countWeights, r).n;
     const out = [];
-    for (let i = 0; i < n; i++) out.push(pickWeighted(cfg.pool, r).k);
+    const pool = giftCardRegular() ? cfg.pool : cfg.pool.filter(p => p.k !== 'giftcard');   // snowman-only mode: no regular GiftCard drops
+    for (let i = 0; i < n; i++) out.push(pickWeighted(pool, r).k);
     return { win, keys: out, r };
   }
   function localDateKey(d = new Date()) {
@@ -2873,6 +2894,165 @@
     wireClose(el);
     hydrate(el);
     $('#stick-dlg-use', el).onclick = () => { if (activateStickTime()) { closeLayerEl(el); const top = stack[stack.length - 1]; if (top && top.el && top.el.dataset && top.el.dataset.itemBag === '1') closeTop(); } };
+    return el;
+  }
+  // ---- GoodBang GiftCard: always orders 1 drone (uncommon..epic, shiny possible) that arrives 24 h later.
+  const giftCardRegular = () => (D.GIFTCARD_SOURCE || 'regular') === 'regular';   // 'snowman' = event-only drops (see data.js)
+  function giftDelayMs() { return (D.GIFTCARD && D.GIFTCARD.delayMs) || 24 * 3600 * 1000; }
+  function rollParkGiftDrop(rngFn = rand) {
+    if (!giftCardRegular()) return null;
+    const rate = Number(D.GIFTCARD && D.GIFTCARD.parkDropRate) || 0.0075;
+    return rngFn() < rate ? 'giftcard' : null;
+  }
+  // Rolls the mystery drone for one order. rarity first (weights from data.js), then a species of that rarity.
+  function giftRollDrone(rng = rand) {
+    const W = (D.GIFTCARD && D.GIFTCARD.rarityWeights) || { uncommon: 55, rare: 33, epic: 12 };
+    const tier = pickWeighted(['uncommon', 'rare', 'epic'].map(id => ({ k: id, w: Number(W[id]) || 0 })).filter(x => x.w > 0), rng).k;
+    const pool = MON.filter(m => !m.starter && m.rarity === tier);
+    const m = pool[Math.floor(rng() * pool.length)] || pool[0];
+    const odds = Number(D.GIFTCARD && D.GIFTCARD.shinyOdds) || shinyOdds();
+    const shiny = rng() * odds < 1;
+    return { mon: m.num, sex: rng() < 0.5 ? 'f' : 'm', shiny, ivs: [Math.floor(rng() * 12), Math.floor(rng() * 12), Math.floor(rng() * 12)], rarity: m.rarity };
+  }
+  const formatHMS = ms => {
+    const t = Math.max(0, Math.ceil(ms / 1000));
+    return `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+  };
+  const giftBagSpace = () => !!(save.droneBag && save.droneBag.owned && bagCount() < save.droneBag.cap);
+  function giftCardBlockReason() {
+    if (!save.droneBag || !save.droneBag.owned) return 'You need a Drone Bag (Lv.5) to receive the package.';
+    if (fight && !fight.over) return 'Use GoodBang GiftCard on the overworld map, not during a fight.';
+    return null;
+  }
+  function orderGiftCard(now = Date.now(), rng = rand) {
+    if (!save.items || (save.items.giftcard || 0) <= 0) return null;
+    if (giftCardBlockReason()) return null;
+    save.items.giftcard = Math.max(0, save.items.giftcard - 1);
+    if (!Array.isArray(save.giftOrders)) save.giftOrders = [];
+    const order = { id: `gb-${now.toString(36)}-${Math.floor(rng() * 1e6).toString(36)}`, orderedAt: now, readyAt: now + giftDelayMs(), drone: giftRollDrone(rng) };
+    save.giftOrders.push(order);
+    persist();
+    refreshItemBags();
+    playSfx('buy');
+    toast('GoodBang order placed! Your drone arrives in 24 hours ✈️', 'good', 'gb-ordered');
+    return order;
+  }
+  let giftFullNoticed = false, giftArrivalEl = null;
+  function deliverGiftOrder(o, now = Date.now()) {
+    save.giftOrders = save.giftOrders.filter(x => x.id !== o.id);
+    const dd = o.drone;
+    const d = makeMonDrone(dd.mon, { id: `d-${o.id}`, rarity: dd.rarity, sex: dd.sex, shiny: dd.shiny, ivs: dd.ivs, hp: 0, origin: 'GoodBang', caughtAt: now, caughtPlace: 'GoodBang (from China)' });
+    save.drones.push(d);
+    const isNew = dexStateOf(dexKey(d.mon, false)) < 2;
+    markDex(d.mon, true, d.shiny);
+    save.journal.giftDrones = (save.journal.giftDrones || 0) + 1;
+    persist();
+    giftFullNoticed = false;
+    refreshDroneViews();
+    return { drone: d, isNew };
+  }
+  // Called at launch, on resume and every second. Delivers at most one due order at a time, never mid-fight or over another screen.
+  function checkGiftOrders(now = Date.now()) {
+    if (!gameStarted || !save || !Array.isArray(save.giftOrders) || !save.giftOrders.length) return null;
+    if (giftArrivalEl && giftArrivalEl.isConnected) return null;
+    if (fight && !fight.over) return null;
+    const due = save.giftOrders.filter(o => o.readyAt <= now).sort((a, b) => a.readyAt - b.readyAt);
+    if (!due.length) return null;
+    if (!giftBagSpace()) {
+      if (!giftFullNoticed) {
+        giftFullNoticed = true;
+        toast(`📦 Your GoodBang package arrived, but your Drone Bag is full (${bagCount()}/${save.droneBag.cap || 0}). Make room and it will be delivered.`, 'warn', 'gb-full');
+      }
+      return null;
+    }
+    if (levelUpShowing || stack.length || document.getElementById('dex-reveal') || document.getElementById('shiny-intro')) return null;
+    const res = deliverGiftOrder(due[0], now);
+    openGiftArrival(res.drone, res.isNew);
+    return res;
+  }
+  // Debug only (reached through __ws by the smoke tests; there is no player-facing way to skip the wait).
+  function giftDebugFastForward(id) {
+    let n = 0;
+    for (const o of save.giftOrders || []) if (!id || o.id === id) { o.readyAt = Date.now() - 1000; n++; }
+    persist();
+    return n;
+  }
+  function openGiftArrival(d, isNew) {
+    const prev = document.getElementById('gb-arrival');
+    if (prev) prev.remove();
+    const rar = rarityById(d.rarity), sp = monByNum(d.mon);
+    const wrap = document.createElement('div');
+    wrap.className = 'gb-arrive-wrap' + (d.shiny ? ' shiny' : '');
+    wrap.id = 'gb-arrival';
+    wrap.innerHTML = `<div class="gb-arrive-sun"></div>
+      <div class="gb-arrive-kicker">✈️ GoodBang delivery</div>
+      <div class="gb-arrive-title">Your GoodBang package arrived!</div>
+      <div class="gb-arrive-stage" id="gb-stage">
+        <img class="gb-arrive-box" src="img/items/giftcard.webp" alt="" draggable="false">
+        <div class="gb-arrive-mon" id="gb-mon">${droneArt(d, 190)}</div>
+      </div>
+      <div class="gb-arrive-banner" id="gb-banner">
+        ${d.shiny ? '<div class="gb-arrive-shiny">✦ SHINY! ✦</div>' : ''}
+        <div class="gb-arrive-name">${esc(d.name)}${sexGlyph(d)}${shinyPill(d)}${isNew ? '<span class="new-dex-badge">NEW</span>' : ''}</div>
+        <div class="gb-arrive-sub"><span class="rarity-pill rarity-${esc(d.rarity)}">${esc(rar.label)}</span>${sp ? ` ${esc(sp.icon + ' ' + sp.type)}` : ''}</div>
+        <div class="gb-arrive-note">Added to your Drone Bag (Crashed — repair before flying)</div>
+      </div>
+      <div class="gb-arrive-tap" id="gb-tap">Tap anywhere to continue</div>`;
+    document.body.appendChild(wrap);
+    giftArrivalEl = wrap;
+    const reveal = () => {
+      if (wrap.classList.contains('open')) return;
+      wrap.classList.add('open');
+      playSfx(d.shiny ? 'shiny' : 'super');
+      if (d.shiny) attachShinyTwinkles(wrap.querySelector('#gb-stage'));
+    };
+    const timer = setTimeout(reveal, 900 * SLOWMO);
+    let closed = false;
+    wrap.onclick = () => {
+      if (!wrap.classList.contains('open')) { clearTimeout(timer); reveal(); return; }
+      if (closed) return; closed = true;
+      wrap.remove(); giftArrivalEl = null;
+      setTimeout(() => checkGiftOrders(), 400);
+    };
+    return wrap;
+  }
+  function giftOrdersHtml(now = Date.now()) {
+    const list = (save.giftOrders || []).slice().sort((a, b) => a.readyAt - b.readyAt);
+    if (!list.length) return '';
+    const full = !giftBagSpace();
+    const rows = list.map((o, i) => {
+      const rem = o.readyAt - now;
+      const total = giftDelayMs();
+      const pct = clamp(Math.round(100 * (1 - rem / total)), 0, 100);
+      const sub = rem > 0 ? `Arrives in <b>${formatHMS(rem)}</b>` : (full ? `Arrived · Drone Bag full (${bagCount()}/${(save.droneBag && save.droneBag.cap) || 0}). Make room!` : 'Arriving…');
+      return `<div class="gb-order${rem <= 0 ? ' due' : ''}" data-order="${esc(o.id)}"><div class="gb-order-ic">${itemIcon('giftcard', 34)}</div>
+        <div class="gb-order-info"><div class="gb-order-title">GoodBang order${list.length > 1 ? ` #${i + 1}` : ''} · mystery drone</div><div class="gb-order-sub">${sub}</div>
+        <div class="gb-order-bar"><i style="width:${pct}%"></i></div></div><span class="gb-order-plane">✈️</span></div>`;
+    }).join('');
+    return `<div class="gb-orders-head">📦 GoodBang orders (${list.length})</div>${rows}`;
+  }
+  function openGiftCardDialog() {
+    const it = D.ITEMS.giftcard, qty = Number((save.items && save.items.giftcard) || 0);
+    const pending = (save.giftOrders || []).length;
+    const html = `<div class="stick-dlg gb-dlg">
+      <div class="stick-dlg-ic gb-dlg-ic">${itemIcon('giftcard', 96)}</div>
+      <div class="stick-dlg-rar gb-dlg-rar">rare · ×${qty} in bag</div>
+      <div class="big-title stick-dlg-title">GoodBang GiftCard</div>
+      <div class="stick-dlg-desc">${esc(it.desc)}</div>
+      <div class="stick-dlg-line">✈️ Ordered from China through GoodBang. Takes 24 hours, even if the app is closed.</div>
+      <div class="stick-dlg-line">🎲 Uncommon to Epic drone, with the normal chance of a ✦ shiny.</div>
+      <div class="stick-dlg-status gb-dlg-status" id="gb-dlg-status">${pending ? `${pending} order${pending > 1 ? 's' : ''} on the way. Each card is its own order.` : 'No orders yet. The drone is a surprise.'}</div>
+      <div class="stick-dlg-btns"><button class="btn-ghost" data-close>Cancel</button><button class="btn-primary" id="gb-dlg-use">Order a drone</button></div>
+    </div>`;
+    const el = openLayer(html, { sheet: true });
+    el.dataset.giftDlg = '1';
+    wireClose(el);
+    hydrate(el);
+    $('#gb-dlg-use', el).onclick = () => {
+      const why = giftCardBlockReason();
+      if (why) { toast(why, 'warn'); return; }
+      if (orderGiftCard()) { closeLayerEl(el); const top = stack[stack.length - 1]; if (top && top.el && top.el.dataset && top.el.dataset.itemBag === '1') top.el._refresh && top.el._refresh(); }
+    };
     return el;
   }
   let beaconBatches = [];                     // t332u: stored beacon drone batches {bucket, center, entries}
@@ -3496,6 +3676,7 @@
     }
     if (gameStarted && save && Number(save.beaconUntil) > 0) checkBeaconExpiry();
     if (gameStarted && save && Number(save.stickTimeUntil) > 0) checkStickTimeExpiry();
+    if (gameStarted && save && save.giftOrders && save.giftOrders.length) checkGiftOrders();
   }, 1000);
 
   // ------------------------------------------------------------------ interaction gate
@@ -4660,7 +4841,7 @@
       bux = 60 * f.tier + randInt(10, 40);
       // t477u: LiPo drop halved (was 22% x 42% = 9.24% per win -> 4.62%); E6000 stays 22% x 58% = 12.76%.
       { const dr = rand(); if (dr < 0.1276) drop = 'glue'; else if (dr < 0.1276 + 0.0462) drop = 'lipo'; }
-      rareDrop = rollParkBeaconDrop() || rollParkStickDrop();
+      rareDrop = rollParkBeaconDrop() || rollParkStickDrop() || rollParkGiftDrop();
       if (rareDrop === 'beacon') save.journal.wildBeacons = (save.journal.wildBeacons || 0) + 1;
       save.parkCooldowns[f.spot.id] = Date.now() + D.PARK_COOLDOWN_MS;
       save.journal.parkWins++;
@@ -4772,6 +4953,7 @@
         <div class="outcome-stage win-stage-big">${scene}</div>
         ${r.rareDrop === 'beacon' ? `<div class="rare-drop-banner"><img src="img/items/beacon.webp" alt="Beacon" /><div><div class="rare-drop-kicker">✨ Extremely Rare Community Field Drop!</div><div class="rare-drop-title">+1 Beacon found!</div><div class="rare-drop-sub">Added to your Item Bag · 30 min 3× local spawns</div></div></div>` : ''}
         ${r.rareDrop === 'stick' ? `<div class="rare-drop-banner stick"><img src="img/items/stick_time.webp" alt="Stick Time" /><div><div class="rare-drop-kicker">✨ Extremely Rare Community Field Drop!</div><div class="rare-drop-title">+1 Stick Time found!</div><div class="rare-drop-sub">Added to your Item Bag · 30 min 2× XP</div></div></div>` : ''}
+        ${r.rareDrop === 'giftcard' ? `<div class="rare-drop-banner giftcard"><img src="img/items/giftcard.webp" alt="GoodBang GiftCard" /><div><div class="rare-drop-kicker">✨ Extremely Rare Community Field Drop!</div><div class="rare-drop-title">+1 GoodBang GiftCard found!</div><div class="rare-drop-sub">Added to your Item Bag · orders a drone that arrives in 24 h</div></div></div>` : ''}
         ${isBoss && rewardLeader && rewardLeader.cosmetic ? `<div class="boss-cosmetic-banner" style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;border:2px solid #F59E0B;background:linear-gradient(135deg,#FEF3C7,#E0F2FE);box-shadow:0 4px 12px rgba(245,158,11,0.16);">${cosmeticIconHtml(rewardLeader.cosmetic, 42)}<div><div class="rare-drop-kicker">★ GYM BOSS GEAR UNLOCKED</div><div class="rare-drop-title">${esc(rewardLeader.cosmetic)}</div><div class="rare-drop-sub">${esc(rewardLeader.badge)} · Ready in your Pilot Wardrobe</div></div></div>` : ''}
         <div class="rival-quote-pill">${bustCanvas}<div class="grow"><div style="font-size:10px;font-weight:900;color:#0369A1;text-transform:uppercase;">${esc(who)}</div>
           <div style="font-size:15px;font-weight:900;color:#1E293B;">“${esc(line)}”</div></div>
@@ -4870,7 +5052,7 @@
     const keys = []; for (const [k, q] of Object.entries(r.items || {})) for (let i = 0; i < q; i++) keys.push(k);
     const loot = `${r.xp ? `<div class="af-loot xp"><b>+${fmt(r.xp)}</b><small>XP</small></div>` : ''}
       <div class="af-loot bux ${r.bux ? '' : 'none'}"><b>${r.bux ? '+' + fmt(r.bux) : '0'}</b><small>$H</small></div>
-      ${keys.map(k => `<div class="af-loot item${k === 'beacon' ? ' rare-drop' : k === 'stick' ? ' rare-drop stick' : ''}">${itemIcon(k, 40)}</div>`).join('')}`;
+      ${keys.map(k => `<div class="af-loot item${k === 'beacon' ? ' rare-drop' : k === 'stick' ? ' rare-drop stick' : k === 'giftcard' ? ' rare-drop giftcard' : ''}">${itemIcon(k, 40)}</div>`).join('')}`;
     const html = `<div class="af-wrap">
       <div class="af-title ${r.won ? 'won' : 'lost'}">${r.won ? 'Victory!' : 'Crashed'}</div>
       <div class="af-loot-row">${loot}</div>
@@ -5771,6 +5953,7 @@
     if (inFight) {
       if (k === 'beacon') return { usable: false, reason: 'Use Beacon on the overworld map, not during a fight.' };
       if (k === 'stick') return { usable: false, reason: 'Use Stick Time on the overworld map, not during a fight.' };
+      if (k === 'giftcard') return { usable: false, reason: 'Use GoodBang GiftCard on the overworld map, not during a fight.' };
       if (k === 'props') return { usable: false, reason: 'Spend Prop Sets at a Community Gym.' };
       const blk = itemBlockReason(k);
       if (k === 'karen' && blk === '1 per fight') return { usable: false, reason: 'Karen already called the police this fight.' };
@@ -5799,7 +5982,8 @@
         reason: anyGymInReach ? 'Nearby Community Gym is on cooldown.' : 'Move near an open Community Gym to spend 1 Prop Set.'
       };
     }
-    if (k === 'stick') return { usable: true, reason: null };   // stacks: using one while active adds 30 min
+    if (k === 'stick') return { usable: true, reason: null };
+    if (k === 'giftcard') { const why = giftCardBlockReason(); return why ? { usable: false, reason: why } : { usable: true, reason: null }; }   // stacks: using one while active adds 30 min
     if (k === 'beacon') {
       const rem = beaconRemainingMs();
       if (rem > 0) return { usable: false, reason: `Beacon is already active (${formatBeaconTimer(rem)} left).` };
@@ -5819,6 +6003,7 @@
     const liveCtx = () => (ctx === 'fight' || (fight && !fight.over)) ? 'fight' : 'map';
     const html = `<div class="row" style="justify-content:space-between;"><div><div class="big-title">Item Bag</div><div class="muted" id="ib-sub"></div></div>${closeBtn}</div>
       <div class="item-grid" id="ib-grid"></div>
+      <div class="gb-orders" id="ib-orders"></div>
       <div class="muted" id="ib-hint" style="text-align:center;min-height:16px;"></div>`;
     let ibTimer = null, lastGridHtml = '';
     const el = openLayer(html, { sheet: true, onClose: () => { if (ibTimer) { clearInterval(ibTimer); ibTimer = null; } } });
@@ -5829,7 +6014,9 @@
       const curCtx = liveCtx();
       const inFight = curCtx === 'fight';
       const sub = $('#ib-sub', el);
-      if (sub) sub.textContent = inFight ? 'In a fight: use ITEMS button to throw or heal' : 'Tap Beacon or Stick Time to activate, Glue/Iron to repair, or Props at a Gym';
+      if (sub) sub.textContent = inFight ? 'In a fight: use ITEMS button to throw or heal' : 'Tap Beacon, Stick Time or GiftCard to use, Glue/Iron to repair, or Props at a Gym';
+      const ordersBox = $('#ib-orders', el);
+      if (ordersBox) { const oh = giftOrdersHtml(); if (oh !== ordersBox.dataset.html) { ordersBox.dataset.html = oh; ordersBox.innerHTML = oh; hydrate(ordersBox); } }
       const grid = $('#ib-grid', el);
       if (!grid) return;
       const gridHtml = Object.entries(D.ITEMS).map(([k, it]) => {
@@ -5867,6 +6054,7 @@
         }
         if (k === 'beacon') { if (activateBeacon()) closeTop(); }
         else if (k === 'stick') openStickTimeDialog();
+        else if (k === 'giftcard') openGiftCardDialog();
         else if (k === 'glue' || k === 'iron') { closeTop(); pickDroneToRepair(k); }
         else if (k === 'props' && st.gym) { closeTop(); openGym(st.gym); }
         else hint.textContent = `${it.name} is used during a fight (🎒 Items).`;
@@ -9206,7 +9394,7 @@
     if (save && save.resetNoticePending) openResetNotice({ onClose: goNotes });
     else goNotes();
     $('#hud').classList.remove('hidden');
-    checkBeaconExpiry(); checkStickTimeExpiry(); updateHud(); updateBeaconHud(); updateStickHud(); refreshBagBar(); syncEnv();
+    checkBeaconExpiry(); checkStickTimeExpiry(); setTimeout(() => checkGiftOrders(), 1500); updateHud(); updateBeaconHud(); updateStickHud(); refreshBagBar(); syncEnv();
     if (pos) onFirstFix(); else startLocation();
     if (!NATIVE && !navigator.onLine) setBanner('Whoop Scout needs internet');
     if (NATIVE && !window.Android.isOnline()) setBanner('Whoop Scout needs internet');
@@ -9278,7 +9466,7 @@
     teamDrones, isOnTeam, toggleTeamMember, canFight, circleOverlapArea, evalTimingOverlap, timingPatternForMove, timingPosAt, TIMING_CFG, openAttackTiming, openCustomizer, promptAvatarSetup,
     isMetricUnits, fmtDist, fmtSpeedKmh, fmtTempC, fmtWeightG, fmtSizeMm, droneSpecs, WALK_MILESTONE_M, WALK_PART_MILE_M,
     get displayPos() { return displayPos; }, get heroState() { return lastHeroState; }, get heroMode() { return '2d'; }, get orbitState() { return { smoothedRelDeg, yawRad: null, paused: false }; }, get pickLoserLine() { return pickLoserLine; }, isClothOwned, buildBossSquad, pickEnemyMove, vibrateShort, get vibrateCount() { return vibrateCount; }, get shownBearing() { return shownBearing; }, isSpawnDetected, activeDetectBearing, get smoothedSpeed() { return smoothedSpeed; }, get walkAnchor() { return walkAnchor; }, updateMapPerspective, rollSpinCount,
-    openBeaconGift, maybePromptBeaconGift, openWelcome, grantBeginnerBundle, needsWelcome, openPatchNotes, maybePromptPatchNotes, patchNotesPending, openResetNotice, currentResetEpoch, saveNeedsReset, applyResetIfNeeded, epochOf, RESET_BACKUP_KEY, get APP_VERSION() { return APP_VERSION; }, activateStickTime, stickTimeRemainingMs, isStickTimeActive, checkStickTimeExpiry, updateStickHud, boostXp, openStickTimeDialog, rollParkStickDrop, activateBeacon, beaconRemainingMs, isBeaconActive, checkBeaconExpiry, updateBeaconHud, formatBeaconTimer, rollParkBeaconDrop,
+    openBeaconGift, maybePromptBeaconGift, openWelcome, grantBeginnerBundle, needsWelcome, openPatchNotes, maybePromptPatchNotes, patchNotesPending, openResetNotice, currentResetEpoch, saveNeedsReset, applyResetIfNeeded, epochOf, RESET_BACKUP_KEY, get APP_VERSION() { return APP_VERSION; }, orderGiftCard, checkGiftOrders, giftDebugFastForward, giftRollDrone, giftOrdersHtml, openGiftCardDialog, openGiftArrival, rollParkGiftDrop, formatHMS, get giftArrivalOpen() { return !!(giftArrivalEl && giftArrivalEl.isConnected); }, activateStickTime, stickTimeRemainingMs, isStickTimeActive, checkStickTimeExpiry, updateStickHud, boostXp, openStickTimeDialog, rollParkStickDrop, activateBeacon, beaconRemainingMs, isBeaconActive, checkBeaconExpiry, updateBeaconHud, formatBeaconTimer, rollParkBeaconDrop,
     BEACON_DROP_RATE: D.BEACON_DROP_RATE, BEACON_DURATION_MS: D.BEACON_DURATION_MS,
     get beaconAnchor() { return beaconAnchor; },
     bagTierConfigFor, mapCapToNearestTier, openBagUpgrades, purchaseNextBagTier, nextBag,

@@ -1,8 +1,11 @@
-# Builds game-web/img/items/stick_time.webp from art-src/stick_time_src.jpg (white bg -> transparent via edge flood fill)
+# Usage: python3 tools/art/stick_time_icon.py [name]   (default stick_time)
+# Builds game-web/img/items/<name>.webp from art-src/<name>_src.jpg (white bg -> transparent via edge flood fill)
+import sys
 import numpy as np
 from PIL import Image, ImageFilter
 from scipy import ndimage as ndi
-src = Image.open('art-src/stick_time_src.jpg').convert('RGB')
+NAME = sys.argv[1] if len(sys.argv) > 1 else 'stick_time'
+src = Image.open('art-src/%s_src.jpg' % NAME).convert('RGB')
 a = np.asarray(src).astype(int)
 dist = 255 - a.min(axis=2)            # 0 = pure white
 near = dist < 28                      # near-white candidates
@@ -22,6 +25,6 @@ sc = S/max(W,H)
 rgba = rgba.resize((max(1,round(W*sc)), max(1,round(H*sc))), Image.LANCZOS)
 out = Image.new('RGBA',(256,256),(0,0,0,0))
 out.paste(rgba, ((256-rgba.width)//2,(256-rgba.height)//2), rgba)
-out.save('game-web/img/items/stick_time.webp', quality=92, method=6)
-out.save('item-art-clean/item_stick_time.png')
+out.save('game-web/img/items/%s.webp' % NAME, quality=92, method=6)
+out.save('item-art-clean/item_%s.png' % NAME)
 print(bbox, out.size, out.getchannel('A').getbbox())

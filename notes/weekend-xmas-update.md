@@ -25,6 +25,8 @@
 
 ## Ideas (added Dec 2)
 - GoodBang GiftCard (rare item, in item bag): activating it "orders a drone from China" that arrives in 24 hours, with a slightly higher chance of a rarer drone.
+  - GoodBang GiftCard BUILT (Dec 2) on `test/stick-time` (no APK yet): rare item, always orders 1 drone that arrives 24 h later (uncommon 55 / rare 33 / epic 12 weighting, normal shiny odds 1/4096). Pending orders show in the Item Bag; delivery reveal on next launch/resume; bag-full waits. Smoke56 added.
+  - DROP RULE: config flag `GIFTCARD_SOURCE` in data.js. 'regular' (test branch) = Bando pool + Community Field wins. For the Xmas event set it to 'snowman': NO regular drops, cards come ONLY from snowmen (snowmen not built yet; they should award { giftcard: 1 } via awardItems).
 - Stick Time (rare item, gamepad controller icon): 30-minute 2x XP boost, with a blue-highlighted countdown under the Beacon timer on the overworld screen.
   - BUILT (Dec 2) on git branch `test/stick-time` in /workspace/fpv-gps-game-stick-time (live tree untouched, no APK built). Smoke55 added. Drops: Bando pool w1.5, Community Field 1%. Stacks +30 min. Merge into the weekend release when approved.
   - TEST APK published Dec 2 as a GitHub pre-release (not latest): tag v1.0.3-test-stick-b69, versionCode 69, versionName 1.0.3-test-stick. Live latest remains v1.0.2a-b68. Next real/live release must use versionCode 70+.

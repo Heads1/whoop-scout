@@ -24,7 +24,21 @@ window.WS_DATA = {
   BEACON_DROP_RATE: 0.01875,   // t477u: -25% (was 0.025 = 2.5% per Community Field win)
   STICK_TIME_DURATION_MS: 30 * 60 * 1000,  // Stick Time: 2x XP for 30 min; using another while active adds 30 min
   STICK_TIME_XP_MULT: 2,
-  STICK_TIME_DROP_RATE: 0.01,  // Community Field win: 1% (Beacon is 1.875%)
+  STICK_TIME_DROP_RATE: 0.01,
+  // GoodBang GiftCard: rare item. Using it ALWAYS orders 1 drone from "China via GoodBang" that arrives 24 h later.
+  // GIFTCARD_SOURCE decides where cards can drop:
+  //   'regular' = Bando pool + Community Field wins (test branch default, behaves like the other rare items)
+  //   'snowman' = Xmas event: NO regular drops; cards come ONLY from snowmen (snowmen are not built yet; when they are,
+  //               they should award { giftcard: 1 } through awardItems and nothing else should drop it).
+  GIFTCARD_SOURCE: 'regular',
+  GIFTCARD: {
+    delayMs: 24 * 3600 * 1000,
+    // Drone pool: uncommon..epic only (no common, no mythic; starters excluded). Natural spawn weights are 28/12/4
+    // (63.6/27.3/9.1%); these lean uncommon but give a "slightly increased chance of a rarer drone".
+    rarityWeights: { uncommon: 55, rare: 33, epic: 12 },
+    shinyOdds: null,            // null = use the game's normal shiny odds (1 in 4096, 1 in 2048 on a 10+ win streak)
+    parkDropRate: 0.0075        // Community Field win, only when GIFTCARD_SOURCE === 'regular' (Stick Time is 1%, Beacon 1.875%)
+  },  // Community Field win: 1% (Beacon is 1.875%)
   BEACON_WAVE_MINUTES: 2,      // t477u: Beacon drones arrive in a small wave every 2 min (same 30-min total as before)
   // t335u: drones that always spawn with a specific pilot (species num -> pilot name). Invertix #100 is always with Metal craft Fpv.
   MON_PILOTS: { 100: 'Metal craft Fpv' },
@@ -205,6 +219,7 @@ window.WS_DATA = {
     vtx:   { name: 'VTX Interruptor', icon: 'vtxint', img: 'img/items/vtx.webp', p: '#A21CAF', a: '#F5D0FE', rarity: 'rare', desc: 'Stun the enemy for 3 turns. Max 1 per fight.', price: 400 },
     beacon:{ name: 'Beacon', icon: 'beacon', img: 'img/items/beacon.webp', p: '#4ADE80', a: '#22C55E', rarity: 'rare', desc: 'Attracts 3× more drones around you for 30 min. Follows as you move (local only).', price: 0 },
     stick: { name: 'Stick Time', icon: 'stick', img: 'img/items/stick_time.webp', p: '#3B82F6', a: '#94A3B8', rarity: 'rare', desc: 'Doubles all XP you earn for 30 min. Using another while active adds 30 more min.', price: 0 },
+    giftcard: { name: 'GoodBang GiftCard', icon: 'giftcard', img: 'img/items/giftcard.webp', p: '#F97316', a: '#3B82F6', rarity: 'rare', desc: 'Sends away for a drone from GoodBang. 1 uncommon-to-epic drone arrives 24 hours later (shiny possible).', price: 0 },
     karen: { name: 'Karen', icon: 'karen', img: 'img/items/karen.webp', p: '#FACC15', a: '#111827', rarity: 'ultra', desc: 'Calls the police on the enemy drone: removes half its current HP. Max 1 per fight.', price: 0 }
   },
   // Achievements (t258u). stat = what is counted (see achStat() in game.js), goal = target. Distances are km.
@@ -428,7 +443,8 @@ window.WS_DATA = {
       { k: 'vtx',    w: 7 },   // rare
       { k: 'props',  w: 6 },   // rare
       { k: 'beacon', w: 2.49 }, // rare (t477u: was 4 of 98 = 4.08%; now 2.49 of 81.49 = 3.06%, i.e. -25% after the LiPo cut)
-      { k: 'stick',  w: 1.5 },  // rare (Stick Time: ~1.8% per find slot, between Beacon and Karen)
+      { k: 'stick',  w: 1.5 },
+      { k: 'giftcard', w: 1.2 },  // rare (GoodBang GiftCard; skipped when GIFTCARD_SOURCE is 'snowman')  // rare (Stick Time: ~1.8% per find slot, between Beacon and Karen)
       { k: 'karen',  w: 1 }    // ultra-rare
     ]
   },
