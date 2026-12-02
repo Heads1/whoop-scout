@@ -25,10 +25,11 @@ old = """  PATCH_NOTES: {
     sections: [
       { icon: '🤝', title: 'Hotfix: Trading', bullets: ["""
 new = """  PATCH_NOTES: {
-    version: '1.0.3-test-xmas2',
+    version: '1.0.3-test',
     sections: [
-      { icon: '🎄', title: 'Test build: Xmas update 2', bullets: [
+      { icon: '🎄', title: 'Test build: Xmas update 3', bullets: [
         'This is a test build for trying the Xmas update. It is not the public live release.',
+        'Tapping a snowman no longer opens a popup. After he crumbles, the rewards ($H, items, Drone Parts, and a GiftCard if you got one) show as the normal item bubbles on the left side of the screen, like Prop-Stop pickups.',
         'Snowmen on the map are smaller now (about half the size) and there are fewer of them (about half as many). They grow and shrink when you pinch-zoom the map, like other map spots.',
         'GoodBang GiftCards show up a little more often: about 8% from snowmen, a bit more often from Bandos, and about 1% from Community Field wins.',
         'Stick Time: use it from your Item Bag for a 30-minute 2× XP boost. Using another while it is active adds 30 more minutes.',
@@ -44,7 +45,7 @@ new = """  PATCH_NOTES: {
 if old not in s:
     raise SystemExit('PATCH_NOTES block not found in staged data.js')
 p.write_text(s.replace(old, new, 1))
-print('staged patch notes: Test build: Xmas update 2')
+print('staged patch notes: Test build: Xmas update 3')
 PY
 
 node "$LIVE_TOOLS/web/build_legacy.mjs" "$WWW"

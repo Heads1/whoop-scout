@@ -56,7 +56,7 @@ All of these sit behind data.js config. Smokes 56 (extended), 57 and 58 added. S
 ## Skipped by Heads
 3, 4, 6, 7, 15, 19
 ## Release notes
-- Next versionCode 72+ (69 used by Stick Time test APK, 70/71 used by Xmas test APKs). Rules deploy same day as release.
+- Next versionCode 73+ (69 used by Stick Time test APK, 70–72 used by Xmas test APKs). Rules deploy same day as release.
 
 ## Ideas (added Dec 2)
 - GoodBang GiftCard (rare item, in item bag): activating it "orders a drone from China" that arrives in 24 hours, with a slightly higher chance of a rarer drone.
@@ -67,3 +67,4 @@ All of these sit behind data.js config. Smokes 56 (extended), 57 and 58 added. S
   - TEST APK published Dec 2 as a GitHub pre-release (not latest): tag v1.0.3-test-stick-b69, versionCode 69, versionName 1.0.3-test-stick. Live latest remains v1.0.2a-b68. Next real/live release must use versionCode 70+.
   - Second TEST APK published Dec 2 as a GitHub pre-release (not latest): tag v1.0.3-test-xmas-b70, versionCode 70, versionName 1.0.3-test-xmas, commit 2e0ff18 (includes Maverick rename). Leaves the b69 pre-release up. Live latest remains v1.0.2a-b68. Next real/live release must use versionCode 71+.
   - Third TEST APK published Dec 2 as a GitHub pre-release (not latest): tag v1.0.3-test-xmas2-b71, versionCode 71, versionName 1.0.3-test-xmas2, commit 32df199 (smaller/fewer snowmen, more GiftCards, zoom scaling). Leaves the b69 and b70 pre-releases up. Live latest remains v1.0.2a-b68. Next real/live release must use versionCode 72+.
+  - Fourth TEST APK published Dec 2 as a GitHub pre-release (not latest): tag v1.0.3-test-xmas3-b72, versionCode 72, versionName 1.0.3-test, commit 59380a8 (snowman rewards are left-side item bubbles, no popup). Leaves the b69, b70, and b71 pre-releases up. Live latest remains v1.0.2a-b68. Next real/live release must use versionCode 73+.
