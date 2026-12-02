@@ -1,0 +1,374 @@
+diff -ru ws-before-t488/game-web/js/data.js fpv-gps-game/game-web/js/data.js
+--- ws-before-t488/game-web/js/data.js	2026-11-30 20:28:19.650455149 -0500
++++ fpv-gps-game/game-web/js/data.js	2026-11-30 20:28:29.029344824 -0500
+@@ -346,6 +346,15 @@
+       ] }
+     ]
+   },
++  // 1.0.2 DRAFT (not live): promote to PATCH_NOTES when 1.0.2 ships.
++  PATCH_NOTES_DRAFT: {
++    version: '1.0.2',
++    sections: [
++      { icon: '⚡', title: 'Performance', bullets: [
++        'Whoop Scout now uses less battery and memory: the map stops redrawing itself when nothing has changed, pauses behind menus and battles, and the Drone Bag loads pictures as you scroll. Nothing looks or plays any different.'
++      ] }
++    ]
++  },
+   // Kept for reference; the in-game screen reads PATCH_NOTES (1.0.0) only.
+   PATCH_NOTES_0_9_6: {
+     version: '0.9.6',
+diff -ru ws-before-t488/game-web/js/game.js fpv-gps-game/game-web/js/game.js
+--- ws-before-t488/game-web/js/game.js	2026-11-30 20:28:19.650455149 -0500
++++ fpv-gps-game/game-web/js/game.js	2026-11-30 20:32:00.973751345 -0500
+@@ -175,10 +175,10 @@
+   const dexNoStr = (num, evolved) => pad3(dexNoOf(num, evolved));
+   const dexNameOf = e => (e.evo ? evoOf(e.num).name : (monByNum(e.num) || {}).name || '');
+   function monImg(d, size, o = {}) {
+-    return `<img class="mon-img${o.back ? ' back' : ''}${o.sad ? ' sad' : ''}${groundCls(d)}${d.evolved && evoOf(d.mon) ? ' evolved' : ''}${o.cls ? ' ' + o.cls : ''}" src="${monSrc(d.mon, d.sex, d.shiny, d.evolved)}" alt="${esc(d.name || '')}" draggable="false" style="width:${size}px;height:${size}px">`;
++    return `<img class="mon-img${o.back ? ' back' : ''}${o.sad ? ' sad' : ''}${groundCls(d)}${d.evolved && evoOf(d.mon) ? ' evolved' : ''}${o.cls ? ' ' + o.cls : ''}" src="${monSrc(d.mon, d.sex, d.shiny, d.evolved)}"${o.lazy ? ' loading="lazy" decoding="async"' : ''} alt="${esc(d.name || '')}" draggable="false" style="width:${size}px;height:${size}px">`;
+   }
+   // Monster art when the drone is one of the 25 species; legacy procedural whoop otherwise (pre-0.7 saves).
+-  function droneArt(d, size, sad = false, spin = false) { if (!d) return ''; return d.mon ? monImg(d, size, { sad }) : whoopCanvas(d.colors, size, sad, d.traits, spin); }
++  function droneArt(d, size, sad = false, spin = false, lazy = false) { if (!d) return ''; return d.mon ? monImg(d, size, { sad, lazy }) : whoopCanvas(d.colors, size, sad, d.traits, spin); }
+   const sexGlyph = d => (d && d.mon ? `<span class="sexg ${d.sex === 'f' ? 'f' : 'm'}">${d.sex === 'f' ? '♀' : '♂'}</span>` : '');
+   const shinyPill = (d, cls = '') => (d && d.shiny ? `<span class="shiny-pill ${cls}">✦ SHINY</span>` : '');
+   const monKf = sp => ({ hp: sp.stats.hp / 86, dmg: sp.stats.dmg / 19, def: sp.stats.def / 15 });
+@@ -1327,6 +1327,7 @@
+     if (idx < 0) return false;
+     markScreenChange();
+     const [item] = stack.splice(idx, 1);
++    if (typeof bumpCoverGen === 'function') bumpCoverGen();
+     if (item.opts.onClose) item.opts.onClose();
+     item.el.remove();
+     refreshBagBar();
+@@ -1352,7 +1353,8 @@
+     }
+     markScreenChange();
+     $('#layer').appendChild(wrap);
+-    stack.push({ el: wrap, opts });
++    stack.push({ el: wrap, opts, openedAt: performance.now() });
++    if (typeof bumpCoverGen === 'function') bumpCoverGen();
+     hydrate(wrap);
+     if (opts.onOpen) opts.onOpen(wrap);
+     closeEnvPopover();
+@@ -1685,7 +1687,9 @@
+         container: 'map', style,
+         center: [pos.lon, pos.lat], zoom: 17.4, pitch: 62, minPitch: 62, maxPitch: 62, bearing: heading || 0,
+         attributionControl: false, dragPan: false, dragRotate: false, touchPitch: false, keyboard: false,
+-        doubleClickZoom: false, boxZoom: false, minZoom: ZMIN, maxZoom: ZMAX, fadeDuration: 0, preserveDrawingBuffer: params.has('shot')
++        doubleClickZoom: false, boxZoom: false, minZoom: ZMIN, maxZoom: ZMAX, fadeDuration: 0, preserveDrawingBuffer: params.has('shot'),
++        // t488: comparison-only toggle (?mapdpr=2). OFF by default: the map keeps the phone's native sharpness.
++        ...(Number(params.get('mapdpr')) > 0 ? { pixelRatio: Math.min(window.devicePixelRatio || 1, Number(params.get('mapdpr'))) } : {})
+       });
+     } catch (e) {
+       // WebGL context refused / MapLibre failed to start (old or buggy GPU driver): keep the game alive with the spot list.
+@@ -1826,6 +1830,60 @@
+     }, 620 * k);
+   }
+ 
++  // ---- t488 perf helpers (no visual change)
++  const RECENTRE_EPS_DEG = 9e-7;   // ~0.1 m
++  const styleCache = new WeakMap();
++  function setStyleIfChanged(el, prop, val) {
++    if (!el) return;
++    let c = styleCache.get(el);
++    if (!c) { c = {}; styleCache.set(el, c); }
++    if (c[prop] === val && el.style[prop] === val) return;
++    c[prop] = val; el.style[prop] = val;
++  }
++  // True only when something opaque hides the whole map: the screensaver, or a full screen (not a sheet) whose own
++  // background is fully opaque and whose fade-in has finished. Re-checked at most every 200 ms or on any screen change.
++  var coverCheckAt = -1e9, coverCheckGen = -1, coverCached = false, coverGen = 0;   // var: openLayer may run first
++  function bumpCoverGen() { coverGen = (coverGen || 0) + 1; }
++  function opaqueBackground(cs) {
++    const col = cs.backgroundColor || '';
++    const m = col.match(/rgba?\(([^)]+)\)/);
++    const colorOpaque = m ? (m[1].split(',').length < 4 || Number(m[1].split(',')[3]) >= 1) : false;
++    const img = cs.backgroundImage || 'none';
++    if (img !== 'none') {
++      if (!/^linear-gradient\(/.test(img) || /url\(/.test(img)) return colorOpaque;
++      const alphas = (img.match(/rgba\([^)]+\)/g) || []).map(x => Number(x.slice(5, -1).split(',')[3]));
++      if (/transparent/.test(img) || alphas.some(a => !(a >= 1))) return colorOpaque;
++      return true;
++    }
++    return colorOpaque;
++  }
++  function computeCovered(nowMs) {
++    const ss = document.getElementById('screensaver');
++    if (ss && !ss.classList.contains('hidden')) return true;
++    for (let i = stack.length - 1; i >= 0; i--) {
++      const it = stack[i];
++      if (!it || !it.el || it.opts.sheet) continue;
++      const g = it.el.querySelector(':scope > .gscreen');
++      if (!g || !g.isConnected) continue;
++      if (nowMs - (it.openedAt || 0) < 450) continue;            // still fading in: map shows through
++      const cs = getComputedStyle(g);
++      if (cs.display === 'none' || cs.visibility !== 'visible' || Number(cs.opacity) < 1) continue;
++      if (cs.position !== 'absolute' && cs.position !== 'fixed') continue;
++      const r = g.getBoundingClientRect();
++      if (r.left > 0.5 || r.top > 0.5 || r.right < window.innerWidth - 0.5 || r.bottom < window.innerHeight - 0.5) continue;
++      if (opaqueBackground(cs)) return true;
++    }
++    return false;
++  }
++  function overworldCovered(t) {
++    if (params.get('perfcover') === '0') return false;
++    const nowMs = performance.now();
++    if (coverCheckGen !== coverGen || nowMs - coverCheckAt > 200) {
++      coverCheckGen = coverGen; coverCheckAt = nowMs;
++      try { coverCached = computeCovered(nowMs); } catch (e) { coverCached = false; }
++    }
++    return coverCached;
++  }
+   function tick(t) {
+     requestAnimationFrame(tick);
+     if (!pos) return;
+@@ -1857,21 +1915,31 @@
+     }
+ 
+     if (map) shownBearing = map.getBearing();
+-    $('#compass-needle').style.transform = `rotate(${-shownBearing}deg)`;
+-    if (map) {
+-      if (!cameraBusy) map.jumpTo({ center: [displayPos.lon, displayPos.lat] });
++    setStyleIfChanged($('#compass-needle'), 'transform', `rotate(${-shownBearing}deg)`);
++    // t488 perf: while an opaque full screen (menu/fight) or the screensaver hides the map, skip the per-frame camera
++    // work. displayPos keeps updating above, so the first uncovered frame snaps the map to exactly where it would be.
++    if (map && !overworldCovered(t)) {
++      // t488 perf: re-centre only when the camera is actually off (~0.1 m); an unchanged jumpTo still forced a full
++      // map redraw plus move/moveend handlers on every frame.
++      if (!cameraBusy) {
++        const c = map.getCenter();
++        if (Math.abs(c.lat - displayPos.lat) > RECENTRE_EPS_DEG || Math.abs(c.lng - displayPos.lon) > RECENTRE_EPS_DEG) {
++          map.jumpTo({ center: [displayPos.lon, displayPos.lat] });
++        }
++      }
+       const pt = map.project([displayPos.lon, displayPos.lat]);
+       const hero = $('#hero');
+-      hero.style.left = pt.x + 'px'; hero.style.top = pt.y + 'px';
++      const px = pt.x + 'px', py = pt.y + 'px';
++      setStyleIfChanged(hero, 'left', px); setStyleIfChanged(hero, 'top', py);
+       const bfx = $('#beacon-fx');
+-      if (bfx) { bfx.style.left = pt.x + 'px'; bfx.style.top = pt.y + 'px'; }
++      if (bfx) { setStyleIfChanged(bfx, 'left', px); setStyleIfChanged(bfx, 'top', py); }
+       if (mapReady) maybeUpdateSpawnScales();
+-    } else {
++    } else if (!map) {
+       const hero = $('#hero');
+       const fxX = (window.innerWidth / 2) + 'px', fxY = (window.innerHeight * 0.72) + 'px';
+-      hero.style.left = fxX; hero.style.top = fxY;
++      setStyleIfChanged(hero, 'left', fxX); setStyleIfChanged(hero, 'top', fxY);
+       const bfx = $('#beacon-fx');
+-      if (bfx) { bfx.style.left = fxX; bfx.style.top = fxY; }
++      if (bfx) { setStyleIfChanged(bfx, 'left', fxX); setStyleIfChanged(bfx, 'top', fxY); }
+     }
+ 
+     if (now - lastMoveAt > 2400) {
+@@ -1935,6 +2003,26 @@
+   let appliedStoreDay = null;  // t440u: merch designation follows the local calendar day
+   const markers = new Map();
+   const CACHE_KEY = 'whoopscout.tilecache.v4';
++  // t488: cached map tiles expire after 6 h but were never deleted, so phone storage (shared with the local save) slowly
++  // filled up. At startup drop expired/unreadable entries and keep only the newest 150 (a fresh one is re-fetched if needed).
++  const TILE_CACHE_TTL_MS = 6 * 3600000, TILE_CACHE_KEEP = 150;
++  function pruneTileCache() {
++    try {
++      const pre = CACHE_KEY + '.', now = Date.now(), live = [], drop = [];
++      for (let i = 0; i < localStorage.length; i++) {
++        const k = localStorage.key(i);
++        if (!k || k.indexOf(pre) !== 0) continue;
++        let t = 0;
++        try { const raw = localStorage.getItem(k) || ''; const m = raw.match(/^\{"t":(\d+)/); t = m ? Number(m[1]) : Number((JSON.parse(raw) || {}).t) || 0; } catch (e) { t = 0; }
++        if (!t || now - t >= TILE_CACHE_TTL_MS) drop.push(k); else live.push({ k, t });
++      }
++      live.sort((x, y) => y.t - x.t);
++      for (const e of live.slice(TILE_CACHE_KEEP)) drop.push(e.k);
++      for (const k of drop) localStorage.removeItem(k);
++      return { removed: drop.length, kept: Math.min(live.length, TILE_CACHE_KEEP) };
++    } catch (e) { return { removed: 0, kept: 0, error: String(e) }; }
++  }
++  const tileCachePruneResult = pruneTileCache();
+   const SPOT_TILE_LAT = 0.006;   // ~670 m fixed world tile (3x3 = ~2 km coverage)
+   const SPOT_TILE_LON = 0.008;
+   const tileMemCache = new Map();
+@@ -2477,9 +2565,18 @@
+       ${s.demoOverride ? '<span class="env-pop-tag">Demo override</span>' : ''}`;
+     pop.classList.remove('hidden');
+   }
++  // t488 perf: the per-frame fog follow reuses the time/weather state for up to 1 s (syncEnv always recomputes and
++  // refreshes this cache, so settings/weather changes still apply immediately).
++  let frameEnvCache = null, frameEnvAt = 0;
++  function frameEnvState() {
++    const now = Date.now();
++    if (!frameEnvCache || now - frameEnvAt > 1000) { frameEnvCache = currentEnvState(); frameEnvAt = now; }
++    return frameEnvCache;
++  }
+   function syncEnv(forceMap) {
+     if (!E) return null;
+     const st = currentEnvState();
++    frameEnvCache = st; frameEnvAt = Date.now();
+     E.applyMapTheme(mapReady ? map : null, st, forceMap);
+     if (E.updateDistanceFog) {
+       const ref = displayPos || pos;
+@@ -3221,7 +3318,7 @@
+     if (E && E.updateDistanceFog) {
+       try {
+         const fogPt = cameraBusy ? { x: window.innerWidth * 0.5, y: window.innerHeight * 0.71 } : map.project([ref.lon, ref.lat]);
+-        E.updateDistanceFog(currentEnvState(), fogPt, ptch);
++        E.updateDistanceFog(frameEnvState(), fogPt, ptch);
+       } catch (e) { }
+     }
+   }
+@@ -5597,7 +5694,7 @@
+     const html = `<div class="row" style="justify-content:space-between;"><div><div class="big-title">Item Bag</div><div class="muted" id="ib-sub"></div></div>${closeBtn}</div>
+       <div class="item-grid" id="ib-grid"></div>
+       <div class="muted" id="ib-hint" style="text-align:center;min-height:16px;"></div>`;
+-    let ibTimer = null;
++    let ibTimer = null, lastGridHtml = '';
+     const el = openLayer(html, { sheet: true, onClose: () => { if (ibTimer) { clearInterval(ibTimer); ibTimer = null; } } });
+     el.dataset.itemBag = '1';
+     wireClose(el);
+@@ -5609,7 +5706,7 @@
+       if (sub) sub.textContent = inFight ? 'In a fight: use ITEMS button to throw or heal' : 'Tap Beacon to activate, Glue/Iron to repair, or Props at a Gym';
+       const grid = $('#ib-grid', el);
+       if (!grid) return;
+-      grid.innerHTML = Object.entries(D.ITEMS).map(([k, it]) => {
++      const gridHtml = Object.entries(D.ITEMS).map(([k, it]) => {
+         const qty = Number((save.items && save.items[k]) || 0);
+         const st = itemUsableState(k, curCtx);
+         const cls = ['item-tile', `r-${it.rarity}`, qty > 0 ? '' : 'empty', st.usable ? '' : 'unusable'].filter(Boolean).join(' ');
+@@ -5623,6 +5720,10 @@
+             <span class="qty-badge">×${qty}</span>
+           </div>`;
+       }).join('');
++      // t488 perf: the 1 s refresh only rebuilds the grid when a count or usable state actually changed.
++      if (gridHtml === lastGridHtml && grid.childElementCount) return;
++      lastGridHtml = gridHtml;
++      grid.innerHTML = gridHtml;
+       hydrate(grid);
+       grid.querySelectorAll('[data-item]').forEach(t => t.onclick = () => {
+         const k = t.dataset.item, it = D.ITEMS[k];
+@@ -6230,7 +6331,7 @@
+           ${selectMode ? `<span class="dt-check">${isSel ? '✓' : (eligible ? '' : '🔒')}</span>` : (onT && !bSwap ? `<span class="dt-team-badge">T${teamIdx}</span>` : '')}
+           ${d.shiny ? '<span class="shiny-corner-logo" title="Shiny">✦</span>' : ''}
+           <div class="dt-name">${isDroneLocked(d) ? '<span class="dt-lock" title="Locked">🔒</span>' : ''}<span class="dt-name-tx">${esc(d.name || 'Whoop')}</span></div>
+-          <div class="dt-art">${droneArt(d, 58, crashed)}</div>
++          <div class="dt-art">${droneArt(d, 58, crashed, false, true)}</div>
+           ${blockWhy ? `<span class="dt-why">${/Battle Team/.test(blockWhy) ? 'On Team' : /Locked/.test(blockWhy) ? 'Locked' : 'Active'}</span>` : ''}
+           <div class="dt-hp">
+             <div class="hp-track" style="height:5px;"><div class="hp-fill-player" style="width:${pct}%"></div></div>
+@@ -8874,10 +8975,12 @@
+       if (on) {
+         ssOpenedAt = Date.now();
+         ov.classList.remove('hidden');
++        bumpCoverGen();
+         if (NATIVE && window.Android.setScreensaver) window.Android.setScreensaver(true);
+       } else {
+         ov.classList.add('hidden');
+         if (NATIVE && window.Android.setScreensaver) window.Android.setScreensaver(false);
++        bumpCoverGen();
+       }
+     };
+     const ssBtn = $('#btn-screensaver');
+@@ -8916,7 +9019,7 @@
+     MON, monSrc, movesFor, makeMonDrone, pickStarter, openStarterPicker, needsStarter, startWildFight, shinyOdds, playShinyIntro, enemyTurn, applyMove, afterPlayerAction,
+     forceShiny: (on = true) => { forceShinyNext = !!on; return forceShinyNext; }, get shinyIntro() { return shinyIntroEl; }, get radio() { return window.WhoopRadio; }, get sfx() { return window.WhoopSfx; }, wildRewards, updateSpawnScales, isNaturalShiny, swapDroneIntoFight, spotVisibleSpawns, openDexEntry, renderSpawns,
+     // v0.9.2 hooks
+-    awardWalkDistance, partsCount, addSpeciesParts, partsColorFor, bagTierFor, syncBagGear, normalizeSave, drawHudPortrait, gymLeaderFor, gymCooldownLeftMs, localDateKey, gymSlotOf, gymNaturalLeader, gymRespawnAt, bossGroupOf, canTearDownDrone, openDexUnlockReveal, renderSpots, get markers() { return markers; },
++    awardWalkDistance, partsCount, addSpeciesParts, partsColorFor, bagTierFor, syncBagGear, normalizeSave, drawHudPortrait, gymLeaderFor, gymCooldownLeftMs, localDateKey, gymSlotOf, gymNaturalLeader, gymRespawnAt, bossGroupOf, canTearDownDrone, openDexUnlockReveal, renderSpots, get markers() { return markers; }, pruneTileCache, get tileCachePruneResult() { return tileCachePruneResult; },
+     // v0.9.3 hooks
+     teamDrones, isOnTeam, toggleTeamMember, canFight, circleOverlapArea, evalTimingOverlap, timingPatternForMove, timingPosAt, TIMING_CFG, openAttackTiming, openCustomizer, promptAvatarSetup,
+     isMetricUnits, fmtDist, fmtSpeedKmh, fmtTempC, fmtWeightG, fmtSizeMm, droneSpecs, WALK_MILESTONE_M, WALK_PART_MILE_M,
+diff -ru ws-before-t488/src/main/java/com/heads/whoopscout/FriendsCloud.java fpv-gps-game/android/app/src/main/java/com/heads/whoopscout/FriendsCloud.java
+--- ws-before-t488/src/main/java/com/heads/whoopscout/FriendsCloud.java	2026-11-30 20:28:20.326333339 -0500
++++ fpv-gps-game/android/app/src/main/java/com/heads/whoopscout/FriendsCloud.java	2026-11-30 20:31:31.441902340 -0500
+@@ -131,17 +131,46 @@
+         resultsLoaded = false;
+         status = "loading";
+         ensureProfileAndCode(u.getUid());
++        pausedUid = null;
++        removeListeners();
+         listen(u.getUid());
+         emitUpdate();
+     }
+ 
+     void stop() {
++        pausedUid = null;
++        removeListeners();
++    }
++
++    private void removeListeners() {
+         if (reqReg != null) { reqReg.remove(); reqReg = null; }
+         if (friendReg != null) { friendReg.remove(); friendReg = null; }
+         if (outReg != null) { outReg.remove(); outReg = null; }
+         if (resultsReg != null) { resultsReg.remove(); resultsReg = null; }
+     }
+ 
++    // t488 perf: while the app is in the background, drop the four live Firestore listeners (they kept a network
++    // stream open). The last lists stay in memory, so the game shows the same friends/requests; on resume the
++    // listeners re-attach and deliver anything that arrived meanwhile, which drives the usual banners.
++    private String pausedUid = null;
++
++    void pause() {
++        if (reqReg == null && friendReg == null && outReg == null && resultsReg == null) return;
++        FirebaseUser u = user();
++        pausedUid = u == null ? null : u.getUid();
++        removeListeners();
++    }
++
++    void resume() {
++        String uid = pausedUid;
++        pausedUid = null;
++        if (uid == null || db == null) return;
++        FirebaseUser u = user();
++        if (u == null || !uid.equals(u.getUid())) return;   // signed out / switched while away: start() handles it
++        if (reqReg != null || friendReg != null || outReg != null || resultsReg != null) return;
++        listen(uid);
++    }
++
+     private String newCode() {
+         StringBuilder sb = new StringBuilder("WS-");
+         java.util.Random r = new java.util.Random();
+diff -ru ws-before-t488/src/main/java/com/heads/whoopscout/MainActivity.java fpv-gps-game/android/app/src/main/java/com/heads/whoopscout/MainActivity.java
+--- ws-before-t488/src/main/java/com/heads/whoopscout/MainActivity.java	2026-11-30 20:28:20.326333339 -0500
++++ fpv-gps-game/android/app/src/main/java/com/heads/whoopscout/MainActivity.java	2026-11-30 20:31:31.441902340 -0500
+@@ -484,10 +484,15 @@
+         getWindow().setAttributes(lp);
+     }
+ 
++    // t488 perf: JS timers are paused while the app is in the background (after the save flush has run).
++    private boolean activityPaused = false;
++
+     @Override
+     protected void onResume() {
+         super.onResume();
+-        if (web != null) web.onResume();
++        activityPaused = false;
++        if (web != null) { web.resumeTimers(); web.onResume(); }
++        if (friends != null) friends.resume();
+         Sensor rv = sensorManager == null ? null : sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+         if (rv != null) sensorManager.registerListener(this, rv, SensorManager.SENSOR_DELAY_UI);
+         if (pageReady && hasLocationPermission()) startLocation();
+@@ -505,8 +510,21 @@
+ 
+     @Override
+     protected void onPause() {
+-        // Flush the cloud save (Firestore keeps it in its on-device cache if we're offline).
+-        js("window.onNativePause && window.onNativePause()");
++        // Flush the cloud save (Firestore keeps it in its on-device cache if we're offline), then pause the page's JS
++        // timers once that flush has actually run (t488 perf). The flush hands the save to Firestore synchronously
++        // through the bridge, so it completes before the callback fires.
++        activityPaused = true;
++        if (web != null && pageReady) {
++            main.post(new Runnable() { @Override public void run() {
++                if (web == null) return;
++                web.evaluateJavascript("(window.onNativePause && window.onNativePause(), 'flushed')", new android.webkit.ValueCallback<String>() {
++                    @Override public void onReceiveValue(String v) { if (activityPaused && web != null) web.pauseTimers(); }
++                });
++            } });
++        } else if (web != null) {
++            web.pauseTimers();
++        }
++        if (friends != null) friends.pause();
+         // Foreground-only location: stop GPS and sensors whenever the game is not visible.
+         if (sensorManager != null) sensorManager.unregisterListener(this);
+         if (screensaverOn) applyScreensaverBrightness(false);

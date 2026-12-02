@@ -1,0 +1,1122 @@
+package com.heads.whoopscout;
+
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import com.google.firebase.Timestamp;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.DocumentReference;
+import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.firestore.FieldValue;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.ListenerRegistration;
+import com.google.firebase.firestore.QueryDocumentSnapshot;
+import com.google.firebase.firestore.SetOptions;
+import com.google.firebase.firestore.Source;
+import com.google.firebase.firestore.QuerySnapshot;
+import com.google.firebase.firestore.WriteBatch;
+import com.google.firebase.functions.FirebaseFunctions;
+import com.google.firebase.functions.HttpsCallableResult;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.Executor;
+
+/**
+ * Friends list + requests on Firestore (profiles, handles, friendCodes, requests, friends, blocks).
+ * Results are pushed to the WebView:
+ *   window.onNativeFriendsUpdate(json)
+ *   window.onNativeFriendsResult(opId, ok, json)
+ *   window.onNativeFriendsError(code, message)
+ */
+public class FriendsCloud {
+    private static final String TAG = "WhoopScoutFriends";
+    private static final String ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+    private final AuthCloud.Js js;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Executor mainExec = new Executor() { @Override public void execute(Runnable r) { main.post(r); } };
+    private FirebaseFirestore db;
+    private ListenerRegistration reqReg, friendReg, outReg, resultsReg, declinedReg;
+    private JSONObject lastProfile = new JSONObject();
+    private final List<JSONObject> friends = new ArrayList<>();
+    private final List<JSONObject> requests = new ArrayList<>();
+    private final List<JSONObject> outgoingTrades = new ArrayList<>();
+    private final List<JSONObject> completedTrades = new ArrayList<>();
+    private final List<JSONObject> declinedTrades = new ArrayList<>();   // 1.0.3: trades I sent that the other side declined
+    private boolean declinedLoaded;
+    private boolean friendsLoaded;
+    private boolean requestsLoaded;
+    private boolean outgoingLoaded;
+    private boolean resultsLoaded;
+    private String status = "unavailable";
+    private FirebaseFunctions functions;
+    // Keep in sync with D.TRADING.expireDays.
+    private static final long TRADE_EXPIRE_DAYS = 7;
+
+    FriendsCloud(AuthCloud.Js js) {
+        this.js = js;
+        try { db = FirebaseFirestore.getInstance(); } catch (Exception e) {
+            Log.e(TAG, "Firestore init failed", e);
+        }
+        try { functions = FirebaseFunctions.getInstance(); } catch (Exception e) {
+            Log.e(TAG, "Functions init failed", e);
+        }
+    }
+
+    private FirebaseUser user() {
+        try { return FirebaseAuth.getInstance().getCurrentUser(); } catch (Exception e) { return null; }
+    }
+
+    private static String q(String s) { return s == null ? "null" : JSONObject.quote(s); }
+
+    private void emitError(String code, String msg) {
+        js.run("window.onNativeFriendsError && window.onNativeFriendsError(" + q(code) + "," + q(msg) + ")");
+    }
+
+    private void emitResult(String opId, boolean ok, JSONObject payload) {
+        String body = payload == null ? "{}" : payload.toString();
+        js.run("window.onNativeFriendsResult && window.onNativeFriendsResult(" + q(opId) + "," + (ok ? "true" : "false") + "," + q(body) + ")");
+    }
+
+    private void emitUpdate() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("status", status);
+            o.put("profile", lastProfile);
+            JSONArray fr = new JSONArray();
+            for (JSONObject f : friends) fr.put(f);
+            JSONArray rq = new JSONArray();
+            for (JSONObject r : requests) rq.put(r);
+            o.put("friends", fr);
+            o.put("requests", rq);
+            o.put("friendsLoaded", friendsLoaded);
+            o.put("listsLoaded", friendsLoaded && requestsLoaded);
+            JSONArray out = new JSONArray();
+            for (JSONObject r : outgoingTrades) out.put(r);
+            o.put("outgoingTrades", out);
+            JSONArray done = new JSONArray();
+            for (JSONObject r : completedTrades) done.put(r);
+            o.put("completedTrades", done);
+            JSONArray dec = new JSONArray();
+            for (JSONObject r : declinedTrades) dec.put(r);
+            o.put("declinedTrades", dec);
+            o.put("declinedLoaded", declinedLoaded);
+            js.run("window.onNativeFriendsUpdate && window.onNativeFriendsUpdate(" + q(o.toString()) + ")");
+        } catch (Exception e) {
+            Log.w(TAG, "emitUpdate", e);
+        }
+    }
+
+    void start(String profileJson) {
+        FirebaseUser u = user();
+        if (u == null || db == null) {
+            status = "unavailable";
+            emitError("unavailable", "Friends is not available right now. Sign in and try again.");
+            emitUpdate();
+            return;
+        }
+        try { if (profileJson != null && profileJson.length() > 0) lastProfile = new JSONObject(profileJson); } catch (Exception ignored) { }
+        try {
+            lastProfile.put("uid", u.getUid());
+            if (!lastProfile.has("name") || lastProfile.optString("name").isEmpty()) {
+                lastProfile.put("name", u.getDisplayName() == null ? "Pilot" : u.getDisplayName());
+            }
+        } catch (Exception ignored) { }
+        friendsLoaded = false;
+        requestsLoaded = false;
+        outgoingLoaded = false;
+        resultsLoaded = false;
+        declinedLoaded = false;
+        status = "loading";
+        ensureProfileAndCode(u.getUid());
+        pausedUid = null;
+        removeListeners();
+        listen(u.getUid());
+        emitUpdate();
+    }
+
+    void stop() {
+        pausedUid = null;
+        removeListeners();
+    }
+
+    private void removeListeners() {
+        if (reqReg != null) { reqReg.remove(); reqReg = null; }
+        if (friendReg != null) { friendReg.remove(); friendReg = null; }
+        if (outReg != null) { outReg.remove(); outReg = null; }
+        if (resultsReg != null) { resultsReg.remove(); resultsReg = null; }
+        if (declinedReg != null) { declinedReg.remove(); declinedReg = null; }
+    }
+
+    // t488 perf: while the app is in the background, drop the four live Firestore listeners (they kept a network
+    // stream open). The last lists stay in memory, so the game shows the same friends/requests; on resume the
+    // listeners re-attach and deliver anything that arrived meanwhile, which drives the usual banners.
+    private String pausedUid = null;
+
+    void pause() {
+        if (reqReg == null && friendReg == null && outReg == null && resultsReg == null && declinedReg == null) return;
+        FirebaseUser u = user();
+        pausedUid = u == null ? null : u.getUid();
+        removeListeners();
+    }
+
+    void resume() {
+        String uid = pausedUid;
+        pausedUid = null;
+        if (uid == null || db == null) return;
+        FirebaseUser u = user();
+        if (u == null || !uid.equals(u.getUid())) return;   // signed out / switched while away: start() handles it
+        if (reqReg != null || friendReg != null || outReg != null || resultsReg != null || declinedReg != null) return;
+        listen(uid);
+    }
+
+    private String newCode() {
+        StringBuilder sb = new StringBuilder("WS-");
+        java.util.Random r = new java.util.Random();
+        for (int i = 0; i < 6; i++) sb.append(ALPH.charAt(r.nextInt(ALPH.length())));
+        return sb.toString();
+    }
+
+    private Map<String, Object> profileMap(String uid, String code) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("uid", uid);
+        m.put("displayName", lastProfile.optString("name", "Pilot"));
+        m.put("handle", lastProfile.optString("handle", ""));
+        m.put("handleKey", lastProfile.optString("handle", "").trim().toLowerCase(Locale.US));
+        if (code != null) m.put("friendCode", code);
+        m.put("level", lastProfile.optInt("level", 1));
+        m.put("lastSeenAtMs", System.currentTimeMillis());
+        m.put("photo", lastProfile.optString("photo", ""));
+        m.put("updatedAtMs", System.currentTimeMillis());
+        return m;
+    }
+
+    private void ensureProfileAndCode(final String uid) {
+        final DocumentReference pref = db.collection("profiles").document(uid);
+        pref.get().addOnSuccessListener(mainExec, snap -> {
+            String code = snap.exists() ? snap.getString("friendCode") : null;
+            if (code != null && !code.isEmpty()) {
+                try { lastProfile.put("code", code); lastProfile.put("handle", snap.getString("handle")); } catch (Exception ignored) { }
+                pref.set(profileMap(uid, code), SetOptions.merge());
+                emitUpdate();
+                return;
+            }
+            assignCode(uid, 0);
+        }).addOnFailureListener(mainExec, e -> {
+            Log.w(TAG, "profile load", e);
+            status = "offline";
+            emitError("offline", "Friends needs an internet connection. Your friends list will show up when you are back online.");
+            emitUpdate();
+        });
+    }
+
+    private void assignCode(final String uid, final int attempt) {
+        if (attempt > 6) { emitUpdate(); return; }
+        final String code = newCode();
+        final DocumentReference cref = db.collection("friendCodes").document(code);
+        final DocumentReference pref = db.collection("profiles").document(uid);
+        db.runTransaction(tx -> {
+            DocumentSnapshot c = tx.get(cref);
+            if (c.exists()) throw new RuntimeException("collision");
+            Map<String, Object> cm = new HashMap<>();
+            cm.put("uid", uid);
+            cm.put("createdAt", FieldValue.serverTimestamp());
+            tx.set(cref, cm);
+            tx.set(pref, profileMap(uid, code), SetOptions.merge());
+            return code;
+        }).addOnSuccessListener(mainExec, c -> {
+            try { lastProfile.put("code", c); } catch (Exception ignored) { }
+            emitUpdate();
+        }).addOnFailureListener(mainExec, e -> {
+            if (String.valueOf(e.getMessage()).contains("collision")) assignCode(uid, attempt + 1);
+            else {
+                Log.w(TAG, "assignCode", e);
+                emitUpdate();
+            }
+        });
+    }
+
+    private void maybeMarkReady() {
+        if (friendsLoaded && requestsLoaded && outgoingLoaded && resultsLoaded
+                && !"offline".equals(status) && !"unavailable".equals(status)) {
+            status = "ready";
+        }
+    }
+
+    private void listen(String uid) {
+        if (reqReg != null) reqReg.remove();
+        if (friendReg != null) friendReg.remove();
+        reqReg = db.collection("requests")
+            .whereEqualTo("toUid", uid)
+            .whereEqualTo("status", "pending")
+            .addSnapshotListener(mainExec, (snap, err) -> {
+                if (err != null) {
+                    Log.w(TAG, "requests listen", err);
+                    requestsLoaded = true;
+                    maybeMarkReady();
+                    emitUpdate();
+                    return;
+                }
+                requests.clear();
+                if (snap != null) {
+                    for (QueryDocumentSnapshot d : snap) {
+                        JSONObject r = requestJson(d);
+                        if (maybeDeleteExpired(d, r)) continue;
+                        requests.add(r);
+                    }
+                }
+                requestsLoaded = true;
+                maybeMarkReady();
+                emitUpdate();
+            });
+        friendReg = db.collection("friends").document(uid).collection("list")
+            .addSnapshotListener(mainExec, (snap, err) -> {
+                if (err != null) {
+                    Log.w(TAG, "friends listen", err);
+                    friendsLoaded = true;
+                    maybeMarkReady();
+                    emitUpdate();
+                    return;
+                }
+                friends.clear();
+                if (snap != null) {
+                    final List<String> uids = new ArrayList<>();
+                    for (QueryDocumentSnapshot d : snap) {
+                        uids.add(d.getId());
+                        friends.add(friendJson(d));
+                    }
+                    hydrateFriends(uids);
+                }
+                friendsLoaded = true;
+                maybeMarkReady();
+                emitUpdate();
+            });
+        outReg = db.collection("requests")
+            .whereEqualTo("fromUid", uid)
+            .whereEqualTo("status", "pending")
+            .addSnapshotListener(mainExec, (snap, err) -> {
+                if (err != null) {
+                    Log.w(TAG, "outgoing listen", err);
+                    outgoingLoaded = true;
+                    maybeMarkReady();
+                    emitUpdate();
+                    return;
+                }
+                outgoingTrades.clear();
+                if (snap != null) {
+                    for (QueryDocumentSnapshot d : snap) {
+                        JSONObject r = requestJson(d);
+                        if (maybeDeleteExpired(d, r)) continue;
+                        if ("trade".equals(r.optString("type"))) outgoingTrades.add(r);
+                    }
+                }
+                outgoingLoaded = true;
+                maybeMarkReady();
+                emitUpdate();
+            });
+        resultsReg = db.collection("tradeResults").document(uid).collection("items")
+            .addSnapshotListener(mainExec, (snap, err) -> {
+                if (err != null) {
+                    Log.w(TAG, "tradeResults listen", err);
+                    resultsLoaded = true;
+                    maybeMarkReady();
+                    emitUpdate();
+                    return;
+                }
+                completedTrades.clear();
+                if (snap != null) {
+                    for (QueryDocumentSnapshot d : snap) completedTrades.add(resultJson(d));
+                }
+                resultsLoaded = true;
+                maybeMarkReady();
+                emitUpdate();
+            });
+        // 1.0.3: trades I sent (an offer, or my reply) that the other side declined. Same query shape as the pending one.
+        if (declinedReg != null) declinedReg.remove();
+        declinedReg = db.collection("requests")
+            .whereEqualTo("fromUid", uid)
+            .whereEqualTo("status", "declined")
+            .addSnapshotListener(mainExec, (snap, err) -> {
+                if (err != null) {
+                    Log.w(TAG, "declined listen", err);
+                    declinedLoaded = true;
+                    emitUpdate();
+                    return;
+                }
+                declinedTrades.clear();
+                if (snap != null) {
+                    for (QueryDocumentSnapshot d : snap) {
+                        JSONObject r = requestJson(d);
+                        if ("trade".equals(r.optString("type"))) declinedTrades.add(r);
+                    }
+                }
+                declinedLoaded = true;
+                emitUpdate();
+            });
+    }
+
+    private void hydrateFriends(List<String> uids) {
+        for (int i = 0; i < uids.size(); i++) {
+            final int idx = i;
+            final String id = uids.get(i);
+            db.collection("profiles").document(id).get().addOnSuccessListener(mainExec, snap -> {
+                if (!snap.exists() || idx >= friends.size()) return;
+                try {
+                    JSONObject f = friends.get(idx);
+                    if (!id.equals(f.optString("uid"))) return;
+                    if (snap.getString("displayName") != null) f.put("name", snap.getString("displayName"));
+                    if (snap.get("level") != null) { f.put("level", snap.getLong("level")); f.put("profileLevel", snap.getLong("level")); }
+                    if (snap.get("lastSeenAtMs") != null) f.put("lastSeenAtMs", snap.getLong("lastSeenAtMs"));
+                    if (snap.getString("photo") != null) f.put("photo", snap.getString("photo"));
+                    if (snap.getString("handle") != null) f.put("handle", snap.getString("handle"));
+                    // t477u: friend's published look (headshot + read-only Character screen)
+                    Object lk = snap.get("look");
+                    if (lk instanceof Map) f.put("look", mapToJson((Map<?, ?>) lk));
+                    emitUpdate();
+                } catch (Exception ignored) { }
+            });
+        }
+    }
+
+    private static JSONObject requestJson(QueryDocumentSnapshot d) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("id", d.getId());
+            o.put("type", d.getString("type") == null ? "friend" : d.getString("type"));
+            o.put("fromUid", d.getString("fromUid"));
+            o.put("toUid", d.getString("toUid"));
+            o.put("fromName", d.getString("fromName") == null ? "Pilot" : d.getString("fromName"));
+            o.put("fromLevel", d.get("fromLevel") == null ? 1 : d.getLong("fromLevel"));
+            o.put("status", d.getString("status") == null ? "pending" : d.getString("status"));
+            o.put("createdAtMs", createdAtMsOf(d));
+            if (d.getString("toName") != null) o.put("toName", d.getString("toName"));
+            Object payload = d.get("payload");
+            if (payload instanceof Map) o.put("payload", mapToJson((Map<?, ?>) payload));
+        } catch (Exception ignored) { }
+        return o;
+    }
+
+    private static JSONObject friendJson(QueryDocumentSnapshot d) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("uid", d.getId());
+            o.put("name", d.getString("name") == null ? "Pilot" : d.getString("name"));
+            o.put("level", d.get("level") == null ? 1 : d.getLong("level"));
+            o.put("sinceMs", d.get("sinceMs") == null ? 0 : d.getLong("sinceMs"));
+            o.put("lastSeenAtMs", d.get("lastSeenAtMs") == null ? 0 : d.getLong("lastSeenAtMs"));
+        } catch (Exception ignored) { }
+        return o;
+    }
+
+    void syncProfile(final String opId, String patchJson) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Friends is not available right now."); return; }
+        try {
+            JSONObject p = new JSONObject(patchJson == null || patchJson.isEmpty() ? "{}" : patchJson);
+            if (p.has("name")) lastProfile.put("name", p.optString("name"));
+            if (p.has("level")) lastProfile.put("level", p.optInt("level"));
+            if (p.has("photo")) lastProfile.put("photo", p.optString("photo"));
+            if (p.optJSONObject("look") != null) lastProfile.put("look", p.optJSONObject("look"));
+            final String myUid = u.getUid();
+            db.collection("profiles").document(myUid)
+                .set(profileMap(myUid, lastProfile.optString("code", null)), SetOptions.merge())
+                .addOnSuccessListener(mainExec, v -> {
+                    emitResult(opId, true, lastProfile);
+                    pushLook(myUid);
+                    refreshFriendProfiles();
+                })
+                .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
+        } catch (Exception e) { fail(opId, "error", String.valueOf(e.getMessage())); }
+    }
+
+    // t477u: the look goes in its own best-effort write, so the main profile write never fails because of it.
+    // Until firestore.rules allows 'look' on profiles/{uid}, this write is denied (logged only) and friends see
+    // the first-letter fallback.
+    private void pushLook(String uid) {
+        JSONObject lk = lastProfile.optJSONObject("look");
+        if (lk == null || db == null || uid == null) return;
+        try {
+            Map<String, Object> m = new HashMap<>();
+            m.put("look", jsonToMap(lk));
+            db.collection("profiles").document(uid).set(m, SetOptions.merge())
+                .addOnFailureListener(mainExec, e -> Log.w(TAG, "profile look write (needs 'look' allowed in profiles rules)", e));
+        } catch (Exception e) { Log.w(TAG, "profile look", e); }
+    }
+
+    // t481u: fresh read of one friend's public profile (server first, cache if offline) for the read-only
+    // Character screen, so the level shown is the live profiles/{uid}.level, not the friend-list doc copy.
+    void getProfile(final String opId, final String uid) {
+        if (user() == null || db == null || uid == null || uid.isEmpty()) { fail(opId, "unavailable", "Friends is not available right now."); return; }
+        final DocumentReference ref = db.collection("profiles").document(uid);
+        ref.get(Source.SERVER)
+            .addOnSuccessListener(mainExec, snap -> emitResult(opId, true, profileResult(uid, snap, "server")))
+            .addOnFailureListener(mainExec, e -> ref.get()
+                .addOnSuccessListener(mainExec, snap -> emitResult(opId, true, profileResult(uid, snap, "cache")))
+                .addOnFailureListener(mainExec, e2 -> fail(opId, "error", String.valueOf(e2.getMessage()))));
+    }
+
+    private JSONObject profileResult(String uid, DocumentSnapshot snap, String source) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("uid", uid);
+            o.put("source", source);
+            o.put("exists", snap != null && snap.exists());
+            if (snap != null && snap.exists()) {
+                if (snap.getString("displayName") != null) o.put("name", snap.getString("displayName"));
+                if (snap.getString("handle") != null) o.put("handle", snap.getString("handle"));
+                if (snap.get("level") != null) o.put("level", snap.getLong("level"));
+                if (snap.get("lastSeenAtMs") != null) o.put("lastSeenAtMs", snap.getLong("lastSeenAtMs"));
+                Object lk = snap.get("look");
+                if (lk instanceof Map) o.put("look", mapToJson((Map<?, ?>) lk));
+                // keep the cached friend entry in step with the fresh read
+                for (JSONObject f : friends) {
+                    if (!uid.equals(f.optString("uid"))) continue;
+                    if (o.has("level")) { f.put("level", o.getLong("level")); f.put("profileLevel", o.getLong("level")); }
+                    if (o.has("name")) f.put("name", o.getString("name"));
+                    if (o.has("lastSeenAtMs")) f.put("lastSeenAtMs", o.getLong("lastSeenAtMs"));
+                    if (o.has("look")) f.put("look", o.getJSONObject("look"));
+                }
+            }
+        } catch (Exception ignored) { }
+        return o;
+    }
+
+    // t477u: re-read friends' public profiles so names and looks are current.
+    private void refreshFriendProfiles() {
+        if (db == null || friends.isEmpty()) return;
+        List<String> uids = new ArrayList<>();
+        for (JSONObject f : friends) uids.add(f.optString("uid"));
+        hydrateFriends(uids);
+    }
+
+    void claimHandle(final String opId, final String raw) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Friends is not available right now."); return; }
+        final String handle = raw == null ? "" : raw.trim();
+        final String key = handle.toLowerCase(Locale.US).replaceAll("\\s+", " ");
+        if (key.length() < 3) { fail(opId, "short", "Names need at least 3 letters."); return; }
+        final String uid = u.getUid();
+        final DocumentReference href = db.collection("handles").document(key);
+        final DocumentReference pref = db.collection("profiles").document(uid);
+        db.runTransaction(tx -> {
+            DocumentSnapshot existing = tx.get(href);
+            if (existing.exists() && !uid.equals(existing.getString("uid"))) {
+                throw new RuntimeException("taken");
+            }
+            DocumentSnapshot profile = tx.get(pref);
+            String prev = profile.exists() ? profile.getString("handleKey") : null;
+            if (prev != null && !prev.isEmpty() && !prev.equals(key)) {
+                tx.delete(db.collection("handles").document(prev));
+            }
+            Map<String, Object> h = new HashMap<>();
+            h.put("uid", uid);
+            h.put("handle", handle);
+            h.put("createdAt", FieldValue.serverTimestamp());
+            tx.set(href, h);
+            Map<String, Object> p = new HashMap<>();
+            p.put("uid", uid);
+            p.put("handle", handle);
+            p.put("handleKey", key);
+            p.put("displayName", handle);
+            p.put("updatedAtMs", System.currentTimeMillis());
+            tx.set(pref, p, SetOptions.merge());
+            return true;
+        }).addOnSuccessListener(mainExec, v -> {
+            try { lastProfile.put("handle", handle); lastProfile.put("name", handle); } catch (Exception ignored) { }
+            JSONObject ok = new JSONObject();
+            try { ok.put("ok", true); ok.put("handle", handle); } catch (Exception ignored) { }
+            emitResult(opId, true, ok);
+            emitUpdate();
+        }).addOnFailureListener(mainExec, e -> {
+            if (String.valueOf(e.getMessage()).contains("taken")) {
+                JSONObject err = new JSONObject();
+                try {
+                    err.put("ok", false);
+                    err.put("reason", "taken");
+                    err.put("message", handle + " is taken. You can keep your current display name, but pick a unique name to be found in search, or share your friend code.");
+                } catch (Exception ignored) { }
+                emitResult(opId, false, err);
+            } else fail(opId, "error", String.valueOf(e.getMessage()));
+        });
+    }
+
+    void sendRequest(final String opId, String queryJson) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Friends is not available right now."); return; }
+        final String uid = u.getUid();
+        String query, type;
+        try {
+            JSONObject o = new JSONObject(queryJson == null || queryJson.isEmpty() ? "{}" : queryJson);
+            query = o.optString("query", "").trim();
+            type = "trade".equals(o.optString("type")) ? "trade" : "friend";
+        } catch (Exception e) { query = queryJson == null ? "" : queryJson.trim(); type = "friend"; }
+        if (query.isEmpty()) { fail(opId, "empty", "Enter a pilot name or friend code."); return; }
+        final String qtext = query;
+        final String typ = type;
+        resolveTarget(qtext, targetUid -> {
+            if (targetUid == null) { fail(opId, "notfound", "No pilot found with that name or code."); return; }
+            if (targetUid.equals(uid)) { fail(opId, "self", "That's your own name or code."); return; }
+            db.collection("friends").document(uid).collection("list").document(targetUid).get()
+                .addOnSuccessListener(mainExec, already -> {
+                    if (already.exists()) { fail(opId, "already", "You are already friends."); return; }
+                    Map<String, Object> req = new HashMap<>();
+                    req.put("type", typ);
+                    req.put("fromUid", uid);
+                    req.put("toUid", targetUid);
+                    req.put("fromName", lastProfile.optString("name", "Pilot"));
+                    req.put("fromLevel", lastProfile.optInt("level", 1));
+                    req.put("status", "pending");
+                    req.put("createdAtMs", System.currentTimeMillis());
+                    req.put("payload", new HashMap<String, Object>());
+                    db.collection("requests").add(req)
+                        .addOnSuccessListener(mainExec, ref -> {
+                            JSONObject ok = new JSONObject();
+                            try { ok.put("ok", true); ok.put("requestId", ref.getId()); } catch (Exception ignored) { }
+                            emitResult(opId, true, ok);
+                        })
+                        .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
+                })
+                .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
+        });
+    }
+
+    private interface TargetCb { void on(String uid); }
+
+    private void resolveTarget(String query, TargetCb cb) {
+        String t = query.trim().toUpperCase(Locale.US).replace(" ", "");
+        if (t.matches("[A-HJ-NP-Z2-9]{6}")) t = "WS-" + t;
+        if (t.matches("WS-[A-HJ-NP-Z2-9]{6}")) {
+            db.collection("friendCodes").document(t).get()
+                .addOnSuccessListener(mainExec, snap -> cb.on(snap.exists() ? snap.getString("uid") : null))
+                .addOnFailureListener(mainExec, e -> cb.on(null));
+            return;
+        }
+        String key = query.trim().toLowerCase(Locale.US).replaceAll("\\s+", " ");
+        db.collection("handles").document(key).get()
+            .addOnSuccessListener(mainExec, snap -> cb.on(snap.exists() ? snap.getString("uid") : null))
+            .addOnFailureListener(mainExec, e -> cb.on(null));
+    }
+
+    void accept(final String opId, final String requestId) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Friends is not available right now."); return; }
+        final String uid = u.getUid();
+        final DocumentReference ref = db.collection("requests").document(requestId);
+        db.runTransaction(tx -> {
+            DocumentSnapshot snap = tx.get(ref);
+            if (!snap.exists()) throw new RuntimeException("missing");
+            String to = snap.getString("toUid");
+            String status = snap.getString("status");
+            String type = snap.getString("type");
+            if (!uid.equals(to) || !"pending".equals(status)) throw new RuntimeException("missing");
+            if ("trade".equals(type)) throw new RuntimeException("trade");
+            String from = snap.getString("fromUid");
+            tx.update(ref, "status", "accepted");
+            long now = System.currentTimeMillis();
+            Map<String, Object> a = new HashMap<>();
+            a.put("uid", from);
+            a.put("sinceMs", now);
+            a.put("name", snap.getString("fromName") == null ? "Pilot" : snap.getString("fromName"));
+            a.put("level", snap.get("fromLevel") == null ? 1L : snap.getLong("fromLevel"));
+            tx.set(db.collection("friends").document(uid).collection("list").document(from), a);
+            Map<String, Object> b = new HashMap<>();
+            b.put("uid", uid);
+            b.put("sinceMs", now);
+            b.put("name", lastProfile.optString("name", "Pilot"));
+            b.put("level", lastProfile.optInt("level", 1));
+            tx.set(db.collection("friends").document(from).collection("list").document(uid), b);
+            return true;
+        }).addOnSuccessListener(mainExec, v -> {
+            JSONObject ok = new JSONObject();
+            try { ok.put("ok", true); } catch (Exception ignored) { }
+            emitResult(opId, true, ok);
+        }).addOnFailureListener(mainExec, e -> {
+            String m = String.valueOf(e.getMessage());
+            if (m.contains("trade")) fail(opId, "trade", "Trading is coming soon. You can decline this for now.");
+            else if (m.contains("missing")) fail(opId, "missing", "That request is no longer available.");
+            else fail(opId, "error", m);
+        });
+    }
+
+    void decline(final String opId, final String requestId) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Friends is not available right now."); return; }
+        final String uid = u.getUid();
+        db.collection("requests").document(requestId).get()
+            .addOnSuccessListener(mainExec, snap -> {
+                if (!snap.exists()) {
+                    JSONObject ok = new JSONObject();
+                    try { ok.put("ok", true); } catch (Exception ignored) { }
+                    emitResult(opId, true, ok);
+                    return;
+                }
+                String from = snap.getString("fromUid");
+                String status = uid.equals(from) ? "cancelled" : "declined";
+                String tradeId = null;
+                Object payload = snap.get("payload");
+                if (payload instanceof Map && ((Map<?, ?>) payload).get("tradeId") != null) {
+                    tradeId = String.valueOf(((Map<?, ?>) payload).get("tradeId"));
+                }
+                final String cancelTradeId = tradeId;
+                final String tradeStatus = "cancelled".equals(status) ? "cancelled" : "declined";   // 1.0.3
+                snap.getReference().update("status", status)
+                    .addOnSuccessListener(mainExec, v -> {
+                        if (cancelTradeId != null) {
+                            db.collection("trades").document(cancelTradeId).update("status", tradeStatus);
+                        }
+                        JSONObject ok = new JSONObject();
+                        try { ok.put("ok", true); } catch (Exception ignored) { }
+                        emitResult(opId, true, ok);
+                    })
+                    .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
+            })
+            .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
+    }
+
+    void remove(final String opId, final String other) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Friends is not available right now."); return; }
+        WriteBatch b = db.batch();
+        b.delete(db.collection("friends").document(u.getUid()).collection("list").document(other));
+        b.delete(db.collection("friends").document(other).collection("list").document(u.getUid()));
+        b.commit().addOnSuccessListener(mainExec, v -> {
+            JSONObject ok = new JSONObject();
+            try { ok.put("ok", true); } catch (Exception ignored) { }
+            emitResult(opId, true, ok);
+        }).addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
+    }
+
+    void block(final String opId, final String other) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Friends is not available right now."); return; }
+        WriteBatch b = db.batch();
+        Map<String, Object> blk = new HashMap<>();
+        blk.put("uid", other);
+        blk.put("sinceMs", System.currentTimeMillis());
+        b.set(db.collection("blocks").document(u.getUid()).collection("list").document(other), blk);
+        b.delete(db.collection("friends").document(u.getUid()).collection("list").document(other));
+        b.delete(db.collection("friends").document(other).collection("list").document(u.getUid()));
+        b.commit().addOnSuccessListener(mainExec, v -> {
+            JSONObject ok = new JSONObject();
+            try { ok.put("ok", true); } catch (Exception ignored) { }
+            emitResult(opId, true, ok);
+        }).addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
+    }
+
+
+    void offerTrade(final String opId, String json) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Trading is not available right now."); return; }
+        final String uid = u.getUid();
+        try {
+            JSONObject data = new JSONObject(json == null || json.isEmpty() ? "{}" : json);
+            final String toUid = data.optString("toUid", "");
+            final JSONObject drone = data.optJSONObject("drone");
+            final boolean gift = data.optBoolean("gift", false);
+            if (toUid.isEmpty() || drone == null) { fail(opId, "missing", "Pick a friend and a whoop to offer."); return; }
+            db.collection("friends").document(uid).collection("list").document(toUid).get()
+                .addOnSuccessListener(mainExec, snap -> {
+                    if (!snap.exists()) { fail(opId, "notfriends", "You can only trade with friends."); return; }
+                    String tradeId = "tr-" + Long.toString(System.currentTimeMillis(), 36);
+                    DocumentReference tradeRef = db.collection("trades").document(tradeId);
+                    DocumentReference reqRef = db.collection("requests").document();
+                    Map<String, Object> payload = new HashMap<>();
+                    payload.put("tradeId", tradeId);
+                    payload.put("gift", gift);
+                    try { payload.put("drone", jsonToMap(drone)); } catch (Exception e) {
+                        fail(opId, "error", String.valueOf(e.getMessage()));
+                        return;
+                    }
+                    Map<String, Object> req = new HashMap<>();
+                    req.put("type", "trade");
+                    req.put("fromUid", uid);
+                    req.put("toUid", toUid);
+                    req.put("fromName", lastProfile.optString("name", "Pilot"));
+                    req.put("fromLevel", lastProfile.optInt("level", 1));
+                    req.put("toName", snap.getString("name") == null ? "Friend" : snap.getString("name"));
+                    long now = System.currentTimeMillis();
+                    req.put("status", "pending");
+                    req.put("createdAtMs", now);
+                    req.put("payload", payload);
+                    Map<String, Object> trade = new HashMap<>();
+                    trade.put("id", tradeId);
+                    trade.put("requestId", reqRef.getId());
+                    trade.put("fromUid", uid);
+                    trade.put("toUid", toUid);
+                    trade.put("fromName", lastProfile.optString("name", "Pilot"));
+                    trade.put("toName", snap.getString("name") == null ? "Friend" : snap.getString("name"));
+                    try { trade.put("fromDrone", jsonToMap(drone)); } catch (Exception e) {
+                        fail(opId, "error", String.valueOf(e.getMessage()));
+                        return;
+                    }
+                    trade.put("toDrone", null);
+                    trade.put("status", "open");
+                    trade.put("gift", gift);
+                    trade.put("createdAtMs", now);
+                    trade.put("createdAt", Timestamp.now());
+                    java.util.ArrayList<String> parts = new java.util.ArrayList<>();
+                    parts.add(uid);
+                    parts.add(toUid);
+                    trade.put("participants", parts);
+                    WriteBatch b = db.batch();
+                    b.set(tradeRef, trade);
+                    b.set(reqRef, req);
+                    b.commit().addOnSuccessListener(mainExec, v -> {
+                        JSONObject ok = new JSONObject();
+                        try { ok.put("ok", true); ok.put("tradeId", tradeId); ok.put("requestId", reqRef.getId()); } catch (Exception ignored) { }
+                        emitResult(opId, true, ok);
+                    }).addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
+                })
+                .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
+        } catch (Exception e) { fail(opId, "error", String.valueOf(e.getMessage())); }
+    }
+
+    // 1.0.3: the receiver's REPLY to a trade offer. Nothing swaps here: the trade goes open -> countered, the
+    // offer request is marked accepted, and the offerer gets a new "confirm" request (payload.counter) to accept or decline.
+    @SuppressWarnings("unchecked")
+    void replyTrade(final String opId, String json) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Trading is not available right now."); return; }
+        final String uid = u.getUid();
+        try {
+            JSONObject data = new JSONObject(json == null || json.isEmpty() ? "{}" : json);
+            final String requestId = data.optString("requestId", "");
+            final JSONObject drone = data.optJSONObject("drone");
+            if (requestId.isEmpty() || drone == null) { fail(opId, "missing", "Pick a whoop to send back."); return; }
+            final DocumentReference reqRef = db.collection("requests").document(requestId);
+            final DocumentReference counterRef = db.collection("requests").document();
+            db.runTransaction(tx -> {
+                DocumentSnapshot reqSnap = tx.get(reqRef);
+                if (!reqSnap.exists()) throw new RuntimeException("missing");
+                if (!uid.equals(reqSnap.getString("toUid")) || !"pending".equals(reqSnap.getString("status"))) throw new RuntimeException("missing");
+                Object rawPayload = reqSnap.get("payload");
+                Map<String, Object> payload = rawPayload instanceof Map ? (Map<String, Object>) rawPayload : new HashMap<>();
+                String tradeId = payload.get("tradeId") != null ? String.valueOf(payload.get("tradeId")) : "";
+                if (tradeId.isEmpty() || Boolean.TRUE.equals(payload.get("gift")) || Boolean.TRUE.equals(payload.get("counter"))) throw new RuntimeException("missing");
+                DocumentReference tradeRef = db.collection("trades").document(tradeId);
+                DocumentSnapshot tradeSnap = tx.get(tradeRef);
+                if (!tradeSnap.exists() || Boolean.TRUE.equals(tradeSnap.getBoolean("gift"))) throw new RuntimeException("missing");
+                if (!"open".equals(tradeSnap.getString("status"))) throw new RuntimeException("missing");
+                if (!uid.equals(tradeSnap.getString("toUid"))) throw new RuntimeException("denied");
+                if (isExpiredCreated(tradeSnap.getLong("createdAtMs"), tradeSnap.getTimestamp("createdAt"))) throw new RuntimeException("expired");
+                Map<String, Object> toDrone;
+                try { toDrone = jsonToMap(drone); } catch (Exception e) { throw new RuntimeException("bad drone"); }
+                if (toDrone.get("id") == null) throw new RuntimeException("bad drone");
+                String fromUid = tradeSnap.getString("fromUid");
+                Object fromObj = tradeSnap.get("fromDrone");
+                long now = System.currentTimeMillis();
+                Map<String, Object> tradeUpdate = new HashMap<>();
+                tradeUpdate.put("status", "countered");
+                tradeUpdate.put("toDrone", toDrone);
+                tradeUpdate.put("updatedAtMs", now);
+                tradeUpdate.put("counteredAtMs", now);
+                tx.update(tradeRef, tradeUpdate);
+                tx.update(reqRef, "status", "accepted", "updatedAtMs", now);
+                Map<String, Object> cp = new HashMap<>();
+                cp.put("tradeId", tradeId);
+                cp.put("counter", true);
+                cp.put("gift", false);
+                cp.put("drone", toDrone);                 // what I would send
+                if (fromObj instanceof Map) cp.put("offered", fromObj);   // what the offerer would give
+                Map<String, Object> creq = new HashMap<>();
+                creq.put("type", "trade");
+                creq.put("fromUid", uid);
+                creq.put("toUid", fromUid);
+                creq.put("fromName", lastProfile.optString("name", "Pilot"));
+                creq.put("fromLevel", lastProfile.optInt("level", 1));
+                creq.put("toName", tradeSnap.getString("fromName") == null ? "Friend" : tradeSnap.getString("fromName"));
+                creq.put("status", "pending");
+                long created = tradeSnap.getLong("createdAtMs") != null ? tradeSnap.getLong("createdAtMs") : now;
+                creq.put("createdAtMs", created);   // keeps the original 7-day expiry
+                creq.put("payload", cp);
+                tx.set(counterRef, creq);
+                JSONObject ok = new JSONObject();
+                try { ok.put("ok", true); ok.put("tradeId", tradeId); ok.put("requestId", counterRef.getId()); ok.put("countered", true); } catch (Exception ignored) { }
+                return ok;
+            }).addOnSuccessListener(mainExec, ok -> emitResult(opId, true, ok))
+              .addOnFailureListener(mainExec, e -> {
+                  String m = String.valueOf(e.getMessage());
+                  if (m.contains("expired")) fail(opId, "expired", "That offer is more than 7 days old, so it expired.");
+                  else if (m.contains("denied")) fail(opId, "denied", "Only the friend who received this offer can reply to it.");
+                  else if (m.contains("missing")) fail(opId, "missing", "That trade is no longer available.");
+                  else fail(opId, "error", m);
+              });
+        } catch (Exception e) { fail(opId, "error", String.valueOf(e.getMessage())); }
+    }
+
+    void acceptTrade(final String opId, String json) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Trading is not available right now."); return; }
+        try {
+            JSONObject data = new JSONObject(json == null || json.isEmpty() ? "{}" : json);
+            boolean serverless = data.optBoolean("serverless", true);
+            if (!serverless) {
+                acceptTradeCallable(opId, data);
+                return;
+            }
+            completeTradeServerless(opId, u.getUid(), data);
+        } catch (Exception e) { fail(opId, "error", String.valueOf(e.getMessage())); }
+    }
+
+    private void acceptTradeCallable(final String opId, JSONObject data) {
+        if (functions == null) { fail(opId, "unavailable", "Trading needs a backend update. Try again after the next app update."); return; }
+        try {
+            Map<String, Object> payload = jsonToMap(data);
+            functions.getHttpsCallable("completeTrade").call(payload)
+                .addOnSuccessListener(mainExec, (HttpsCallableResult r) -> {
+                    JSONObject ok = new JSONObject();
+                    try {
+                        Object raw = r.getData();
+                        if (raw instanceof Map) ok = mapToJson((Map<?, ?>) raw);
+                        else if (raw instanceof String) ok = new JSONObject((String) raw);
+                        else ok.put("ok", true);
+                        if (!ok.has("ok")) ok.put("ok", true);
+                    } catch (Exception e) {
+                        try { ok.put("ok", true); } catch (Exception ignored) { }
+                    }
+                    emitResult(opId, true, ok);
+                })
+                .addOnFailureListener(mainExec, e -> {
+                    String m = e.getMessage() == null ? "Could not complete that trade" : e.getMessage();
+                    fail(opId, "error", m);
+                });
+        } catch (Exception e) { fail(opId, "error", String.valueOf(e.getMessage())); }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void completeTradeServerless(final String opId, final String uid, final JSONObject data) {
+        final String requestId = data.optString("requestId", "");
+        final JSONObject drone = data.optJSONObject("drone");
+        if (requestId.isEmpty()) { fail(opId, "missing", "That trade is no longer available."); return; }
+        final DocumentReference reqRef = db.collection("requests").document(requestId);
+        db.runTransaction(tx -> {
+            DocumentSnapshot reqSnap = tx.get(reqRef);
+            if (!reqSnap.exists()) throw new RuntimeException("missing");
+            Object rawPayload = reqSnap.get("payload");
+            Map<String, Object> payload = rawPayload instanceof Map ? (Map<String, Object>) rawPayload : new HashMap<>();
+            String tradeId = payload.get("tradeId") != null ? String.valueOf(payload.get("tradeId")) : "";
+            if (tradeId.isEmpty()) throw new RuntimeException("missing");
+            boolean gift = Boolean.TRUE.equals(payload.get("gift")) || Boolean.TRUE.equals(reqSnap.getBoolean("gift"));
+            final boolean counterConfirm = Boolean.TRUE.equals(payload.get("counter"));
+            // 1.0.3: a real trade is never finished by the person who received the offer. They REPLY (replyTrade);
+            // only the offerer finishes it here, by confirming that reply (request payload.counter).
+            if (!gift && !counterConfirm) throw new RuntimeException("needreply");
+
+            DocumentReference tradeRef = db.collection("trades").document(tradeId);
+            DocumentSnapshot tradeSnap = tx.get(tradeRef);
+            if (!tradeSnap.exists()) throw new RuntimeException("missing");
+            if (Boolean.TRUE.equals(tradeSnap.getBoolean("gift"))) gift = true;
+            String fromUid = tradeSnap.getString("fromUid");
+            String toUid = tradeSnap.getString("toUid");
+            DocumentReference myResultRef = db.collection("tradeResults").document(uid).collection("items").document(tradeId);
+            DocumentSnapshot myResultSnap = tx.get(myResultRef);
+            if (myResultSnap.exists()) return clientResultFromSnap(myResultSnap, true);
+
+            if (counterConfirm) {
+                if (!"countered".equals(tradeSnap.getString("status"))) throw new RuntimeException("missing");
+                if (!uid.equals(fromUid) || !uid.equals(reqSnap.getString("toUid"))) throw new RuntimeException("denied");
+            } else {
+                if (!"open".equals(tradeSnap.getString("status"))) throw new RuntimeException("missing");
+                if (!uid.equals(toUid)) throw new RuntimeException("denied");
+            }
+            if (isExpiredCreated(tradeSnap.getLong("createdAtMs"), tradeSnap.getTimestamp("createdAt"))) {
+                throw new RuntimeException("expired");
+            }
+
+            Object fromObj = tradeSnap.get("fromDrone");
+            Map<String, Object> fromDrone = fromObj instanceof Map ? (Map<String, Object>) fromObj : new HashMap<>();
+            Map<String, Object> toDrone = null;
+            if (!gift) {
+                // The drone to receive is the one B put on the trade doc, never what the request payload (or the caller) says.
+                Object toObj = tradeSnap.get("toDrone");
+                if (!(toObj instanceof Map)) throw new RuntimeException("missing");
+                toDrone = (Map<String, Object>) toObj;
+                Object shown = payload.get("drone");
+                if (shown instanceof Map && !((Map<?, ?>) shown).equals(toDrone)) throw new RuntimeException("mismatch");
+            }
+            long now = System.currentTimeMillis();
+            Map<String, Object> tradeUpdate = new HashMap<>();
+            tradeUpdate.put("status", "done");
+            tradeUpdate.put("updatedAtMs", now);
+            tx.update(tradeRef, tradeUpdate);
+            tx.update(reqRef, "status", "accepted", "updatedAtMs", now);
+            String fromName = tradeSnap.getString("fromName");
+            String toName = tradeSnap.getString("toName");
+            Map<String, Object> resultFrom = new HashMap<>();
+            resultFrom.put("tradeId", tradeId);
+            resultFrom.put("give", fromDrone.get("id"));
+            if (toName != null && !toName.isEmpty()) resultFrom.put("friendName", toName);
+            Map<String, Object> resultTo = new HashMap<>();
+            resultTo.put("tradeId", tradeId);
+            if (fromName != null && !fromName.isEmpty()) resultTo.put("friendName", fromName);
+            if (gift) {
+                resultFrom.put("gift", true);
+                resultTo.put("gift", true);
+                resultTo.put("receive", fromDrone);
+            } else {
+                resultFrom.put("receive", toDrone);
+                resultTo.put("give", toDrone.get("id"));
+                resultTo.put("receive", fromDrone);
+            }
+            tx.set(db.collection("tradeResults").document(fromUid).collection("items").document(tradeId), resultFrom);
+            tx.set(db.collection("tradeResults").document(toUid).collection("items").document(tradeId), resultTo);
+            return clientResultFromMap(counterConfirm ? resultFrom : resultTo, false);
+        }).addOnSuccessListener(mainExec, ok -> emitResult(opId, true, ok))
+          .addOnFailureListener(mainExec, e -> {
+              String m = String.valueOf(e.getMessage());
+              if (m.contains("expired")) fail(opId, "expired", "That offer is more than 7 days old, so it expired.");
+              else if (m.contains("needreply")) fail(opId, "needreply", "Reply with a whoop first. The person who offered gets to confirm before anything swaps.");
+              else if (m.contains("mismatch")) fail(opId, "mismatch", "That reply changed after it was sent. Decline it and ask them to try again.");
+              else if (m.contains("denied")) fail(opId, "denied", "Only the person who offered can confirm this trade.");
+              else if (m.contains("missing")) fail(opId, "missing", "That trade is no longer available.");
+              else fail(opId, "error", m);
+          });
+    }
+
+    void sweepExpired(final String opId) {
+        FirebaseUser u = user();
+        if (u == null || db == null) {
+            if (opId != null && !opId.isEmpty()) fail(opId, "unavailable", "Friends is not available right now.");
+            return;
+        }
+        final String uid = u.getUid();
+        db.collection("requests").whereEqualTo("toUid", uid).whereEqualTo("status", "pending").get()
+            .addOnSuccessListener(mainExec, snap -> { if (snap != null) for (QueryDocumentSnapshot d : snap) maybeDeleteExpired(d, requestJson(d)); });
+        db.collection("requests").whereEqualTo("fromUid", uid).whereEqualTo("status", "pending").get()
+            .addOnSuccessListener(mainExec, snap -> { if (snap != null) for (QueryDocumentSnapshot d : snap) maybeDeleteExpired(d, requestJson(d)); });
+        if (opId != null && !opId.isEmpty()) {
+            JSONObject ok = new JSONObject();
+            try { ok.put("ok", true); } catch (Exception ignored) { }
+            emitResult(opId, true, ok);
+        }
+    }
+
+    private boolean maybeDeleteExpired(QueryDocumentSnapshot d, JSONObject r) {
+        if (!"trade".equals(r.optString("type"))) return false;
+        if (!isExpiredCreated(r.optLong("createdAtMs", 0), null)) return false;
+        String tradeId = null;
+        try {
+            JSONObject payload = r.optJSONObject("payload");
+            if (payload != null) tradeId = payload.optString("tradeId", null);
+        } catch (Exception ignored) { }
+        d.getReference().delete();
+        if (tradeId != null && !tradeId.isEmpty()) db.collection("trades").document(tradeId).delete();
+        return true;
+    }
+
+    private static long createdAtMsOf(DocumentSnapshot d) {
+        if (d == null) return 0;
+        try {
+            Object raw = d.get("createdAtMs");
+            if (raw instanceof Number) return ((Number) raw).longValue();
+        } catch (Exception ignored) { }
+        try {
+            Timestamp t = d.getTimestamp("createdAt");
+            if (t != null) return t.toDate().getTime();
+        } catch (Exception ignored) { }
+        return 0;
+    }
+
+    private static boolean isExpiredCreated(Long createdAtMs, Timestamp createdAt) {
+        long created = createdAtMs != null && createdAtMs > 0
+            ? createdAtMs
+            : (createdAt != null ? createdAt.toDate().getTime() : 0);
+        return created > 0 && System.currentTimeMillis() - created > TRADE_EXPIRE_DAYS * 24L * 60L * 60L * 1000L;
+    }
+
+    private static JSONObject clientResultFromSnap(DocumentSnapshot d, boolean already) {
+        Map<String, Object> m = d.getData() == null ? new HashMap<>() : new HashMap<>(d.getData());
+        if (!m.containsKey("tradeId")) m.put("tradeId", d.getId());
+        if (!m.containsKey("createdAtMs")) {
+            long ms = createdAtMsOf(d);
+            if (ms > 0) m.put("createdAtMs", ms);
+        }
+        return clientResultFromMap(m, already);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static JSONObject clientResultFromMap(Map<String, Object> r, boolean already) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("ok", true);
+            o.put("already", already);
+            if (r.get("tradeId") != null) o.put("tradeId", r.get("tradeId"));
+            o.put("gift", Boolean.TRUE.equals(r.get("gift")));
+            if (r.get("friendName") != null) o.put("friendName", String.valueOf(r.get("friendName")));
+            if (r.get("give") != null) { o.put("give", r.get("give")); o.put("givenId", r.get("give")); }
+            if (r.get("createdAtMs") != null) o.put("createdAtMs", r.get("createdAtMs"));
+            if (r.get("receive") instanceof Map) {
+                JSONObject rec = mapToJson((Map<?, ?>) r.get("receive"));
+                o.put("receive", rec);
+                o.put("received", rec);
+            }
+        } catch (Exception ignored) { }
+        return o;
+    }
+
+    private static JSONObject resultJson(QueryDocumentSnapshot d) {
+        return clientResultFromSnap(d, false);
+    }
+
+    private static JSONObject mapToJson(Map<?, ?> map) {
+        JSONObject o = new JSONObject();
+        if (map == null) return o;
+        try {
+            for (Map.Entry<?, ?> e : map.entrySet()) {
+                o.put(String.valueOf(e.getKey()), valueToJson(e.getValue()));
+            }
+        } catch (Exception ignored) { }
+        return o;
+    }
+
+    private static Object valueToJson(Object v) throws Exception {
+        if (v == null) return JSONObject.NULL;
+        if (v instanceof Timestamp) return ((Timestamp) v).toDate().getTime();
+        if (v instanceof Map) return mapToJson((Map<?, ?>) v);
+        if (v instanceof List) {
+            JSONArray a = new JSONArray();
+            for (Object x : (List<?>) v) a.put(valueToJson(x));
+            return a;
+        }
+        return v;
+    }
+
+    private static Map<String, Object> jsonToMap(JSONObject o) throws Exception {
+        Map<String, Object> m = new HashMap<>();
+        if (o == null) return m;
+        java.util.Iterator<String> it = o.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            m.put(k, jsonToValue(o.get(k)));
+        }
+        return m;
+    }
+
+    private static Object jsonToValue(Object v) throws Exception {
+        if (v == null || v == JSONObject.NULL) return null;
+        if (v instanceof JSONObject) return jsonToMap((JSONObject) v);
+        if (v instanceof JSONArray) {
+            JSONArray a = (JSONArray) v;
+            List<Object> list = new ArrayList<>();
+            for (int i = 0; i < a.length(); i++) list.add(jsonToValue(a.get(i)));
+            return list;
+        }
+        if (v instanceof Integer) return ((Integer) v).longValue();
+        return v;
+    }
+
+    private void fail(String opId, String reason, String message) {
+        JSONObject err = new JSONObject();
+        try { err.put("ok", false); err.put("reason", reason); err.put("message", message); } catch (Exception ignored) { }
+        emitResult(opId, false, err);
+    }
+}

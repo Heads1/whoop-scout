@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "11116274985",
+    "project_id": "whoop-scout",
+    "storage_bucket": "whoop-scout.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:11116274985:android:ebf101d6d8e37255114338",
+        "android_client_info": {
+          "package_name": "com.heads.whoopscout"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "11116274985-3bqv73c8ouojc6nm9snj3o9michg1m15.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.heads.whoopscout",
+            "certificate_hash": "6ff02cbf9758697aac0ffa0f509e391d7796345b"
+          }
+        },
+        {
+          "client_id": "11116274985-0rslmcl7f4p99mbs7h2hlvskfj3vddec.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCa9uHTuFLMwBdoD7xGN7aTw-po7dC3UlY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "11116274985-0rslmcl7f4p99mbs7h2hlvskfj3vddec.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

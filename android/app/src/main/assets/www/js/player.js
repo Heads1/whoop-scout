@@ -1,0 +1,835 @@
+(function() {
+  "use strict";
+  const LAYER_BASE = "img/player/";
+  const W = 600, H = 800;
+  const BODIES = [
+    { id: "m", label: "Male", icon: "\u{1F9D1}" },
+    { id: "f", label: "Female", icon: "\u{1F469}" }
+  ];
+  const SKIN_TONES = [
+    { id: "fair", label: "Fair", hex: "#FDE2CD" },
+    { id: "light", label: "Light", hex: "#F5CBA7" },
+    { id: "warm", label: "Warm", hex: "#E0AC69" },
+    { id: "tan", label: "Tan", hex: "#C68642" },
+    { id: "brown", label: "Brown", hex: "#8D5524" },
+    { id: "deep", label: "Deep", hex: "#5C3824" }
+  ];
+  const FACES = [
+    { id: 0, label: "Chill" },
+    { id: 1, label: "Hyped" },
+    { id: 2, label: "Smirk" },
+    { id: 3, label: "Focused" },
+    { id: 4, label: "Wink" },
+    { id: 5, label: "Stoked" },
+    { id: 6, label: "Bold" },
+    { id: 7, label: "Ready" }
+  ];
+  const HAIRSTYLES = [
+    { id: "bald", label: "Bald", back: false },
+    { id: "buzz", label: "Buzz Cut", back: false },
+    { id: "crop", label: "Crop", back: false },
+    { id: "spiky", label: "Spiky", back: false },
+    { id: "sidepart", label: "Side Part", back: false },
+    { id: "curly", label: "Curly", back: false },
+    { id: "fade", label: "High Fade", back: false },
+    { id: "wolf", label: "Wolf Cut", back: true },
+    { id: "long_straight", label: "Long Straight", back: true },
+    { id: "long_wavy", label: "Long Wavy", back: true },
+    { id: "bob", label: "Chin Bob", back: true },
+    { id: "ponytail", label: "Ponytail", back: true },
+    { id: "twintails", label: "Twin Buns", back: true },
+    { id: "bun", label: "Top Bun", back: false },
+    { id: "hoodup", label: "Hood Up", back: false }
+  ];
+  const HAIR_COLORS = [
+    { id: "black", label: "Jet Black", hex: "#1C1917" },
+    { id: "espresso", label: "Espresso", hex: "#3F2A1D" },
+    { id: "chestnut", label: "Chestnut", hex: "#7C4722" },
+    { id: "auburn", label: "Auburn", hex: "#B45309" },
+    { id: "blonde", label: "Blonde", hex: "#EAB308" },
+    { id: "silver", label: "Silver", hex: "#CBD5E1" },
+    { id: "cyan", label: "Neon Cyan", hex: "#06B6D4" },
+    { id: "pink", label: "Hot Pink", hex: "#EC4899" },
+    { id: "violet", label: "Violet", hex: "#8B5CF6" },
+    { id: "mint", label: "Mint", hex: "#22C55E" }
+  ];
+  const FACIAL_HAIR = [
+    { id: "none", label: "Clean" },
+    { id: "stubble", label: "Stubble" },
+    { id: "goatee", label: "Goatee" },
+    { id: "short", label: "Short Beard" },
+    { id: "full", label: "Full Beard" },
+    { id: "long", label: "Long Beard" }
+  ];
+  const EYEWEAR = [
+    { id: "none", label: "None", cosmetic: null },
+    { id: "round_glasses", label: "Round Glasses", cosmetic: null },
+    { id: "square_glasses", label: "Square Glasses", cosmetic: null },
+    { id: "shades", label: "Pilot Shades", cosmetic: null },
+    { id: "cosmic_specs", label: "Professor Specs", cosmetic: "Professor Specs" },
+    { id: "crimson_shades", label: "Skate-Spot Shades", cosmetic: "Skate-Spot Shades" }
+  ];
+  const TOGGLE_ACCESSORIES = [
+    { key: "fpvGoggles", layer: "acc_fpv_goggles", label: "FPV Goggles" },
+    { key: "headphones", layer: "acc_headphones", label: "Headphones" },
+    { key: "neckGoggles", layer: "acc_neck_goggles", label: "Neck Goggles" },
+    { key: "noseRing", layer: "acc_nose_ring", label: "Nose Ring" }
+  ];
+  const TOPS = [
+    { id: "pullover_hoodie", label: "Pullover Hoodie", tintable: true, cosmetic: null },
+    { id: "zip_hoodie", label: "Zip Hoodie", tintable: true, cosmetic: null },
+    { id: "varsity", label: "Varsity Jacket", tintable: true, cosmetic: null },
+    { id: "flannel", label: "Plaid Flannel", tintable: true, cosmetic: null },
+    { id: "windbreaker", label: "Windbreaker", tintable: true, cosmetic: null },
+    { id: "jersey", label: "Flight Jersey", tintable: true, cosmetic: null },
+    { id: "tee", label: "Crew Tee", tintable: true, cosmetic: null },
+    { id: "leader_frog", label: "90% Frog Hoodie", tintable: false, hoodColor: "#84CC16", cosmetic: "90% Frog Hoodie" },
+    { id: "leader_og", label: "OG Wizard Hoodie", tintable: false, hoodColor: "#991B1B", cosmetic: "OG Wizard Hoodie" },
+    { id: "leader_carbon", label: "Carbon Freestyle Jacket", tintable: false, hoodColor: "#334155", cosmetic: "Carbon Freestyle Jacket" },
+    { id: "leader_vest", label: "Field Vest", tintable: false, hoodColor: "#94A3B8", cosmetic: "Field Vest" },
+    { id: "leader_flannel", label: "Backyard Flannel", tintable: false, hoodColor: "#0D9488", cosmetic: "Backyard Flannel" },
+    { id: "leader_gold", label: "Gold Challenge Hoodie", tintable: false, hoodColor: "#EAB308", cosmetic: "Gold Challenge Hoodie" },
+    // t239u merch (store-bought at Infinity Loops Merch; printed art, so no colour picker)
+    { id: "merch_stickerbomb", label: "Stickerbomb Hoodie", tintable: false, hoodColor: "#1F2937", cosmetic: null, merch: true },
+    { id: "merch_il_tee", label: "Infinity Loops Tee", tintable: false, hoodColor: "#1E1B4B", cosmetic: null, merch: true },
+    { id: "merch_90_hoodie", label: "90%er Hoodie", tintable: false, hoodColor: "#18181B", cosmetic: null, merch: true },
+    { id: "merch_90_tee", label: "90%er Tee", tintable: false, hoodColor: "#DC2626", cosmetic: null, merch: true }
+  ];
+  const BOTTOMS = [
+    { id: "jeans", label: "Denim Jeans", bodies: ["m", "f"] },
+    { id: "cargo", label: "Cargo Pants", bodies: ["m", "f"] },
+    { id: "joggers", label: "Joggers", bodies: ["m", "f"] },
+    { id: "shorts", label: "Shorts", bodies: ["m", "f"] },
+    { id: "skirt_leggings", label: "Skirt Leggings", bodies: ["f"] }
+  ];
+  const SHOES = [
+    { id: "sneakers", label: "Low Sneakers" },
+    { id: "hightops", label: "High-Tops" },
+    { id: "boots", label: "Field Boots" },
+    { id: "slipons", label: "Slip-Ons" }
+  ];
+  const HATS = [
+    { id: "none", label: "No Hat", tintable: false, cosmetic: null },
+    { id: "cap_fwd", label: "Snapback Cap", tintable: true, cosmetic: null },
+    { id: "cap_back", label: "Backwards Cap", tintable: true, cosmetic: null },
+    { id: "beanie", label: "Knit Beanie", tintable: true, cosmetic: null },
+    { id: "bush", label: "Field Hat", tintable: true, cosmetic: null },
+    { id: "cosmic_beanie", label: "Vlogger Beanie", tintable: false, cosmetic: "Vlogger Beanie" },
+    { id: "camo_hat", label: "Sunny Field Hat", tintable: false, cosmetic: "Sunny Field Hat" },
+    { id: "windchill_cap", label: "Windchill Cap", tintable: false, cosmetic: "Windchill Cap" },
+    { id: "merch_il_snapback", label: "Infinity Loops Snapback", tintable: false, cosmetic: null, merch: true }
+  ];
+  const PACKS = [
+    { id: "none", label: "No Backpack", tintable: false, cosmetic: null },
+    { id: "default", label: "Whoop Backpack", tintable: true, cosmetic: null },
+    { id: "prism", label: "Guerrilla Backpack", tintable: false, cosmetic: "Guerrilla Backpack" }
+  ];
+  const CLOTHING_COLORS = {
+    top: ["#FF7A45", "#E11D48", "#0EA5E9", "#14B8A6", "#6366F1", "#22C55E", "#F59E0B", "#334155"],
+    bottom: ["#1E3A8A", "#334155", "#475569", "#78716C", "#0F172A", "#3B82F6", "#7C2D12", "#15803D"],
+    shoe: ["#F8FAFC", "#0F172A", "#E11D48", "#0EA5E9", "#22C55E", "#F59E0B", "#78350F", "#8B5CF6"],
+    hat: ["#0EA5E9", "#EF4444", "#22C55E", "#FACC15", "#8B5CF6", "#1E293B", "#F97316", "#EC4899"],
+    pack: ["#14B8A6", "#0EA5E9", "#F59E0B", "#EC4899", "#7C3AED", "#475569", "#EF4444", "#22C55E"]
+  };
+  const BG_PASTELS = [
+    "#BAE6FD",
+    "#FBCFE8",
+    "#BBF7D0",
+    "#DDD6FE",
+    "#FED7AA",
+    "#FEF08A",
+    "#A7F3D0",
+    "#E2E8F0"
+  ];
+  const COSMETIC_TO_LAYER = {};
+  for (const t of TOPS) if (t.cosmetic) COSMETIC_TO_LAYER[t.cosmetic] = { slot: "top", id: t.id };
+  for (const h of HATS) if (h.cosmetic) COSMETIC_TO_LAYER[h.cosmetic] = { slot: "hat", id: h.id };
+  for (const e of EYEWEAR) if (e.cosmetic) COSMETIC_TO_LAYER[e.cosmetic] = { slot: "eyewear", id: e.id };
+  for (const p of PACKS) if (p.cosmetic) COSMETIC_TO_LAYER[p.cosmetic] = { slot: "pack", id: p.id };
+  function defaultAvatar(gear) {
+    const g = gear || {};
+    const worn = g.worn || {};
+    const topCos = worn.top && COSMETIC_TO_LAYER[worn.top];
+    const hatCos = worn.hat && COSMETIC_TO_LAYER[worn.hat];
+    const eyeCos = worn.eyewear && COSMETIC_TO_LAYER[worn.eyewear];
+    const packCos = worn.pack && COSMETIC_TO_LAYER[worn.pack];
+    return {
+      body: "m",
+      skin: "#F5CBA7",
+      face: 0,
+      hair: "spiky",
+      hairColor: "#1C1917",
+      beard: "none",
+      eyewear: eyeCos ? eyeCos.id : "none",
+      fpvGoggles: true,
+      headphones: false,
+      neckGoggles: false,
+      noseRing: false,
+      top: topCos ? topCos.id : "pullover_hoodie",
+      topColor: g.hoodieColor || "#FF7A45",
+      bottom: "jeans",
+      bottomColor: "#1E3A8A",
+      shoe: "sneakers",
+      shoeColor: "#F8FAFC",
+      hat: hatCos ? hatCos.id : "cap_fwd",
+      hatColor: g.hatColor || "#0EA5E9",
+      pack: packCos ? packCos.id : "default",
+      packColor: g.packColor || "#14B8A6",
+      customPackColor: false,
+      bg: "#BAE6FD"
+    };
+  }
+  function validId(list, val, fallback) {
+    return list.some((x) => x.id === val) ? val : fallback;
+  }
+  function validHex(val, fallback) {
+    return typeof val === "string" && /^#[0-9A-Fa-f]{6}$/.test(val) ? val.toUpperCase() : fallback;
+  }
+  function normalizeAvatar(raw, gear) {
+    const def = defaultAvatar(gear);
+    const a = Object.assign({}, def, raw && typeof raw === "object" ? raw : {});
+    a.body = a.body === "f" || a.body === "m" ? a.body : "m";
+    a.skin = validHex(a.skin, def.skin);
+    const faceNum = Number(a.face);
+    a.face = Number.isInteger(faceNum) && faceNum >= 0 && faceNum <= 7 ? faceNum : 0;
+    a.hair = validId(HAIRSTYLES, a.hair, "spiky");
+    a.hairColor = validHex(a.hairColor, "#1C1917");
+    a.beard = validId(FACIAL_HAIR, a.beard, "none");
+    a.eyewear = validId(EYEWEAR, a.eyewear, "none");
+    a.fpvGoggles = !!a.fpvGoggles;
+    a.headphones = !!a.headphones;
+    a.neckGoggles = !!a.neckGoggles;
+    a.noseRing = !!a.noseRing;
+    a.top = validId(TOPS, a.top, "pullover_hoodie");
+    a.topColor = validHex(a.topColor, def.topColor);
+    const availBots = BOTTOMS.filter((b) => b.bodies.includes(a.body));
+    a.bottom = validId(availBots, a.bottom, "jeans");
+    a.bottomColor = validHex(a.bottomColor, def.bottomColor);
+    a.shoe = validId(SHOES, a.shoe, "sneakers");
+    a.shoeColor = validHex(a.shoeColor, def.shoeColor);
+    a.hat = validId(HATS, a.hat, "cap_fwd");
+    a.hatColor = validHex(a.hatColor, def.hatColor);
+    a.pack = validId(PACKS, a.pack, "default");
+    a.packColor = validHex(a.packColor, def.packColor);
+    a.customPackColor = !!(raw && raw.customPackColor);
+    a.bg = validHex(a.bg, "#BAE6FD");
+    return a;
+  }
+  function resolveAvatar(avatar, gear) {
+    const a = normalizeAvatar(avatar, gear);
+    const g = gear || {};
+    const worn = g.worn || {};
+    if (worn.top && COSMETIC_TO_LAYER[worn.top]) a.top = COSMETIC_TO_LAYER[worn.top].id;
+    else if (TOPS.some((t) => t.id === a.top && t.cosmetic) && !worn.top) a.top = "pullover_hoodie";
+    if (worn.hat && COSMETIC_TO_LAYER[worn.hat]) a.hat = COSMETIC_TO_LAYER[worn.hat].id;
+    else if (HATS.some((h) => h.id === a.hat && h.cosmetic) && !worn.hat) a.hat = "cap_fwd";
+    if (worn.eyewear && COSMETIC_TO_LAYER[worn.eyewear]) a.eyewear = COSMETIC_TO_LAYER[worn.eyewear].id;
+    else if (EYEWEAR.some((e) => e.id === a.eyewear && e.cosmetic) && !worn.eyewear) a.eyewear = "none";
+    if (worn.pack && COSMETIC_TO_LAYER[worn.pack]) a.pack = COSMETIC_TO_LAYER[worn.pack].id;
+    else if (PACKS.some((p) => p.id === a.pack && p.cosmetic) && !worn.pack) a.pack = "default";
+    if (a.pack === "default" && !a.customPackColor && g.bagTier >= 1 && window.WS_DATA && Array.isArray(window.WS_DATA.BAG_LADDER)) {
+      const ladder = window.WS_DATA.BAG_LADDER;
+      const tierCfg = ladder[Math.min(ladder.length - 1, g.bagTier - 1)];
+      if (tierCfg && tierCfg.packColor) a.packColor = tierCfg.packColor;
+    }
+    return a;
+  }
+  function resolveHoodColor(avatar, gear) {
+    const a = resolveAvatar(avatar, gear);
+    const topObj = TOPS.find((t) => t.id === a.top);
+    if (topObj && topObj.tintable) return a.topColor;
+    if (topObj && topObj.hoodColor) return topObj.hoodColor;
+    return a.topColor;
+  }
+  const ANGLES = ["front", "front34", "side", "back34", "back"];
+  function angleForRelDeg(relDeg) {
+    const d = ((Number(relDeg) || 0) % 360 + 360) % 360;
+    if (d < 22.5 || d >= 337.5) return { angle: "back", flip: false };
+    if (d < 67.5) return { angle: "back34", flip: false };
+    if (d < 112.5) return { angle: "side", flip: false };
+    if (d < 157.5) return { angle: "front34", flip: false };
+    if (d < 202.5) return { angle: "front", flip: false };
+    if (d < 247.5) return { angle: "front34", flip: true };
+    if (d < 292.5) return { angle: "side", flip: true };
+    return { angle: "back34", flip: true };
+  }
+  function layerSrcKey(key, angle) {
+    if (!angle || angle === "front") return key;
+    return angle + "/" + key;
+  }
+  function listLayers(avatar, gear, angle = "front") {
+    const ang = ANGLES.includes(angle) ? angle : "front";
+    const a = resolveAvatar(avatar, gear);
+    const g = a.body;
+    const layers = [];
+    const hairObj = HAIRSTYLES.find((h) => h.id === a.hair);
+    const topObj = TOPS.find((t) => t.id === a.top);
+    const hatObj = HATS.find((h) => h.id === a.hat);
+    const isBack = ang === "back" || ang === "back34";
+    const push = (key, color = null, meta = null) => layers.push(Object.assign({ key: layerSrcKey(key, ang), color }, meta || {}));
+    if (!isBack && ang !== "side") {
+      const packFit = g === "f" && ang === "front34" ? { dx: 6, dy: 2 } : null;
+      if (a.pack === "prism") push("pack_prism", null, packFit);
+      else if (a.pack === "default") push("pack_default", a.packColor, packFit);
+    }
+    if (!isBack && hairObj && hairObj.back) {
+      push(`hair_${a.hair}_back`, a.hairColor, { isHair: true, isLongHair: true });
+    }
+    push(`body_${g}`, a.skin);
+    push(`shoe_${g}_${a.shoe}`, a.shoeColor);
+    push(`bot_${g}_${a.bottom}`, a.bottomColor);
+    push(`top_${g}_${a.top}`, topObj && topObj.tintable ? a.topColor : null);
+    if (!isBack && ang !== "side") {
+      const strapFit = g === "f" && ang === "front" ? { dy: 4, sx: 0.96 } : g === "f" && ang === "front34" ? { dx: 6, dy: 2 } : null;
+      if (a.pack === "prism") push("pack_prism_straps", null, strapFit);
+      else if (a.pack === "default") push("pack_default_straps", a.packColor, strapFit);
+    }
+    if (isBack && hairObj && hairObj.back) {
+      push(`hair_${a.hair}_back`, a.hairColor, { isHair: true, isLongHair: true });
+    }
+    if (isBack || ang === "side") {
+      if (a.pack === "prism") push("pack_prism", null);
+      else if (a.pack === "default") push("pack_default", a.packColor);
+    }
+    if (g === "m" && a.beard && a.beard !== "none" && ang !== "back") {
+      if (ang !== "back34" || a.beard === "short" || a.beard === "full" || a.beard === "long") {
+        push(`beard_${a.beard}`, a.hairColor);
+      }
+    }
+    if (!isBack) {
+      push(`face_${g}_${a.face}`, null);
+    }
+    if (a.neckGoggles) push("acc_neck_goggles", null);
+    if (a.noseRing && ang === "front") push("acc_nose_ring", null);
+    if (a.eyewear && a.eyewear !== "none") {
+      if (ang === "front") {
+        push(`acc_${a.eyewear}`, null);
+      } else if (ang === "front34" || ang === "side") {
+        const mapped = a.eyewear === "cosmic_specs" ? "round_glasses" : a.eyewear === "crimson_shades" ? "shades" : a.eyewear;
+        push(`acc_${mapped}`, null);
+      } else if (ang === "back34" && (a.eyewear === "shades" || a.eyewear === "crimson_shades")) {
+        push("acc_shades", null);
+      }
+    }
+    if (a.hair !== "bald") {
+      const isHood = a.hair === "hoodup";
+      const isLongHair = !!(hairObj && hairObj.back);
+      const hairTint = isHood ? resolveHoodColor(a, gear) : a.hairColor;
+      push(`hair_${a.hair}_front`, hairTint, { isHair: !isHood, isHood, isLongHair });
+    }
+    if (a.hat && a.hat !== "none" && a.hair !== "hoodup") {
+      push(`hat_${a.hat}`, hatObj && hatObj.tintable ? a.hatColor : null, { isHat: true });
+    }
+    if (a.fpvGoggles) push("acc_fpv_goggles", null);
+    if (a.headphones) push("acc_headphones", null);
+    return layers;
+  }
+  const imgCache = /* @__PURE__ */ new Map();
+  const tintCache = /* @__PURE__ */ new Map();
+  const listeners = /* @__PURE__ */ new Set();
+  function loadLayer(key, onReady) {
+    let rec = imgCache.get(key);
+    if (!rec) {
+      const img = new Image();
+      rec = { img, loaded: false, failed: false, cbs: [] };
+      img.onload = () => {
+        rec.loaded = true;
+        const cbs = rec.cbs.splice(0);
+        cbs.forEach((fn) => {
+          try {
+            fn();
+          } catch (e) {
+          }
+        });
+        listeners.forEach((fn) => {
+          try {
+            fn(key);
+          } catch (e) {
+          }
+        });
+      };
+      img.onerror = () => {
+        rec.failed = true;
+        rec.cbs.length = 0;
+      };
+      img.src = LAYER_BASE + key + ".webp";
+      imgCache.set(key, rec);
+    }
+    if (!rec.loaded && !rec.failed && typeof onReady === "function") {
+      if (!rec.cbs.includes(onReady)) rec.cbs.push(onReady);
+    }
+    return rec;
+  }
+  function hexToRgb(hex) {
+    const h = hex.replace("#", "");
+    return [
+      parseInt(h.slice(0, 2), 16) / 255,
+      parseInt(h.slice(2, 4), 16) / 255,
+      parseInt(h.slice(4, 6), 16) / 255
+    ];
+  }
+  function getTintedCanvas(key, img, hexColor) {
+    if (!hexColor) return img;
+    const ck = key + "|" + hexColor.toUpperCase();
+    const cached = tintCache.get(ck);
+    if (cached) return cached;
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    const cx = c.getContext("2d");
+    cx.drawImage(img, 0, 0, W, H);
+    const id = cx.getImageData(0, 0, W, H);
+    const d = id.data;
+    const [rt, gt, bt] = hexToRgb(hexColor);
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] === 0) continue;
+      const lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+      let w = (lum - 0.16) / 0.18;
+      if (w <= 0) continue;
+      if (w > 1) w = 1;
+      let scale = lum / 0.8;
+      if (scale > 1.15) scale = 1.15;
+      const tr = Math.min(255, rt * 255 * scale);
+      const tg = Math.min(255, gt * 255 * scale);
+      const tb = Math.min(255, bt * 255 * scale);
+      d[i] = Math.round(d[i] * (1 - w) + tr * w);
+      d[i + 1] = Math.round(d[i + 1] * (1 - w) + tg * w);
+      d[i + 2] = Math.round(d[i + 2] * (1 - w) + tb * w);
+    }
+    cx.putImageData(id, 0, 0);
+    if (tintCache.size > 180) {
+      const first = tintCache.keys().next().value;
+      tintCache.delete(first);
+    }
+    tintCache.set(ck, c);
+    return c;
+  }
+  const offscreenCache = /* @__PURE__ */ new Map();
+  const hatMaskCache = /* @__PURE__ */ new Map();
+  let hairScratch = null;
+  function getHatCrownMask(hatKey, hatImg, tuckMode) {
+    const mode = tuckMode === true ? "nt" : tuckMode || "long";
+    const noSideTuck = mode === "nt";
+    const isPtBack = mode === "pt_back";
+    const isPtFront = mode === "pt";
+    const isTwinBack = mode === "twin_back";
+    const isTwinFront = mode === "twin";
+    const isLongBack = mode === "long_back";
+    const isLongFront = mode === "long";
+    const isShortHair = mode === "short";
+    const cacheKey = hatKey + "|" + mode;
+    if (hatMaskCache.has(cacheKey)) return hatMaskCache.get(cacheKey);
+    const mw = 300, mh = 400;
+    const c = document.createElement("canvas");
+    c.width = mw;
+    c.height = mh;
+    const cx = c.getContext("2d", { willReadFrequently: true });
+    cx.drawImage(hatImg, 0, 0, mw, mh);
+    const id = cx.getImageData(0, 0, mw, mh);
+    const d = id.data;
+    const out = new Uint8ClampedArray(mw * mh * 4);
+    const colMin = new Int16Array(mw).fill(-1);
+    const colMax = new Int16Array(mw).fill(-1);
+    for (let x = 0; x < mw; x++) {
+      for (let y = 0; y < 120; y++) {
+        if (d[(y * mw + x) * 4 + 3] > 45) {
+          if (colMin[x] < 0) colMin[x] = y;
+          colMax[x] = y;
+        }
+      }
+    }
+    let minTop = 999;
+    for (let x = 0; x < mw; x++) {
+      if (colMin[x] >= 0 && colMin[x] < minTop) minTop = colMin[x];
+    }
+    const domeThresh = Math.min(32, minTop + 18);
+    let crownX0 = mw, crownX1 = -1;
+    for (let x = 0; x < mw; x++) {
+      if (colMin[x] >= 0 && colMin[x] <= domeThresh) {
+        if (x < crownX0) crownX0 = x;
+        if (x > crownX1) crownX1 = x;
+      }
+    }
+    const isFront = !hatKey.includes("/");
+    const isBack = hatKey.startsWith("back/") || hatKey.startsWith("back34/");
+    const isFront34 = hatKey.startsWith("front34/");
+    const isSide = hatKey.startsWith("side/");
+    const isFrontSide = isFront || isFront34 || isSide;
+    const rimL = crownX0 < mw ? colMax[Math.min(mw - 1, crownX0 + 3)] : 36;
+    const rimR = crownX1 >= 0 ? colMax[Math.max(0, crownX1 - 3)] : 36;
+    const rimLVal = rimL > 0 ? rimL : 36;
+    const rimRVal = rimR > 0 ? rimR : 36;
+    const edgeL = crownX0 < mw && colMax[crownX0] > 0 ? colMax[crownX0] : rimLVal;
+    const edgeR = crownX1 >= 0 && colMax[crownX1] > 0 ? colMax[crownX1] : rimRVal;
+    const rimAvg = (rimLVal + rimRVal) * 0.5;
+    const sideBandY = isFront ? isShortHair || isPtFront ? 58 : 48 : isBack ? Math.min(40, Math.round(rimAvg + 5)) : isShortHair || isPtFront ? Math.min(50, Math.round(rimAvg + 15)) : Math.min(43, Math.round(rimAvg + 8));
+    const sideSpan = isShortHair || isPtFront ? 46 : 38;
+    const isBackCap = hatKey.includes("cap_back");
+    for (let x = 0; x < mw; x++) {
+      const y0 = colMin[x], y1 = colMax[x];
+      if (isPtBack || isLongBack || isTwinBack) {
+        let bkCut = -1;
+        if (isBack) {
+          if (crownX1 >= crownX0) {
+            if (isTwinBack && x >= crownX0 - sideSpan && x <= crownX1 + sideSpan) {
+              bkCut = x >= crownX0 && x <= crownX1 ? Math.min(y0 >= 0 ? y0 + 1 : 45, y1 >= 0 ? y1 : 45) : 45;
+            } else if (y0 >= 0 && x >= crownX0 && x <= crownX1) {
+              bkCut = Math.min(y0 + 1, y1);
+            }
+          }
+        } else if (crownX1 >= crownX0) {
+          const maxCap = isPtBack ? 50 : isFront ? 41 : isFront34 ? Math.min(32, Math.round(Math.max(edgeL, edgeR))) : Math.min(37, Math.round(Math.max(rimLVal, rimRVal) + 1));
+          const slope = isPtBack ? 0.65 : isFront ? 0.45 : 0.3;
+          const ancL = isPtBack ? rimLVal : edgeL;
+          const ancR = isPtBack ? rimRVal : edgeR;
+          if (isSide) {
+            const baseRim = Math.round(ancL - 1);
+            if (x >= crownX0 && x <= crownX1) {
+              bkCut = Math.max(baseRim, y1 >= 0 ? y1 : baseRim);
+            } else if (x < crownX0 && x >= crownX0 - sideSpan) {
+              bkCut = Math.min(maxCap, Math.round(baseRim + (crownX0 - x) * (isPtBack ? 0.25 : 0.3)));
+            } else if (x > crownX1 && x <= crownX1 + sideSpan) {
+              bkCut = Math.min(maxCap, Math.round(ancR + (x - crownX1) * slope));
+            }
+          } else if (x >= crownX0 - sideSpan && x <= crownX1 + sideSpan) {
+            const centerRim = Math.round(rimAvg - 1);
+            if (x < crownX0) {
+              bkCut = Math.min(maxCap, Math.round(ancL + (crownX0 - x) * slope));
+            } else if (x > crownX1) {
+              bkCut = Math.min(maxCap, Math.round(ancR + (x - crownX1) * slope));
+            } else {
+              bkCut = Math.max(centerRim, y1 >= 0 ? y1 : centerRim);
+            }
+          }
+        }
+        for (let y = 0; y <= bkCut; y++) {
+          const idx = (y * mw + x) * 4;
+          out[idx] = 255;
+          out[idx + 1] = 255;
+          out[idx + 2] = 255;
+          out[idx + 3] = 255;
+        }
+        if (y0 >= 0) {
+          for (let y = y0; y <= y1; y++) {
+            if (d[(y * mw + x) * 4 + 3] > 35) {
+              const idx = (y * mw + x) * 4;
+              out[idx] = 255;
+              out[idx + 1] = 255;
+              out[idx + 2] = 255;
+              out[idx + 3] = 255;
+            }
+          }
+        }
+        continue;
+      }
+      if (y0 >= 0) {
+        const topCut = Math.min(y0 + 1, y1);
+        for (let y = 0; y <= topCut; y++) {
+          const idx = (y * mw + x) * 4;
+          out[idx] = 255;
+          out[idx + 1] = 255;
+          out[idx + 2] = 255;
+          out[idx + 3] = 255;
+        }
+        for (let y = y0; y <= y1; y++) {
+          if (d[(y * mw + x) * 4 + 3] > 35) {
+            const idx = (y * mw + x) * 4;
+            out[idx] = 255;
+            out[idx + 1] = 255;
+            out[idx + 2] = 255;
+            out[idx + 3] = 255;
+          }
+        }
+      }
+      if (crownX1 >= crownX0 && x >= crownX0 - sideSpan && x <= crownX1 + sideSpan) {
+        let yMax = -1;
+        if (x >= crownX0 && x <= crownX1) {
+          if (isFrontSide && isShortHair && !isBackCap) {
+            yMax = Math.min(49, Math.max(25, Math.round(rimAvg + 11)));
+          } else if (isFrontSide && isPtFront && !isBackCap) {
+            yMax = Math.min(48, Math.max(25, Math.round(rimAvg + 9)));
+          } else {
+            yMax = Math.min(25, Math.max(12, Math.round(minTop + 14)));
+          }
+        } else if (!noSideTuck) {
+          if (isTwinFront && isFrontSide) {
+            if (isFront) {
+              yMax = x <= 126 || x >= 174 ? 45 : Math.min(42, Math.round((x < crownX0 ? edgeL : edgeR) + (x < crownX0 ? crownX0 - x : x - crownX1) * 0.55));
+            } else if (isSide) {
+              yMax = x < crownX0 ? 45 : Math.min(37, Math.round(edgeR + (x - crownX1) * 0.35));
+            } else {
+              const cap34 = Math.min(32, Math.round(Math.max(rimLVal, rimRVal)));
+              yMax = x < crownX0 ? Math.min(cap34, Math.round(edgeL + (crownX0 - x) * 0.25)) : Math.min(cap34, Math.round(edgeR + (x - crownX1) * 0.25));
+            }
+          } else if (isLongFront && isFrontSide) {
+            const maxCap = isFront ? 41 : isFront34 ? Math.min(32, Math.round(Math.max(edgeL, edgeR))) : Math.min(37, Math.round(Math.max(rimLVal, rimRVal) + 1));
+            const slope = isFront ? 0.45 : 0.3;
+            yMax = x < crownX0 ? Math.min(maxCap, Math.round(edgeL + (crownX0 - x) * slope)) : Math.min(maxCap, Math.round(edgeR + (x - crownX1) * slope));
+          } else {
+            yMax = sideBandY;
+          }
+        }
+        for (let y = 0; y <= yMax; y++) {
+          const idx = (y * mw + x) * 4;
+          out[idx] = 255;
+          out[idx + 1] = 255;
+          out[idx + 2] = 255;
+          out[idx + 3] = 255;
+        }
+      }
+    }
+    cx.putImageData(new ImageData(out, mw, mh), 0, 0);
+    if (hatMaskCache.size > 64) hatMaskCache.delete(hatMaskCache.keys().next().value);
+    hatMaskCache.set(cacheKey, c);
+    return c;
+  }
+  function buildOffscreen(layers, onReady) {
+    let allLoaded = true;
+    const readyItems = [];
+    let hatReady = null;
+    for (const l of layers) {
+      const rec = loadLayer(l.key, onReady);
+      if (!rec.loaded) {
+        allLoaded = false;
+      } else {
+        readyItems.push({ layer: l, img: rec.img });
+        if (l.isHat) hatReady = { key: l.key, img: rec.img };
+      }
+    }
+    if (!readyItems.length) return { canvas: null, allLoaded };
+    const ck = allLoaded ? readyItems.map((r) => r.layer.key + (r.layer.color || "") + (r.layer.dx || 0) + "," + (r.layer.dy || 0) + "," + (r.layer.sx || 1)).join("|") : null;
+    if (ck && offscreenCache.has(ck)) return { canvas: offscreenCache.get(ck), allLoaded: true };
+    const off = document.createElement("canvas");
+    off.width = W;
+    off.height = H;
+    const ox = off.getContext("2d");
+    ox.imageSmoothingEnabled = true;
+    ox.imageSmoothingQuality = "high";
+    for (const { layer, img } of readyItems) {
+      const src = layer.color ? getTintedCanvas(layer.key, img, layer.color) : img;
+      if (hatReady && layer.isHair) {
+        const tuckMode = layer.key.includes("ponytail") ? layer.key.includes("_back") ? "pt_back" : "pt" : layer.key.includes("twintails") ? layer.key.includes("_back") ? "twin_back" : "twin" : layer.isLongHair ? layer.key.includes("_back") ? "long_back" : "long" : "short";
+        const hatMask = getHatCrownMask(hatReady.key, hatReady.img, tuckMode);
+        if (!hairScratch) {
+          hairScratch = document.createElement("canvas");
+          hairScratch.width = W;
+          hairScratch.height = H;
+        }
+        const hx = hairScratch.getContext("2d");
+        hx.globalCompositeOperation = "source-over";
+        hx.clearRect(0, 0, W, H);
+        hx.drawImage(src, 0, 0, W, H);
+        hx.globalCompositeOperation = "destination-out";
+        hx.drawImage(hatMask, 0, 0, W, H);
+        hx.globalCompositeOperation = "source-over";
+        ox.drawImage(hairScratch, 0, 0, W, H);
+      } else if (layer.dx || layer.dy || layer.sx && layer.sx !== 1) {
+        const sx = layer.sx || 1;
+        const dw = W * sx;
+        const dx = (W - dw) * 0.5 + (layer.dx || 0);
+        const dy = layer.dy || 0;
+        ox.drawImage(src, dx, dy, dw, H);
+      } else {
+        ox.drawImage(src, 0, 0, W, H);
+      }
+    }
+    if (ck) {
+      if (offscreenCache.size > 24) offscreenCache.delete(offscreenCache.keys().next().value);
+      offscreenCache.set(ck, off);
+    }
+    return { canvas: off, allLoaded };
+  }
+  function composeOffscreen(avatar, gear, onReady, angle = "front") {
+    const layers = listLayers(avatar, gear, angle);
+    return buildOffscreen(layers, onReady);
+  }
+  function composeFull(ctx, x, y, w, h, avatar, gear, onReady, opts = {}) {
+    const angle = opts.angle || "front";
+    const { canvas, allLoaded } = composeOffscreen(avatar, gear, onReady, angle);
+    if (!canvas) return false;
+    ctx.save();
+    if (opts.shadow) {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.16)";
+      ctx.beginPath();
+      ctx.ellipse(x + w * 0.5, y + h * 0.96, w * 0.24, h * 0.032, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    if (opts.flip) {
+      ctx.translate(x + w, y);
+      ctx.scale(-1, 1);
+      ctx.drawImage(canvas, 0, 0, W, H, 0, 0, w, h);
+    } else {
+      ctx.drawImage(canvas, 0, 0, W, H, x, y, w, h);
+    }
+    ctx.restore();
+    return allLoaded;
+  }
+  function composeBust(ctx, cx, cy, r, avatar, gear, onReady, opts = {}) {
+    const a = resolveAvatar(avatar, gear);
+    const layers = listLayers(a, gear);
+    const { canvas, allLoaded } = buildOffscreen(layers, onReady);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = a.bg || "#BAE6FD";
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    if (canvas) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(canvas, 136, 4, 328, 328, cx - r, cy - r, r * 2, r * 2);
+    }
+    ctx.restore();
+    if (opts.border !== false) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r - 1, 0, Math.PI * 2);
+      ctx.strokeStyle = opts.borderColor || "#FFFFFF";
+      ctx.lineWidth = opts.borderWidth || Math.max(2, r * 0.06);
+      ctx.stroke();
+      ctx.restore();
+    }
+    return allLoaded;
+  }
+  function renderThumbnail(canvas, layerKey, colorHex, crop, onReady) {
+    const rec = loadLayer(layerKey, onReady);
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!rec.loaded) return false;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    const src = colorHex ? getTintedCanvas(layerKey, rec.img, colorHex) : rec.img;
+    const [sx, sy, sw, sh] = crop || [0, 0, W, H];
+    ctx.drawImage(src, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    return true;
+  }
+  function preloadCommon() {
+    loadLayer("body_m");
+    loadLayer("body_f");
+    loadLayer("face_m_0");
+    loadLayer("face_f_0");
+  }
+  function preloadAngles(avatar, gear) {
+    for (const ang of ANGLES) {
+      for (const l of listLayers(avatar, gear, ang)) loadLayer(l.key);
+    }
+  }
+  const DEFAULT_CLOTHES_SET = /* @__PURE__ */ new Set([
+    "top:pullover_hoodie",
+    "bottom:jeans",
+    "shoe:sneakers",
+    "hat:none",
+    "hat:cap_fwd",
+    "pack:none",
+    "pack:default",
+    "eyewear:none",
+    "acc:fpvGoggles"
+  ]);
+  function isItemOwned(slot, id, ownedSet, cosSet) {
+    if (!ownedSet) return true;
+    return DEFAULT_CLOTHES_SET.has(slot + ":" + id) || ownedSet.has(slot + ":" + id);
+  }
+  function randomAvatar(keepBody, ownedClothes, cosmetics) {
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    const ownedSet = ownedClothes ? new Set(ownedClothes) : null;
+    const cosSet = cosmetics ? new Set(cosmetics) : null;
+    const allow = (slot, item) => item.cosmetic ? cosSet ? cosSet.has(item.cosmetic) : false : isItemOwned(slot, item.id, ownedSet, cosSet);
+    const body = keepBody || pick(BODIES).id;
+    const bots = BOTTOMS.filter((b) => b.bodies.includes(body) && isItemOwned("bottom", b.id, ownedSet, cosSet));
+    const baseTops = TOPS.filter((t) => allow("top", t));
+    const baseShoes = SHOES.filter((sh) => isItemOwned("shoe", sh.id, ownedSet, cosSet));
+    const baseHats = HATS.filter((h) => allow("hat", h));
+    const baseEyes = EYEWEAR.filter((e) => allow("eyewear", e));
+    const basePacks = PACKS.filter((pk) => allow("pack", pk));
+    return normalizeAvatar({
+      body,
+      skin: pick(SKIN_TONES).hex,
+      face: pick(FACES).id,
+      hair: pick(HAIRSTYLES).id,
+      hairColor: pick(HAIR_COLORS).hex,
+      beard: body === "m" ? pick(FACIAL_HAIR).id : "none",
+      eyewear: baseEyes.length && Math.random() < 0.38 ? pick(baseEyes).id : "none",
+      fpvGoggles: Math.random() < 0.45,
+      headphones: isItemOwned("acc", "headphones", ownedSet, cosSet) && Math.random() < 0.25,
+      neckGoggles: isItemOwned("acc", "neckGoggles", ownedSet, cosSet) && Math.random() < 0.2,
+      noseRing: isItemOwned("acc", "noseRing", ownedSet, cosSet) && Math.random() < 0.15,
+      top: baseTops.length ? pick(baseTops).id : "pullover_hoodie",
+      topColor: pick(CLOTHING_COLORS.top),
+      bottom: bots.length ? pick(bots).id : "jeans",
+      bottomColor: pick(CLOTHING_COLORS.bottom),
+      shoe: baseShoes.length ? pick(baseShoes).id : "sneakers",
+      shoeColor: pick(CLOTHING_COLORS.shoe),
+      hat: baseHats.length && Math.random() < 0.55 ? pick(baseHats).id : "none",
+      hatColor: pick(CLOTHING_COLORS.hat),
+      pack: basePacks.length && Math.random() < 0.7 ? pick(basePacks.filter((x) => x.id !== "none")).id || "default" : "none",
+      packColor: pick(CLOTHING_COLORS.pack),
+      bg: pick(BG_PASTELS)
+    });
+  }
+  function allExpectedLayerFiles() {
+    const files = /* @__PURE__ */ new Set(["body_m", "body_f", "pack_default", "pack_prism"]);
+    for (let i = 0; i < 8; i++) {
+      files.add("face_m_" + i);
+      files.add("face_f_" + i);
+    }
+    for (const h of HAIRSTYLES) {
+      if (h.id === "bald") continue;
+      files.add(`hair_${h.id}_front`);
+      if (h.back) files.add(`hair_${h.id}_back`);
+    }
+    for (const b of FACIAL_HAIR) if (b.id !== "none") files.add(`beard_${b.id}`);
+    for (const e of EYEWEAR) if (e.id !== "none") files.add(`acc_${e.id}`);
+    for (const a of TOGGLE_ACCESSORIES) files.add(a.layer);
+    for (const h of HATS) if (h.id !== "none") files.add(`hat_${h.id}`);
+    for (const g of ["m", "f"]) {
+      for (const t of TOPS) files.add(`top_${g}_${t.id}`);
+      for (const b of BOTTOMS) if (b.bodies.includes(g)) files.add(`bot_${g}_${b.id}`);
+      for (const s of SHOES) files.add(`shoe_${g}_${s.id}`);
+    }
+    return Array.from(files).sort();
+  }
+  window.WS_CONFIG = Object.assign({ pilotRenderer: "2d" }, window.WS_CONFIG || {});
+  window.WS_PLAYER = {
+    W,
+    H,
+    BODIES,
+    SKIN_TONES,
+    FACES,
+    HAIRSTYLES,
+    HAIR_COLORS,
+    FACIAL_HAIR,
+    EYEWEAR,
+    TOGGLE_ACCESSORIES,
+    TOPS,
+    BOTTOMS,
+    SHOES,
+    HATS,
+    PACKS,
+    CLOTHING_COLORS,
+    BG_PASTELS,
+    COSMETIC_TO_LAYER,
+    defaultAvatar,
+    normalizeAvatar,
+    resolveAvatar,
+    resolveHoodColor,
+    listLayers,
+    ANGLES,
+    angleForRelDeg,
+    layerSrcKey,
+    loadLayer,
+    composeOffscreen,
+    composeFull,
+    composeBust,
+    renderThumbnail,
+    preloadCommon,
+    preloadAngles,
+    randomAvatar,
+    allExpectedLayerFiles,
+    onLoadAny: (fn) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    }
+  };
+})();

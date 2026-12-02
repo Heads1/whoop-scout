@@ -1,0 +1,28 @@
+# Whoop Scout weekend Xmas update list (target: weekend of Dec 5-6, 2026)
+## Christmas event
+- Xmas variants: #083 Teepug-u (Santa hat), #034 Rahlie (antlers + red nose), #048 Peep (snowy) - base, evo, shiny (waiting on Heads' art)
+- December spawn window, Firebase toggle
+- Swap in Heads' cleaned-up drone art (PNG -> webp) when ready
+## Fixes (Heads' picks, Dec 1)
+1. Old trades replay after 80 trades (keep full applied list + delete collected results; rules update)
+2. Forced friendship + gift without OK + broken gift drone crashes bag
+5. Trade completes even if your drone is gone
+8. Bandos give only Drone Parts, never whole drones (replaces the duplicate-id fix)
+9. Update alert can be silenced by release-note wording
+10. Minimum-version / forced update
+11. Trade landing mid-fight
+12. Cloud merge overwriting progress from another phone
+13. HP sort doesn't persist
+14. Pending drone can still be evolved/healed/fought
+16. Robot Lady extra rolls for movers, closing dialog claims reward, any-distance toggle visible
+17. Phone-trusted timers/speed (beacon, Bando restock, walk speed)
+18. Update-check gaps (rate limit, no download check, Later not remembered)
+20. Small rules gaps (never-expiring trades, request spam, handle squatting)
+## Skipped by Heads
+3, 4, 6, 7, 15, 19
+## Release notes
+- Next versionCode 69+. Rules deploy same day as release.
+
+## Ideas (added Dec 2)
+- GoodBang GiftCard (rare item, in item bag): activating it "orders a drone from China" that arrives in 24 hours, with a slightly higher chance of a rarer drone.
+- Stick Time (rare item, gamepad controller icon): 30-minute 2x XP boost, with a blue-highlighted countdown under the Beacon timer on the overworld screen.

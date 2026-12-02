@@ -1,0 +1,6 @@
+/* Fallbacks for old Android System WebViews (Chromium < 88). Loaded after game.css; does nothing on current WebViews.
+   (The build step also lowers `inset:` to top/right/bottom/left for Chromium < 87 — see tools/web/build_legacy.mjs.) */
+@supports not (aspect-ratio: 1) {
+  .dex-cell::before { content: ''; width: 0; padding-top: 100%; }   /* square cell: flex item whose height = cell width */
+  .drone-tile { min-height: 118px; }
+}

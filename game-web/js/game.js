@@ -1,0 +1,9448 @@
+/* Whoop Scout — playable demo (online-only design; local save until cloud save ships). */
+(function () {
+  'use strict';
+  const D = window.WS_DATA;
+  const S = window.WhoopSprites;
+  const E = window.WhoopEnv;
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const params = new URLSearchParams(location.search);
+  const SLOWMO = Number(params.get('slowmo') || 1);   // screenshot hook: slow transitions down
+  const PSLOW = SLOWMO !== 1;
+  const NATIVE = typeof window.Android !== 'undefined' && window.Android.isNative && window.Android.isNative();
+  // 1.0.0: the build's version (native versionName; web/smoke tests use the patch-notes version or ?appver=)
+  const APP_VERSION = (() => {
+    if (params.get('appver')) return params.get('appver');
+    try { if (NATIVE && window.Android.appVersion) { const v = String(window.Android.appVersion() || ''); if (v && v !== '?') return v; } } catch (e) {}
+    return (window.WS_DATA && WS_DATA.PATCH_NOTES && WS_DATA.PATCH_NOTES.version) || 'web';
+  })();
+
+  // t368u: Prop-stop look experiment. Leave STOP_LOOK_DEFAULT as '' for the current green icon + fog.
+  // Set it to 'A' (softer fog), 'B' (green LED glow), or 'C' (bright blue, including gym + spin screens) to ship a pick.
+  // URL ?stops=A|B|C overrides for previews; default gameplay is unchanged.
+  const STOP_LOOK_DEFAULT = 'C';
+  const STOP_LOOK = (params.get('stops') || STOP_LOOK_DEFAULT).toUpperCase();
+  (function applyStopLook() {
+    const app = document.getElementById('app');
+    if (!app) return;
+    app.classList.remove('stops-look-A', 'stops-look-B', 'stops-look-C');
+    if (STOP_LOOK === 'A' || STOP_LOOK === 'B' || STOP_LOOK === 'C') app.classList.add('stops-look-' + STOP_LOOK);
+    app.dataset.stopsLook = STOP_LOOK || 'current';
+  })();
+
+  // ------------------------------------------------------------------ utils
+  function hash32(str) {
+    let h = 2166136261 >>> 0;
+    str = String(str);
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function rngFrom(seed) {
+    let a = (typeof seed === 'number' ? seed : hash32(seed)) >>> 0 || 1;
+    return function () {
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const rand = () => Math.random();
+  const randInt = (a, b, r = rand) => a + Math.floor(r() * (b - a + 1));
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const fmt = n => Number(n).toLocaleString('en-US');
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const isMetricUnits = () => !!(save && save.settings && save.settings.units === 'commie');
+  function fmtDist(meters, opts = {}) {
+    const m = Math.max(0, Number(meters) || 0);
+    if (isMetricUnits()) {
+      if (m >= 1000) return `${(m / 1000).toFixed(opts.kmDec != null ? opts.kmDec : 1)} km`;
+      return `${Math.round(m)} m`;
+    }
+    if (m >= 400 || opts.preferMiles) {
+      const mi = m / 1609.344;
+      const dec = mi >= 1 ? (opts.miDec != null ? opts.miDec : 1) : (opts.smallMiDec != null ? opts.smallMiDec : 2);
+      return `${mi.toFixed(dec)} mi`;
+    }
+    return `${Math.round(m * 3.28084)} ft`;
+  }
+  function fmtSpeedKmh(kmh) {
+    const v = Number(kmh) || 0;
+    return isMetricUnits() ? `${Math.round(v)} km/h` : `${Math.round(v * 0.621371)} mph`;
+  }
+  function fmtTempC(tempC) {
+    const c = Number(tempC);
+    if (!Number.isFinite(c)) return '';
+    return isMetricUnits() ? `${Math.round(c)}°C` : `${Math.round(c * 9 / 5 + 32)}°F`;
+  }
+  function fmtWeightG(grams) {
+    const g = Math.max(0, Number(grams) || 0);
+    if (isMetricUnits()) {
+      if (g >= 1000) return `${(g / 1000).toFixed(2).replace(/\.?0+$/, '')} kg`;
+      return `${Math.round(g)} g`;
+    }
+    if (g >= 453.59237) return `${(g / 453.59237).toFixed(2).replace(/\.?0+$/, '')} lb`;
+    const oz = g / 28.349523125;
+    return `${oz.toFixed(oz >= 10 ? 1 : 2)} oz`;
+  }
+  function fmtSizeMm(mm, opts = {}) {
+    const v = Math.max(0, Number(mm) || 0);
+    if (isMetricUnits()) {
+      if (opts.cmAbove && v >= opts.cmAbove) return `${(v / 10).toFixed(1).replace(/\.0$/, '')} cm`;
+      return `${Math.round(v)} mm`;
+    }
+    const inches = v / 25.4;
+    return `${inches.toFixed(inches >= 10 ? 1 : 2)} in`;
+  }
+  function droneSpecs(d) {
+    const sp = (d && d.mon) ? monByNum(d.mon) : null;
+    const name = (sp && sp.name) || (d && d.species) || (d && d.name) || '';
+    const sizeSrc = `${(sp && sp.slug) || ''} ${name}`;
+    const mSize = sizeSrc.match(/(?:^|\b|-)(65|75|85|90|95)(?:\b|$)/);
+    const rarId = (d && d.rarity) || (sp && sp.rarity) || 'common';
+    const type = (sp && sp.type) || 'Brushless';
+    const spdStat = (sp && sp.stats && sp.stats.spd) || 18;
+    const hpStat = (sp && sp.stats && sp.stats.hp) || 85;
+    let frameMm = mSize ? Number(mSize[1]) : 75;
+    if (!mSize) {
+      if (rarId === 'mythic' || hpStat >= 112) frameMm = 110;
+      else if (hpStat >= 98 || rarId === 'epic') frameMm = 95;
+      else if (hpStat >= 88 || type === 'Digital' || type === 'Carbon') frameMm = 85;
+      else if (spdStat >= 22) frameMm = 65;
+      else frameMm = 75;
+    }
+    const propMm = frameMm <= 65 ? 31 : frameMm <= 75 ? 40 : frameMm <= 85 ? 45 : frameMm <= 95 ? 51 : 64;
+    const frameBaseG = { 65: 21, 75: 31, 85: 56, 90: 78, 95: 92, 110: 145 }[frameMm] || 35;
+    const typeMult = type === 'Carbon' ? 1.18 : type === 'Digital' ? 1.15 : type === 'LiPo' ? 1.08 : type === 'Analog' ? 0.96 : 1.0;
+    const rarMult = rarId === 'mythic' ? 1.35 : rarId === 'epic' ? 1.15 : 1.0;
+    const weightG = Math.round(frameBaseG * typeMult * rarMult + Math.max(0, hpStat - 72) * 0.45);
+    const topSpeedKmh = Math.round(32 + spdStat * 2.1 + (frameMm >= 85 ? 6 : 0));
+    return { frameMm, propMm, weightG, topSpeedKmh };
+  }
+  const spotDistSuffix = s => (pos && s && Number.isFinite(s.lat) && Number.isFinite(s.lon)) ? ` · ${fmtDist(distM(pos, s))} away` : '';
+  function distM(a, b) {
+    const R = 6371000, toR = Math.PI / 180;
+    const dLat = (b.lat - a.lat) * toR, dLon = (b.lon - a.lon) * toR;
+    const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * toR) * Math.cos(b.lat * toR) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(x));
+  }
+  function offsetLL(lat, lon, dxM, dyM) {
+    return { lat: lat + dyM / 111320, lon: lon + dxM / (111320 * Math.cos(lat * Math.PI / 180)) };
+  }
+  function pickWeighted(list, r = rand) {
+    const total = list.reduce((s, x) => s + x.w, 0);
+    let v = r() * total;
+    for (const x of list) { if ((v -= x.w) < 0) return x; }
+    return list[list.length - 1];
+  }
+  function rollTraits(seed) {
+    const r = rngFrom('traits|' + seed);
+    const pool = ['wings', 'tail', 'horns', 'antennas2', 'cyclops', 'fangs', 'spikedDucts', 'mohawk', 'brows'];
+    const n = 2 + (r() < 0.45 ? 1 : 0);
+    const t = {};
+    for (let guard = 0; Object.keys(t).length < n && guard < 50; guard++) {
+      const k = pool[Math.floor(r() * pool.length)];
+      if ((k === 'mohawk' && t.horns) || (k === 'horns' && t.mohawk)) continue;
+      t[k] = 1;
+    }
+    t.hornColor = ['#FEF3C7', '#FDE68A', '#F43F5E', '#A78BFA', '#E2E8F0'][Math.floor(r() * 5)];
+    t.wingColor = ['#0284C7', '#7C3AED', '#CA8A04', '#BE185D', '#15803D', '#C2410C'][Math.floor(r() * 6)];
+    return t;
+  }
+  const rarityById = id => D.RARITY.find(r => r.id === id) || D.RARITY[0];
+  const playSfx = (name, arg) => { if (window.WhoopSfx) window.WhoopSfx.play(name, arg); };
+
+  // ------------------------------------------------------------------ v0.7 monsters (25-species roster with real art)
+  const MON = window.WS_MONSTERS || [];
+  const monByNum = n => MON.find(m => m.num === Number(n)) || null;
+  const pad3 = n => String(n).padStart(3, '0');
+  // CA-24 evolutions: evolved forms use img/evo/NNN-{m,f,s}.webp (shiny female uses -fs).
+  const EVO = window.WS_EVOLUTIONS || {};
+  const evoOf = num => EVO[Number(num)] || null;
+  const monSrc = (num, sex, shiny, evolved) => `img/${evolved && evoOf(num) ? 'evo' : 'mon'}/${pad3(num)}-${shiny ? (sex === 'f' ? 'fs' : 's') : sex === 'f' ? 'f' : 'm'}.webp`;
+  const monOf = d => (d && d.mon ? monByNum(d.mon) : null);
+  // grounded evolved forms carry their motors: no hover bob anywhere (battle, bag, buddy)
+  const isGrounded = d => !!(d && d.evolved && evoOf(d.mon) && evoOf(d.mon).grounded);
+  const groundCls = d => (isGrounded(d) ? ' grounded' : '');
+  const speciesLabel = d => { const sp = monOf(d); if (!sp) return (d && d.name) || ''; const ev = d.evolved && evoOf(sp.num); return ev ? ev.name : sp.name; };
+  // t316u Dex order: every base species is followed by its evolved form, which is its own Dex entry. Mythics without an
+  // evolution (Iso #099, Invertix #100) stay at the end; Infinity #015 just has no follow-up. Internal ids never change:
+  // base entries use key "N" (= species num, save.dex), evo entries use key "eN" (save.dexEvo). dexNo = display number.
+  const DEX_LIST = [], DEX_BY_KEY = {};
+  MON.forEach(m => { DEX_LIST.push({ key: String(m.num), num: m.num, evo: false }); if (evoOf(m.num)) DEX_LIST.push({ key: 'e' + m.num, num: m.num, evo: true }); });
+  DEX_LIST.forEach((e, i) => { e.dexNo = i + 1; DEX_BY_KEY[e.key] = e; });
+  const dexKey = (num, evolved) => (evolved && evoOf(num) ? 'e' : '') + Number(num);
+  const dexKeyOf = x => (typeof x === 'string' && /^e\d+$/.test(x)) ? x : String(Number(x));
+  const dexNoOf = (num, evolved) => { const e = DEX_BY_KEY[dexKey(num, evolved)]; return e ? e.dexNo : Number(num); };
+  const dexNoStr = (num, evolved) => pad3(dexNoOf(num, evolved));
+  const dexNameOf = e => (e.evo ? evoOf(e.num).name : (monByNum(e.num) || {}).name || '');
+  function monImg(d, size, o = {}) {
+    return `<img class="mon-img${o.back ? ' back' : ''}${o.sad ? ' sad' : ''}${groundCls(d)}${d.evolved && evoOf(d.mon) ? ' evolved' : ''}${o.cls ? ' ' + o.cls : ''}" src="${monSrc(d.mon, d.sex, d.shiny, d.evolved)}"${o.lazy ? ' loading="lazy" decoding="async"' : ''} alt="${esc(d.name || '')}" draggable="false" style="width:${size}px;height:${size}px">`;
+  }
+  // Monster art when the drone is one of the 25 species; legacy procedural whoop otherwise (pre-0.7 saves).
+  function droneArt(d, size, sad = false, spin = false, lazy = false) { if (!d) return ''; return d.mon ? monImg(d, size, { sad, lazy }) : whoopCanvas(d.colors, size, sad, d.traits, spin); }
+  const sexGlyph = d => (d && d.mon ? `<span class="sexg ${d.sex === 'f' ? 'f' : 'm'}">${d.sex === 'f' ? '♀' : '♂'}</span>` : '');
+  const shinyPill = (d, cls = '') => (d && d.shiny ? `<span class="shiny-pill ${cls}">✦ SHINY</span>` : '');
+  const monKf = sp => ({ hp: sp.stats.hp / 86, dmg: sp.stats.dmg / 19, def: sp.stats.def / 15 });
+  const baseFromIvs = (iv, rm, k) => ({ hp: Math.round((90 + iv[0]) * rm * k.hp), dmg: Math.round((19 + iv[1] * 0.4) * rm * k.dmg), def: Math.round((12 + iv[2] * 0.3) * rm * k.def) });
+  function makeMonDrone(num, o = {}) {
+    const sp = monByNum(num); const iv = o.ivs || [8, 8, 8];
+    const rm = rarityById(o.rarity || sp.rarity).m, k = monKf(sp);
+    let base;
+    if (sp.starter) { // starters are balanced to the old Loop-75 starter's power, shaped by their species stats
+      const mean = (k.hp + k.dmg + k.def) / 3;
+      base = { hp: Math.round(100 * k.hp / mean), dmg: Math.round(22 * k.dmg / mean), def: Math.round(14 * k.def / mean) };
+    } else base = baseFromIvs(iv, rm, k);
+    const d = { id: o.id || ('d-' + sp.slug + '-' + Date.now().toString(36)), name: sp.name, species: sp.name, mon: sp.num, sex: o.sex === 'f' ? 'f' : 'm', shiny: !!o.shiny,
+      rarity: o.rarity || sp.rarity, base, hp: o.hp == null ? base.hp : o.hp, origin: o.origin || 'Wild', ivs: iv,
+      caughtAt: o.caughtAt || Date.now(), caughtPlace: o.caughtPlace || '' };
+    if (sp.starter) d.starter = true;
+    return d;
+  }
+  function markDex(num, owned, shiny) {
+    if (!num) return false;
+    save.dex = save.dex || {};
+    const next = owned ? 2 : 1; // 0 unknown · 1 spotted on map · 2 owned (starter or bought)
+    const prev = save.dex[num] || 0;
+    let changed = next > prev;
+    save.dex[num] = Math.max(prev, next);
+    if (owned && shiny) {
+      save.dexShiny = save.dexShiny || {};
+      if (!save.dexShiny[num]) changed = true;
+      save.dexShiny[num] = 1;
+    }
+    return changed;
+  }
+  // t316u: evolved-form Dex entries. 0 unknown · 1 seen (met one in battle) · 2 owned (evolved one / own one)
+  function markDexEvo(num, owned, shiny) {
+    if (!num || !evoOf(num)) return false;
+    save.dexEvo = save.dexEvo || {};
+    const next = owned ? 2 : 1, prev = Number(save.dexEvo[num]) || 0;
+    let changed = next > prev;
+    save.dexEvo[num] = Math.max(prev, next);
+    if (owned && shiny) {
+      save.dexEvoShiny = save.dexEvoShiny || {};
+      if (!save.dexEvoShiny[num]) changed = true;
+      save.dexEvoShiny[num] = 1;
+    }
+    return changed;
+  }
+  const dexStateOf = key => { const e = DEX_BY_KEY[key]; if (!e) return 0; return Number((e.evo ? save.dexEvo : save.dex) && (e.evo ? save.dexEvo : save.dex)[e.num]) || 0; };
+  const dexShinyOf = key => { const e = DEX_BY_KEY[key]; if (!e) return false; const t = e.evo ? save.dexEvoShiny : save.dexShiny; return !!(t && t[e.num]); };
+  function noteEnemySeen(e) {   // an enemy sent out against you counts as "seen" (evolved boss aces -> their evo entry)
+    if (!e || !e.mon) return;
+    if (e.evolved && evoOf(e.mon)) markDexEvo(e.mon, false, false); else markDex(e.mon, false, false);
+  }
+  // Moves: 4 per species (MONSTERS.md); legacy drones keep the two classic moves.
+  const LEGACY_MOVES = [
+    { name: 'Throttle Punch', short: 'Punch', pow: 50, text: 'Sure hit', fx: { acc: 0.95 }, icon: '⚡' },
+    { name: 'Power Loop', short: 'Loop', pow: 90, text: 'Big heavy loop', fx: { acc: 0.65 }, icon: '🌀' }
+  ];
+  // CA-24: an evolved form unlocks its 4th move (Special 2) as a stronger MAX signature, by type.
+  const EVO_TYPE_BONUS = {
+    LiPo: { burn: 0.06, burnT: 3, tag: 'adds a 3-turn burn' },
+    Digital: { pierce: 0.2, tag: '+20% armor pierce' },
+    Brushless: { first: 1, tag: 'always strikes first' },
+    Carbon: { crit: 0.15, tag: '+15% crit chance' },
+    Analog: { stun: 0.25, stunT: 1, tag: '25% stun chance' }
+  };
+  function evoMove(m, type) {
+    const E = D.EVOLUTION || {};
+    const fx = Object.assign({}, m.fx);
+    const out = Object.assign({}, m, { name: `${m.name} MAX`, short: `${m.short || m.name} MAX`, evoMax: true, fx });
+    if (m.pow > 0) {
+      out.pow = Math.min(E.maxPow || 135, Math.round(m.pow * (E.movePowMult || 1.25)));
+      fx.acc = Math.min(1, (fx.acc == null ? 0.95 : fx.acc) + 0.05);
+      const b = EVO_TYPE_BONUS[type];
+      if (b) {
+        if (b.burn && !fx.burn) { fx.burn = b.burn; fx.burnT = b.burnT; }
+        if (b.pierce) fx.pierce = Math.min(0.5, (fx.pierce || 0) + b.pierce);
+        if (b.first) fx.first = 1;
+        if (b.crit) fx.crit = Math.min(0.45, (fx.crit || 0) + b.crit);
+        if (b.stun && !fx.stun) { fx.stun = b.stun; fx.stunT = b.stunT; }
+        out.text = `${m.text} EVO: ${b.tag}.`;
+      }
+    } else {
+      if (fx.heal) fx.heal = Math.min(0.6, fx.heal * 1.4);
+      if (fx.up) { const up = {}; Object.keys(fx.up).forEach(k => { up[k] = Math.round(fx.up[k] * 1.4 * 100) / 100; }); fx.up = up; fx.upT = (fx.upT || 1) + 1; }
+      out.text = `${m.text} EVO: 40% stronger, lasts a turn longer.`;
+    }
+    return out;
+  }
+  function movesFor(d) {
+    const sp = d && d.mon ? monByNum(d.mon) : null;
+    const evolved = !!(d && d.evolved);
+    const list = sp ? sp.moves.map(m => (evolved && m.lockedUntilEvo && evoOf(sp.num) ? evoMove(m, sp.type) : m)).map(m => Object.assign({}, m, {
+      icon: m.pow ? (m.sig ? '★' : sp.icon) : (m.fx.heal ? '✚' : m.fx.up ? '🛡️' : '🌀'),
+      locked: !!(m.lockedUntilEvo && !evolved)
+    })) : LEGACY_MOVES.map(m => Object.assign({}, m, { locked: false }));
+    return list.map((m, i) => Object.assign(m, { idx: i, acc: m.fx.acc == null ? 0.95 : m.fx.acc, tag: m.text }));
+  }
+  const partsColorFor = num => { const sp = num ? monByNum(num) : null; return (sp && sp.partsColor) ? sp.partsColor : { p: '#0EA5E9', a: '#FACC15' }; };
+  const partsIcon = (num, size = 32) => { const c = partsColorFor(num); return iconCanvas('parts', c.p, c.a, size); };
+  const partsCount = num => (save.parts && Number(save.parts[num])) || 0;
+  function addSpeciesParts(num, qty = 1) {
+    if (!num) return 0;
+    save.parts = save.parts || {};
+    save.parts[num] = (Number(save.parts[num]) || 0) + qty;
+    return save.parts[num];
+  }
+  function bagTierConfigFor(sv = save) {
+    if (!sv || !sv.droneBag || !sv.droneBag.owned) return null;
+    const ladder = D.BAG_LADDER || [];
+    const cap = Number(sv.droneBag.cap) || 0;
+    const firstPaid = (ladder[0] && ladder[0].cap) || 45;
+    // t342u: 20-slot Beginner Bag sits below the paid ladder and must not look like Tier 1
+    if (cap > 0 && cap < firstPaid && D.BEGINNER_BAG) return D.BEGINNER_BAG;
+    if (!ladder.length) return null;
+    let best = ladder[0];
+    for (const b of ladder) {
+      if (cap >= b.cap) best = b;
+    }
+    return best;
+  }
+  function bagTierFor(sv = save) {
+    const cfg = bagTierConfigFor(sv);
+    return cfg ? cfg.tier : 0;
+  }
+  function mapCapToNearestTier(oldCap) {
+    const ladder = D.BAG_LADDER || [];
+    if (!ladder.length) return null;
+    const c = Math.max(0, Number(oldCap) || 0);
+    let best = ladder[0];
+    let bestDist = Math.abs(best.cap - c);
+    for (const b of ladder) {
+      const d = Math.abs(b.cap - c);
+      if (d < bestDist || (d === bestDist && b.cap >= c)) {
+        best = b;
+        bestDist = d;
+      }
+    }
+    if (best.cap < c) {
+      const higher = ladder.find(b => b.cap >= c);
+      if (higher) best = higher;
+    }
+    return best;
+  }
+  function syncBagGear(sv = save) {
+    if (!sv) return;
+    sv.gear = sv.gear || {};
+    const cfg = bagTierConfigFor(sv);
+    sv.gear.bagTier = cfg ? cfg.tier : 0;
+    if (cfg) {
+      sv.gear.packColor = cfg.packColor;
+      sv.gear.packAccent = cfg.packAccent;
+    }
+  }
+
+  // ------------------------------------------------------------------ save: per-account local copy + Firestore cloud save
+  // Local copy lives under whoopscout.save.v1.<uid>; the pre-0.3 unowned save (whoopscout.save.v1) is migrated
+  // into the account on its first sign-in when no cloud doc exists. Cloud doc: players/{uid} (see AuthCloud.java).
+  const LEGACY_KEY = 'whoopscout.save.v1';
+  const RESET_BACKUP_KEY = 'ws_backup_pre_v1';
+  const userKey = uid => 'whoopscout.save.v1.' + uid;
+  function uuid() { return 'p-' + Date.now().toString(36) + '-' + Math.floor(rand() * 1e9).toString(36); }
+  function starterDrone() {
+    return { id: 'd-starter', name: 'Loop-75 Custom', species: 'Loop-75 Custom', rarity: 'uncommon',
+      base: { hp: 100, dmg: 22, def: 14 }, hp: 100, colors: { duct: '#4ADE80', ductShade: '#16A34A', body: '#FF7A45', bodyHi: '#FFB38A', prop: '#38BDF8', eye: '#38BDF8' },
+      origin: 'Starter', ivs: [10, 10, 10] };
+  }
+  // ------------------------------------------------------------------ pilot display name & legacy species rename map
+  function sanitizePilotName(raw) {
+    return String(raw || '')
+      .replace(/[^a-zA-Z0-9 ._\-'!]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 16)
+      .trim();
+  }
+  function defaultPilotName() {
+    const acct = account && account.name ? sanitizePilotName(account.name) : '';
+    return acct || 'Whoop Pilot';
+  }
+  function pilotDisplayName() {
+    const saved = save && save.pilotName ? sanitizePilotName(save.pilotName) : '';
+    return saved || defaultPilotName();
+  }
+  const LEGACY_MON_NAME_MAP = {
+    'spark nugget 65': 1, 'spark nugget': 1,
+    'lipozilla': 2,
+    'cine puff 85': 3, 'cine puff': 3,
+    'duct sprite 65': 4, 'duct sprite': 4,
+    'fuzzy bee 75': 5, 'fuzzy bee': 5,
+    'loop gremlin 75': 6, 'loop gremlin': 6,
+    'pocket mite 65': 7, 'pocket mite': 7,
+    'carbon viper 85': 8, 'carbon viper': 8, 'carbon viper 125': 8,   // t505: renamed (was "Carbon Viper 85"); saved default names migrate on load
+    'bando rhino': 9,
+    'gap goblin 75': 10, 'gap goblin': 10,
+    'static phantom': 11,
+    'failsafe banshee': 12,
+    'yaw yeti 85': 13, 'yaw yeti': 13,
+    'infinity-90': 15,
+    'propwash kraken': 18,
+    'ampere ant': 26,
+    'solder frog': 28,
+    'surge phoenix': 29,
+    'volt lynx': 30, 'thundermane': 30,
+    'micro fox': 31,
+    'hover toad': 32,
+    'gale falcon': 33,
+    'rotor stag': 34,
+    'cyclone oni': 35,
+    'hex crab': 36,
+    'armordillo': 37,
+    'standoff mantis': 38,
+    'grizzframe': 39,
+    'carbon ankylo': 40, 'carbon rex': 40,
+    'static gecko': 41,
+    'squelch skunk': 42,
+    'rssi raven': 43,
+    'chirp chameleon': 44,
+    'signal hydra': 45,
+    'pixel panda': 46,
+    'bitrate bunny': 47,
+    'gimbal penguin': 48,
+    'codec koala': 49,
+    'holo griffin': 50,
+    'volt chinchilla': 51,
+    'arc jaguar': 52,
+    'solder slug': 53,
+    'cell finch': 54,
+    'capacitor crab': 55,
+    'fuse badger': 56,
+    'flux axolotl': 57,
+    'xt60 scorpion': 58,
+    'esc salamander': 59,
+    'overvolt raiju': 60,
+    'cine dolphin': 61,
+    'gyro narwhal': 62,
+    'pixel gecko': 63,
+    'bitrate finch': 64,
+    'shutter beetle': 65,
+    'dvr ferret': 66,
+    'osd chimp': 67,
+    'sensor lynx': 68,
+    '4k manta': 69,
+    'latency leviathan': 70,
+    'kv kitten': 71,
+    'stator lynx': 72,
+    'bell pup': 73,
+    'torque mole': 74,
+    'prop wash duck': 75,
+    'airmode squirrel': 76,
+    'triblade toucan': 77,
+    'magneto ram': 78,
+    'thrust wyvern': 79,
+    'desync chimera': 80,
+    'skid roach': 81,
+    'canopy hedgehog': 82,
+    'tpu pug': 83,
+    'ziptie iguana': 84,
+    'chamfer tortoise': 85,
+    'standoff porcupine': 86,
+    'unibody wolverine': 87,
+    'gantry gargoyle': 88,
+    'bando behemoth': 89,
+    'snowgrain mouse': 90,
+    'osd possum': 91,
+    'vtx firefly': 92,
+    'antenna mantis': 93,
+    'multipath lemur': 94,
+    'failsafe jackal': 95,
+    'squelch peacock': 96,
+    '5.8g sphinx': 97,
+    'osd krakenling': 98
+  };
+  function isLegacySpeciesNameFor(monNum, nameStr) {
+    const lc = String(nameStr || '').trim().toLowerCase();
+    if (!lc) return true;
+    return LEGACY_MON_NAME_MAP[lc] === Number(monNum);
+  }
+  function defaultSave() {
+    const d = defaultSaveRaw();
+    if (!achOn()) delete d.achievements;   // ?feat_ach=0: no achievements field at all
+    d.resetEpoch = currentResetEpoch();
+    return d;
+  }
+  function defaultSaveRaw() {
+    return {
+      schemaVersion: 1, playerId: uuid(), createdAt: Date.now(), updatedAt: 0, ownerUid: null,
+      level: 1, xp: 0, bux: 300,
+      items: { props: 1, lipo: 2, glue: 2, iron: 0, vtx: 0, beacon: 0, karen: 0 },
+      bandoSearched: {},
+      lastSeenVersion: APP_VERSION, // brand-new players don't get patch notes for the version they installed
+      resetEpoch: 0, resetAtMs: 0, resetNoticePending: false, resetIgnoreTrades: false,
+      beaconUntil: 0,
+      beaconGiftClaimed: false,
+      drones: [starterDrone()], activeDroneId: 'd-starter',
+      battleTeam: ['d-starter'],
+      droneBag: { owned: false, cap: 0 },
+      journal: { fights: 0, wins: 0, losses: 0, flees: 0, streak: 0, bestStreak: 0, spins: 0, parkWins: 0, bossWins: 0, km: 0, rarest: null, pilotsMet: {}, catches: 0, wildBeacons: 0, karenCalls: 0, merchBuys: 0, evolves: 0 },
+      achievements: { v: 1, unlocked: {}, backfilled: {}, needsBackfill: false },
+      badges: {}, cosmetics: [], ownedClothes: [],
+      recentPilots: [], cleared: {}, spinCooldowns: {}, parkCooldowns: {}, gymCooldowns: {}, gymLastBeaten: {},
+      lastMove: {},            // v0.7: remembered move index per drone id
+      starterPicked: false, dex: {}, dexShiny: {}, dexEvo: {}, dexEvoShiny: {}, leadersMet: {}, walkXpM: 0, walkPartM: 0, parts: {}, bagMigratedV092: true, bagMigratedV095B35: true, bagPlus20T324: true, lastRewardedLevel: 1, shopBought: {}, welcomed: false, beginnerBundleClaimed: false,
+      friends: { code: '', handle: '', handleClaimed: false, seenRequestIds: [], appliedTradeIds: [], confirmedTradeIds: [], outgoingOffers: {} },
+      tradeRevision: 0,
+      settings: { anyDistance: false, weatherFx: true, demoTime: 'auto', demoWeather: 'auto', radio: true, radioVol: 0.5, sfx: true, sfxVol: 0.7, screensaver: false, droneSort: 'recent', units: 'freedom' },
+      gear: { hatColor: '#0EA5E9', goggleColor: '#38BDF8', hoodieColor: '#FF7A45', packColor: '#14B8A6', packAccent: '#FACC15', bagTier: 0, worn: {} },
+      pilotName: '',
+      avatar: null,
+      avatarSet: false
+    };
+  }
+  function normalizeSave(obj) {
+    const d = defaultSave();
+    const hadV095B35Flag = !!(obj && obj.bagMigratedV095B35);
+    const hadBagPlus20 = !!(obj && obj.bagPlus20T324);
+    const hasLastRewarded = !!(obj && obj.lastRewardedLevel != null && Number.isFinite(Number(obj.lastRewardedLevel)));
+    const hadBattleTeam = !!(obj && Array.isArray(obj.battleTeam));
+    const s = Object.assign(d, obj || {});
+    s.settings = Object.assign(defaultSave().settings, s.settings || {});
+    s.settings.screensaver = !!s.settings.screensaver;
+    if (!['recent', 'az', 'dex', 'rarity'].includes(s.settings.droneSort)) s.settings.droneSort = 'recent';
+    if (!['freedom', 'commie'].includes(s.settings.units)) s.settings.units = 'freedom';
+    s.gear = Object.assign(defaultSave().gear, s.gear || {});
+    if (!s.gear.worn || typeof s.gear.worn !== 'object') s.gear.worn = {};
+    if (!Number.isFinite(s.walkXpM) || s.walkXpM < 0) s.walkXpM = 0;
+    if (!Number.isFinite(s.walkPartM) || s.walkPartM < 0) s.walkPartM = 0;
+    if (!s.parts || typeof s.parts !== 'object') s.parts = {};
+    if (!s.shopBought || typeof s.shopBought !== 'object') s.shopBought = {};
+    s.items = Object.assign({ props: 0, lipo: 0, glue: 0, iron: 0, vtx: 0, beacon: 0, karen: 0 }, s.items || {});
+    if (!s.bandoSearched || typeof s.bandoSearched !== 'object') s.bandoSearched = {}; // b43: { [bandoId]: windowId }
+    // 0.9.6: saves from before patch notes existed came from an older build, so they see the notes once
+    if (!obj || typeof obj.lastSeenVersion !== 'string') s.lastSeenVersion = obj ? '0.9.5' : APP_VERSION;
+    s.beaconUntil = (Number.isFinite(Number(s.beaconUntil)) && Number(s.beaconUntil) > 0) ? Number(s.beaconUntil) : 0;
+    s.beaconGiftClaimed = !!s.beaconGiftClaimed;
+    s.journal = Object.assign(defaultSave().journal, s.journal || {});
+    if (!s.journal.pilotsMet || typeof s.journal.pilotsMet !== 'object') s.journal.pilotsMet = {};
+    ['catches', 'wildBeacons', 'karenCalls', 'merchBuys', 'evolves'].forEach(k => { const v = Number(s.journal[k]); s.journal[k] = Number.isFinite(v) && v > 0 ? v : 0; });
+    // t258u achievements: migrate (never reset). Saves from before achievements get their progress backfilled once.
+    const hadAch = !!(obj && obj.achievements && typeof obj.achievements === 'object');
+    if (!achOn()) {
+      // flag off (live): leave achievement state exactly as found; never create or pay anything
+      if (hadAch) s.achievements = obj.achievements; else delete s.achievements;
+    } else {
+    s.achievements = Object.assign({ v: 1, unlocked: {}, backfilled: {}, needsBackfill: false }, hadAch ? obj.achievements : {});
+    if (!s.achievements.unlocked || typeof s.achievements.unlocked !== 'object') s.achievements.unlocked = {};
+    if (!s.achievements.backfilled || typeof s.achievements.backfilled !== 'object') s.achievements.backfilled = {};
+    if (!hadAch && obj) {
+      s.achievements.needsBackfill = true;
+      // counters that did not exist yet: rebuild them from what the save already holds
+      const drs = Array.isArray(s.drones) ? s.drones : [];
+      const bought = drs.filter(x => x && !x.starter && x.origin && !['Bando', 'Starter', 'Wild'].includes(x.origin) && !/^d-starter|^d-bando/.test(String(x.id))).length;
+      s.journal.catches = Math.max(s.journal.catches, bought);
+      const merchOwned = (Array.isArray(s.ownedClothes) ? s.ownedClothes : []).filter(k => /:merch_/.test(String(k))).length;
+      s.journal.merchBuys = Math.max(s.journal.merchBuys, merchOwned);
+      s.journal.evolves = Math.max(s.journal.evolves, drs.filter(x => x && x.evolved).length);
+    }
+    } // end achievements flag on
+    s.droneBag = Object.assign({ owned: false, cap: 0 }, s.droneBag || {});
+    // v0.9.5-b35 18-tier bag migration: keep bought capacity, map to nearest tier, NEVER lower capacity
+    // t324u: every bag tier got +20 slots. Owned bags from before get +20 once (tier stays the same, nothing resets).
+    if (s.droneBag.owned && !hadBagPlus20) s.droneBag.cap = Math.max(0, Number(s.droneBag.cap) || 0) + 20;
+    s.bagPlus20T324 = true;
+    if (s.droneBag.owned) {
+      const oldCap = Math.max(0, Number(s.droneBag.cap) || 0);
+      const firstPaid = (D.BAG_LADDER && D.BAG_LADDER[0] && D.BAG_LADDER[0].cap) || 45;
+      // t342u: keep the 20-slot Beginner Bag; never snap a below-ladder cap up to Tier 1
+      if (oldCap > 0 && oldCap < firstPaid) {
+        s.droneBag.cap = oldCap;
+      } else {
+        const mapped = mapCapToNearestTier(oldCap);
+        const mappedCap = mapped ? mapped.cap : firstPaid;
+        s.droneBag.cap = Math.max(oldCap, mappedCap);
+      }
+    } else {
+      s.droneBag.cap = 0;
+    }
+    s.bagMigratedV092 = true;
+    s.bagMigratedV095B35 = true;
+    // t342u: first-run welcome. Existing saves (any real progress) skip it and do not receive the bundle.
+    if (obj && obj.welcomed == null && obj.beginnerBundleClaimed == null) {
+      const preexisting = (Number(s.level) || 1) > 1 || (Number(s.xp) || 0) > 0
+        || !!(s.journal && ((s.journal.fights || 0) > 0 || (s.journal.spins || 0) > 0))
+        || (Array.isArray(s.drones) && (s.drones.length > 1 || s.drones.some(d => d && d.starter && d.mon)))
+        || !!(s.droneBag && s.droneBag.owned)
+        || !!s.starterPicked;
+      s.welcomed = preexisting;
+      s.beginnerBundleClaimed = preexisting;
+    } else {
+      s.welcomed = !!s.welcomed;
+      s.beginnerBundleClaimed = !!s.beginnerBundleClaimed;
+    }
+    // Level-up reward idempotency: existing saves start from their current level (no retroactive flood)
+    const curLvl = clamp(Math.floor(Number(s.level) || 1), 1, D.MAX_LEVEL);
+    s.lastRewardedLevel = hasLastRewarded ? clamp(Math.floor(Number(obj.lastRewardedLevel)), 1, D.MAX_LEVEL) : curLvl;
+    syncBagGear(s);
+    if (typeof s.lastMove === 'string') s.lastMove = s.lastMove === 'loop' ? { [s.activeDroneId || 'd-starter']: 1 } : {};
+    if (!s.lastMove || typeof s.lastMove !== 'object') s.lastMove = {};
+    if (!s.dex || typeof s.dex !== 'object') s.dex = {};
+    if (!s.dexShiny || typeof s.dexShiny !== 'object') s.dexShiny = {};
+    if (!s.dexEvo || typeof s.dexEvo !== 'object') s.dexEvo = {};   // CA-24: species the player has evolved (no backfill)
+    if (!s.dexEvoShiny || typeof s.dexEvoShiny !== 'object') s.dexEvoShiny = {};
+    // t316u: dexEvo becomes the evolved forms' own Dex entries (1 seen / 2 owned). Before, any value meant "you evolved
+    // one" -> owned. Any drone already evolved also registers its entry (and its shiny). Runs every load; never lowers.
+    if (!s.dexEvoV2) { for (const k of Object.keys(s.dexEvo)) if (s.dexEvo[k]) s.dexEvo[k] = 2; s.dexEvoV2 = true; }
+    for (const d of (Array.isArray(s.drones) ? s.drones : [])) if (d && d.mon && d.evolved && evoOf(d.mon)) { s.dexEvo[d.mon] = 2; if (d.shiny) s.dexEvoShiny[d.mon] = 1; }
+    // CA-23: gym leaders the player has met (seen at a gym / fought). Migration: anyone already beaten or fought counts.
+    if (!s.leadersMet || typeof s.leadersMet !== 'object') s.leadersMet = {};
+    for (const id of Object.keys(s.badges || {})) s.leadersMet[id] = s.leadersMet[id] || 1;
+    for (const v of Object.values(s.gymLastBeaten || {})) if (v && typeof v.group === 'string') v.group.split('+').forEach(id => { if (id) s.leadersMet[id] = s.leadersMet[id] || 1; });
+    // b21 migration: swap removed #026-#050 Mythics (#030, #040) to current Epics
+    const MYTHIC_REPLACE_BY_NUM = { 30: 30, 40: 40 };
+    const MYTHIC_REPLACE_BY_NAME = { thundermane: 30, 'carbon rex': 40 };
+    const isOldMythicName = n => {
+      const lc = String(n || '').trim().toLowerCase();
+      return lc === 'thundermane' || lc === 'carbon rex';
+    };
+    const migrateMythicDrone = dr => {
+      if (!dr || typeof dr !== 'object') return dr;
+      const curName = String(dr.species || dr.name || '').trim().toLowerCase();
+      const byNum = MYTHIC_REPLACE_BY_NUM[Number(dr.mon)] || 0;
+      const targetNum = MYTHIC_REPLACE_BY_NAME[curName] || (byNum && (dr.rarity === 'mythic' || !s.mythicsMigratedB21) ? byNum : 0);
+      if (!targetNum) return dr;
+      const sp = monByNum(targetNum);
+      if (!sp) return dr;
+      const oldBaseHp = (dr.base && Number(dr.base.hp)) || 116;
+      const lvl = Math.max(1, Number(s.level) || 1);
+      const oldMaxHp = Math.max(1, Math.round(oldBaseHp * statScale(lvl)));
+      const ivs = Array.isArray(dr.ivs) && dr.ivs.length === 3 ? dr.ivs : [8, 8, 8];
+      const rebuilt = makeMonDrone(sp.num, { rarity: sp.rarity, sex: dr.sex, shiny: dr.shiny, ivs });
+      const newMaxHp = Math.max(1, Math.round(rebuilt.base.hp * statScale(lvl)));
+      const next = Object.assign({}, dr);
+      next.mon = sp.num;
+      next.species = sp.name;
+      next.rarity = sp.rarity;
+      if (!next.name || isOldMythicName(next.name)) next.name = sp.name;
+      next.base = rebuilt.base;
+      next.hp = Number.isFinite(dr.hp) ? clamp(Math.round((dr.hp / oldMaxHp) * newMaxHp), 0, newMaxHp) : newMaxHp;
+      return next;
+    };
+    if (Array.isArray(s.drones)) s.drones = s.drones.map(migrateMythicDrone);
+    if (s.activeDrone && typeof s.activeDrone === 'object') s.activeDrone = migrateMythicDrone(s.activeDrone);
+    for (const oldName of ['Thundermane', 'Carbon Rex']) {
+      const target = MYTHIC_REPLACE_BY_NAME[oldName.toLowerCase()];
+      if (s.dex[oldName] != null) { s.dex[target] = Math.max(Number(s.dex[target]) || 0, Number(s.dex[oldName]) || 0); delete s.dex[oldName]; }
+      if (s.dexShiny[oldName] != null) { s.dexShiny[target] = Math.max(Number(s.dexShiny[target]) || 0, Number(s.dexShiny[oldName]) || 0); delete s.dexShiny[oldName]; }
+    }
+    if (s.journal && s.journal.rarest && typeof s.journal.rarest === 'object') {
+      const rn = String(s.journal.rarest.name || s.journal.rarest.species || '').trim().toLowerCase();
+      const tNum = MYTHIC_REPLACE_BY_NAME[rn] || (MYTHIC_REPLACE_BY_NUM[Number(s.journal.rarest.mon)] && s.journal.rarest.rarity === 'mythic' ? MYTHIC_REPLACE_BY_NUM[Number(s.journal.rarest.mon)] : 0);
+      if (tNum) {
+        const sp = monByNum(tNum);
+        if (sp) { s.journal.rarest.mon = sp.num; s.journal.rarest.name = sp.name; s.journal.rarest.rarity = sp.rarity; }
+      }
+    }
+    s.mythicsMigratedB21 = true;
+    if (Array.isArray(s.drones)) {
+      for (const d of s.drones) {
+        if (d && d.mon) {
+          s.dex[d.mon] = 2;
+          if (d.shiny) s.dexShiny[d.mon] = 1;
+        }
+      }
+    }
+    s.starterPicked = !!s.starterPicked || (Array.isArray(s.drones) && s.drones.some(d => d && d.starter && d.mon));
+    s.settings.radio = s.settings.radio !== false;
+    s.settings.radioVol = clamp(Number(s.settings.radioVol == null ? 0.5 : s.settings.radioVol), 0, 1);
+    s.settings.sfx = s.settings.sfx !== false;
+    s.settings.sfxVol = clamp(Number(s.settings.sfxVol == null ? 0.7 : s.settings.sfxVol), 0, 1);
+    s.settings.weatherFx = true;
+    s.settings.demoTime = 'auto';
+    s.settings.demoWeather = 'auto';
+    for (const k of ['badges', 'cleared', 'spinCooldowns', 'parkCooldowns', 'gymCooldowns', 'gymLastBeaten']) if (!s[k] || typeof s[k] !== 'object') s[k] = {};
+    // t353u: the legacy 'Loop-75 Custom' placeholder is dropped once a real starter whoop exists (it was leaking into bags)
+    if (Array.isArray(s.drones) && s.drones.some(x => x && x.starter && x.mon)) {
+      s.drones = s.drones.filter(x => !(x && x.id === 'd-starter' && !x.mon));
+      if (Array.isArray(s.battleTeam)) s.battleTeam = s.battleTeam.filter(id => id !== 'd-starter');
+      if (s.activeDroneId === 'd-starter') { const st = s.drones.find(x => x && x.starter && x.mon); s.activeDroneId = st ? st.id : (s.drones[0] && s.drones[0].id) || null; }
+    }
+    if (!Array.isArray(s.drones) || !s.drones.length) s.drones = [starterDrone()];
+    const droneIds = new Set(s.drones.map(x => x && x.id).filter(Boolean));
+    if (!hadBattleTeam) {
+      const leadId = (s.activeDroneId && droneIds.has(s.activeDroneId)) ? s.activeDroneId : s.drones[0].id;
+      s.battleTeam = leadId ? [leadId] : [];
+    } else {
+      const seen = new Set();
+      s.battleTeam = s.battleTeam.filter(id => id && droneIds.has(id) && !seen.has(id) && seen.add(id)).slice(0, 3);
+    }
+    // v0.9.5 clothing ownership migration: grandfather any equipped store items on existing saves
+    if (!Array.isArray(s.ownedClothes)) s.ownedClothes = [];
+    const catalogKeys = new Set((D.CLOTHES_CATALOG || []).map(c => c.key));
+    if (obj && obj.avatar && typeof obj.avatar === 'object') {
+      const av = obj.avatar;
+      for (const slot of ['top', 'bottom', 'shoe', 'hat', 'eyewear']) {
+        if (av[slot]) {
+          const ck = `${slot}:${av[slot]}`;
+          if (catalogKeys.has(ck) && !s.ownedClothes.includes(ck)) s.ownedClothes.push(ck);
+        }
+      }
+      for (const ak of ['headphones', 'neckGoggles', 'noseRing']) {
+        if (av[ak]) {
+          const ck = `acc:${ak}`;
+          if (catalogKeys.has(ck) && !s.ownedClothes.includes(ck)) s.ownedClothes.push(ck);
+        }
+      }
+    }
+    s.ownedClothes = Array.from(new Set(s.ownedClothes.filter(k => catalogKeys.has(k))));
+
+    // v0.9.5 leader & cosmetic migration (map both legacy pilot-leader IDs and older boss IDs to 11 Celebrity Bosses)
+    const LEGACY_LEADER_MAP = {
+      heads_og: 'heads', kiz: 'heads',
+      '8bit': 'bardwell',
+      mars: 'steele',
+      spacegrimlin: 'ledrib',
+      eucnfpv: 'fpvvegan',
+      heyheykoolaid: 'slackers',
+      profbiohazard: 'dronecamps',
+      reedyfpv: 'nickburns',
+      apachesmoke: 'uavfutures',
+      kingkieck: 'botgrinder'
+    };
+    const LEGACY_COSMETIC_MAP = {
+      'Kiz Frog Hoodie': '90% Frog Hoodie',
+      'Cosmic Pilot Specs': 'Professor Specs',
+      'Stealth Carbon Jacket': 'Carbon Freestyle Jacket',
+      'Cosmic Knit Beanie': 'Vlogger Beanie',
+      'Prism Pilot Pack': 'Guerrilla Backpack',
+      'Crimson Spot Shades': 'Skate-Spot Shades',
+      'Lab Field Vest': 'Field Vest',
+      'Seafoam Flannel': 'Backyard Flannel',
+      'Camo Field Hat': 'Sunny Field Hat',
+      'Royal Gold Hoodie': 'Gold Challenge Hoodie'
+    };
+    const validPilots = new Set(D.PILOTS || []);
+    const mapOldPilot = name => {
+      if (!name || validPilots.has(name)) return name;
+      const idx = hash32(String(name)) % (D.PILOTS.length || 1);
+      return (D.PILOTS && D.PILOTS[idx]) || 'Kiz';
+    };
+    // pt298u: Windchill was a gym boss only in the b46 test build. Keep his cap (cosmetic), drop the badge, take his
+    // win back out of the boss-win count (Gym Rat stays unlocked if it already was: no resets), forget gym records.
+    if (s.badges && s.badges.windchill && !s.windchillPilotMigrated) {
+      if (s.journal && Number(s.journal.bossWins) > 0) s.journal.bossWins = Number(s.journal.bossWins) - 1;
+      if (Array.isArray(s.cosmetics) && !s.cosmetics.includes('Windchill Cap')) s.cosmetics.push('Windchill Cap');
+    }
+    if (s.leadersMet && s.leadersMet.windchill) delete s.leadersMet.windchill;
+    if (s.gymLastBeaten && typeof s.gymLastBeaten === 'object') for (const [k, v] of Object.entries(s.gymLastBeaten)) if (v && v.group === 'windchill') delete s.gymLastBeaten[k];
+    s.windchillPilotMigrated = true;
+    const newBadges = {};
+    for (const [k, v] of Object.entries(s.badges || {})) {
+      const nk = LEGACY_LEADER_MAP[k] || k;
+      if (D.LEADERS.some(l => l.id === nk)) newBadges[nk] = Math.max(newBadges[nk] || 0, Number(v) || 0) || v;
+    }
+    s.badges = newBadges;
+    if (!Array.isArray(s.cosmetics)) s.cosmetics = [];
+    s.cosmetics = Array.from(new Set(s.cosmetics.map(c => LEGACY_COSMETIC_MAP[c] || c).filter(c => D.COSMETICS && D.COSMETICS[c])));
+    for (const slot of ['top', 'hat', 'eyewear', 'pack']) {
+      if (s.gear.worn[slot]) {
+        const mc = LEGACY_COSMETIC_MAP[s.gear.worn[slot]] || s.gear.worn[slot];
+        s.gear.worn[slot] = (D.COSMETICS && D.COSMETICS[mc]) ? mc : null;
+      }
+    }
+    if (!Array.isArray(s.recentPilots)) s.recentPilots = [];
+    s.recentPilots = s.recentPilots.map(mapOldPilot).filter(Boolean);
+    if (!s.journal.pilotsMet || typeof s.journal.pilotsMet !== 'object') s.journal.pilotsMet = {};
+    const newMet = {};
+    for (const [pn, cnt] of Object.entries(s.journal.pilotsMet)) {
+      const mp = mapOldPilot(pn);
+      newMet[mp] = (newMet[mp] || 0) + (Number(cnt) || 0);
+    }
+    s.journal.pilotsMet = newMet;
+    if (s.journal.rarest && s.journal.rarest.pilot) s.journal.rarest.pilot = mapOldPilot(s.journal.rarest.pilot);
+    if (Array.isArray(s.drones)) {
+      for (const dr of s.drones) {
+        if (dr && dr.origin && dr.origin !== 'Starter' && dr.origin !== 'Wild' && dr.origin !== 'Park' && dr.origin !== 'Boss' && !validPilots.has(dr.origin)) {
+          dr.origin = mapOldPilot(dr.origin);
+        }
+      }
+    }
+    s.avatarSet = !!(obj && obj.avatarSet);
+    if (window.WS_PLAYER) {
+      s.avatar = window.WS_PLAYER.normalizeAvatar(s.avatar, s.gear);
+      const defSet = new Set(D.CLOTHES_DEFAULTS || []);
+      const ownSet = new Set(s.ownedClothes || []);
+      const cosSet = new Set(s.cosmetics || []);
+      const P_ = window.WS_PLAYER;
+      const canUse = (slot, id, list) => {
+        const meta = list && list.find(x => x.id === id);
+        if (meta && meta.cosmetic) return cosSet.has(meta.cosmetic);
+        return defSet.has(`${slot}:${id}`) || ownSet.has(`${slot}:${id}`);
+      };
+      if (!canUse('top', s.avatar.top, P_.TOPS)) s.avatar.top = 'pullover_hoodie';
+      if (!canUse('bottom', s.avatar.bottom, P_.BOTTOMS)) s.avatar.bottom = 'jeans';
+      if (!canUse('shoe', s.avatar.shoe, P_.SHOES)) s.avatar.shoe = 'sneakers';
+      if (!canUse('hat', s.avatar.hat, P_.HATS)) s.avatar.hat = 'cap_fwd';
+      if (!canUse('eyewear', s.avatar.eyewear, P_.EYEWEAR)) s.avatar.eyewear = 'none';
+      if (!canUse('pack', s.avatar.pack, P_.PACKS)) s.avatar.pack = 'default';
+      for (const ak of ['headphones', 'neckGoggles', 'noseRing']) {
+        if (s.avatar[ak] && !ownSet.has(`acc:${ak}`)) s.avatar[ak] = false;
+      }
+    }
+    s.pilotName = sanitizePilotName(s.pilotName || '');
+    // Migrate legacy drone names -> current species names while preserving custom nicknames & catches
+    const migrateSpeciesDict = dict => {
+      if (!dict || typeof dict !== 'object') return {};
+      const out = {};
+      for (const [k, v] of Object.entries(dict)) {
+        const numKey = Number(k);
+        const target = (Number.isInteger(numKey) && numKey > 0) ? numKey : (LEGACY_MON_NAME_MAP[String(k).trim().toLowerCase()] || 0);
+        if (target) out[target] = Math.max(Number(out[target]) || 0, Number(v) || 0);
+        else out[k] = v;
+      }
+      return out;
+    };
+    s.dex = migrateSpeciesDict(s.dex);
+    s.dexShiny = migrateSpeciesDict(s.dexShiny);
+    if (s.parts && typeof s.parts === 'object') {
+      const nextParts = {};
+      for (const [k, v] of Object.entries(s.parts)) {
+        const numKey = Number(k);
+        const target = (Number.isInteger(numKey) && numKey > 0) ? numKey : (LEGACY_MON_NAME_MAP[String(k).trim().toLowerCase()] || 0);
+        const dest = target || k;
+        nextParts[dest] = (Number(nextParts[dest]) || 0) + (Number(v) || 0);
+      }
+      s.parts = nextParts;
+    }
+    const migrateDroneNames = dr => {
+      if (!dr || typeof dr !== 'object') return dr;
+      let num = Number(dr.mon) || 0;
+      if (!num) {
+        const lcSp = String(dr.species || '').trim().toLowerCase();
+        const lcNm = String(dr.name || '').trim().toLowerCase();
+        num = LEGACY_MON_NAME_MAP[lcSp] || LEGACY_MON_NAME_MAP[lcNm] || 0;
+      }
+      const sp = num ? monByNum(num) : null;
+      if (!sp) return dr;
+      const next = Object.assign({}, dr);
+      next.mon = sp.num;
+      next.species = sp.name;
+      if (!next.name || isLegacySpeciesNameFor(sp.num, next.name)) {
+        const evoForm = next.evolved && evoOf(sp.num);   // t506: an evolved drone's default name is its evolved form's name
+        next.name = evoForm ? evoForm.name : sp.name;
+      }
+      return next;
+    };
+    if (Array.isArray(s.drones)) s.drones = s.drones.map(migrateDroneNames);
+    if (s.activeDrone && typeof s.activeDrone === 'object') s.activeDrone = migrateDroneNames(s.activeDrone);
+    if (s.journal && s.journal.rarest && typeof s.journal.rarest === 'object') {
+      const r = s.journal.rarest;
+      const rNum = Number(r.mon) || LEGACY_MON_NAME_MAP[String(r.species || r.name || '').trim().toLowerCase()] || 0;
+      const rSp = rNum ? monByNum(rNum) : null;
+      if (rSp) {
+        r.mon = rSp.num;
+        r.species = rSp.name;
+        if (!r.name || isLegacySpeciesNameFor(rSp.num, r.name)) r.name = rSp.name;
+      }
+    }
+    delete s.signedIn;
+    // t344u friends: add fields only; never reset the rest of the save or rename the pilot.
+    const prevFr = (s.friends && typeof s.friends === 'object') ? s.friends : {};
+    const seen = Array.isArray(prevFr.seenRequestIds) ? prevFr.seenRequestIds.filter(id => typeof id === 'string' && id) : [];
+    const applied = Array.isArray(prevFr.appliedTradeIds) ? prevFr.appliedTradeIds.filter(id => typeof id === 'string' && id) : [];
+    const confirmed = Array.isArray(prevFr.confirmedTradeIds) ? prevFr.confirmedTradeIds.filter(id => typeof id === 'string' && id) : [];
+    const offers = (prevFr.outgoingOffers && typeof prevFr.outgoingOffers === 'object' && !Array.isArray(prevFr.outgoingOffers)) ? prevFr.outgoingOffers : {};
+    const declinedSeen = Array.isArray(prevFr.seenDeclinedIds) ? prevFr.seenDeclinedIds.filter(id => typeof id === 'string' && id) : [];
+    s.friends = {
+      code: String(prevFr.code || ''),
+      handle: sanitizePilotName(prevFr.handle || ''),
+      handleClaimed: !!(prevFr.handleClaimed && (prevFr.handle || prevFr.handleClaimed)),
+      seenRequestIds: seen,
+      appliedTradeIds: applied,
+      confirmedTradeIds: confirmed,
+      outgoingOffers: offers,
+      seenDeclinedIds: declinedSeen,
+      declinedBaseline: !!prevFr.declinedBaseline
+    };
+    if (s.friends.handleClaimed && !s.friends.handle) s.friends.handleClaimed = false;
+    const tr = Number(s.tradeRevision);
+    s.tradeRevision = Number.isFinite(tr) && tr > 0 ? tr : 0;
+    // Existing saves missing resetEpoch must be treated as 0. defaultSave() already has the
+    // current epoch, so Object.assign would otherwise stamp 1 onto old saves and skip the wipe.
+    if (!obj || obj.resetEpoch == null || obj.resetEpoch === '') {
+      s.resetEpoch = obj ? 0 : currentResetEpoch();
+    } else {
+      const ep = Number(obj.resetEpoch);
+      s.resetEpoch = Number.isFinite(ep) && ep > 0 ? Math.floor(ep) : 0;
+    }
+    s.resetAtMs = Number(s.resetAtMs) > 0 ? Number(s.resetAtMs) : 0;
+    s.resetNoticePending = !!(obj && obj.resetNoticePending);
+    s.resetIgnoreTrades = !!(obj && obj.resetIgnoreTrades);
+    return s;
+  }
+
+  function currentResetEpoch() {
+    const q = Number(params.get('resetepoch'));
+    if (Number.isFinite(q) && q > 0) return Math.floor(q);
+    const d = Number(D && D.RESET_EPOCH);
+    return Number.isFinite(d) && d > 0 ? Math.floor(d) : 1;
+  }
+  function epochOf(s) {
+    const n = Number(s && s.resetEpoch);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  }
+  function saveNeedsReset(s) {
+    return !!(s && typeof s === 'object' && epochOf(s) < currentResetEpoch());
+  }
+  function backupSavePreV1(oldSave) {
+    try {
+      if (localStorage.getItem(RESET_BACKUP_KEY)) return;
+      localStorage.setItem(RESET_BACKUP_KEY, JSON.stringify(oldSave));
+    } catch (e) { /* storage full or private mode */ }
+  }
+  function wipeSaveForEpoch(oldSave) {
+    const fresh = defaultSave();
+    const fr = (oldSave && oldSave.friends) || {};
+    fresh.pilotName = sanitizePilotName((oldSave && oldSave.pilotName) || '');
+    fresh.friends = {
+      code: String(fr.code || ''),
+      handle: sanitizePilotName(fr.handle || ''),
+      handleClaimed: !!(fr.handleClaimed && (fr.handle || fr.handleClaimed)),
+      seenRequestIds: [],
+      appliedTradeIds: [],
+      confirmedTradeIds: [],
+      outgoingOffers: {},
+      seenDeclinedIds: [],
+      declinedBaseline: false
+    };
+    if (fresh.friends.handleClaimed && !fresh.friends.handle) fresh.friends.handleClaimed = false;
+    fresh.ownerUid = (oldSave && oldSave.ownerUid) || fresh.ownerUid || null;
+    const prevVer = (oldSave && oldSave.lastSeenVersion) ? String(oldSave.lastSeenVersion) : '';
+    fresh.lastSeenVersion = (prevVer && prevVer !== APP_VERSION) ? prevVer : '0.9.6';
+    fresh.resetEpoch = currentResetEpoch();
+    fresh.resetAtMs = Date.now();
+    fresh.resetNoticePending = true;
+    fresh.resetIgnoreTrades = true;
+    fresh.tradeRevision = 0;
+    return fresh;
+  }
+  function applyResetIfNeeded(s) {
+    if (!s || !saveNeedsReset(s)) return s;
+    backupSavePreV1(s);
+    justWipedForLaunch = true;
+    return wipeSaveForEpoch(s);
+  }
+  function readLocal(key) {
+    try { const raw = localStorage.getItem(key); return raw ? normalizeSave(JSON.parse(raw)) : null; } catch (e) { return null; }
+  }
+  const hasProgress = s => !!s && (s.level > 1 || s.xp > 0 || s.journal.fights > 0 || s.journal.spins > 0 || s.drones.length > 1 || s.droneBag.owned);
+  if (params.get('fresh') === '1') { try { localStorage.clear(); } catch (e) { } }
+  if (params.get('seedlegacy')) { // test hook: plant a pre-0.3 local save to exercise migration
+    const L = normalizeSave({ level: Number(params.get('seedlegacy')), xp: 40, bux: 777, journal: { fights: 9, wins: 7 }, resetEpoch: currentResetEpoch() });
+    localStorage.setItem(LEGACY_KEY, JSON.stringify(L));
+  }
+
+  let account = null;        // { uid, name, email, photo } once signed in
+  let save = defaultSave();
+  let justWipedForLaunch = false;
+  let friendsApi = null, friendsSnap = { status: 'unavailable', profile: null, friends: [], requests: [], message: '' };
+  let friendsUnsub = null, friendsBannersReady = false, friendsBannerShowing = false, friendsBannerQueue = [];
+  let lastFriendsSyncKey = '';
+  function persistLocal() {
+    if (!account) return;
+    try { localStorage.setItem(userKey(account.uid), JSON.stringify(save)); } catch (e) { /* storage full */ }
+  }
+  function persist() {
+    // prune old cleared spawns (> 1 day)
+    const cutoff = Date.now() - 86400000;
+    for (const k in save.cleared) if (save.cleared[k] < cutoff) delete save.cleared[k];
+    syncBagGear(save);
+    save.updatedAt = Date.now();
+    persistLocal();
+    achSchedule();
+    updateHud();
+    scheduleCloud();
+    maybeSyncFriendsProfile();
+  }
+
+  // ---- cloud bridge: native (Android + Firebase) or a mock for browser/headless testing
+  const Cloud = (() => {
+    if (NATIVE && window.Android.signIn) {
+      return {
+        kind: 'native',
+        user() { try { const s = window.Android.getAuthUser(); return s ? JSON.parse(s) : null; } catch (e) { return null; } },
+        signIn() { window.Android.signIn(); },
+        signOut() { window.Android.signOut(); },
+        load() { window.Android.cloudLoad(); },
+        save(json, ts) { window.Android.cloudSave(json, ts); }
+      };
+    }
+    // Mock auth bridge (browser only): ?mockcloud=ok|denied|offline|error, ?mockauth=cancel
+    const mode = params.get('mockcloud') || 'ok';
+    const USER = { uid: 'mock-uid-123', name: 'Test Pilot', email: 'test.pilot@example.com', photo: '' };
+    const docKey = 'whoopscout.mockcloud.players.' + USER.uid, signedKey = 'whoopscout.mockauth';
+    if (params.get('autologin') === '1') localStorage.setItem(signedKey, '1');
+    return {
+      kind: 'mock',
+      user() { return localStorage.getItem(signedKey) ? USER : null; },
+      signIn() {
+        setTimeout(() => {
+          if (params.get('mockauth') === 'cancel') { window.onNativeAuthError('cancelled', 'Sign-in cancelled'); return; }
+          if (params.get('mockauth') === 'hang') return;
+          localStorage.setItem(signedKey, '1'); window.onNativeAuth(JSON.stringify(USER));
+        }, 700);
+      },
+      signOut() { localStorage.removeItem(signedKey); },
+      load() {
+        setTimeout(() => {
+          if (mode !== 'ok') { window.onNativeCloudLoad(mode, null, 0, 'mock ' + mode); return; }
+          const raw = localStorage.getItem(docKey);
+          if (!raw) { window.onNativeCloudLoad('none', null, 0, null); return; }
+          const d = JSON.parse(raw); window.onNativeCloudLoad('ok', JSON.stringify(d.state), d.updatedAtMs, null);
+        }, 300);
+      },
+      save(json, ts) {
+        setTimeout(() => {
+          if (mode === 'offline') return; // never acknowledged while offline (like Firestore's pending write)
+          if (mode !== 'ok') { window.onNativeCloudStatus(mode, 'mock ' + mode); return; }
+          localStorage.setItem(docKey, JSON.stringify({ state: JSON.parse(json), updatedAtMs: ts, writes: (JSON.parse(localStorage.getItem(docKey) || '{}').writes || 0) + 1 }));
+          window.onNativeCloudStatus('synced', null);
+        }, 200);
+      }
+    };
+  })();
+
+  // ---- sync state
+  let cloudStatus = 'idle', cloudMsg = '', cloudReady = false, cloudTimer = null, lastSentJson = '', cloudBlockedUntil = 0, lastSyncedAt = 0, lastLoadStatus = '';
+  const CLOUD_DEBOUNCE_MS = 5000;
+  function scheduleCloud() {
+    if (!account || !cloudReady) return;
+    clearTimeout(cloudTimer);
+    cloudTimer = setTimeout(() => flushCloud('debounce'), CLOUD_DEBOUNCE_MS);
+  }
+  function flushCloud(reason) {
+    clearTimeout(cloudTimer); cloudTimer = null;
+    if (!account || !cloudReady) return false;
+    const json = JSON.stringify(save);
+    if (json === lastSentJson && (cloudStatus === 'synced' || cloudStatus === 'pending') && reason !== 'force') return false;
+    if (reason === 'debounce' && Date.now() < cloudBlockedUntil) { cloudTimer = setTimeout(() => flushCloud('debounce'), cloudBlockedUntil - Date.now()); return false; }
+    lastSentJson = json;
+    const online = NATIVE ? window.Android.isOnline() : navigator.onLine;
+    if (cloudStatus !== 'denied' && cloudStatus !== 'error') setCloudStatus(online ? 'pending' : 'offline');
+    try { Cloud.save(json, save.updatedAt || Date.now()); } catch (e) { setCloudStatus('error', String(e)); }
+    return true;
+  }
+  function setCloudStatus(st, msg) {
+    cloudStatus = st; cloudMsg = msg || '';
+    if (st === 'synced') lastSyncedAt = Date.now();
+    const b = document.getElementById('cloud-badge');
+    if (b) {
+      b.className = 'cloud-badge ' + st;
+      b.title = cloudStatusText();
+      b.classList.toggle('hidden', st === 'synced' || st === 'idle');
+    }
+    const line = document.getElementById('st-cloud');
+    if (line) line.innerHTML = cloudStatusHtml();
+  }
+  function cloudStatusText() {
+    return ({
+      synced: 'Cloud save up to date', pending: 'Saving to cloud…', idle: 'Cloud save',
+      offline: 'Offline: progress saved on this phone, will sync later',
+      denied: 'Cloud save is blocked (Firestore rules): progress saved on this phone',
+      error: 'Cloud save unavailable: progress saved on this phone'
+    })[cloudStatus] || cloudStatus;
+  }
+  function cloudStatusHtml() {
+    const dot = { synced: '#22C55E', pending: '#94A3B8', offline: '#94A3B8', denied: '#F59E0B', error: '#F59E0B', idle: '#94A3B8' }[cloudStatus] || '#94A3B8';
+    const when = cloudStatus === 'synced' && lastSyncedAt ? ` · ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : '';
+    return `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${dot};margin-right:6px;"></span>${esc(cloudStatusText())}${when}`;
+  }
+  window.onNativeCloudStatus = (st, msg) => {
+    if (st === 'denied' || st === 'error') cloudBlockedUntil = Date.now() + 60000; else cloudBlockedUntil = 0;
+    if (st === 'synced' && JSON.stringify(save) !== lastSentJson) { scheduleCloud(); }
+    setCloudStatus(st, msg);
+  };
+  window.onNativePause = () => { flushCloud('pause'); if (window.WhoopRadio) window.WhoopRadio.nativePause(); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushCloud('pause'); if (typeof syncEnv === 'function') syncEnv(); });
+  window.addEventListener('online', () => { if (account && cloudReady && lastLoadStatus !== 'ok' && lastLoadStatus !== 'none') { reconciling = true; Cloud.load(); } else if (account && cloudReady) flushCloud('force'); });
+  let reconciling = false;
+
+  // ------------------------------------------------------------------ progression
+  const xpNeed = L => Math.round(100 + 55 * L + 12.5 * L * L + 0.10 * L * L * L);
+  const BATTLE_TEAM_MAX = 3;
+  function teamDrones() {
+    const ids = Array.isArray(save.battleTeam) ? save.battleTeam : [];
+    return ids.map(id => save.drones.find(d => d && d.id === id)).filter(Boolean).slice(0, BATTLE_TEAM_MAX);
+  }
+  function isOnTeam(id) { return Array.isArray(save.battleTeam) && save.battleTeam.includes(id); }
+  function removeFromTeam(id) { if (Array.isArray(save.battleTeam)) save.battleTeam = save.battleTeam.filter(x => x !== id); }
+  function toggleTeamMember(id) {
+    if (!Array.isArray(save.battleTeam)) save.battleTeam = [];
+    if (isOnTeam(id)) {
+      save.battleTeam = save.battleTeam.filter(x => x !== id);
+      persist(); refreshDroneViews();
+      return { onTeam: false };
+    }
+    if (save.battleTeam.length >= BATTLE_TEAM_MAX) {
+      toast('Battle Team is full (max 3 whoops)', 'warn');
+      return { onTeam: false, full: true };
+    }
+    if (isDronePendingTrade((save.drones || []).find(x => x && x.id === id))) {
+      toast('In a pending trade. Cancel it first.', 'warn');
+      return { onTeam: false, blocked: true };
+    }
+    save.battleTeam.push(id);
+    persist(); refreshDroneViews();
+    return { onTeam: true };
+  }
+  const statScale = L => 1 + 0.09 * (L - 1);
+  const evoMult = d => (d && d.evolved && evoOf(d.mon) ? ((D.EVOLUTION && D.EVOLUTION.statMult) || 1.3) : 1);
+  function droneStats(d) {
+    const k = statScale(save.level) * evoMult(d);
+    const maxHp = Math.round(d.base.hp * k);
+    return { maxHp, hp: clamp(Math.round(d.hp), 0, maxHp), dmg: Math.round(d.base.dmg * k), def: Math.round(d.base.def * k) };
+  }
+  const activeDrone = () => save.drones.find(d => d.id === save.activeDroneId) || save.drones[0];
+  function setDroneHp(d, hp) { d.hp = clamp(Math.round(hp), 0, droneStats(d).maxHp); }
+  function gainXp(n) {
+    const from = save.level;
+    const oldMaxById = new Map();
+    if (Array.isArray(save.drones)) {
+      const kOld = statScale(from);
+      for (const d of save.drones) {
+        if (d && d.base) oldMaxById.set(d.id, Math.round(d.base.hp * kOld));
+      }
+    }
+    save.xp += n;
+    while (save.level < D.MAX_LEVEL && save.xp >= xpNeed(save.level)) {
+      save.xp -= xpNeed(save.level);
+      save.level++;
+    }
+    if (save.level >= D.MAX_LEVEL) save.xp = 0;
+    if (save.level === from) return;
+    if (Array.isArray(save.drones)) {
+      const kNew = statScale(save.level);
+      for (const d of save.drones) {
+        if (!d || !d.base) continue;
+        const oldMax = oldMaxById.has(d.id) ? oldMaxById.get(d.id) : Math.round(d.base.hp * statScale(from));
+        const newMax = Math.round(d.base.hp * kNew);
+        if (d.hp > 0) {
+          d.hp = clamp(Math.round(d.hp) + Math.max(0, newMax - oldMax), 1, newMax);
+        } else {
+          d.hp = 0;
+        }
+      }
+      refreshDroneViews();
+    }
+    // Level rewards: deterministic items every level; every 5th level mixes in rarer items.
+    // Guarded by save.lastRewardedLevel so reloads and multi-level jumps grant each level exactly once.
+    const reward = {};
+    const add = (k, q = 1) => { reward[k] = (reward[k] || 0) + q; };
+    const startRewardLvl = Math.max(from, Number(save.lastRewardedLevel) || from);
+    for (let L = startRewardLvl + 1; L <= save.level; L++) {
+      const perLvl = typeof D.levelRewardFor === 'function' ? D.levelRewardFor(L) : { glue: 2, lipo: 1 };
+      for (const [k, q] of Object.entries(perLvl)) add(k, q);
+      save.lastRewardedLevel = L;
+    }
+    queueLevelUp(from, save.level, reward);
+  }
+  function bagCount() { return save.drones.length; }
+
+  // ------------------------------------------------------------------ toasts / HUD
+  const toastTimers = new WeakMap();
+  function toast(msg, kind = '', key = '') {
+    const box = $('#toasts');
+    if (!box) return;
+    const text = String(msg == null ? '' : msg);
+    const k = key || text;
+    let el = [...box.querySelectorAll('.toast')].find(t => t.dataset.toastKey === k || t.textContent === text);
+    if (el) {
+      if (toastTimers.has(el)) clearTimeout(toastTimers.get(el));
+    } else {
+      while (box.querySelectorAll('.toast').length >= 3) {
+        const oldest = box.querySelector('.toast');
+        if (!oldest) break;
+        if (toastTimers.has(oldest)) clearTimeout(toastTimers.get(oldest));
+        oldest.remove();
+      }
+      el = document.createElement('div');
+      box.appendChild(el);
+    }
+    el.dataset.toastKey = k;
+    el.className = 'toast' + (kind ? ' ' + kind : '');
+    el.textContent = text;
+    toastTimers.set(el, setTimeout(() => { el.remove(); toastTimers.delete(el); }, 2600));
+  }
+  function droneBagSvg(tierCfg) {
+    const pCol = (tierCfg && tierCfg.packColor) || '#8B5CF6';
+    const aCol = (tierCfg && tierCfg.packAccent) || '#E0F2FE';
+    const fx = (tierCfg && tierCfg.fx) || 'solid';
+    let defs = '';
+    let bodyFill = pCol;
+    if (fx === 'metallic') {
+      defs = `<defs><linearGradient id="db-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${pCol}"/><stop offset="40%" stop-color="#FFFFFF"/><stop offset="70%" stop-color="${pCol}"/><stop offset="100%" stop-color="#334155"/></linearGradient></defs>`;
+      bodyFill = 'url(#db-grad)';
+    } else if (fx === 'prism') {
+      defs = `<defs><linearGradient id="db-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="50%" stop-color="#A855F7"/><stop offset="100%" stop-color="#F472B6"/></linearGradient></defs>`;
+      bodyFill = 'url(#db-grad)';
+    } else if (fx === 'rainbow') {
+      defs = `<defs><linearGradient id="db-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#EF4444"/><stop offset="25%" stop-color="#F59E0B"/><stop offset="50%" stop-color="#22C55E"/><stop offset="75%" stop-color="#0EA5E9"/><stop offset="100%" stop-color="#A855F7"/></linearGradient></defs>`;
+      bodyFill = 'url(#db-grad)';
+    }
+    return `<svg class="dronebag-svg" width="26" height="26" viewBox="0 0 28 28" fill="none">${defs}<rect x="4" y="8" width="20" height="15" rx="5.5" fill="${bodyFill}" stroke="#1E293B" stroke-width="2.2"/><path d="M10 8V6.5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2V8" stroke="#1E293B" stroke-width="2.2"/><circle cx="10" cy="14" r="2.2" fill="${aCol}" stroke="#1E293B" stroke-width="1.5"/><circle cx="18" cy="14" r="2.2" fill="${aCol}" stroke="#1E293B" stroke-width="1.5"/><circle cx="10" cy="18.8" r="2.2" fill="${aCol}" stroke="#1E293B" stroke-width="1.5"/><circle cx="18" cy="18.8" r="2.2" fill="${aCol}" stroke="#1E293B" stroke-width="1.5"/></svg>`;
+  }
+  function updateDroneBagAppearance() {
+    const btn = $('#btn-dronebag');
+    if (!btn) return;
+    const cfg = bagTierConfigFor(save);
+    const fx = (cfg && cfg.fx) || 'solid';
+    btn.classList.remove('bag-fx-solid', 'bag-fx-metallic', 'bag-fx-neon', 'bag-fx-prism', 'bag-fx-rainbow');
+    btn.classList.add('bag-fx-' + fx);
+    if (cfg) {
+      btn.style.setProperty('--bag-p', cfg.packColor);
+      btn.style.setProperty('--bag-a', cfg.packAccent || '#FACC15');
+      btn.style.setProperty('--bag-bg', cfg.packColor === '#F8FAFC' ? 'rgba(255,255,255,0.58)' : `${cfg.packColor}26`);
+      btn.style.setProperty('--bag-border', cfg.packColor === '#F8FAFC' ? 'rgba(255,255,255,0.88)' : cfg.packColor);
+      btn.dataset.bagTier = String(cfg.tier);
+      btn.dataset.bagColor = cfg.packColor;
+      btn.title = `${cfg.name} (Tier ${cfg.tier}/18)`;
+    }
+    const oldSvg = btn.querySelector('svg.dronebag-svg');
+    if (oldSvg) oldSvg.outerHTML = droneBagSvg(cfg);
+    else btn.insertAdjacentHTML('afterbegin', droneBagSvg(cfg));
+  }
+  // CA-17: HUD top row = pilot name (big bold); auto-shrinks so it never spills out of the pill.
+  function fitHudPilotName() {
+    const el = $('#hud-pilot-name'); if (!el) return;
+    const nm = (typeof pilotDisplayName === 'function') ? pilotDisplayName() : 'Pilot';
+    if (el.textContent !== nm) el.textContent = nm;
+    let fs = 18;
+    el.style.fontSize = fs + 'px';
+    const row = el.parentElement;
+    const maxW = row ? row.clientWidth : 0;
+    if (!maxW) return;
+    while (fs > 9 && el.scrollWidth > maxW) { fs -= 0.5; el.style.fontSize = fs + 'px'; } // ellipsis (CSS) is the last resort
+    el.dataset.fs = String(fs);
+  }
+  function updateHud() {
+    $('#hud-lvl-text').textContent = `LV. ${save.level}`;
+    fitHudPilotName();
+    $('#hud-bux').textContent = `$H ${fmt(save.bux)}`;
+    $('#hud-xp').style.width = (save.level >= D.MAX_LEVEL ? 100 : Math.round(100 * save.xp / xpNeed(save.level))) + '%';
+    $('#btn-dronebag').classList.toggle('hidden', !save.droneBag.owned);
+    $('#dronebag-count').textContent = `${bagCount()}/${save.droneBag.cap || D.BAG_LADDER[0].cap}`;
+    updateDroneBagAppearance();
+    const ssBtn = $('#btn-screensaver');
+    if (ssBtn) ssBtn.classList.toggle('hidden', !save.settings.screensaver);
+    if (typeof updateBeaconHud === 'function') updateBeaconHud();
+  }
+
+  // ------------------------------------------------------------------ canvases
+  function hydrate(root) {
+    root.querySelectorAll('canvas[data-draw]').forEach(c => {
+      const t = c.dataset.draw;
+      try {
+        if (t === 'icon') S.drawPartIcon(c, c.dataset.kind, { primary: c.dataset.p, accent: c.dataset.a, fx: c.dataset.fx || '' });
+        else if (t === 'whoop') {
+          const ctx = c.getContext('2d'); ctx.clearRect(0, 0, c.width, c.height);
+          const opts = JSON.parse(c.dataset.c || '{}');
+          if (c.dataset.sad) opts.happy = false;
+          const tr = c.dataset.t ? JSON.parse(c.dataset.t) : null;
+          const sz = Math.min(c.width, c.height);
+          if (tr) S.drawMonsterWhoop(ctx, c.width / 2, c.height / 2 + sz * 0.04, sz * (tr.wings ? 0.7 : 0.8), opts, tr);
+          else S.drawCritterWhoop(ctx, c.width / 2, c.height / 2, sz * 0.92, opts);
+        } else if (t === 'whoopback') {
+          const ctx = c.getContext('2d'); ctx.clearRect(0, 0, c.width, c.height);
+          const tr = c.dataset.t ? JSON.parse(c.dataset.t) : {};
+          const sz = Math.min(c.width, c.height);
+          S.drawWhoopBack(ctx, c.width / 2, c.height * 0.5, sz * (tr.wings ? 0.66 : 0.82), JSON.parse(c.dataset.c || '{}'), tr);
+        } else if (t === 'pilot') S.drawWildPilotPortrait(c, c.dataset.name);
+        else if (t === 'scene') S.drawWildPilotScene(c, c.dataset.name, c.dataset.mode, 0, c.dataset.c ? JSON.parse(c.dataset.c) : null, 0);
+        else if (t === 'gymscene') S.drawGymScene(c, c.dataset.leader, c.dataset.mon || '', 0, c.dataset.partner || '');
+        else if (t === 'mappin') S.drawMapPin(c, c.dataset.kind);
+        else if (t === 'leader') S.drawLeaderPortrait(c, c.dataset.id);
+        else if (t === 'clerk') S.drawAngryClerk(c, Number(c.dataset.clerk) || 1);
+        else if (t === 'hero') S.drawPilotPortrait(c, save.gear, save.avatar, () => S.drawPilotPortrait(c, save.gear, save.avatar));
+        else if (t === 'friendhero' || t === 'friendfull') {
+          const lk = friendLookOf(friendByUid(c.dataset.uid));
+          if (lk) {
+            if (t === 'friendhero') S.drawPilotPortrait(c, lk.gear, lk.avatar, () => S.drawPilotPortrait(c, lk.gear, lk.avatar));
+            else {
+              const paintF = () => {
+                const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
+                S.drawHeroFront(x, c.width / 2, c.height * 0.52, Math.min(c.width, c.height) * 0.92, lk.gear, lk.avatar, paintF);
+              };
+              paintF();
+            }
+          }
+        }
+        else if (t === 'herofull') {
+          const paint2dFront = () => {
+            const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
+            S.drawHeroFront(x, c.width / 2, c.height * 0.52, Math.min(c.width, c.height) * 0.92, save.gear, save.avatar, paint2dFront);
+          };
+          paint2dFront();
+        } else if (t === 'herobattle') {
+          const paint2dBack = () => {
+            const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
+            if (window.WS_PLAYER) {
+              window.WS_PLAYER.composeFull(x, 0, 0, c.width, c.height, save.avatar, save.gear, paint2dBack, { shadow: true, angle: 'back', flip: false });
+            } else {
+              S.drawHeroFront(x, c.width / 2, c.height * 0.52, Math.min(c.width, c.height) * 0.92, save.gear, save.avatar, paint2dBack);
+            }
+          };
+          paint2dBack();
+        }
+      } catch (e) { console.warn('draw failed', t, e); }
+    });
+    if (root.querySelector && root.querySelector('canvas[data-spin]')) ensureSpinLoop();
+  }
+  const iconCanvas = (kind, p, a, size = 34, fx = '') => `<canvas data-draw="icon" data-kind="${kind}" data-p="${p}" data-a="${a}" ${fx ? `data-fx="${fx}"` : ''} width="${size * 2}" height="${size * 2}" style="width:${size}px;height:${size}px"></canvas>`;
+  const whoopCanvas = (colors, size = 60, sad = false, traits = null, spin = false) => `<canvas data-draw="whoop" data-c='${JSON.stringify(colors)}' ${traits ? `data-t='${JSON.stringify(traits)}'` : ''} ${sad ? 'data-sad="1"' : ''} ${spin && !sad ? 'data-spin="1"' : ''} width="${size * 2}" height="${size * 2}" style="width:${size}px;height:${size}px;flex-shrink:0"></canvas>`;
+  const withTraits = (colors, traits) => traits ? Object.assign({}, colors, { traits }) : colors;
+  const itemIcon = (key, size) => {
+    const it = D.ITEMS[key];
+    if (it && it.img) return `<img class="item-img-icon" src="${it.img}" alt="${esc(it.name)}" style="width:${size}px;height:${size}px;object-fit:contain;display:block;pointer-events:none;" draggable="false" />`;
+    return iconCanvas(it.icon, it.p, it.a, size);
+  };
+
+  // ------------------------------------------------------------------ layer / screens
+  const stack = [];
+  function bindTap(el, fn, slop = 28) {
+    if (!el || typeof fn !== 'function') return;
+    let pt = null, lastPtrAt = 0;
+    el.addEventListener('pointerdown', e => {
+      if (e.button != null && e.button !== 0) return;
+      pt = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    });
+    el.addEventListener('pointerup', e => {
+      if (!pt || e.pointerId !== pt.id) return;
+      const dx = e.clientX - pt.x, dy = e.clientY - pt.y;
+      pt = null;
+      if (Math.hypot(dx, dy) <= slop) {
+        lastPtrAt = performance.now();
+        e.preventDefault();
+        e.stopPropagation();
+        fn(e);
+      }
+    });
+    el.addEventListener('pointercancel', () => { pt = null; });
+    el.addEventListener('click', e => {
+      if (performance.now() - lastPtrAt < 420) { e.preventDefault(); e.stopPropagation(); return; }
+      e.stopPropagation();
+      fn(e);
+    });
+  }
+  // CA-23 ghost tap: right after any screen change (open/close), swallow taps for a short window so the finger that
+  // tapped e.g. 'Return to Drone Bag' can't also land on whatever is now underneath it (a drone tile -> reopened detail).
+  // Only real (trusted) input is swallowed, and only taps whose press began before the change or arrive within TAP_GUARD_MS.
+  const TAP_GUARD_MS = 350;
+  let screenChangeAt = -1e9, lastDownAt = -1e9;
+  const markScreenChange = () => { screenChangeAt = performance.now(); };
+  const tapGuarded = e => e.isTrusted && performance.now() - screenChangeAt < TAP_GUARD_MS && lastDownAt <= screenChangeAt + 30;
+  document.addEventListener('pointerdown', e => { if (e.isTrusted) lastDownAt = performance.now(); }, true);
+  ['pointerup', 'click', 'touchend', 'mouseup'].forEach(type => document.addEventListener(type, e => {
+    if (!tapGuarded(e)) return;
+    e.stopPropagation(); if (e.cancelable && type === 'click') e.preventDefault();
+  }, true));
+  function closeLayerEl(targetEl) {
+    const idx = stack.findIndex(x => x.el === targetEl);
+    if (idx < 0) return false;
+    markScreenChange();
+    const [item] = stack.splice(idx, 1);
+    if (typeof bumpCoverGen === 'function') bumpCoverGen();
+    if (item.opts.onClose) item.opts.onClose();
+    item.el.remove();
+    refreshBagBar();
+    if (typeof syncEnv === 'function') syncEnv();
+    if (!stack.length) {
+      if (typeof spotVisibleSpawns === 'function') spotVisibleSpawns();
+      if (mapReady && typeof renderSpots === 'function') renderSpots();
+    }
+    return true;
+  }
+  function openLayer(html, opts = {}) {
+    const wrap = document.createElement('div');
+    wrap.className = 'layer-item';
+    if (opts.sheet) {
+      wrap.innerHTML = `<div class="sheet-backdrop"></div><div class="sheet"><div class="sheet-handle"></div>${html}</div>`;
+      bindTap(wrap.querySelector('.sheet-backdrop'), () => closeLayerEl(wrap));
+    } else {
+      // t248/t249: a full screen opened on top of another full screen (e.g. drone detail over the Drone Bag) appears
+      // instantly instead of fading in from opacity 0 — the fade let the busy screen underneath show through for a few
+      // frames, which read as a flash/flicker on every open (worst on the old Chromium 69 WebView).
+      const overScreen = stack.some(x => x && x.el && !x.opts.sheet && x.el.querySelector(':scope > .gscreen'));
+      wrap.innerHTML = `<div class="gscreen${overScreen ? ' stacked' : ''}">${html}</div>`;
+    }
+    markScreenChange();
+    $('#layer').appendChild(wrap);
+    stack.push({ el: wrap, opts, openedAt: performance.now() });
+    if (typeof bumpCoverGen === 'function') bumpCoverGen();
+    hydrate(wrap);
+    if (opts.onOpen) opts.onOpen(wrap);
+    closeEnvPopover();
+    refreshBagBar();
+    if (typeof syncEnv === 'function') syncEnv();
+    return wrap;
+  }
+  function closeTop() {
+    const top = stack[stack.length - 1];
+    if (!top) return false;
+    return closeLayerEl(top.el);
+  }
+  function closeAll() { while (stack.length) closeTop(); }
+  function replaceTop(html, opts) { closeTop(); return openLayer(html, opts); }
+  window.onNativeBack = function () {
+    if (loginEl && stack.length && stack[stack.length - 1].el === loginEl) return false; // let Android leave the app from the title screen
+    if (stack.length && stack[stack.length - 1].opts.locked) return true;            // starter picker: a choice is required
+    if (fight && !fight.over && stack.length && stack[stack.length - 1].opts.fight) {
+      if (fight.mode === 'menu' || fight.mode === 'items' || fight.mode === 'float') setMode('target'); else toast('Use Flee to leave the fight');
+      return true;
+    }
+    return closeTop();
+  };
+  function refreshBagBar() {
+    const top = stack[stack.length - 1];
+    const onMap = !top;
+    const allowed = onMap ? gameStarted : !!top.opts.bags;
+    $('#bag-bar').classList.toggle('hidden', !allowed);
+    $('#bag-bar').classList.toggle('in-screen', !onMap);
+  }
+  function header(icon, title, sub, right = '', grad = '') {
+    return `<div class="sub-header"><div class="sub-title-group">${icon ? `<div class="sub-badge-dot" ${grad ? `style="background:${grad}"` : ''}>${icon}</div>` : ''}<div><div class="sub-title">${esc(title)}</div>${sub ? `<div class="sub-subtitle">${sub}</div>` : ''}</div></div>${right}</div>`;
+  }
+  const closeBtn = '<button type="button" class="close-x" data-close aria-label="Close" title="Close">✕</button>';
+  function wireClose(root) { root.querySelectorAll('[data-close]').forEach(b => bindTap(b, () => closeLayerEl(root))); }
+  function openConfirmModal({ title, message = '', confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, onConfirm }) {
+    const prev = document.getElementById('ws-confirm-modal');
+    if (prev) prev.remove();
+    const wrap = document.createElement('div');
+    wrap.className = 'ws-modal-backdrop';
+    wrap.id = 'ws-confirm-modal';
+    wrap.innerHTML = `<div class="ws-modal-card" role="dialog" aria-modal="true">
+      <div class="ws-modal-title">${esc(title)}</div>
+      ${message ? `<div class="ws-modal-msg">${esc(message)}</div>` : ''}
+      <div class="ws-modal-btns">
+        <button type="button" class="btn-ghost" id="ws-modal-cancel">${esc(cancelLabel)}</button>
+        <button type="button" class="${danger ? 'btn-danger' : 'btn-primary'}" id="ws-modal-confirm">${esc(confirmLabel)}</button>
+      </div>
+    </div>`;
+    document.body.appendChild(wrap);
+    const dismiss = () => wrap.remove();
+    wrap.onclick = ev => { if (ev.target === wrap) dismiss(); };
+    wrap.querySelector('#ws-modal-cancel').onclick = dismiss;
+    wrap.querySelector('#ws-modal-confirm').onclick = () => { dismiss(); if (onConfirm) onConfirm(); };
+    return wrap;
+  }
+  function installHorizontalSwipe(targetEl, onPrev, onNext) {
+    if (!targetEl) return;
+    let sx = 0, sy = 0, st = 0, active = false, lastFire = 0;
+    const start = (x, y) => { sx = x; sy = y; st = Date.now(); active = true; };
+    const end = (x, y) => {
+      if (!active) return;
+      active = false;
+      const dx = x - sx, dy = y - sy, dt = Date.now() - st;
+      if (dt < 800 && Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        const now = Date.now();
+        if (now - lastFire < 120) return;
+        lastFire = now;
+        if (dx < 0 && onNext) onNext();
+        else if (dx > 0 && onPrev) onPrev();
+      }
+    };
+    targetEl.addEventListener('pointerdown', e => {
+      if (e.target.closest('button')) return;
+      start(e.clientX, e.clientY);
+    });
+    targetEl.addEventListener('pointerup', e => end(e.clientX, e.clientY));
+    targetEl.addEventListener('pointercancel', () => { active = false; });
+    targetEl.addEventListener('touchstart', e => {
+      if (e.target.closest('button') || !e.touches || !e.touches[0]) return;
+      start(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    targetEl.addEventListener('touchend', e => {
+      if (!e.changedTouches || !e.changedTouches[0]) return;
+      end(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+    }, { passive: true });
+  }
+
+  // ------------------------------------------------------------------ location / heading
+  let pos = null;            // {lat, lon, acc}
+  let displayPos = null;
+  let heading = Number(params.get('heading') || 0);
+  let lastFix = null, walkAnchor = null;
+  let moving = false, lastMoveAt = 0;
+  let glideFrom = null, glideTo = null, glideStartT = 0, glideDurMs = 1000, fixGapEmaMs = 1000, lastFixRealT = 0;
+  let fixVel = { vLat: 0, vLon: 0, speed: 0, bearing: null, t: 0 };
+  let smoothedSpeed = 0, travelBearing = null, lastTickT = 0;
+  let lastHeroState = { angle: 'back', flip: false, gait: 'idle', speed: 0 };
+  let smoothedRelDeg = null;
+  let lastLoserLineIdx = -1;
+  function pickLoserLine() {
+    const list = (D.LOSER_LINES && D.LOSER_LINES.length) ? D.LOSER_LINES : D.WIN_LINES;
+    if (list.length <= 1) return list[0] || '';
+    let idx = Math.floor(rand() * list.length);
+    if (idx === lastLoserLineIdx) idx = (idx + 1 + Math.floor(rand() * (list.length - 1))) % list.length;
+    lastLoserLineIdx = idx;
+    return list[idx];
+  }
+  let vibrateCount = 0, lastSpawnVibAt = 0;
+  function vibrateShort(ms = 150) {
+    vibrateCount++;
+    const dur = Math.max(85, Math.min(400, Number(ms) || 150));
+    try {
+      if (NATIVE && window.Android && typeof window.Android.vibrate === 'function') { window.Android.vibrate(dur); return true; }
+      if (navigator && typeof navigator.vibrate === 'function') return !!navigator.vibrate(dur);
+    } catch (e) {}
+    return false;
+  }
+  function geoBearing(a, b) {
+    const la1 = a.lat * Math.PI / 180, la2 = b.lat * Math.PI / 180;
+    const dLo = (b.lon - a.lon) * Math.PI / 180;
+    const y = Math.sin(dLo) * Math.cos(la2);
+    const x = Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dLo);
+    return ((Math.atan2(y, x) * 180 / Math.PI) % 360 + 360) % 360;
+  }
+  let gameStarted = false;
+  const WALK_MILESTONE_M = 500, WALK_MILESTONE_XP = 12, WALK_PART_MILE_M = 1609;
+  function awardWalkDistance(d) {
+    save.journal.km = Math.round((save.journal.km + d / 1000) * 1000) / 1000;
+    save.walkXpM = (save.walkXpM || 0) + d;
+    let steps = 0;
+    while (save.walkXpM >= WALK_MILESTONE_M) { save.walkXpM -= WALK_MILESTONE_M; steps++; }
+    if (steps > 0) {
+      const bonus = steps * WALK_MILESTONE_XP;
+      gainXp(bonus);
+      updateHud();
+      const distLabel = isMetricUnits() ? (steps >= 2 ? `${(steps * 0.5).toFixed(1)} km` : `${steps * WALK_MILESTONE_M} m`) : fmtDist(steps * WALK_MILESTONE_M, { preferMiles: true, smallMiDec: 2 });
+      toast(`🥾 Walked ${distLabel} · +${bonus} XP`, 'good');
+      persist();
+    }
+    const ad = activeDrone();
+    if (ad && ad.mon) {
+      save.walkPartM = (save.walkPartM || 0) + d;
+      let earnedParts = 0;
+      while (save.walkPartM >= WALK_PART_MILE_M) { save.walkPartM -= WALK_PART_MILE_M; earnedParts++; }
+      if (earnedParts > 0) {
+        const total = addSpeciesParts(ad.mon, earnedParts);
+        const pc = partsColorFor(ad.mon);
+        for (let i = 0; i < earnedParts; i++) showCustomOrb('parts', pc.p, pc.a);
+        const sp = monByNum(ad.mon);
+        const spName = sp ? sp.name : ad.name;
+        const partDistLabel = isMetricUnits() ? `${(earnedParts * WALK_PART_MILE_M / 1000).toFixed(1)} km` : `${earnedParts} mi`;
+        toast(`📦 Walked ${partDistLabel} with ${ad.name} · +${earnedParts} ${spName} Parts (×${total})`, 'good');
+        persist();
+        refreshDroneViews();
+      } else {
+        persistLocal();
+      }
+    }
+  }
+
+  function onLocation(lat, lon, acc, speed, bearing, time) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    const now = Date.now();
+    const effAcc = acc == null ? 25 : acc;
+    const p = { lat, lon, acc: effAcc };
+    const first = !pos;
+    const hasSpeed = speed != null && Number.isFinite(speed) && speed >= 0;
+    const hasBearing = bearing != null && Number.isFinite(bearing);
+
+    // Real-fix distance / XP / parts stay strictly on raw GPS fixes
+    const goodAcc = effAcc <= 35;
+    if (!walkAnchor) {
+      if (goodAcc) walkAnchor = Object.assign({ t: now }, p);
+    } else if (goodAcc) {
+      const wd = distM(walkAnchor, p);
+      const wdt = Math.max(0.5, (now - walkAnchor.t) / 1000);
+      const wv = hasSpeed ? speed : wd / wdt;
+      const minStep = Math.max(4, Math.min(18, effAcc * 0.5));
+      if (wd >= minStep && wd < 200 && wv <= D.WALK_MAX_MPS) {
+        walkAnchor = Object.assign({ t: now }, p);
+        awardWalkDistance(wd);
+      } else if (wd >= 200 || wv > D.WALK_MAX_MPS) {
+        walkAnchor = Object.assign({ t: now }, p);
+      }
+    }
+
+    // Visual movement + accuracy jitter filter + smooth glide + light dead reckoning
+    let acceptVisualMove = first;
+    let instSpeed = hasSpeed ? speed : 0;
+    let brg = hasBearing ? ((bearing % 360) + 360) % 360 : null;
+    if (lastFix) {
+      const d = distM(lastFix, p);
+      const dt = Math.max(0.25, (now - lastFix.t) / 1000);
+      const calcV = d / dt;
+      if (!hasSpeed) instSpeed = calcV;
+      // Accuracy-aware deadband: filter standing-still GPS wobble
+      const jitterGate = Math.max(2.2, Math.min(12, effAcc * 0.42));
+      const realMotion = (hasSpeed && speed >= 0.45 && effAcc <= 45 && d >= 0.4) || (d >= jitterGate && effAcc <= 45);
+      const teleport = d > 1500;
+      if (teleport || realMotion) {
+        acceptVisualMove = true;
+        if (d >= 1.2 && brg == null) brg = geoBearing(lastFix, p);
+        const capSpeed = clamp(instSpeed, 0, Math.max(D.WALK_MAX_MPS * 2, 12));
+        if (capSpeed >= 0.45 && !teleport) {
+          moving = true; lastMoveAt = now;
+          smoothedSpeed = smoothedSpeed > 0.1 ? (smoothedSpeed * 0.35 + capSpeed * 0.65) : capSpeed;
+        }
+        if (brg != null && (capSpeed >= 0.45 || d >= 1.5)) {
+          travelBearing = brg;
+          if (!heading) heading = brg;
+        }
+        if (!teleport && capSpeed >= 0.5 && effAcc <= 35 && travelBearing != null) {
+          const rad = travelBearing * Math.PI / 180;
+          const mPerLon = 111320 * Math.max(0.15, Math.cos(p.lat * Math.PI / 180));
+          const drSpd = Math.min(capSpeed, 12);
+          fixVel = {
+            vLat: (drSpd * Math.cos(rad)) / 111320,
+            vLon: (drSpd * Math.sin(rad)) / mPerLon,
+            speed: drSpd, bearing: travelBearing, t: now
+          };
+        } else {
+          fixVel = { vLat: 0, vLon: 0, speed: 0, bearing: travelBearing, t: now };
+        }
+      } else {
+        // Jitter while stationary: keep glide target steady & bleed off speed
+        smoothedSpeed *= 0.35;
+        if (smoothedSpeed < 0.2) smoothedSpeed = 0;
+        fixVel = { vLat: 0, vLon: 0, speed: 0, bearing: travelBearing, t: now };
+      }
+    } else if (hasSpeed && speed >= 0.45) {
+      moving = true; lastMoveAt = now;
+      smoothedSpeed = clamp(speed, 0, 12);
+      if (brg != null) travelBearing = brg;
+    }
+
+    if (acceptVisualMove) {
+      if (lastFixRealT > 0) {
+        const rawGap = clamp(now - lastFixRealT, 250, 4000);
+        fixGapEmaMs = fixGapEmaMs * 0.55 + rawGap * 0.45;
+      }
+      lastFixRealT = now;
+      const fromPt = displayPos ? { lat: displayPos.lat, lon: displayPos.lon } : { lat: p.lat, lon: p.lon };
+      if (distM(fromPt, p) > 1500) {
+        glideFrom = { lat: p.lat, lon: p.lon };
+        glideTo = { lat: p.lat, lon: p.lon };
+        glideDurMs = 1;
+        displayPos = { lat: p.lat, lon: p.lon };
+      } else {
+        glideFrom = fromPt;
+        glideTo = { lat: p.lat, lon: p.lon };
+        glideStartT = now;
+        glideDurMs = clamp(fixGapEmaMs, 350, 2600);
+      }
+      lastFix = Object.assign({ t: now }, p);
+      pos = p;
+      if (first) onFirstFix();
+      else onMoved();
+    } else if (!pos) {
+      pos = p;
+      lastFix = Object.assign({ t: now }, p);
+      onFirstFix();
+    }
+  }
+  window.onNativeLocation = (lat, lon, acc, speed, bearing, time) => onLocation(lat, lon, acc, speed, bearing, time);
+  window.onNativeHeading = deg => { heading = deg; };
+  window.onNativePermission = ok => { if (ok) { hidePermission(); } else showPermission(true); };
+  window.onNativeProvider = on => { if (!on) setBanner('Turn on Location (GPS) to play'); };
+  window.onNativeReady = granted => { if (!granted && gameStarted) showPermission(false); };
+  window.onNativeResume = () => { if (map) map.resize(); if (window.WhoopRadio) window.WhoopRadio.nativeResume(); };
+
+  function startBrowserGeo() {
+    const mock = params.get('mock');
+    if (mock) {
+      const [la, lo] = mock.split(',').map(Number);
+      setTimeout(() => onLocation(la, lo, 8, params.get('speed') ? Number(params.get('speed')) : 0, null, Date.now()), 50);
+      const mSpd = params.get('speed') ? Number(params.get('speed')) : 0;
+      if (params.get('walk') === '1') { moving = true; smoothedSpeed = Math.max(mSpd, 1.3); lastMoveAt = Date.now() + 1e9; }
+      else if (mSpd >= 0.45) { moving = true; smoothedSpeed = mSpd; lastMoveAt = Date.now() + 1e9; }
+      return;
+    }
+    if (!navigator.geolocation) { setBanner('No GPS available'); return; }
+    navigator.geolocation.watchPosition(
+      p => onLocation(p.coords.latitude, p.coords.longitude, p.coords.accuracy, p.coords.speed, p.coords.heading, p.timestamp),
+      () => showPermission(true), { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+    window.addEventListener('deviceorientationabsolute', e => { if (e.alpha != null) heading = (360 - e.alpha) % 360; });
+  }
+  function startLocation() {
+    if (NATIVE) {
+      if (window.Android.hasLocationPermission()) { window.Android.startLocation(); }
+      else showPermission(false);
+    } else startBrowserGeo();
+    setBanner('Finding your location…');
+  }
+  function setBanner(text) {
+    const b = $('#status-banner');
+    b.textContent = text || '';
+    b.classList.toggle('hidden', !text);
+  }
+  let permEl = null;
+  function showPermission(denied) {
+    if (permEl) return;
+    permEl = openLayer(`
+      <div class="login-stage" style="justify-content:center;gap:18px;">
+        <div style="font-size:44px;">📍</div>
+        <div class="big-title" style="text-align:center;">Whoop Scout needs your location</div>
+        <div class="muted" style="text-align:center;max-width:300px;line-height:1.4;">Your real walk moves your pilot on the map. Location is only used while the game is open (no background tracking).</div>
+        ${denied ? '<div class="muted" style="color:#B45309;text-align:center;">Permission was denied. You can also enable it in Android Settings → Apps → Whoop Scout.</div>' : ''}
+        <button class="btn-primary" id="perm-btn" style="width:80%;">Allow location</button>
+      </div>`, { onClose: () => { permEl = null; } });
+    $('#perm-btn', permEl).onclick = () => { if (NATIVE) window.Android.requestLocationPermission(); else startBrowserGeo(); };
+  }
+  function hidePermission() { if (permEl) { const idx = stack.findIndex(s => s.el === permEl); if (idx >= 0) { stack[idx].el.remove(); stack.splice(idx, 1); } permEl = null; refreshBagBar(); } }
+
+  // ------------------------------------------------------------------ map
+  let map = null, mapReady = false;
+  const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+  async function initMap() {
+    if (!window.maplibregl || !hasWebGL()) { mapFallback('This phone\'s WebView has no WebGL — the 3D map can\'t start. Spots still work below.'); return; }
+    let style;
+    try {
+      const res = await fetch(STYLE_URL);
+      style = await res.json();
+    } catch (e) { mapFallback('Map needs internet (online-only). Check your connection.'); return; }
+    // Quiet walking screen: drop every symbol layer (street names, place labels, POI icons).
+    style.layers = style.layers.filter(l => l.type !== 'symbol');
+    style.sky = { 'sky-color': '#9AD7FF', 'horizon-color': '#EAF6FF', 'fog-color': '#EAF6FF', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.85 };
+    try {
+      map = new maplibregl.Map({
+        container: 'map', style,
+        center: [pos.lon, pos.lat], zoom: 17.4, pitch: 62, minPitch: 62, maxPitch: 62, bearing: heading || 0,
+        attributionControl: false, dragPan: false, dragRotate: false, touchPitch: false, keyboard: false,
+        doubleClickZoom: false, boxZoom: false, minZoom: ZMIN, maxZoom: ZMAX, fadeDuration: 0, preserveDrawingBuffer: params.has('shot'),
+        // t489: the map draws at most 2x pixels (min(devicePixelRatio, 2)) to save GPU/battery on 3x phones.
+        // ?mapdpr=N overrides the cap for tests (e.g. ?mapdpr=3 for native sharpness on a 3x phone).
+        pixelRatio: Math.min(window.devicePixelRatio || 1, Number(params.get('mapdpr')) > 0 ? Number(params.get('mapdpr')) : 2)
+      });
+    } catch (e) {
+      // WebGL context refused / MapLibre failed to start (old or buggy GPU driver): keep the game alive with the spot list.
+      map = null;
+      mapFallback('The 3D map couldn\'t start on this device (' + esc(String(e && e.message || e).slice(0, 80)) + '). Spots still work below.');
+      return;
+    }
+    // Pinch zooms around the hero (screen centre of the padded view); two-finger twist rotates. Tilt stays fixed.
+    // (installDragRotate handles one-finger rotate, pinch-zoom/twist and wheel zoom itself.)
+    map.touchZoomRotate.disable();
+    map.scrollZoom.disable();
+    // Legally required credit, kept tiny: a faint compact (i) in the corner that expands on tap.
+    map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a>' }), 'bottom-right');
+    installDragRotate();
+    applyPadding();
+    window.addEventListener('resize', () => { applyPadding(); map.resize(); });
+    map.on('load', () => {
+      mapReady = true;
+      map.addSource('ring', { type: 'geojson', data: ringGeo() });
+      map.addLayer({ id: 'ring-fill', type: 'fill', source: 'ring', paint: { 'fill-color': '#0EA5E9', 'fill-opacity': 0.12 } });
+      map.addLayer({ id: 'ring-line', type: 'line', source: 'ring', paint: { 'line-color': '#0EA5E9', 'line-width': 3, 'line-opacity': 0.7, 'line-dasharray': [2, 1.5] } });
+      syncEnv(true);
+      renderSpots(); renderSpawns();
+      map.on('zoom', updateMapPerspective);
+      map.on('move', updateMapPerspective);
+      map.on('pitch', updateMapPerspective);
+      map.on('moveend', spotVisibleSpawns);
+      map.on('zoomend', spotVisibleSpawns);
+      const attrib = document.querySelector('.maplibregl-ctrl-attrib');
+      if (attrib) attrib.classList.remove('maplibregl-compact-show');
+    });
+    map.on('error', e => console.warn('map error', e && e.error && e.error.message));
+  }
+  function hasWebGL() {
+    try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; }
+  }
+  function applyPadding() { if (map) map.setPadding({ top: Math.round(window.innerHeight * 0.42), bottom: 0, left: 0, right: 0 }); }
+  function mapFallback(msg) {
+    $('#map-fallback').classList.remove('hidden');
+    $('#map-fallback').innerHTML = `<div class="card" style="max-width:320px">${esc(msg)}<div class="muted" style="margin-top:8px;">Tap the 🎯 list to play nearby spots.</div></div>`;
+  }
+  function ringGeo() {
+    const pts = [];
+    const c = pos || { lat: 0, lon: 0 };
+    for (let i = 0; i <= 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      const p = offsetLL(c.lat, c.lon, Math.cos(a) * D.REACH_M, Math.sin(a) * D.REACH_M);
+      pts.push([p.lon, p.lat]);
+    }
+    return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [pts] } };
+  }
+
+  // camera + hero animation loop
+  let shownBearing = 0, heroFrame = 0, lastFrameAt = 0, cameraBusy = false;
+  // Map gestures, all handled here (MapLibre's own touch zoom/rotate is off):
+  //  - one finger drag  -> rotate around the hero (Pokemon GO style); taps still reach markers
+  //  - two fingers      -> pinch zooms, twist rotates (tilt stays fixed)
+  //  - mouse wheel      -> zoom (desktop preview)
+  // Why custom: the camera follows the hero every frame with jumpTo(), and MapLibre's jumpTo() calls stop(),
+  // which resets its built-in touch handlers mid-gesture — that's what killed pinch-zoom in v0.2/v0.3.
+  let dragInfo = null, lastDragEnd = 0, pinch = null;
+  const ZMIN = 16, ZMAX = 19.3;
+  function installDragRotate() {
+    const root = $('#map');
+    const pts = new Map();
+    const two = () => { const v = [...pts.values()]; return [v[0], v[1]]; };
+    const startPinch = () => {
+      const [a, b] = two();
+      pinch = { d0: Math.max(10, Math.hypot(b.x - a.x, b.y - a.y)), a0: Math.atan2(b.y - a.y, b.x - a.x), z0: map.getZoom(), b0: map.getBearing(), rot: false, off: 0 };
+    };
+    root.addEventListener('pointerdown', e => {
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) dragInfo = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
+      else { dragInfo = null; if (pts.size === 2 && !cameraBusy) startPinch(); }
+    }, true);
+    root.addEventListener('pointermove', e => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (cameraBusy) return;
+      if (pinch && pts.size >= 2) {
+        const [a, b] = two();
+        const d = Math.max(10, Math.hypot(b.x - a.x, b.y - a.y));
+        let tw = (Math.atan2(b.y - a.y, b.x - a.x) - pinch.a0) * 180 / Math.PI;
+        while (tw > 180) tw -= 360; while (tw < -180) tw += 360;
+        map.setZoom(clamp(pinch.z0 + Math.log2(d / pinch.d0), ZMIN, ZMAX));
+        // A little twist dead-zone so a plain pinch doesn't wobble the bearing.
+        if (!pinch.rot && Math.abs(tw) > 10) { pinch.rot = true; pinch.off = tw; }
+        if (pinch.rot) map.setBearing(pinch.b0 - (tw - pinch.off));
+        lastDragEnd = Date.now();
+        return;
+      }
+      if (!dragInfo || e.pointerId !== dragInfo.id) return;
+      const dx = e.clientX - dragInfo.x, dy = e.clientY - dragInfo.y;
+      dragInfo.x = e.clientX; dragInfo.y = e.clientY;
+      dragInfo.moved += Math.abs(dx) + Math.abs(dy);
+      if (dragInfo.moved < 6) return;
+      // drag direction relative to the hero decides spin direction (like turning a wheel)
+      const heroY = window.innerHeight * 0.71;
+      const vert = (e.clientX < window.innerWidth / 2 ? -1 : 1) * dy;
+      const horiz = (e.clientY < heroY ? 1 : -1) * dx;
+      map.setBearing(map.getBearing() - (horiz + vert) * 0.32);
+    }, true);
+    const end = e => {
+      if (!pts.has(e.pointerId)) return;
+      pts.delete(e.pointerId);
+      if (pinch && pts.size < 2) { pinch = null; lastDragEnd = Date.now(); }
+      if (dragInfo && e.pointerId === dragInfo.id) { if (dragInfo.moved > 10) lastDragEnd = Date.now(); dragInfo = null; }
+    };
+    window.addEventListener('pointerup', end, true);
+    window.addEventListener('pointercancel', end, true);
+    root.addEventListener('wheel', e => {
+      e.preventDefault();
+      if (!cameraBusy) map.setZoom(clamp(map.getZoom() - e.deltaY * 0.0025, ZMIN, ZMAX));
+    }, { passive: false });
+  }
+  const justDragged = () => Date.now() - lastDragEnd < 250;
+
+  // Encounter entry: quick zoom into the tapped target, white-out, then the place/fight screen.
+  let entering = false;
+  function enterTarget(lat, lon, open) {
+    if (entering) return;
+    if (!map || !mapReady) { open(); return; }
+    entering = true; cameraBusy = true;
+    const k = SLOWMO, zoom0 = map.getZoom();
+    map.easeTo({ center: [lon, lat], zoom: Math.min(ZMAX, zoom0 + 1.8), duration: 560 * k, easing: t => t * t * (3 - 2 * t) });
+    const wf = $('#whiteout');
+    wf.style.transition = `opacity ${300 * k}ms ease-in ${280 * k}ms`;
+    wf.classList.add('on');
+    setTimeout(() => {
+      map.stop();
+      map.jumpTo({ center: [displayPos.lon, displayPos.lat], zoom: zoom0 });
+      cameraBusy = false;
+      updateMapPerspective();
+      try { open(); } catch (e) { console.warn(e); }
+      wf.style.transition = `opacity ${280 * k}ms ease-out`;
+      wf.classList.remove('on');
+      entering = false;
+    }, 620 * k);
+  }
+
+  // ---- t488 perf helpers (no visual change)
+  const RECENTRE_EPS_DEG = 9e-7;   // ~0.1 m
+  const styleCache = new WeakMap();
+  function setStyleIfChanged(el, prop, val) {
+    if (!el) return;
+    let c = styleCache.get(el);
+    if (!c) { c = {}; styleCache.set(el, c); }
+    if (c[prop] === val && el.style[prop] === val) return;
+    c[prop] = val; el.style[prop] = val;
+  }
+  // True only when something opaque hides the whole map: the screensaver, or a full screen (not a sheet) whose own
+  // background is fully opaque and whose fade-in has finished. Re-checked at most every 200 ms or on any screen change.
+  var coverCheckAt = -1e9, coverCheckGen = -1, coverCached = false, coverGen = 0;   // var: openLayer may run first
+  function bumpCoverGen() { coverGen = (coverGen || 0) + 1; }
+  function opaqueBackground(cs) {
+    const col = cs.backgroundColor || '';
+    const m = col.match(/rgba?\(([^)]+)\)/);
+    const colorOpaque = m ? (m[1].split(',').length < 4 || Number(m[1].split(',')[3]) >= 1) : false;
+    const img = cs.backgroundImage || 'none';
+    if (img !== 'none') {
+      if (!/^linear-gradient\(/.test(img) || /url\(/.test(img)) return colorOpaque;
+      const alphas = (img.match(/rgba\([^)]+\)/g) || []).map(x => Number(x.slice(5, -1).split(',')[3]));
+      if (/transparent/.test(img) || alphas.some(a => !(a >= 1))) return colorOpaque;
+      return true;
+    }
+    return colorOpaque;
+  }
+  function computeCovered(nowMs) {
+    const ss = document.getElementById('screensaver');
+    if (ss && !ss.classList.contains('hidden')) return true;
+    for (let i = stack.length - 1; i >= 0; i--) {
+      const it = stack[i];
+      if (!it || !it.el || it.opts.sheet) continue;
+      const g = it.el.querySelector(':scope > .gscreen');
+      if (!g || !g.isConnected) continue;
+      if (nowMs - (it.openedAt || 0) < 450) continue;            // still fading in: map shows through
+      const cs = getComputedStyle(g);
+      if (cs.display === 'none' || cs.visibility !== 'visible' || Number(cs.opacity) < 1) continue;
+      if (cs.position !== 'absolute' && cs.position !== 'fixed') continue;
+      const r = g.getBoundingClientRect();
+      if (r.left > 0.5 || r.top > 0.5 || r.right < window.innerWidth - 0.5 || r.bottom < window.innerHeight - 0.5) continue;
+      if (opaqueBackground(cs)) return true;
+    }
+    return false;
+  }
+  function overworldCovered(t) {
+    if (params.get('perfcover') === '0') return false;
+    const nowMs = performance.now();
+    if (coverCheckGen !== coverGen || nowMs - coverCheckAt > 200) {
+      coverCheckGen = coverGen; coverCheckAt = nowMs;
+      try { coverCached = computeCovered(nowMs); } catch (e) { coverCached = false; }
+    }
+    return coverCached;
+  }
+  function tick(t) {
+    requestAnimationFrame(tick);
+    if (!pos) return;
+    const now = Date.now();
+    const dtSec = lastTickT ? clamp((t - lastTickT) / 1000, 0.001, 0.1) : 0.016;
+    lastTickT = t;
+
+    let targetPos = pos;
+    if (glideFrom && glideTo) {
+      const u = clamp((now - glideStartT) / Math.max(1, glideDurMs), 0, 1);
+      let drSec = 0;
+      if (u >= 1 && fixVel.speed >= 0.5 && (now - fixVel.t) < 2800) {
+        const overSec = Math.max(0, (now - (glideStartT + glideDurMs)) / 1000);
+        // Capped light dead reckoning: smoothly tapers off so it never overshoots far
+        drSec = 1.2 * (1 - Math.exp(-overSec / 0.85));
+      }
+      targetPos = {
+        lat: glideFrom.lat + (glideTo.lat - glideFrom.lat) * u + fixVel.vLat * drSec,
+        lon: glideFrom.lon + (glideTo.lon - glideFrom.lon) * u + fixVel.vLon * drSec
+      };
+    }
+
+    if (!displayPos || distM(displayPos, targetPos) > 1500) {
+      displayPos = { lat: targetPos.lat, lon: targetPos.lon };
+    } else {
+      const blend = 1 - Math.exp(-14 * dtSec);
+      displayPos.lat += (targetPos.lat - displayPos.lat) * blend;
+      displayPos.lon += (targetPos.lon - displayPos.lon) * blend;
+    }
+
+    if (map) shownBearing = map.getBearing();
+    setStyleIfChanged($('#compass-needle'), 'transform', `rotate(${-shownBearing}deg)`);
+    // t488 perf: while an opaque full screen (menu/fight) or the screensaver hides the map, skip the per-frame camera
+    // work. displayPos keeps updating above, so the first uncovered frame snaps the map to exactly where it would be.
+    if (map && !overworldCovered(t)) {
+      // t488 perf: re-centre only when the camera is actually off (~0.1 m); an unchanged jumpTo still forced a full
+      // map redraw plus move/moveend handlers on every frame.
+      if (!cameraBusy) {
+        const c = map.getCenter();
+        if (Math.abs(c.lat - displayPos.lat) > RECENTRE_EPS_DEG || Math.abs(c.lng - displayPos.lon) > RECENTRE_EPS_DEG) {
+          map.jumpTo({ center: [displayPos.lon, displayPos.lat] });
+        }
+      }
+      const pt = map.project([displayPos.lon, displayPos.lat]);
+      const hero = $('#hero');
+      const px = pt.x + 'px', py = pt.y + 'px';
+      setStyleIfChanged(hero, 'left', px); setStyleIfChanged(hero, 'top', py);
+      const bfx = $('#beacon-fx');
+      if (bfx) { setStyleIfChanged(bfx, 'left', px); setStyleIfChanged(bfx, 'top', py); }
+      if (mapReady) maybeUpdateSpawnScales();
+    } else if (!map) {
+      const hero = $('#hero');
+      const fxX = (window.innerWidth / 2) + 'px', fxY = (window.innerHeight * 0.72) + 'px';
+      setStyleIfChanged(hero, 'left', fxX); setStyleIfChanged(hero, 'top', fxY);
+      const bfx = $('#beacon-fx');
+      if (bfx) { setStyleIfChanged(bfx, 'left', fxX); setStyleIfChanged(bfx, 'top', fxY); }
+    }
+
+    if (now - lastMoveAt > 2400) {
+      moving = false;
+      smoothedSpeed *= Math.exp(-4.5 * dtSec);
+      if (smoothedSpeed < 0.15) smoothedSpeed = 0;
+    }
+    const gait = (!moving || smoothedSpeed < 0.45) ? 'idle' : (smoothedSpeed >= 2.2) ? 'run' : 'walk';
+    const pilotFacing = (travelBearing != null && gait !== 'idle') ? travelBearing : heading;
+    const targetRelDeg = ((pilotFacing - shownBearing) % 360 + 360) % 360;
+    let orbitLerping = false;
+    if (smoothedRelDeg == null || !Number.isFinite(smoothedRelDeg)) {
+      smoothedRelDeg = targetRelDeg;
+    } else {
+      let angDelta = ((targetRelDeg - smoothedRelDeg + 540) % 360) - 180;
+      if (Math.abs(angDelta) < 0.35) {
+        smoothedRelDeg = targetRelDeg;
+      } else {
+        const angStep = angDelta * (1 - Math.exp(-16 * dtSec));
+        smoothedRelDeg = ((smoothedRelDeg + angStep) % 360 + 360) % 360;
+        orbitLerping = true;
+      }
+    }
+    const overworldHidden = document.hidden || !!fight || (stack && stack.length > 0);
+    lastHeroState = { gait, speed: smoothedSpeed, relDeg: smoothedRelDeg };
+
+    if (!overworldHidden) {
+      const cadenceMs = gait === 'run'
+        ? clamp(95 - smoothedSpeed * 6, 58, 88)
+        : gait === 'walk'
+          ? clamp(155 - smoothedSpeed * 22, 95, 150)
+          : 550;
+      const frameDue = (t - lastFrameAt > cadenceMs);
+      if (frameDue) {
+        lastFrameAt = t;
+        heroFrame = gait === 'idle' ? (heroFrame === 2 ? 5 : 2) : (heroFrame + 1) % 6;
+        const c = $('#hero'), ctx = c.getContext('2d');
+        if (ctx) {
+          const dpr = Math.min(3, Math.max(2, window.devicePixelRatio || 2));
+          const px = Math.round(96 * dpr);
+          if (c.width !== px || c.height !== px) { c.width = px; c.height = px; }
+          ctx.save();
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.clearRect(0, 0, 96, 96);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          S.drawHeroWalkFrame(ctx, 48, 64, 76, heroFrame, save.gear, save.avatar, () => { lastFrameAt = 0; }, {
+            angle: 'front', flip: false, gait, speedMps: smoothedSpeed
+          });
+          ctx.restore();
+        }
+      }
+    }
+    checkBeaconExpiry(now);
+    drawBeaconFx(t, now, overworldHidden);
+  }
+
+  // ------------------------------------------------------------------ POIs (Overpass + deterministic fallback)
+  let spots = [];
+  let spotsCenter = null, spotsTileKey = null, fetchingSpots = false;
+  let appliedStoreDay = null;  // t440u: merch designation follows the local calendar day
+  const markers = new Map();
+  const CACHE_KEY = 'whoopscout.tilecache.v4';
+  // t488: cached map tiles expire after 6 h but were never deleted, so phone storage (shared with the local save) slowly
+  // filled up. At startup drop expired/unreadable entries and keep only the newest 150 (a fresh one is re-fetched if needed).
+  const TILE_CACHE_TTL_MS = 6 * 3600000, TILE_CACHE_KEEP = 150;
+  function pruneTileCache() {
+    try {
+      const pre = CACHE_KEY + '.', now = Date.now(), live = [], drop = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || k.indexOf(pre) !== 0) continue;
+        let t = 0;
+        try { const raw = localStorage.getItem(k) || ''; const m = raw.match(/^\{"t":(\d+)/); t = m ? Number(m[1]) : Number((JSON.parse(raw) || {}).t) || 0; } catch (e) { t = 0; }
+        if (!t || now - t >= TILE_CACHE_TTL_MS) drop.push(k); else live.push({ k, t });
+      }
+      live.sort((x, y) => y.t - x.t);
+      for (const e of live.slice(TILE_CACHE_KEEP)) drop.push(e.k);
+      for (const k of drop) localStorage.removeItem(k);
+      return { removed: drop.length, kept: Math.min(live.length, TILE_CACHE_KEEP) };
+    } catch (e) { return { removed: 0, kept: 0, error: String(e) }; }
+  }
+  const tileCachePruneResult = pruneTileCache();
+  const SPOT_TILE_LAT = 0.006;   // ~670 m fixed world tile (3x3 = ~2 km coverage)
+  const SPOT_TILE_LON = 0.008;
+  const tileMemCache = new Map();
+  const spotTileOf = (lat, lon) => ({ tx: Math.floor(lon / SPOT_TILE_LON), ty: Math.floor(lat / SPOT_TILE_LAT) });
+  const tileKey = (tx, ty) => `${tx}:${ty}`;
+  const isGymTile = (tx, ty) => ((((tx + 2 * ty) % 5) + 5) % 5) === 0;
+  const tileBounds = (tx, ty) => ({
+    minLat: ty * SPOT_TILE_LAT,
+    maxLat: (ty + 1) * SPOT_TILE_LAT,
+    minLon: tx * SPOT_TILE_LON,
+    maxLon: (tx + 1) * SPOT_TILE_LON
+  });
+  const OSM_TYPE_NAMES = {
+    park: 'Park', playground: 'Playground', pitch: 'Sports Pitch', recreation_ground: 'Recreation Ground',
+    library: 'Library', community_centre: 'Community Center', cafe: 'Café', post_office: 'Post Office',
+    bus_stop: 'Bus Stop', station: 'Station', hobby: 'Clothing Store', electronics: 'Clothing Store',
+    toys: 'Toy Shop', model: 'Model Shop', hardware: 'Hardware Store', electronics_repair: 'Repair Shop'
+  };
+  function osmTypeName(t) {
+    const raw = t.leisure || t.amenity || t.shop || t.craft || (t.highway === 'bus_stop' ? 'bus_stop' : t.railway === 'station' ? 'station' : '');
+    return OSM_TYPE_NAMES[raw] || (raw ? raw.replace(/_/g, ' ') : '');
+  }
+  function formatPoiLabel(name, typeName) {
+    if (!name) return typeName || '';
+    if (!typeName) return name;
+    const nl = name.toLowerCase(), tl = typeName.toLowerCase();
+    if (nl.includes(tl)) return name;
+    if (tl === 'park' && nl.includes('park')) return name;
+    if (tl === 'library' && nl.includes('library')) return name;
+    if (tl === 'station' && (nl.includes('station') || nl.includes('stop'))) return name;
+    return `${name} ${typeName}`;
+  }
+  function overpassBboxQuery(b) {
+    const bb = `(${b.minLat.toFixed(5)},${b.minLon.toFixed(5)},${b.maxLat.toFixed(5)},${b.maxLon.toFixed(5)})`;
+    return `[out:json][timeout:20];(
+      nwr[leisure~"^(park|playground|pitch|recreation_ground)$"]${bb};
+      nwr[amenity~"^(library|community_centre|cafe|post_office)$"]${bb};
+      node[highway=bus_stop]${bb};
+      nwr[railway=station]${bb};
+      nwr[shop~"^(hobby|electronics|toys|model|hardware|sports|outdoor)$"]${bb};
+      nwr[craft=electronics_repair]${bb};
+    );out tags bb 250;`;
+  }
+  function parseOverpassElements(json) {
+    const els = (json && json.elements) || [];
+    const namedParks = [];
+    for (const el of els) {
+      const t = el.tags || {};
+      if (t.name && el.bounds && (t.leisure === 'park' || t.leisure === 'recreation_ground')) {
+        namedParks.push({ name: t.name, b: el.bounds });
+      }
+    }
+    const out = [];
+    for (const el of els) {
+      const t = el.tags || {};
+      let lat = el.lat, lon = el.lon, area = 0;
+      if (el.bounds) {
+        lat = (el.bounds.minlat + el.bounds.maxlat) / 2; lon = (el.bounds.minlon + el.bounds.maxlon) / 2;
+        const h = distM({ lat: el.bounds.minlat, lon }, { lat: el.bounds.maxlat, lon });
+        const w = distM({ lat, lon: el.bounds.minlon }, { lat, lon: el.bounds.maxlon });
+        area = h * w;
+      }
+      if (lat == null || lon == null) continue;
+      const id = `osm-${el.type}-${el.id}`;
+      const pType = osmTypeName(t);
+      let rawName = t.name || '';
+      if (!rawName && (t.leisure === 'playground' || t.leisure === 'pitch')) {
+        const parent = namedParks.find(pk => lat >= pk.b.minlat && lat <= pk.b.maxlat && lon >= pk.b.minlon && lon <= pk.b.maxlon);
+        if (parent) rawName = parent.name;
+      }
+      let kind = null, label = formatPoiLabel(rawName, pType);
+      if (t.leisure) { kind = 'battle'; label = label || 'Neighborhood Park'; }
+      else if (t.shop || t.craft) { kind = 'shop'; label = rawName || pType || null; }
+      else if (t.amenity || t.highway || t.railway) { kind = 'propstop'; label = label || pType || 'Prop-Stop'; }
+      if (!kind) continue;
+      const s = { id, kind, lat, lon, label, poiName: rawName || null, poiType: pType || null, osm: true };
+      if (kind === 'battle') s.tier = area > 60000 ? 3 : area > 10000 ? 2 : 1;
+      out.push(s);
+    }
+    return out;
+  }
+  function generatedTileSpots(tx, ty) {
+    const b = tileBounds(tx, ty);
+    const r = rngFrom(`${D.WORLD_SEED}|tile|${tx}|${ty}`);
+    const place = () => ({
+      lat: b.minLat + (0.14 + r() * 0.72) * (b.maxLat - b.minLat),
+      lon: b.minLon + (0.14 + r() * 0.72) * (b.maxLon - b.minLon)
+    });
+    const out = [];
+    const pk = place();
+    const gym = isGymTile(tx, ty);
+    out.push({ id: `gen-b-${tx}-${ty}`, kind: gym ? 'gym' : 'battle', lat: pk.lat, lon: pk.lon, label: gym ? 'Community Gym' : 'Community Field', tier: 1 + Math.floor(r() * 3), gen: true });
+    for (let i = 0; i < 2; i++) {
+      const p = place();
+      out.push({ id: `gen-p-${tx}-${ty}-${i}`, kind: 'propstop', lat: p.lat, lon: p.lon, label: 'Corner Prop-Stop', gen: true });
+    }
+    if (r() < 0.85) { // CA-17: slightly more stores (was 0.65)
+      const p = place();
+      out.push({ id: `gen-s-${tx}-${ty}`, kind: 'shop', lat: p.lat, lon: p.lon, label: null, gen: true });
+    }
+    return out;
+  }
+  function decorateSpot(s) {
+    const copy = Object.assign({}, s);
+    const h = hash32(copy.id);
+    if (copy.kind === 'shop') copy.label = copy.label || 'Clothing Store';
+    if (copy.kind === 'shop' && isMerchId(copy.id)) { copy.kind = 'merch'; copy.shopLabel = copy.label; copy.label = 'Infinity Loops Merch'; }
+    if (copy.kind === 'battle' && isBandoId(copy.id)) { copy.kind = 'bando'; copy.parkLabel = copy.label || null; copy.label = 'Bando'; }
+    if (copy.kind === 'battle') { copy.label = copy.label || 'Battle Ground'; copy.tier = copy.tier || 1; }
+    if (copy.kind === 'gym') { copy.leader = gymLeaderFor(copy).id; copy.label = copy.label || 'Gym'; copy.tier = copy.tier || 2; }
+    return copy;
+  }
+  function resolveTileSpots(items, tx, ty, allowFallback) {
+    const seen = new Set();
+    const clean = [];
+    for (const raw of (items || [])) {
+      if (!raw || !raw.id || seen.has(raw.id)) continue;
+      seen.add(raw.id);
+      clean.push(Object.assign({}, raw));
+    }
+    clean.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    if (!clean.length) {
+      return allowFallback ? generatedTileSpots(tx, ty).map(decorateSpot) : [];
+    }
+    // Deterministic per-tile gym promotion: zero player-position dependence.
+    const parks = clean.filter(s => s.kind === 'battle' || s.kind === 'gym' || s.kind === 'bando');
+    for (const p of parks) { p.kind = 'battle'; if (p.parkLabel !== undefined) { p.label = p.parkLabel; delete p.parkLabel; } }
+    if (parks.length && isGymTile(tx, ty)) {
+      parks.sort((a, b) => ((b.tier || 1) - (a.tier || 1)) || ((hash32(b.id + '|gym') - hash32(a.id + '|gym'))));
+      parks[0].kind = 'gym';
+    }
+    for (const sp of clean) if (sp.kind === 'merch') { sp.kind = 'shop'; if (sp.shopLabel !== undefined) { sp.label = sp.shopLabel; delete sp.shopLabel; } }
+    // CA-17: real-map tiles with no store get a deterministic extra store ~35% of the time
+    if (!clean.some(s => s.kind === 'shop')) {
+      const rs = rngFrom(`${D.WORLD_SEED}|xshop|${tx}|${ty}`);
+      if (rs() < 0.35) {
+        const b = tileBounds(tx, ty);
+        clean.push({ id: `gen-xs-${tx}-${ty}`, kind: 'shop', lat: b.minLat + (0.18 + rs() * 0.64) * (b.maxLat - b.minLat), lon: b.minLon + (0.18 + rs() * 0.64) * (b.maxLon - b.minLon), label: null, gen: true });
+      }
+    }
+    return clean.map(decorateSpot);
+  }
+  function enforceGymSpacing(allSpots) {
+    const MIN_GYM_DIST_M = 500;
+    const gyms = allSpots.filter(s => s.kind === 'gym').sort((a, b) => (hash32(b.id + '|prio') - hash32(a.id + '|prio')) || String(a.id).localeCompare(String(b.id)));
+    const kept = [];
+    for (const g of gyms) {
+      if (kept.every(k => distM(k, g) >= MIN_GYM_DIST_M)) kept.push(g);
+      else { g.kind = 'battle'; Object.assign(g, decorateSpot(g)); }
+    }
+    return allSpots;
+  }
+  function finishSpots(list, here) {
+    const anchor = here || pos || { lat: 40.7812, lon: -73.9665 };
+    const { tx: tx0, ty: ty0 } = spotTileOf(anchor.lat, anchor.lon);
+    if (!list || !list.length) {
+      const union = [];
+      for (let tx = tx0 - 1; tx <= tx0 + 1; tx++) {
+        for (let ty = ty0 - 1; ty <= ty0 + 1; ty++) {
+          union.push(...resolveTileSpots([], tx, ty, true));
+        }
+      }
+      union.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+      return enforceGymSpacing(ensureNearbyMerch(union));
+    }
+    const byTile = new Map();
+    for (const raw of list) {
+      const t = spotTileOf(raw.lat, raw.lon);
+      const k = tileKey(t.tx, t.ty);
+      if (!byTile.has(k)) byTile.set(k, { tx: t.tx, ty: t.ty, items: [] });
+      byTile.get(k).items.push(raw);
+    }
+    const out = [];
+    for (const grp of byTile.values()) {
+      out.push(...resolveTileSpots(grp.items, grp.tx, grp.ty, false));
+    }
+    out.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    enforceGymSpacing(out);
+    ensureNearbyMerch(out);
+    // If a standalone synthetic list had parks only on non-gym tiles, promote 1 deterministic park.
+    if (!out.some(s => s.kind === 'gym')) {
+      const cands = out.filter(s => s.kind === 'battle').sort((a, b) => (hash32(b.id + '|gym') - hash32(a.id + '|gym')));
+      if (cands[0]) {
+        cands[0].kind = 'gym';
+        Object.assign(cands[0], decorateSpot(cands[0]));
+      }
+    }
+    return out;
+  }
+  function parseOverpass(json, here) {
+    return finishSpots(parseOverpassElements(json), here);
+  }
+  function loadCachedTile(tx, ty) {
+    const k = tileKey(tx, ty);
+    const mem = tileMemCache.get(k);
+    if (mem && Date.now() - mem.t < 6 * 3600000) return mem.spots.map(applyDailyMerch);
+    try {
+      const raw = JSON.parse(localStorage.getItem(`${CACHE_KEY}.${tx}.${ty}`) || 'null');
+      if (raw && raw.spots && Date.now() - raw.t < 6 * 3600000) {
+        tileMemCache.set(k, raw);
+        return raw.spots.map(applyDailyMerch);
+      }
+    } catch (e) { }
+    return null;
+  }
+  const OVERPASS_MIRRORS = [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter'
+  ];
+  async function fetchTileSpots(tx, ty, noOverpass) {
+    const cached = loadCachedTile(tx, ty);
+    if (cached) return cached;
+    if (noOverpass) return resolveTileSpots([], tx, ty, true);
+    const b = tileBounds(tx, ty);
+    const body = 'data=' + encodeURIComponent(overpassBboxQuery(b));
+    for (const url of OVERPASS_MIRRORS) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const ctl = new AbortController();
+          const to = setTimeout(() => ctl.abort(), 16000);
+          const res = await fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
+          clearTimeout(to);
+          if (!res.ok) { if (attempt === 0 && (res.status === 429 || res.status >= 500)) continue; break; }
+          const json = await res.json();
+          const rawItems = parseOverpassElements(json).filter(s =>
+            s.lat >= b.minLat && s.lat < b.maxLat && s.lon >= b.minLon && s.lon < b.maxLon
+          );
+          const resolved = resolveTileSpots(rawItems, tx, ty, true);
+          // Only cache verified Overpass results when OSM data exists (don't lock transient empty results if offline).
+          if (rawItems.length > 0) {
+            const entry = { t: Date.now(), spots: resolved };
+            tileMemCache.set(tileKey(tx, ty), entry);
+            try { localStorage.setItem(`${CACHE_KEY}.${tx}.${ty}`, JSON.stringify(entry)); } catch (e) { }
+          }
+          return resolved;
+        } catch (e) {
+          if (attempt === 0) continue;
+          console.warn('overpass tile failed', url, tx, ty, e && e.message);
+        }
+      }
+    }
+    return resolveTileSpots([], tx, ty, true);
+  }
+  function buildTileUnion(tx0, ty0, tileMap) {
+    const seen = new Set();
+    const union = [];
+    for (let tx = tx0 - 1; tx <= tx0 + 1; tx++) {
+      for (let ty = ty0 - 1; ty <= ty0 + 1; ty++) {
+        const list = tileMap.get(tileKey(tx, ty)) || resolveTileSpots([], tx, ty, true);
+        for (const s of list) {
+          if (seen.has(s.id)) continue;
+          seen.add(s.id);
+          union.push(Object.assign({}, s));
+        }
+      }
+    }
+    union.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    const deduped = [];
+    for (const s of union) {
+      if (deduped.some(k => k.kind === s.kind && distM(k, s) < 22)) continue;
+      deduped.push(applyDailyMerch(s));
+    }
+    return enforceGymSpacing(ensureNearbyMerch(deduped));
+  }
+  async function refreshSpots(force) {
+    if (!pos || fetchingSpots) return;
+    const { tx: tx0, ty: ty0 } = spotTileOf(pos.lat, pos.lon);
+    const tk = tileKey(tx0, ty0);
+    if (!force && spotsTileKey === tk && spots.length) {
+      if (appliedStoreDay !== storeDayId()) relabelShopsForStoreDay();
+      return;
+    }
+    fetchingSpots = true;
+    const noOv = params.get('nooverpass') === '1';
+    const tileMap = new Map();
+    const missing = [];
+    for (let tx = tx0 - 1; tx <= tx0 + 1; tx++) {
+      for (let ty = ty0 - 1; ty <= ty0 + 1; ty++) {
+        const cached = loadCachedTile(tx, ty);
+        if (cached) tileMap.set(tileKey(tx, ty), cached);
+        else missing.push([tx, ty]);
+      }
+    }
+    if (!spots.length || noOv || missing.length < 9) {
+      spots = buildTileUnion(tx0, ty0, tileMap);
+      spotsTileKey = tk;
+      appliedStoreDay = storeDayId();
+      spotsCenter = { lat: pos.lat, lon: pos.lon };
+      renderSpots();
+      spawnBucket = null;
+      renderSpawns();
+    }
+    if (noOv || !missing.length) { fetchingSpots = false; return; }
+    try {
+      await Promise.all(missing.map(async ([tx, ty]) => {
+        tileMap.set(tileKey(tx, ty), await fetchTileSpots(tx, ty, false));
+      }));
+      spots = buildTileUnion(tx0, ty0, tileMap);
+      spotsTileKey = tk;
+      appliedStoreDay = storeDayId();
+      spotsCenter = { lat: pos.lat, lon: pos.lon };
+      renderSpots();
+      spawnBucket = null;
+      renderSpawns();
+    } finally {
+      fetchingSpots = false;
+    }
+  }
+  const PIN_SIZE = { battle: [58, 64], gym: [52, 96], shop: [62, 60], propstop: [56, 62], bando: [56, 58], merch: [62, 60] };
+  // ------------------------------------------------------------------ b43 Bando (t231u)
+  // t440u: which clothing stores are Infinity Loops Merch rotates each local calendar day
+  // (same layout for everyone on that day). ?storeday=N overrides the seed for tests.
+  function storeDayId() {
+    const raw = params.get('storeday');
+    if (raw != null && raw !== '') {
+      const n = Number(raw);
+      if (Number.isFinite(n)) return String(Math.floor(n));
+    }
+    return localDateKey();
+  }
+  function isMerchId(id) { return hash32(String(id) + '|il-merch|' + storeDayId()) % 4 === 0; }  // t239u/t440u: ~1 in 4, shuffled daily
+  function applyDailyMerch(s) {
+    const copy = Object.assign({}, s);
+    if (copy.kind === 'merch') {
+      copy.kind = 'shop';
+      if (copy.shopLabel !== undefined) { copy.label = copy.shopLabel; delete copy.shopLabel; }
+    }
+    if (copy.kind === 'shop' && isMerchId(copy.id)) {
+      copy.kind = 'merch';
+      copy.shopLabel = copy.label;
+      copy.label = 'Infinity Loops Merch';
+    } else if (copy.kind === 'shop') {
+      copy.label = copy.label || 'Clothing Store';
+    }
+    return copy;
+  }
+  function ensureNearbyMerch(list) {
+    if (!list || list.some(s => s.kind === 'merch')) return list;
+    const shops = list.filter(s => s.kind === 'shop');
+    if (!shops.length) return list;
+    shops.sort((a, b) => (hash32(String(a.id) + '|il-merch-pick|' + storeDayId()) - hash32(String(b.id) + '|il-merch-pick|' + storeDayId())) || String(a.id).localeCompare(String(b.id)));
+    const pick = shops[0];
+    pick.shopLabel = pick.label;
+    pick.kind = 'merch';
+    pick.label = 'Infinity Loops Merch';
+    return list;
+  }
+  function relabelShopsForStoreDay() {
+    const day = storeDayId();
+    if (appliedStoreDay === day) return false;
+    spots = ensureNearbyMerch(spots.map(applyDailyMerch));
+    appliedStoreDay = day;
+    renderSpots();
+    spawnBucket = null;
+    renderSpawns();
+    return true;
+  }
+  function isBandoId(id) { return hash32(String(id) + '|bando') % 3 === 0; }   // ~1/3 of community battlegrounds
+  function BANDO_MS() { return (D.BANDO && D.BANDO.refreshMs) || 12 * 3600 * 1000; }
+  function bandoPhase(s) { return hash32(String(s.id) + '|bando-phase') % BANDO_MS(); }  // per-Bando stagger, deterministic
+  function bandoBaseWindow(s, now = Date.now()) {
+    const ms = BANDO_MS(), ph = bandoPhase(s);
+    const win = Math.floor((now + ph) / ms);
+    return { win, nextAt: (win + 1) * ms - ph, startAt: win * ms - ph };
+  }
+  // t369u: after a search each Bando restocks after a RANDOM wait of 1-12 hours (rolled per search). Saves from before this
+  // change (no bandoNextAt entry) keep their old fixed 12h window until it rolls over.
+  const BANDO_MIN_WAIT_MS = 3600 * 1000;
+  const bandoOverride = s => (save && save.bandoNextAt && save.bandoNextAt[s.id] != null) ? Number(save.bandoNextAt[s.id]) : null;
+  function bandoWindow(s, now = Date.now()) {
+    const base = bandoBaseWindow(s, now);
+    const ov = bandoOverride(s), n = (save && save.bandoN && save.bandoN[s.id]) || 0;
+    return { win: base.win + '.' + n, nextAt: ov != null ? ov : base.nextAt, startAt: base.startAt };
+  }
+  function bandoSearchedNow(s, now = Date.now()) {
+    const ov = bandoOverride(s);
+    if (ov != null) return now < ov;
+    return !!(save && save.bandoSearched && save.bandoSearched[s.id] === bandoBaseWindow(s, now).win);
+  }
+  function bandoLoot(s, now = Date.now()) {
+    const { win } = bandoWindow(s, now);
+    const r = rngFrom(`bando|${s.id}|${win}`);
+    const cfg = D.BANDO;
+    const n = pickWeighted(cfg.countWeights, r).n;
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(pickWeighted(cfg.pool, r).k);
+    return { win, keys: out, r };
+  }
+  function localDateKey(d = new Date()) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  // t229u: gym bosses rotate in deterministic 2-hour slots per gym (was once a day).
+  // Adjacent slots never share a boss: even slots hash freely, odd slots pick from the
+  // leaders whose boss group differs from both neighbours. Duos count as one boss group.
+  const GYM_SLOT_MS = 2 * 3600 * 1000;
+  const gymSlotOf = (t = Date.now()) => Math.floor(t / GYM_SLOT_MS);
+  function bossGroupOf(l) { return l ? (l.duoWith ? [l.id, l.duoWith].sort().join('+') : l.id) : ''; }
+  function gymEvenLeader(id, slot) { return D.LEADERS[hash32(id + '|leader2h|' + slot) % D.LEADERS.length]; }
+  function gymPickExcluding(id, slot, groups) {
+    const pool = D.LEADERS.filter(l => !groups.includes(bossGroupOf(l)));
+    const list = pool.length ? pool : D.LEADERS;
+    return list[hash32(id + '|leader2h-odd|' + slot) % list.length];
+  }
+  function gymNaturalLeader(id, slot) {
+    if (slot % 2 === 0) return gymEvenLeader(id, slot);
+    return gymPickExcluding(id, slot, [bossGroupOf(gymEvenLeader(id, slot - 1)), bossGroupOf(gymEvenLeader(id, slot + 1))]);
+  }
+  function gymLeaderFor(s, d = new Date()) {
+    const id = (s && s.id) || 'gym';
+    const slot = gymSlotOf(d instanceof Date ? d.getTime() : Number(d) || Date.now());
+    let leader = gymNaturalLeader(id, slot);
+    // a freshly beaten boss never comes straight back at the same gym
+    const lb = save && save.gymLastBeaten && save.gymLastBeaten[id];
+    if (lb && slot > lb.slot && slot <= lb.slot + 2 && bossGroupOf(leader) === lb.group) {
+      leader = gymPickExcluding(id, slot, [lb.group, bossGroupOf(gymNaturalLeader(id, slot - 1)), bossGroupOf(gymNaturalLeader(id, slot + 1))]);
+    }
+    return leader;
+  }
+  // Respawn ends exactly when the gym rotates to its next 2h slot (at least 45 min away),
+  // so the overworld pill, the gym countdown and the boss change all share one clock.
+  function gymRespawnAt(now = Date.now()) {
+    let t = (gymSlotOf(now) + 1) * GYM_SLOT_MS;
+    if (t - now < 45 * 60 * 1000) t += GYM_SLOT_MS;
+    return t;
+  }
+  function duoPartnerOf(leader) {
+    return (leader && leader.duoWith) ? (D.LEADERS.find(l => l.id === leader.duoWith) || null) : null;
+  }
+  function gymCooldownLeftMs(s) {
+    return Math.max(0, ((save.gymCooldowns && save.gymCooldowns[s.id]) || 0) - Date.now());
+  }
+  function formatCooldownPill(ms) {
+    const totalSec = Math.max(0, Math.ceil(ms / 1000));
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const sec = totalSec % 60;
+    if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
+    if (m > 0) return `${m}m ${String(sec).padStart(2, '0')}s`;
+    return `${sec}s`;
+  }
+  function spotCooling(s) {
+    if (s.kind === 'propstop') return (save.spinCooldowns[s.id] || 0) > Date.now();
+    if (s.kind === 'battle') return (save.parkCooldowns[s.id] || 0) > Date.now();
+    if (s.kind === 'gym') return gymCooldownLeftMs(s) > 0;
+    if (s.kind === 'bando') return bandoSearchedNow(s);
+    return false;
+  }
+  function syncMarkerCooldownVisual(el, s) {
+    const cooling = spotCooling(s);
+    const prev = el.dataset.cooling === '1';
+    el.classList.toggle('cooldown', cooling);
+    if (prev !== cooling) {
+      el.dataset.cooling = cooling ? '1' : '0';
+      const cv = el.querySelector('canvas');
+      if (cv && S.drawMapPin) S.drawMapPin(cv, s.kind, { cooling });
+    }
+  }
+  function updateGymMarkerPills() {
+    for (const s of spots) {
+      if (s.kind !== 'gym') continue;
+      const m = markers.get(s.id);
+      if (!m) continue;
+      const el = m.getElement();
+      const pill = el.querySelector('.gym-cd-pill');
+      const left = gymCooldownLeftMs(s);
+      syncMarkerCooldownVisual(el, s);
+      if (pill) {
+        if (left > 0) {
+          pill.textContent = formatCooldownPill(left);
+          pill.classList.remove('hidden');
+        } else {
+          pill.classList.add('hidden');
+        }
+      }
+    }
+  }
+  function renderSpots() {
+    if (!map || !mapReady) return;
+    const keep = new Set();
+    for (const s of spots) {
+      keep.add(s.id);
+      let m = markers.get(s.id);
+      if (!m) {
+        const [w, h] = PIN_SIZE[s.kind] || PIN_SIZE.propstop;
+        const el = document.createElement('div');
+        el.className = 'spot-marker kind-' + s.kind;
+        el.style.width = w + 'px'; el.style.height = h + 'px';
+        el.innerHTML = `<div class="sm-dist"><canvas data-draw="mappin" data-kind="${s.kind}" width="${w * 2}" height="${h * 2}" style="width:${w}px;height:${h}px"></canvas>${s.kind === 'gym' ? '<div class="gym-cd-pill hidden"></div>' : ''}</div>`;
+        el.dataset.cooling = spotCooling(s) ? '1' : '0';
+        const pinCv = el.querySelector('canvas');
+        if (pinCv && S.drawMapPin) S.drawMapPin(pinCv, s.kind, { cooling: spotCooling(s) });
+        el.addEventListener('click', ev => { ev.stopPropagation(); interactSpot(s.id); });
+        m = new maplibregl.Marker({ element: el, anchor: 'bottom', pitchAlignment: 'viewport', rotationAlignment: 'viewport' }).setLngLat([s.lon, s.lat]).addTo(map);
+        markers.set(s.id, m);
+      }
+      m.setLngLat([s.lon, s.lat]);
+      syncMarkerCooldownVisual(m.getElement(), s);
+    }
+    updateGymMarkerPills();
+    refreshItemBags();
+    for (const [id, m] of markers) if (!id.startsWith('w:') && !keep.has(id)) { m.remove(); markers.delete(id); }
+    updateMapPerspective();
+  }
+
+  // ------------------------------------------------------------------ time of day & live weather
+  let urlDemoTime = params.get('time') || null;
+  let urlDemoWeather = params.get('weather') || null;
+  let lastWeatherAt = 0, envPopoverOpen = false;
+  function currentEnvState() {
+    const dt = urlDemoTime || (save && save.settings && save.settings.demoTime) || 'auto';
+    const dw = urlDemoWeather || (save && save.settings && save.settings.demoWeather) || 'auto';
+    const fx = !(save && save.settings && save.settings.weatherFx === false);
+    return E.computeState({ pos, demoTime: dt, demoWeather: dw, fxEnabled: fx });
+  }
+  function closeEnvPopover() {
+    envPopoverOpen = false;
+    const pop = document.getElementById('env-popover');
+    if (pop) pop.classList.add('hidden');
+  }
+  function renderEnvPopover(st) {
+    const pop = document.getElementById('env-popover');
+    if (!pop) return;
+    if (!envPopoverOpen) { pop.classList.add('hidden'); return; }
+    const s = st || currentEnvState();
+    const sol = s.solar;
+    const fmtT = d => d ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+    const sunLine = sol.polar === 'day' ? '24h Daylight' : sol.polar === 'night' ? '24h Night'
+      : `Sunrise ${fmtT(sol.sunrise)} · Sunset ${fmtT(sol.sunset)}`;
+    const wxBits = [];
+    if (s.tempC != null) wxBits.push(fmtTempC(s.tempC));
+    if (s.gustsKmh != null) wxBits.push(`Gusts ${fmtSpeedKmh(s.gustsKmh)}`);
+    else if (s.windKmh != null) wxBits.push(`Wind ${fmtSpeedKmh(s.windKmh)}`);
+    if (!wxBits.length && s.weatherSource === 'fallback') wxBits.push('Local clock');
+    const boosted = activeBoostedNames(getSpawnContext(s));
+    const boostLine = boosted.length ? `Boosted: ${boosted.slice(0, 3).join(', ')}` : '';
+    pop.innerHTML = `<div class="env-pop-head">${E.renderEnvIcon(s)}<div><div class="env-pop-title">${esc(E.formatConditionTitle(s))}</div><div class="env-pop-sub">${esc(wxBits.join(' · ') || 'Active')}</div></div></div>
+      <div class="env-pop-sub" style="margin-top:6px;">${esc(sunLine)}</div>
+      ${boostLine ? `<div class="env-pop-sub" style="margin-top:3px;color:#0369A1;">${esc(boostLine)}</div>` : ''}
+      ${s.demoOverride ? '<span class="env-pop-tag">Demo override</span>' : ''}`;
+    pop.classList.remove('hidden');
+  }
+  // t488 perf: the per-frame fog follow reuses the time/weather state for up to 1 s (syncEnv always recomputes and
+  // refreshes this cache, so settings/weather changes still apply immediately).
+  let frameEnvCache = null, frameEnvAt = 0;
+  function frameEnvState() {
+    const now = Date.now();
+    if (!frameEnvCache || now - frameEnvAt > 1000) { frameEnvCache = currentEnvState(); frameEnvAt = now; }
+    return frameEnvCache;
+  }
+  function syncEnv(forceMap) {
+    if (!E) return null;
+    const st = currentEnvState();
+    frameEnvCache = st; frameEnvAt = Date.now();
+    E.applyMapTheme(mapReady ? map : null, st, forceMap);
+    if (E.updateDistanceFog) {
+      const ref = displayPos || pos;
+      let heroPt = null, ptch = 62;
+      if (map && mapReady) {
+        try {
+          heroPt = cameraBusy ? { x: window.innerWidth * 0.5, y: window.innerHeight * 0.71 } : (ref ? map.project([ref.lon, ref.lat]) : null);
+          ptch = map.getPitch();
+        } catch (e) { }
+      }
+      E.updateDistanceFog(st, heroPt, ptch);
+    }
+    E.configureOverlay(st, { hidden: document.visibilityState === 'hidden', paused: stack.length > 0 });
+    const btn = document.getElementById('hud-env');
+    if (btn) btn.innerHTML = E.renderEnvIcon(st);
+    if (envPopoverOpen) renderEnvPopover(st);
+    return st;
+  }
+  async function refreshWeather(force) {
+    if (!pos || !E) return;
+    lastWeatherAt = Date.now();
+    await E.fetchWeather(pos, force, params.get('noweather') === '1');
+    syncEnv();
+    if (mapReady) renderSpawns();
+  }
+
+  // ------------------------------------------------------------------ wild spawns (deterministic per window)
+  const CELL_LAT = 0.0012, CELL_LON = 0.0016;
+  let spawns = [];
+  const bucketNow = () => Math.floor(Date.now() / (((D.SPAWN_BALANCE && D.SPAWN_BALANCE.bucketMinutes) || 10) * 60 * 1000));
+  function getSpawnContext(st) {
+    const s = st || (E ? currentEnvState() : { timeOfDay: 'day', weather: 'clear', windy: false, weatherTags: ['clear'] });
+    return { timeOfDay: s.timeOfDay, weather: s.weather, windy: !!s.windy, weatherTags: s.weatherTags || [s.weather] };
+  }
+  const speciesEntry = item => typeof item === 'string' ? { name: item, w: 1 } : Object.assign({ w: 1 }, item);
+  function spawnWeight(entry, ctx) {
+    let w = entry.w == null ? 1 : entry.w;
+    if (entry.spawnTimes && entry.spawnTimes.length) {
+      if (entry.spawnTimes.includes(ctx.timeOfDay)) w *= (entry.timeBoost || 2.5);
+      else if (entry.onlyTimes) w = 0;
+    }
+    if (entry.spawnWeather && entry.spawnWeather.length) {
+      const tags = ctx.weatherTags || [ctx.weather];
+      if (entry.spawnWeather.some(tag => tags.includes(tag))) w *= (entry.weatherBoost || 2.5);
+      else if (entry.onlyWeather) w = 0;
+    }
+    return w;
+  }
+  // b23: Unified Shared Map — level-independent world spawn pool + deterministic per-player substitution when gated.
+  function monMinLvl(m) {
+    const e = m.spawn || {};
+    const sb = D.SPAWN_BALANCE || {};
+    const tier = (sb.tiers && sb.tiers[m.rarity]) || null;
+    const minByNum = (sb.minLvlByNum && sb.minLvlByNum[m.num]) || 1;
+    return Math.max(tier ? tier.minLvl : 1, e.minLvl || 1, minByNum, m.starter ? (sb.starterMinLvl || 10) : 1);
+  }
+  function monWorldWeight(m, ctx) {
+    const e = m.spawn || { w: 1 };
+    const sb = D.SPAWN_BALANCE || {};
+    const tier = (sb.tiers && sb.tiers[m.rarity]) || null;
+    const onlyTimes = (Array.isArray(sb.onlyTimesByNum) && sb.onlyTimesByNum.includes(m.num)) || !!e.onlyTimes;
+    const baseW = tier ? tier.weight : (e.w == null ? 1 : e.w);
+    const merged = Object.assign({}, e, { w: baseW, onlyTimes });
+    let w = spawnWeight(merged, ctx);
+    if (ctx && ctx.inPark && Array.isArray(sb.parkBiomeByNum) && sb.parkBiomeByNum.includes(m.num)) {
+      w *= (sb.parkBoost || 1.8);
+    }
+    if (m.starter) w *= (sb.starterFactor || e.starterFactor || 0.25);
+    else if (e.starterFactor) w *= e.starterFactor;
+    return w;
+  }
+  function monSpawnWeight(m, ctx, lvl) {
+    if ((lvl || 1) < monMinLvl(m)) return 0;
+    return monWorldWeight(m, ctx);
+  }
+  function activeBoostedNames(ctx) {
+    if (MON.length) return MON.filter(m => spawnWeight(m.spawn, ctx) > m.spawn.w).map(m => m.name);
+    const src = (D.SPAWN_TABLE && D.SPAWN_TABLE.length) ? D.SPAWN_TABLE : D.SPECIES;
+    return src.map(speciesEntry).filter(e => spawnWeight(e, ctx) > (e.w == null ? 1 : e.w)).map(e => e.name);
+  }
+  function supercellWorldPool(sx, sy, bucket, envTag, ctx, inPark) {
+    const sb = D.SPAWN_BALANCE || {};
+    const cellCtx = Object.assign({}, ctx, { inPark });
+    let pool = MON.map(m => ({ m, w: monWorldWeight(m, cellCtx) })).filter(e => e.w > 0);
+    if (!pool.length) pool = MON.filter(m => m.rarity === 'common' && !m.starter).map(m => ({ m, w: 1 }));
+    if (pool.length > 6) {
+      const vr = rngFrom(`${D.WORLD_SEED}|var|${sx}|${sy}|${bucket}|${envTag}`);
+      const keepN = Math.max(5, Math.round(pool.length * (sb.supercellKeepRatio || 0.58)));
+      const rem = pool.slice(), picked = [];
+      while (picked.length < keepN && rem.length) {
+        const chosen = pickWeighted(rem, vr);
+        picked.push(chosen);
+        rem.splice(rem.indexOf(chosen), 1);
+      }
+      pool = picked;
+    }
+    return pool;
+  }
+  function substituteGatedMon(worldMon, cellPool, playerLvl, key, excludeNums) {
+    let elig = cellPool.filter(e => playerLvl >= monMinLvl(e.m));
+    if (!elig.length) {
+      elig = MON.filter(m => !m.starter && playerLvl >= monMinLvl(m)).map(m => ({ m, w: 1 }));
+    }
+    if (!elig.length) elig = MON.filter(m => m.rarity === 'common' && !m.starter).map(m => ({ m, w: 1 }));
+    if (excludeNums && excludeNums.size) {
+      let fresh = elig.filter(e => !excludeNums.has(e.m.num));
+      if (!fresh.length) {
+        fresh = MON.filter(m => !m.starter && playerLvl >= monMinLvl(m) && !excludeNums.has(m.num)).map(m => ({ m, w: 1 }));
+      }
+      if (fresh.length) elig = fresh;
+    }
+    const sameType = elig.filter(e => e.m.type === worldMon.type);
+    const subPool = sameType.length ? sameType : elig;
+    const sr = rngFrom(`${key}|sub`);
+    return pickWeighted(subPool, sr).m;
+  }
+  const BEACON_BUBBLE_STEP_M = 30;
+  // t477u: Beacon drones arrive in small waves every BEACON_WAVE_MS instead of one big crowd per 10-minute spawn
+  // refresh. Each wave gets 1/BEACON_WAVES_PER_CYCLE of the old batch, so the total over the 30 minutes is unchanged.
+  // Each wave's drones live one spawn refresh (10 min) from the wave start.
+  const BEACON_WAVE_MS = (Number(D.BEACON_WAVE_MINUTES) || 2) * 60 * 1000;
+  const BEACON_BUCKET_MS = () => ((D.SPAWN_BALANCE && D.SPAWN_BALANCE.bucketMinutes) || 10) * 60 * 1000;
+  const BEACON_WAVES_PER_CYCLE = () => Math.max(1, Math.round(BEACON_BUCKET_MS() / BEACON_WAVE_MS));
+  const BEACON_SLOT_MS = BEACON_WAVE_MS;
+  const beaconSlotNow = (now = Date.now()) => Math.floor(now / BEACON_SLOT_MS);
+  const beaconWaveNow = beaconSlotNow;
+  const beaconRemainingMs = (now = Date.now()) => Math.max(0, (Number(save && save.beaconUntil) || 0) - now);
+  const isBeaconActive = (now = Date.now()) => beaconRemainingMs(now) > 0;
+  function formatBeaconTimer(ms) {
+    const tot = Math.max(0, Math.ceil(ms / 1000));
+    const mm = String(Math.floor(tot / 60)).padStart(2, '0');
+    const ss = String(tot % 60).padStart(2, '0');
+    return `${mm}:${ss}`;
+  }
+  let beaconAnchor = null;
+  let lastBeaconHudSec = -1;
+  function updateBeaconHud(now = Date.now()) {
+    const pill = $('#hud-beacon'), tm = $('#hud-beacon-time');
+    if (!pill || !tm) return;
+    const rem = beaconRemainingMs(now);
+    if (rem <= 0) {
+      pill.classList.add('hidden');
+      lastBeaconHudSec = -1;
+      return;
+    }
+    const sec = Math.ceil(rem / 1000);
+    pill.classList.remove('hidden');
+    if (sec !== lastBeaconHudSec) {
+      lastBeaconHudSec = sec;
+      tm.textContent = formatBeaconTimer(rem);
+    }
+  }
+  function checkBeaconExpiry(now = Date.now()) {
+    if (!save || !(Number(save.beaconUntil) > 0)) return false;
+    if (now < Number(save.beaconUntil)) {
+      updateBeaconHud(now);
+      return false;
+    }
+    save.beaconUntil = 0;
+    beaconAnchor = null;
+    persist();
+    updateBeaconHud(now);
+    refreshItemBags();
+    if (mapReady) renderSpawns();
+    if (!params.get('shot')) toast('Beacon ran out', 'warn', 'beacon-expired');
+    return true;
+  }
+  function activateBeacon(now = Date.now()) {
+    if (isBeaconActive(now)) return false;
+    if (!save.items || (save.items.beacon || 0) <= 0) return false;
+    save.items.beacon = Math.max(0, (save.items.beacon || 0) - 1);
+    save.beaconUntil = now + (D.BEACON_DURATION_MS || (30 * 60 * 1000));
+    beaconAnchor = pos ? { lat: pos.lat, lon: pos.lon } : null;
+    persist();
+    updateBeaconHud(now);
+    refreshItemBags();
+    if (mapReady) renderSpawns();
+    playSfx('super');
+    toast('Beacon active for 30:00! 3× local spawns', 'good', 'beacon-active');
+    return true;
+  }
+  let beaconBatches = [];                     // t332u: stored beacon drone batches {bucket, center, entries}
+  const BEACON_BATCH_REUSE_M = 70;
+  const beaconTrail = [];
+  let beaconTrailLastT = 0;
+  function drawBeaconFx(t, now, overworldHidden) {
+    const c = $('#beacon-fx');
+    if (!c) return;
+    if (!gameStarted || overworldHidden || !isBeaconActive(now)) {
+      if (!c.classList.contains('hidden')) c.classList.add('hidden');
+      beaconTrail.length = 0;
+      beaconTrailLastT = 0;
+      return;
+    }
+    if (c.classList.contains('hidden')) c.classList.remove('hidden');
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    const dpr = Math.min(2, Math.max(1.5, window.devicePixelRatio || 2));
+    const px = Math.round(240 * dpr);
+    if (c.width !== px || c.height !== px) { c.width = px; c.height = px; }
+    const sec = t * 0.001;
+    // Randomized wandering figure-eight/orbital path around player avatar
+    const ang = sec * 3.15 + Math.sin(sec * 0.93) * 1.55 + Math.cos(sec * 0.47) * 1.05;
+    const rx = 52 + 24 * Math.sin(sec * 1.41 + 0.6) + 9 * Math.cos(sec * 2.71);
+    const ry = 33 + 16 * Math.cos(sec * 1.17 - 0.4) + 7 * Math.sin(sec * 2.29);
+    const bx = 120 + Math.cos(ang) * rx + Math.sin(sec * 3.2) * 8;
+    const by = 104 + Math.sin(ang) * ry + Math.cos(sec * 2.6) * 7;
+    if (!beaconTrailLastT || (t - beaconTrailLastT) >= 12) {
+      beaconTrailLastT = t;
+      beaconTrail.push({ x: bx, y: by, t });
+      while (beaconTrail.length > 78 || (beaconTrail.length > 2 && (t - beaconTrail[0].t) > 1550)) beaconTrail.shift();
+    }
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, 240, 240);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // Long glowing neon green trail/streak behind buddy drone dot
+    for (let i = 1; i < beaconTrail.length; i++) {
+      const p0 = beaconTrail[i - 1], p1 = beaconTrail[i];
+      const u = i / (beaconTrail.length - 1);
+      const fade = Math.pow(u, 1.45);
+      ctx.strokeStyle = `rgba(34, 197, 94, ${(0.28 * fade).toFixed(3)})`;
+      ctx.lineWidth = 2.6 + 10.0 * u;
+      ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+
+      ctx.strokeStyle = `rgba(74, 222, 128, ${(0.62 * fade).toFixed(3)})`;
+      ctx.lineWidth = 1.6 + 5.0 * u;
+      ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+
+      ctx.strokeStyle = `rgba(184, 255, 60, ${(0.98 * fade).toFixed(3)})`;
+      ctx.lineWidth = 1.0 + 2.4 * u;
+      ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+    }
+    // Bright neon buddy dot + soft outer aura
+    const grad = ctx.createRadialGradient(bx, by, 0.5, bx, by, 15);
+    grad.addColorStop(0, 'rgba(236, 255, 176, 1)');
+    grad.addColorStop(0.32, 'rgba(163, 255, 18, 0.95)');
+    grad.addColorStop(0.65, 'rgba(34, 197, 94, 0.48)');
+    grad.addColorStop(1, 'rgba(34, 197, 94, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(bx, by, 15, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = '#B8FF3C';
+    ctx.strokeStyle = '#14532D';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(bx, by, 4.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath(); ctx.arc(bx - 1, by - 1, 2.0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  const POI_SPAWN_KINDS = new Set(['propstop', 'gym', 'battle', 'shop', 'bando', 'merch']);
+  function spawnFitsBuffers(lat, lon, existingSpawns, poiSpots, poiBufM, droneBufM) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+    const pt = { lat, lon };
+    for (const s of poiSpots) {
+      if (distM(pt, s) < poiBufM) return false;
+    }
+    for (const sp of existingSpawns) {
+      if (distM(pt, sp) < droneBufM) return false;
+    }
+    return true;
+  }
+  function nudgeWorldSpawnPos(lat, lon, existingSpawns, poiSpots, poiBufM, droneBufM, r) {
+    if (spawnFitsBuffers(lat, lon, existingSpawns, poiSpots, poiBufM, droneBufM)) return { lat, lon };
+    let anchor = { lat, lon };
+    let baseAngle = r() * Math.PI * 2;
+    let closestSpot = null, closestD = Infinity;
+    for (const s of poiSpots) {
+      const d = distM(anchor, s);
+      if (d < poiBufM && d < closestD) { closestD = d; closestSpot = s; }
+    }
+    if (closestSpot) {
+      anchor = { lat: closestSpot.lat, lon: closestSpot.lon };
+      baseAngle = Math.atan2(lat - closestSpot.lat, lon - closestSpot.lon);
+    }
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const a = baseAngle + attempt * 0.523599;
+      const rad = closestSpot ? (poiBufM + 4 + (attempt % 4) * 9) : (droneBufM + 4 + (attempt % 4) * 8);
+      const pt = offsetLL(anchor.lat, anchor.lon, Math.cos(a) * rad, Math.sin(a) * rad);
+      if (spawnFitsBuffers(pt.lat, pt.lon, existingSpawns, poiSpots, poiBufM, droneBufM)) return pt;
+    }
+    return null;
+  }
+  function computePoiSpawns(cx0, cy0, bucket, envTag, baseCtx, playerLvl, existingOut, poolCache, poiSpots, poiBufM, droneBufM) {
+    const sb = D.SPAWN_BALANCE || {};
+    const rollsCfg = sb.poiSpawnRolls || {
+      gym:      { max: 2, p1: 0.92, p2: 0.55 },
+      battle:   { max: 2, p1: 0.88, p2: 0.45 },
+      propstop: { max: 2, p1: 0.82, p2: 0.35 },
+      shop:     { max: 2, p1: 0.78, p2: 0.30 }
+    };
+    const poiMaxDistM = sb.poiMaxDistM != null ? sb.poiMaxDistM : 76;
+    const minRingM = poiBufM + 4;
+    const visiblePois = poiSpots
+      .filter(s => Math.abs(Math.floor(s.lon / CELL_LON) - cx0) <= 3 && Math.abs(Math.floor(s.lat / CELL_LAT) - cy0) <= 3)
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const added = [];
+    for (const spot of visiblePois) {
+      const cfg = rollsCfg[spot.kind];
+      if (!cfg) continue;
+      const r = rngFrom(`${D.WORLD_SEED}|poi|${spot.id}|${bucket}|${envTag}`);
+      const r1 = r(), r2 = r();
+      let n = 0;
+      if (r1 < cfg.p1) n++;
+      if (n > 0 && cfg.max >= 2 && r2 < cfg.p2) n++;
+      if (!n) continue;
+      const scx = Math.floor(spot.lon / CELL_LON), scy = Math.floor(spot.lat / CELL_LAT);
+      const sx = Math.floor(scx / 4), sy = Math.floor(scy / 4);
+      const inPark = (baseCtx && 'inPark' in baseCtx)
+        ? !!baseCtx.inPark
+        : (spot.kind === 'battle' || spot.kind === 'gym' || spot.kind === 'bando' || poiSpots.some(s => (s.kind === 'battle' || s.kind === 'gym' || s.kind === 'bando') && distM(spot, s) <= 240));
+      const pk = `${sx}:${sy}:${inPark ? 1 : 0}`;
+      let cellPool = poolCache.get(pk);
+      if (!cellPool) {
+        cellPool = supercellWorldPool(sx, sy, bucket, envTag, baseCtx, inPark);
+        poolCache.set(pk, cellPool);
+      }
+      const allPlaced = existingOut.concat(added);
+      const baseAngle = r() * Math.PI * 2;
+      for (let i = 0; i < n; i++) {
+        const key = `poi:${spot.id}:${bucket}:${envTag}:${i}`;
+        const worldMon = pickWeighted(cellPool, r).m;
+        const sex = r() < 0.5 ? 'm' : 'f';
+        const ivs = [randInt(0, 15, r), randInt(0, 15, r), randInt(0, 15, r)];
+        const lvlOff = randInt(-1, 2, r);
+        let placedPt = null;
+        for (let attempt = 0; attempt < 14; attempt++) {
+          const angle = baseAngle + i * 2.094395 + attempt * 0.448799 + (r() - 0.5) * 0.35;
+          const radM = minRingM + r() * Math.max(8, poiMaxDistM - minRingM) + (attempt >= 8 ? 14 : 0);
+          const cand = offsetLL(spot.lat, spot.lon, Math.cos(angle) * radM, Math.sin(angle) * radM);
+          if (spawnFitsBuffers(cand.lat, cand.lon, allPlaced, poiSpots, poiBufM, droneBufM)) {
+            placedPt = cand;
+            break;
+          }
+        }
+        if (!placedPt || save.cleared[key]) continue;
+        const m = playerLvl >= monMinLvl(worldMon) ? worldMon : substituteGatedMon(worldMon, cellPool, playerLvl, key);
+        const entry = {
+          key, lat: placedPt.lat, lon: placedPt.lon,
+          rarity: m.rarity, species: m.name, mon: m.num,
+          worldMon: worldMon.num, substituted: m.num !== worldMon.num,
+          sex, ivs, lvlOff, seed: hash32(key),
+          isPoiSpawn: true, poiId: spot.id, poiKind: spot.kind,
+          spawnContext: { timeOfDay: baseCtx.timeOfDay, weather: baseCtx.weather, windy: baseCtx.windy }
+        };
+        added.push(entry);
+        allPlaced.push(entry);
+      }
+    }
+    return added;
+  }
+  function computeBeaconSpawns(bCenter, baseCtx, baseCount, envTag, playerLvl, existingOut = [], poiSpots = [], poiBufM = 28, droneBufM = 24, wave = beaconWaveNow()) {
+    if (!bCenter) return [];
+    const waveStart = wave * BEACON_WAVE_MS;
+    const bucket = Math.floor(waveStart / BEACON_BUCKET_MS());
+    const W = BEACON_WAVES_PER_CYCLE();
+    const waveRes = ((wave % W) + W) % W;
+    const expiresAt = waveStart + BEACON_BUCKET_MS();
+    const cx = Math.floor(bCenter.lon / CELL_LON), cy = Math.floor(bCenter.lat / CELL_LAT);
+    const inPark = (baseCtx && 'inPark' in baseCtx)
+      ? !!baseCtx.inPark
+      : spots.some(s => (s.kind === 'battle' || s.kind === 'gym' || s.kind === 'bando') && distM(bCenter, s) <= 240);
+    const sx = Math.floor(cx / 4), sy = Math.floor(cy / 4);
+    const cellPool = supercellWorldPool(sx, sy, bucket, envTag, baseCtx, inPark);
+    // 2x bonus spawns on top of local baseline => ~3x spawn rate in moving bubble around player
+    const extraCount = clamp(Math.round(Math.max(4, baseCount) * 2), 8, 28);
+    const qLat = Math.round(bCenter.lat * 10000);
+    const qLon = Math.round(bCenter.lon * 10000);
+    const beaconSepM = Math.max(18, droneBufM - 4);
+    const allPlaced = existingOut.slice();
+    const out = [];
+    for (let i = waveRes; i < extraCount; i += W) {   // t477u: this wave's share of the old 10-minute batch
+      const bKey = `beacon:w${wave}:${qLat}:${qLon}:${i}`;
+      const r = rngFrom(`${D.WORLD_SEED}|${bKey}|${envTag}`);
+      const worldMon = pickWeighted(cellPool, r).m;
+      const sex = r() < 0.5 ? 'm' : 'f';
+      const ivs = [randInt(0, 15, r), randInt(0, 15, r), randInt(0, 15, r)];
+      const lvlOff = randInt(-1, 2, r);
+      if (save.cleared[bKey]) continue;
+      const inside = (Math.floor(i / W) % 5) < 3;
+      let pt = null;
+      for (let attempt = 0; attempt < 24; attempt++) {
+        const angle = i * 2.399963 + attempt * 0.261799 + (r() - 0.5) * 0.45;
+        const radiusM = attempt >= 10
+          ? (18 + r() * 76)
+          : (inside ? (18 + r() * 38) : (62 + r() * 30));
+        const sep = attempt >= 16 ? Math.max(15, beaconSepM - 4) : beaconSepM;
+        const cand = offsetLL(bCenter.lat, bCenter.lon, Math.cos(angle) * radiusM, Math.sin(angle) * radiusM);
+        if (spawnFitsBuffers(cand.lat, cand.lon, allPlaced, poiSpots, poiBufM, sep)) {
+          pt = cand;
+          break;
+        }
+      }
+      if (!pt) continue;
+      const m = playerLvl >= monMinLvl(worldMon) ? worldMon : substituteGatedMon(worldMon, cellPool, playerLvl, bKey);
+      const entry = {
+        key: bKey, lat: pt.lat, lon: pt.lon,
+        rarity: m.rarity, species: m.name, mon: m.num,
+        worldMon: worldMon.num, substituted: m.num !== worldMon.num,
+        sex, ivs, lvlOff, seed: hash32(bKey), isBeacon: true, beaconWave: wave, expiresAt,
+        spawnContext: { timeOfDay: baseCtx.timeOfDay, weather: baseCtx.weather, windy: baseCtx.windy }
+      };
+      out.push(entry);
+      allPlaced.push(entry);
+    }
+    return out;
+  }
+  const forceEvoSpawn = params.get('evospawn') === '1';
+  const wildEvoOdds = () => Math.max(1, Number((D.EVOLUTION && D.EVOLUTION.wildOdds) || 2000));
+  function wildEvoRoll(sp) {
+    if (!sp || !sp.mon || !evoOf(sp.mon)) return false;
+    if (forceEvoSpawn) return true;
+    return hash32(`${D.WORLD_SEED}|${sp.key}|evo`) % wildEvoOdds() === 0;
+  }
+  function computeSpawns(overrideCtx, overridePos) {
+    const center = overridePos || pos;
+    if (!center) return [];
+    const sb = D.SPAWN_BALANCE || {};
+    const poiBufM = sb.poiBufferM != null ? sb.poiBufferM : 28;
+    const droneBufM = sb.droneBufferM != null ? sb.droneBufferM : 24;
+    const patchMinR = sb.patchMinRadiusM != null ? sb.patchMinRadiusM : 28;
+    const patchMaxR = sb.patchMaxRadiusM != null ? sb.patchMaxRadiusM : 58;
+    const poiSpots = spots.filter(s => s && POI_SPAWN_KINDS.has(s.kind) && Number.isFinite(s.lat) && Number.isFinite(s.lon));
+    const bucket = bucketNow();
+    const baseCtx = overrideCtx || getSpawnContext();
+    const envTag = `${baseCtx.timeOfDay}|${baseCtx.weather}${baseCtx.windy ? '|wind' : ''}`;
+    const playerLvl = save.level || 1;
+    const cx0 = Math.floor(center.lon / CELL_LON), cy0 = Math.floor(center.lat / CELL_LAT);
+    const poolCache = new Map();
+    const zeroCut = sb.cellZeroCutoff != null ? sb.cellZeroCutoff : 0.936;
+    const singleCut = sb.cellSingleCutoff != null ? sb.cellSingleCutoff : 0.957;
+    const patch3Cut = sb.cellPatch3Cutoff != null ? sb.cellPatch3Cutoff : 0.986;
+    const out = [];
+    for (let cx = cx0 - 3; cx <= cx0 + 3; cx++) for (let cy = cy0 - 3; cy <= cy0 + 3; cy++) {
+      const r = rngFrom(`${D.WORLD_SEED}|${cx}|${cy}|${bucket}|${envTag}`);
+      const roll = r();
+      const n = roll < zeroCut ? 0 : roll < singleCut ? 1 : roll < patch3Cut ? 3 : 4;
+      if (!n) continue;
+      const cellCenter = { lat: (cy + 0.5) * CELL_LAT, lon: (cx + 0.5) * CELL_LON };
+      const inPark = (baseCtx && 'inPark' in baseCtx)
+        ? !!baseCtx.inPark
+        : spots.some(s => (s.kind === 'battle' || s.kind === 'gym' || s.kind === 'bando') && distM(cellCenter, s) <= 240);
+      const sx = Math.floor(cx / 4), sy = Math.floor(cy / 4);
+      const pk = `${sx}:${sy}:${inPark ? 1 : 0}`;
+      let cellPool = poolCache.get(pk);
+      if (!cellPool) {
+        cellPool = supercellWorldPool(sx, sy, bucket, envTag, baseCtx, inPark);
+        poolCache.set(pk, cellPool);
+      }
+
+      const rawLat = (cy + 0.18 + r() * 0.64) * CELL_LAT, rawLon = (cx + 0.18 + r() * 0.64) * CELL_LON;
+      const patchCenter = nudgeWorldSpawnPos(rawLat, rawLon, out, poiSpots, poiBufM, droneBufM, r);
+      const isPatch = n >= 3;
+      const patchId = isPatch ? `patch:${cx}:${cy}:${bucket}:${envTag}` : null;
+      const baseAngle = r() * Math.PI * 2;
+      const usedWorldNums = new Set();
+      const planned = [], plannedPts = [];
+      for (let i = 0; i < n; i++) {
+        const key = `${cx}:${cy}:${bucket}:${envTag}:${i}`;
+        let availPool = isPatch ? cellPool.filter(e => !usedWorldNums.has(e.m.num)) : cellPool;
+        if (!availPool.length) availPool = cellPool;
+        const worldMon = pickWeighted(availPool, r).m;
+        if (isPatch) usedWorldNums.add(worldMon.num);
+        const sex = r() < 0.5 ? 'm' : 'f';
+        const ivs = [randInt(0, 15, r), randInt(0, 15, r), randInt(0, 15, r)];
+        const lvlOff = randInt(-1, 2, r);
+        let spaced = null;
+        if (i === 0) {
+          spaced = patchCenter;
+        } else if (patchCenter) {
+          const sector = baseAngle + (i - 1) * ((Math.PI * 2) / Math.max(1, n - 1));
+          const span = Math.max(6, patchMaxR - patchMinR);
+          for (let attempt = 0; attempt < 18; attempt++) {
+            const ang = sector + (attempt % 6) * 0.36 * (attempt % 2 ? 1 : -1) + (r() - 0.5) * 0.42;
+            const rad = patchMinR + ((attempt % 4) / 3) * (span * 0.65) + r() * (span * 0.35);
+            const cand = offsetLL(patchCenter.lat, patchCenter.lon, Math.cos(ang) * rad, Math.sin(ang) * rad);
+            if (spawnFitsBuffers(cand.lat, cand.lon, out.concat(plannedPts), poiSpots, poiBufM, droneBufM)) {
+              spaced = cand;
+              break;
+            }
+          }
+        }
+        if (spaced) plannedPts.push(spaced);
+        planned.push({ key, worldMon, sex, ivs, lvlOff, spaced });
+      }
+      // Reserve all unlocked patch worldMons before running gated substitution so substitutes never collide with unlocked patch members
+      const usedSubNums = new Set();
+      if (isPatch) {
+        for (const pl of planned) {
+          if (pl.spaced && !save.cleared[pl.key] && playerLvl >= monMinLvl(pl.worldMon)) usedSubNums.add(pl.worldMon.num);
+        }
+      }
+      const patchEntries = [];
+      for (const pl of planned) {
+        const { key, worldMon, sex, ivs, lvlOff, spaced } = pl;
+        if (!spaced || save.cleared[key]) continue;
+        const m = playerLvl >= monMinLvl(worldMon)
+          ? worldMon
+          : substituteGatedMon(worldMon, cellPool, playerLvl, key, isPatch ? usedSubNums : null);
+        if (isPatch) usedSubNums.add(m.num);
+        const entry = {
+          key, lat: spaced.lat, lon: spaced.lon,
+          rarity: m.rarity, species: m.name, mon: m.num,
+          worldMon: worldMon.num, substituted: m.num !== worldMon.num,
+          sex, ivs, lvlOff, seed: hash32(key),
+          patchId,
+          patchSize: isPatch ? n : 1,
+          patchCenter: isPatch && patchCenter ? { lat: patchCenter.lat, lon: patchCenter.lon } : null,
+          spawnContext: { timeOfDay: baseCtx.timeOfDay, weather: baseCtx.weather, windy: baseCtx.windy }
+        };
+        out.push(entry);
+        patchEntries.push(entry);
+      }
+      if (isPatch) {
+        const actual = patchEntries.length;
+        for (const pe of patchEntries) {
+          pe.patchSize = actual;
+          if (actual <= 1) { pe.patchId = null; pe.patchCenter = null; }
+        }
+      }
+    }
+    const poiSpawns = computePoiSpawns(cx0, cy0, bucket, envTag, baseCtx, playerLvl, out, poolCache, poiSpots, poiBufM, droneBufM);
+    out.push(...poiSpawns);
+    // t332u: beacon drones are no longer tied to the beacon timer. Each batch is generated once (while the beacon is on), is
+    // stored, and then lasts until the normal spawn refresh (same natural timeout as every other wild drone) or until caught.
+    if (overrideCtx && overrideCtx.ignoreBeacon) {
+      // preview/test path: no beacon drones at all
+    } else if (overridePos) {
+      if (isBeaconActive()) out.push(...computeBeaconSpawns(overridePos, baseCtx, out.length, envTag, playerLvl, out, poiSpots, poiBufM, droneBufM));
+    } else {
+      // t477u: one small wave per BEACON_WAVE_MS while the Beacon is on; each wave lives 10 min from its start.
+      const nowMs = Date.now();
+      beaconBatches = beaconBatches.filter(b => b.expiresAt > nowMs);
+      if (isBeaconActive(nowMs)) {
+        const bCenter = beaconAnchor || center;
+        const wave = beaconWaveNow(nowMs);
+        if (!beaconBatches.some(b => b.wave === wave && distM(b.center, bCenter) <= BEACON_BATCH_REUSE_M)) {
+          const placed = out.slice();
+          for (const b of beaconBatches) placed.push(...b.entries);
+          beaconBatches.push({ wave, bucket, expiresAt: wave * BEACON_WAVE_MS + BEACON_BUCKET_MS(), center: { lat: bCenter.lat, lon: bCenter.lon }, entries: computeBeaconSpawns(bCenter, baseCtx, out.length, envTag, playerLvl, placed, poiSpots, poiBufM, droneBufM, wave) });
+        }
+      }
+      for (const b of beaconBatches) out.push(...b.entries);
+    }
+    // t318u: rare wild evolved forms. Each wild spawn of a species that has an evolution rolls 1 in EVOLUTION.wildOdds (2000)
+    // to be its evolved form (evo art, +30% stats, MAX move via monEnemy). World-seeded per spawn key, so the marker, the
+    // battle and every pilot agree. No evo for Infinity/Iso/Invertix. ?evospawn=1 forces every eligible wild spawn evolved.
+    // t339u: wild evolved forms usually have poor stats (about 9 in 10 roll every IV 0-4), so walking a drone and evolving it
+    // from the Drone Bag (guaranteed 12-15 IVs, see evolveDrone) is the better way to get a strong evolution.
+    for (const sp of out) if (sp && sp.mon && sp.evolved == null) {
+      sp.evolved = wildEvoRoll(sp);
+      if (sp.evolved && Array.isArray(sp.ivs) && hash32(`${D.WORLD_SEED}|${sp.key}|evoiv`) % 10 !== 0) {
+        sp.ivs = sp.ivs.map((v, i) => hash32(`${D.WORLD_SEED}|${sp.key}|evoiv${i}`) % 5);
+      }
+    }
+    return out;
+  }
+  const DETECT_RADIUS_M = 225, DETECT_REAR_FLOOR_M = 135, DETECT_HYSTERESIS_M = 25, DETECT_STATIONARY_R_M = 235;
+  function activeDetectBearing() {
+    if (travelBearing != null && Number.isFinite(travelBearing)) return travelBearing;
+    return null;
+  }
+  function isSpawnDetected(sp, refPos = pos, moveBrg = activeDetectBearing(), sticky = false) {
+    if (!refPos || !sp) return false;
+    const d = distM(refPos, sp);
+    const pad = sticky ? DETECT_HYSTERESIS_M : 0;
+    if (moveBrg == null || !Number.isFinite(moveBrg)) return d <= (DETECT_STATIONARY_R_M + pad);
+    const rad = moveBrg * Math.PI / 180;
+    const tip = offsetLL(refPos.lat, refPos.lon, Math.sin(rad) * D.REACH_M, Math.cos(rad) * D.REACH_M);
+    return distM(tip, sp) <= (DETECT_RADIUS_M + pad) || d <= (DETECT_REAR_FLOOR_M + pad);
+  }
+  let spawnBucket = null, spawnCell = null, spawnEnv = null, spawnLvl = null, spawnBeaconOn = false, spawnBeaconSlot = 0;
+  let initialSpawnDone = false, prevDetectGroups = new Set(), seenDetectGroups = new Set();
+  function renderSpawns() {
+    if (!map || !mapReady) return;
+    const cell = pos ? `${Math.floor(pos.lon / CELL_LON)}:${Math.floor(pos.lat / CELL_LAT)}` : '';
+    const b = bucketNow();
+    const ctx = getSpawnContext();
+    const envTag = `${ctx.timeOfDay}|${ctx.weather}${ctx.windy ? '|wind' : ''}`;
+    const pLvl = (save && save.level) || 1;
+    const beaconOn = isBeaconActive();
+    const bSlot = (beaconOn || beaconBatches.length) ? beaconSlotNow() : 0;   // t477u: also tick while old waves are still out
+    const movedBubble = beaconOn && pos && (!beaconAnchor || distM(pos, beaconAnchor) > BEACON_BUBBLE_STEP_M);
+    if (b !== spawnBucket || cell !== spawnCell || envTag !== spawnEnv || pLvl !== spawnLvl || beaconOn !== spawnBeaconOn || bSlot !== spawnBeaconSlot || movedBubble) {
+      if (b !== spawnBucket || envTag !== spawnEnv) seenDetectGroups.clear();
+      if (beaconOn && pos && (!beaconAnchor || distM(pos, beaconAnchor) > BEACON_BUBBLE_STEP_M)) beaconAnchor = { lat: pos.lat, lon: pos.lon };
+      if (!beaconOn) beaconAnchor = null;
+      spawns = computeSpawns(ctx);
+      robotLady = rollRobotLady(spawns, `${b}|${cell}|${envTag}|${bSlot}`);
+      spawnBucket = b; spawnCell = cell; spawnEnv = envTag; spawnLvl = pLvl; spawnBeaconOn = beaconOn; spawnBeaconSlot = bSlot;
+    }
+
+    // Forward-biased detection around the leading tip of the player's movement circle + patch cohesion
+    const moveBrg = activeDetectBearing();
+    const detectedPatchIds = new Set();
+    for (const sp of spawns) {
+      if (save.cleared[sp.key]) continue;
+      if (sp.patchId && isSpawnDetected(sp, pos, moveBrg, prevDetectGroups.has(sp.patchId))) {
+        detectedPatchIds.add(sp.patchId);
+      }
+    }
+    const detectedSpawns = spawns.filter(sp => {
+      if (save.cleared[sp.key]) return false;
+      if (sp.patchId && detectedPatchIds.has(sp.patchId)) return true;
+      return isSpawnDetected(sp, pos, moveBrg, prevDetectGroups.has(sp.key));
+    });
+
+    const keep = new Set();
+    const activeGroups = new Set();
+    for (const sp of detectedSpawns) {
+      activeGroups.add(sp.patchId || sp.key);
+      const id = 'w:' + sp.key;
+      keep.add(id);
+      // v0.8: shinies are NEVER shown on the overworld; show normal Male art until engaged.
+      const overworldSex = sp.sex;
+      const wantSrc = monSrc(sp.mon, overworldSex, false, sp.evolved);
+      if (markers.has(id)) {
+        const im = markers.get(id).getElement().querySelector('.wm-img');
+        if (im && im.getAttribute('src') !== wantSrc) im.src = wantSrc;
+        if (im) im.classList.toggle('grounded', !!(sp.evolved && evoOf(sp.mon) && evoOf(sp.mon).grounded));
+        continue;
+      }
+      const el = document.createElement('div');
+      el.className = 'whoop-marker mon-marker';
+      el.dataset.mon = sp.mon;
+      if (sp.patchId) el.dataset.patchId = sp.patchId;
+      // v0.7/v0.8: MapLibre owns root transform; .wm-dist scales by distance/zoom; .wm-sway handles wind.
+      el.innerHTML = `<div class="wm-dist"><div class="wm-sway"><img class="wm-img${sp.evolved && evoOf(sp.mon) && evoOf(sp.mon).grounded ? ' grounded' : ''}" src="${wantSrc}" alt="${esc(sp.species)}" draggable="false"></div></div>`;
+      el.addEventListener('click', ev => { ev.stopPropagation(); interactSpawn(sp.key); });
+      markers.set(id, new maplibregl.Marker({ element: el, anchor: 'bottom', pitchAlignment: 'viewport', rotationAlignment: 'viewport' }).setLngLat([sp.lon, sp.lat]).addTo(map));
+    }
+    for (const [id, m] of markers) if (id.startsWith('w:') && !keep.has(id)) { m.remove(); markers.delete(id); }
+    renderRobotLady();
+
+    if (!initialSpawnDone) {
+      initialSpawnDone = true;
+      prevDetectGroups = new Set(activeGroups);
+      for (const gk of activeGroups) seenDetectGroups.add(gk);
+    } else {
+      let hasNewGroup = false;
+      for (const gk of activeGroups) {
+        if (!seenDetectGroups.has(gk)) {
+          seenDetectGroups.add(gk);
+          hasNewGroup = true;
+        }
+      }
+      if (seenDetectGroups.size > 600) {
+        seenDetectGroups.clear();
+        for (const gk of activeGroups) seenDetectGroups.add(gk);
+      }
+      prevDetectGroups = activeGroups;
+      // Fire ONE vibration per newly detected patch (or lone single drone), never once per patch member
+      if (hasNewGroup && gameStarted && !params.has('shot') && Date.now() - lastSpawnVibAt > 350) {
+        lastSpawnVibAt = Date.now();
+        vibrateShort(150);
+      }
+    }
+    updateSpawnScales();
+    spotVisibleSpawns();
+  }
+  const WILD_SIZE_K = 0.62;   // t351u/t371u: wild drones drawn smaller on the overworld (was 0.5, nudged up a bit)
+  function spawnScaleFor(sp, ref, zoom) {
+    const d = distM(ref, sp);
+    const t = clamp((d - 15) / 205, 0, 1);
+    const distK = 1.28 - t * 0.66;                 // 15 m -> 1.28x, 60 m -> 1.13x, 220 m+ -> 0.62x
+    const zoomK = clamp(1 + (zoom - 17.4) * 0.12, 0.8, 1.24);
+    // t390u: evolved and mythic wild drones are drawn a bit larger than normal ones
+    const sizeK = (sp.evolved ? 1.25 : 1) * (sp.rarity === 'mythic' ? 1.25 : 1);
+    return { scale: clamp(distK * zoomK, 0.54, 1.42) * WILD_SIZE_K * sizeK, dist: d };
+  }
+  let lastScaleLat = 0, lastScaleLon = 0, lastScaleZ = 0, lastScaleB = 0, lastScaleP = 0;
+  const SPAWN_SHOW_M = 480, SPAWN_HIDE_M = 540;
+  const SPOT_MAX_M = 850, SPOT_SHOW_M = 780, SPOT_HIDE_M = 860;
+  const SPOT_PRIO = { gym: 4, shop: 3, battle: 2, propstop: 1 };
+  function updateMapPerspective() {
+    if (!map || !mapReady || !pos) return;
+    const ref = displayPos || pos, z = map.getZoom(), b = map.getBearing(), ptch = map.getPitch();
+    lastScaleLat = ref.lat; lastScaleLon = ref.lon; lastScaleZ = z; lastScaleB = b; lastScaleP = ptch;
+    const zoomK = clamp(1 + (z - 17.4) * 0.12, 0.80, 1.24);
+
+    // 1. Wild spawns: full opacity + perspective scale + depth zIndex + far hysteresis cull behind fog
+    for (const sp of spawns) {
+      const mk = markers.get('w:' + sp.key); if (!mk) continue;
+      const el = mk.getElement(); if (!el) continue;
+      const distEl = el.querySelector('.wm-dist'); if (!distEl) continue;
+      const { scale, dist } = spawnScaleFor(sp, ref, z);
+      const wasCulled = el.dataset.culled === '1';
+      const culled = wasCulled ? (dist > SPAWN_SHOW_M) : (dist > SPAWN_HIDE_M);
+      el.dataset.culled = culled ? '1' : '0';
+      el.style.display = culled ? 'none' : '';
+      distEl.style.transform = `scale(${scale.toFixed(3)})`;
+      distEl.style.opacity = '1';
+      el.style.pointerEvents = culled ? 'none' : 'auto';
+      el.style.zIndex = String(10000 - Math.round(dist));
+      el.dataset.scale = scale.toFixed(3);
+      el.dataset.opacity = culled ? '0' : '1';
+      el.dataset.dist = String(Math.round(dist));
+    }
+
+    // 1b. Robot Lady: perspective scale (t377u)
+    if (robotLady) {
+      const rmk = markers.get('rl:robotlady'), rel = rmk && rmk.getElement(), rd = rel && rel.querySelector('.rl-dist');
+      if (rd) { const k = robotLadyScaleFor(robotLady, ref, z); rd.style.transform = `scale(${k.toFixed(3)})`; rel.dataset.scale = k.toFixed(3); }
+    }
+
+    // 2. Map spots (Gyms, Shops, Community Fields, Prop-Stops): full opacity (no rotation pop-in/out) + scale + depth zIndex + far hysteresis cull behind fog
+    const items = [];
+    for (const s of spots) {
+      const mk = markers.get(s.id); if (!mk) continue;
+      const el = mk.getElement(); if (!el) continue;
+      const smDist = el.querySelector('.sm-dist'); if (!smDist) continue;
+      const dist = distM(ref, s);
+      items.push({ s, el, smDist, dist });
+    }
+    items.sort((a, b) => (a.dist - b.dist) || ((SPOT_PRIO[b.s.kind] || 0) - (SPOT_PRIO[a.s.kind] || 0)));
+    for (const it of items) {
+      const { el, smDist, dist, s } = it;
+      const t = clamp((dist - 40) / (SPOT_MAX_M - 40), 0, 1);
+      // A: keep distant Prop-Stops a bit larger so they stay readable through softer fog.
+      const shrink = (STOP_LOOK === 'A' && s.kind === 'propstop') ? 0.46 : 0.64;
+      const minS = (STOP_LOOK === 'A' && s.kind === 'propstop') ? 0.50 : 0.36;
+      const scale = clamp((1.0 - t * shrink) * zoomK, minS, 1.15);
+      const wasCulled = el.dataset.culled === '1';
+      const culled = wasCulled ? (dist > SPOT_SHOW_M) : (dist > SPOT_HIDE_M);
+      el.dataset.culled = culled ? '1' : '0';
+      el.style.display = culled ? 'none' : '';
+      smDist.style.transform = `scale(${scale.toFixed(3)})`;
+      smDist.style.opacity = '1';
+      el.style.pointerEvents = culled ? 'none' : 'auto';
+      el.style.zIndex = String(9000 - Math.round(dist));
+      el.dataset.scale = scale.toFixed(3);
+      el.dataset.opacity = culled ? '0' : '1';
+      el.dataset.dist = String(Math.round(dist));
+      el.dataset.decluttered = '0';
+    }
+
+    // 3. Keep screen-space distance fog aligned with player position (or camera focal center while cameraBusy)
+    if (E && E.updateDistanceFog) {
+      try {
+        const fogPt = cameraBusy ? { x: window.innerWidth * 0.5, y: window.innerHeight * 0.71 } : map.project([ref.lon, ref.lat]);
+        E.updateDistanceFog(frameEnvState(), fogPt, ptch);
+      } catch (e) { }
+    }
+  }
+  const updateSpawnScales = updateMapPerspective;
+  function maybeUpdateSpawnScales() {
+    if (!map || !displayPos) return;
+    const z = map.getZoom(), b = map.getBearing(), ptch = map.getPitch();
+    if (Math.abs(z - lastScaleZ) > 0.02 || Math.abs(b - lastScaleB) > 0.5 || Math.abs(ptch - lastScaleP) > 0.5 || Math.abs(displayPos.lat - lastScaleLat) > 2e-6 || Math.abs(displayPos.lon - lastScaleLon) > 2e-6) {
+      updateMapPerspective();
+      spotVisibleSpawns();
+    }
+  }
+  // v0.8 WhoopDex: only species rendered on the map inside the player's viewport become Spotted (silhouette).
+  function spotVisibleSpawns() {
+    if (!map || !mapReady || !pos || !gameStarted || stack.length) return;
+    const W = window.innerWidth || 412, H = window.innerHeight || 915;
+    let changed = false;
+    for (const sp of spawns) {
+      if (save.cleared[sp.key]) continue;
+      if (!markers.has('w:' + sp.key)) continue;
+      if (distM(pos, sp) > 350) continue;
+      const pt = map.project([sp.lon, sp.lat]);
+      if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
+      if (pt.x >= 0 && pt.x <= W && pt.y >= 55 && pt.y <= H - 8) {
+        if (sp.evolved && evoOf(sp.mon) ? markDexEvo(sp.mon, false, false) : markDex(sp.mon, false, false)) changed = true;
+      }
+    }
+    if (changed) persist();
+  }
+
+  function onFirstFix() {
+    setBanner('');
+    if (!gameStarted) return;
+    syncEnv();
+    refreshWeather(false);
+    initMap();
+    refreshSpots(true);
+  }
+  function onMoved() {
+    if (mapReady) {
+      const src = map.getSource('ring'); if (src) src.setData(ringGeo());
+      renderSpawns();
+      updateSpawnScales();
+    }
+    refreshSpots(false);
+    if (Date.now() - lastWeatherAt > 15 * 60 * 1000) refreshWeather(false);
+  }
+  setInterval(() => {
+    syncEnv();
+    if (Date.now() - lastWeatherAt > 15 * 60 * 1000) refreshWeather(false);
+    if (spots.length && appliedStoreDay !== storeDayId()) relabelShopsForStoreDay();
+    if (mapReady) { renderSpawns(); renderSpots(); }
+  }, 30000);
+  setInterval(() => {
+    if (mapReady && save && save.gymCooldowns && Object.keys(save.gymCooldowns).length) updateGymMarkerPills();
+    if (mapReady && save && save.bandoSearched && Object.keys(save.bandoSearched).length) {
+      for (const s of spots) { if (s.kind !== 'bando') continue; const m = markers.get(s.id); if (m) syncMarkerCooldownVisual(m.getElement(), s); }
+    }
+    if (gameStarted && save && Number(save.beaconUntil) > 0) checkBeaconExpiry();
+  }, 1000);
+
+  // ------------------------------------------------------------------ interaction gate
+  function isWithinReach(lat, lon) { return !!(save.settings.anyDistance || (pos && distM(pos, { lat, lon }) <= D.REACH_M)); }
+  function reachable(lat, lon) {
+    if (save.settings.anyDistance) return true;
+    if (!pos) return false;
+    const d = distM(pos, { lat, lon });
+    if (d <= D.REACH_M) return true;
+    toast(`Too far — walk closer (${fmtDist(d)})`, 'warn');
+    return false;
+  }
+  function interactSpot(id) {
+    const s = spots.find(x => x.id === id);
+    if (!s || justDragged() || stack.length || !reachable(s.lat, s.lon)) return;
+    enterTarget(s.lat, s.lon, () => ((s.kind === 'shop' || s.kind === 'merch') ? openShop(s) : s.kind === 'propstop' ? openPropStop(s) : s.kind === 'gym' ? openGym(s) : s.kind === 'bando' ? openBando(s) : openBattleGround(s)));
+  }
+  const pilotSignature = name => (D.PILOT_SIGNATURES && name && D.PILOT_SIGNATURES[name]) || null;
+  function choosePilot(sp) {
+    if (sp.pilot) return sp.pilot;
+    // t335u: some drones always come with a fixed pilot (Invertix -> Metal craft Fpv)
+    const fixedPilot = D.MON_PILOTS && D.MON_PILOTS[sp.mon];
+    if (fixedPilot && (D.PILOTS || []).includes(fixedPilot)) { sp.pilot = fixedPilot; return sp.pilot; }
+    const r = rngFrom(sp.seed);
+    const order = D.PILOTS.slice();
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    sp.pilot = order.find(n => !save.recentPilots.includes(n)) || order[0];
+    return sp.pilot;
+  }
+  // ------------------------------------------------------------------ Robot Lady (rare overworld NPC)
+  // Each spawn generation rolls D.ROBOT_LADY.chance (0.5%). On a hit she takes one wild-drone slot (that drone is
+  // removed) with one of 3 looks, stable for that spawn. Tap: dialog -> big XP + Rare items -> she's gone.
+  // Test switch: ?robotlady=1 (or __ws.forceRobotLady()) forces her into the next spawn generation.
+  var robotLady = null, robotLadyForce = params.get('robotlady') === '1';
+  function rollRobotLady(list, seedKey) {
+    const C = D.ROBOT_LADY || { chance: 0.02 };
+    if (!Array.isArray(list) || !list.length) return null;
+    const r = rngFrom('robotlady|' + seedKey);
+    const hit = r() < C.chance;
+    if (!hit && !robotLadyForce) return null;
+    // forced: use the drone nearest the player so tests (and debug) can reach her
+    let idx = Math.floor(r() * list.length) % list.length;
+    if (robotLadyForce && pos) { let best = Infinity; list.forEach((sp, i) => { const dd = distM(pos, sp); if (dd < best && !save.cleared[sp.key]) { best = dd; idx = i; } }); }
+    const sp = list[idx];
+    const look = ['a', 'b', 'c'][Math.floor(r() * 3) % 3];
+    const key = 'robotlady:' + sp.key;
+    if (save.cleared[key]) return null;
+    list.splice(idx, 1);                 // she takes that spawn slot
+    return { key, lat: sp.lat, lon: sp.lon, look };
+  }
+  function renderRobotLady() {
+    const id = 'rl:robotlady';
+    const rl = robotLady && !save.cleared[robotLady.key] ? robotLady : null;
+    const cur = markers.get(id);
+    if (cur && (!rl || cur._rlKey !== rl.key)) { cur.remove(); markers.delete(id); }
+    if (!rl || markers.has(id)) return;
+    const el = document.createElement('div');
+    el.className = 'robot-lady-marker';
+    el.innerHTML = `<div class="rl-dist"><img class="rl-img" src="img/npc/robot_lady_${rl.look}.webp" alt="Robot Lady" draggable="false"><div class="rl-spark">!</div></div>`;
+    el.addEventListener('click', ev => { ev.stopPropagation(); interactRobotLady(); });
+    const m = new maplibregl.Marker({ element: el, anchor: 'bottom', pitchAlignment: 'viewport', rotationAlignment: 'viewport' }).setLngLat([rl.lon, rl.lat]).addTo(map);
+    m._rlKey = rl.key;
+    markers.set(id, m);
+    try { updateMapPerspective(); } catch (e) {}
+  }
+  // t377u: Robot Lady shrinks with distance (she was full size even far away). 1.0x up close -> 0.5x at 220 m+.
+  function robotLadyScaleFor(rl, ref, zoom) {
+    const t = clamp((distM(ref, rl) - 20) / 200, 0, 1);
+    const zoomK = clamp(1 + (zoom - 17.4) * 0.12, 0.8, 1.24);
+    return clamp((1 - t * 0.5) * zoomK, 0.4, 1.1);
+  }
+  function robotLadyXp() { return (D.ROBOT_LADY && D.ROBOT_LADY.xp) || 5000; }   // flat XP from data.js
+  function interactRobotLady() {
+    const rl = robotLady;
+    if (!rl || save.cleared[rl.key] || justDragged() || stack.length || !reachable(rl.lat, rl.lon)) return;
+    openRobotLady(rl);
+  }
+  function openRobotLady(rl) {
+    const C = D.ROBOT_LADY || {};
+    const xp = robotLadyXp();
+    let claimed = false;
+    const claim = () => {
+      if (claimed) return; claimed = true;
+      robotLadyForce = false;              // the debug switch is one-shot: once claimed she doesn't respawn
+      save.cleared[rl.key] = Date.now();
+      save.journal.robotLady = (save.journal.robotLady || 0) + 1;
+      robotLady = null; renderRobotLady();
+      persist();
+      playSfx('levelup');
+      awardItems(Object.assign({}, C.items || { props: 2, beacon: 1, iron: 1, vtx: 1 }));
+      gainXp(xp);
+    };
+    const html = `<div class="screen-pad rl-dialog" style="gap:10px;">
+        <div class="clerk-card rl-card"><img class="rl-portrait" src="img/npc/robot_lady_${rl.look}_portrait.webp" alt="Robot Lady" draggable="false">
+          <div class="speech-bubble"><div style="font-size:10px;font-weight:900;color:#7C3AED;">ROBOT LADY</div>
+          <div class="rl-line" style="font-size:14px;font-weight:900;color:#1E293B;margin-top:2px;line-height:1.3;">"It's dangerous to go alone!! Taka taka take this!"</div></div></div>
+        <div class="rl-gift">⚡ +${fmt(xp)} XP · ${Object.values(C.items || {}).reduce((t, q) => t + q, 0) || 5} Rare items</div>
+        <button class="btn-primary" id="rl-take" style="background:linear-gradient(180deg,#A78BFA,#7C3AED);">🎁 Take it!</button>
+      </div>`;
+    const el = openLayer(html, { sheet: true, onClose: claim });
+    $('#rl-take', el).onclick = () => { closeTop(); claim(); };
+  }
+  function interactSpawn(key) {
+    const sp = spawns.find(x => x.key === key);
+    if (!sp || justDragged() || stack.length || !reachable(sp.lat, sp.lon)) return;
+    if (!canFight()) return;
+    enterTarget(sp.lat, sp.lon, () => startWildFight(sp));
+  }
+
+  // ------------------------------------------------------------------ fights
+  let fight = null;
+  function enemyStats(lvl, rm, mult = { hp: 1, dmg: 1, def: 1 }) {
+    return {
+      maxHp: Math.round((60 + 6.5 * (lvl - 1)) * rm * mult.hp),
+      dmg: Math.round((13 + 1.2 * (lvl - 1)) * rm * mult.dmg),
+      def: Math.round((8 + 0.8 * (lvl - 1)) * rm * mult.def)
+    };
+  }
+  function canFight() {
+    const team = teamDrones();
+    if (!team.length) {
+      toast('Your Battle Team is empty — add at least 1 whoop in Drone Bag', 'warn');
+      return false;
+    }
+    const healthy = team.filter(d => droneStats(d).hp > 0);
+    if (!healthy.length) {
+      const lead = team.find(d => d.id === save.activeDroneId) || team[0];
+      toast(`${lead.name} is crashed (0 HP) — repair your Battle Team`, 'warn');
+      return false;
+    }
+    return true;
+  }
+  // Shiny: personal roll per pilot when the encounter opens. 1/4096, or 1/2048 on a 10+ wild-win streak ("Hot Pack").
+  let forceShinyNext = params.get('forceshiny') === '1';
+  function shinyOdds() { return (save.journal.streak || 0) >= 10 ? 2048 : 4096; }
+  const isNaturalShiny = sp => hash32(`${D.WORLD_SEED}|${sp.key}|${account ? account.uid : 'anon'}|shiny`) % shinyOdds() === 0;
+  function shinyRoll(sp) {
+    if (forceShinyNext) { forceShinyNext = params.get('forceshiny') === 'all'; return true; }
+    return isNaturalShiny(sp);
+  }
+  function monEnemy(m, lvl, rm, mult, o = {}) {
+    const k = monKf(m);
+    const e = enemyStats(lvl, rm, { hp: k.hp * (mult ? mult.hp : 1), dmg: k.dmg * (mult ? mult.dmg : 1), def: k.def * (mult ? mult.def : 1) });
+    const en = Object.assign({ name: o.name || m.name, lvl, rarity: o.rarity || m.rarity, mon: m.num, sex: o.sex || 'm', shiny: !!o.shiny, type: m.type }, e, { hp: e.maxHp });
+    if (o.evolved && evoOf(m.num)) {   // CA-24: spawns flagged evolved:true use the evolved form (+stats unless the caller already scaled them)
+      en.evolved = true;
+      if (!o.name) en.name = evoOf(m.num).name;
+      if (o.evoBoost !== false) { const k2 = (D.EVOLUTION && D.EVOLUTION.statMult) || 1.3; en.maxHp = Math.round(en.maxHp * k2); en.hp = en.maxHp; en.dmg = Math.round(en.dmg * k2); en.def = Math.round(en.def * k2); }
+    }
+    en.moves = movesFor(en);
+    return en;
+  }
+  function startWildFight(sp) {
+    if (!canFight()) return;
+    const pilot = choosePilot(sp);
+    const lvl = clamp(save.level + sp.lvlOff, 1, D.MAX_LEVEL);
+    const rm = rarityById(sp.rarity).m;
+    const m = monByNum(sp.mon) || MON[0];
+    if (sp.shiny == null) sp.shiny = shinyRoll(sp);
+    const enemy = monEnemy(m, lvl, rm, null, { rarity: sp.rarity, sex: sp.sex, shiny: sp.shiny, evolved: !!sp.evolved });
+    // t387u: wild mythics and wild evolved forms are tankier in the fight (extra HP only; damage, defense and caught stats unchanged).
+    const toughK = (sp.evolved ? ((D.EVOLUTION && D.EVOLUTION.wildHpMult) || 1.4) : 1) * (sp.rarity === 'mythic' ? ((D.EVOLUTION && D.EVOLUTION.wildMythicHpMult) || 1.6) : 1);
+    if (toughK !== 1) { enemy.maxHp = Math.round(enemy.maxHp * toughK); enemy.hp = enemy.maxHp; }
+    const go = () => beginFight({ type: 'wild', spawn: sp, pilot, title: 'Wild Whoop Fight', enemy });
+    if (enemy.shiny) playShinyIntro(enemy, go); else playEncounterIntro(enemy, go);
+  }
+  // ---- v0.9 wild encounter zoom-in close-up -> zoom-out into fight scene (no shiny effects)
+  function playEncounterIntro(e, done) {
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const el = document.createElement('div'); el.id = 'encounter-intro';
+    el.innerHTML = `<div class="si-stage"><img class="si-mon mon-img" src="${monSrc(e.mon, e.sex, false, e.evolved)}" alt=""></div>
+      <div class="si-text">A wild ${esc(e.name)} appeared!</div>`;
+    document.body.appendChild(el);
+    const stage = $('.si-stage', el);
+    const freeze = params.has('introfreeze') ? Number(params.get('introfreeze')) : -1;
+    const t0 = performance.now(); let ended = false, last = 0;
+    function end() { if (ended) return; ended = true; el.remove(); done(); }
+    function frame(now) {
+      if (ended) return;
+      const t = freeze >= 0 ? freeze : (now - t0) / SLOWMO;
+      last = t;
+      let sc = 1;
+      if (reduced) sc = 1;
+      else if (t < 320) sc = 2.45;
+      else if (t < 820) sc = 2.45 - 1.45 * ease.outBack((t - 320) / 500, 1.1);
+      stage.style.transform = `scale(${sc})`;
+      if (freeze < 0 && t >= (reduced ? 220 : 900)) { end(); return; }
+      requestAnimationFrame(frame);
+    }
+    el.addEventListener('click', () => { if (last >= 300 && freeze < 0) end(); });
+    requestAnimationFrame(frame);
+  }
+  // ---- v0.7 shiny encounter intro (MONSTERS.md §5.3): zoom in → white flash → swap to shiny → zoom out + sparkle ring → battle.
+  const ease = {
+    inCubic: x => x * x * x, outQuad: x => 1 - (1 - x) * (1 - x), outCubic: x => 1 - Math.pow(1 - x, 3), inQuad: x => x * x,
+    outBack: (x, s = 1.70158) => 1 + (s + 1) * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2)
+  };
+  let shinyIntroEl = null;
+  function playShinyIntro(e, done) {
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const el = document.createElement('div'); el.id = 'shiny-intro';
+    el.innerHTML = `<div class="si-vig"></div><div class="si-gold"></div><div class="si-gold-ring"></div><div class="si-stage"><img class="si-mon mon-img" src="${monSrc(e.mon, e.sex, false, e.evolved)}" alt=""></div>
+      <canvas class="si-fx"></canvas><div class="si-white"></div><span class="shiny-pill si-pill">✦ SHINY!</span><div class="si-text">A wild ✦ shiny ${esc(e.name)} swooped in!</div>`;
+    document.body.appendChild(el); shinyIntroEl = el;
+    const shinySrc = monSrc(e.mon, e.sex, true, e.evolved); if (S.monImage) S.monImage(shinySrc);
+    const stage = $('.si-stage', el), mon = $('.si-mon', el), white = $('.si-white', el), gold = $('.si-gold', el), goldRing = $('.si-gold-ring', el), vig = $('.si-vig', el), pill = $('.si-pill', el), text = $('.si-text', el), cvs = $('.si-fx', el);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = window.innerWidth, H = window.innerHeight; cvs.width = W * dpr; cvs.height = H * dpr;
+    const cx = cvs.getContext('2d'); cx.scale(dpr, dpr);
+    const freeze = params.has('shinyfreeze') ? Number(params.get('shinyfreeze')) : -1;
+    const t0 = performance.now(); let swapped = false, chimed = false, ended = false, last = 0;
+    const lines = Array.from({ length: 18 }, (_, i) => ({ a: i / 18 * Math.PI * 2 + rand() * 0.2, d: 0.55 + rand() * 0.3 }));
+    function star(x, y, r, a) {
+      cx.save(); cx.translate(x, y); cx.rotate(a); cx.beginPath();
+      for (let i = 0; i < 8; i++) { const rr = i % 2 ? r * 0.28 : r; const an = i * Math.PI / 4; cx.lineTo(Math.cos(an) * rr, Math.sin(an) * rr); }
+      cx.closePath(); cx.fill(); cx.restore();
+    }
+    function end() {
+      if (ended) return; ended = true; el.remove(); shinyIntroEl = null; done();
+      setTimeout(() => { const p = fq('#enemy-card .shiny-pill'); if (p) p.classList.add('pop'); }, 30);
+    }
+    function frame(now) {
+      if (ended) return;
+      const t = freeze >= 0 ? freeze : (now - t0) / SLOWMO;
+      last = t;
+      let sc = 1;
+      if (reduced) sc = 1;
+      else if (t < 80) sc = 1;
+      else if (t < 450) sc = 1 + 1.4 * ease.inCubic((t - 80) / 370);
+      else if (t < 640) sc = 2.4;
+      else if (t < 1100) sc = 2.4 - 1.4 * ease.outBack((t - 640) / 460, 1.15);
+      stage.style.transform = `scale(${sc})`;
+      vig.style.opacity = reduced ? 0 : t < 80 ? 0 : t < 450 ? (t - 80) / 370 : t < 640 ? 1 : t < 1100 ? Math.max(0, 1 - (t - 640) / 460) : 0;
+      let wa = 0;
+      if (reduced) wa = t < 125 ? t / 125 : t < 250 ? 1 - (t - 125) / 125 : 0;
+      else if (t >= 380 && t < 520) wa = ease.outQuad((t - 380) / 140);
+      else if (t >= 520 && t < 640) wa = 1;
+      else if (t >= 640 && t < 1000) wa = 1 - ease.outCubic((t - 640) / 360);
+      white.style.opacity = wa;
+      // Gold flash + expanding glow ring around the shiny drone
+      if (gold) {
+        const ga = t >= 500 && t < 660 ? ease.outQuad((t - 500) / 160) * 0.72
+          : t >= 660 && t < 1120 ? (1 - ease.outCubic((t - 660) / 460)) * 0.72 : 0;
+        gold.style.opacity = ga;
+      }
+      if (goldRing) {
+        if (t >= 520 && t < 1180) {
+          const rk = (t - 520) / 660;
+          goldRing.style.opacity = rk < 0.25 ? rk / 0.25 : 1 - ease.outQuad((rk - 0.25) / 0.75);
+          goldRing.style.transform = `scale(${0.45 + 1.45 * ease.outCubic(rk)})`;
+        } else {
+          goldRing.style.opacity = 0;
+        }
+      }
+      if (!chimed && t >= (reduced ? 0 : 450)) { chimed = true; playSfx('shiny'); }
+      if (!swapped && t >= (reduced ? 120 : 520)) { swapped = true; mon.src = shinySrc; }
+      // canvas: speed lines (80–450) and doubled primary sparkle ring + bold second burst
+      cx.clearRect(0, 0, W, H);
+      const ox = W / 2, oy = H * 0.44;
+      if (!reduced && t >= 80 && t < 450) {
+        const k = (t - 80) / 370; cx.strokeStyle = 'rgba(255,255,255,0.85)'; cx.lineWidth = 3; cx.lineCap = 'round';
+        const R0 = Math.hypot(W, H) * 0.6;
+        lines.forEach(l => { const r1 = R0 * (1 - k * l.d), r2 = r1 - R0 * 0.18; cx.beginPath(); cx.moveTo(ox + Math.cos(l.a) * r1, oy + Math.sin(l.a) * r1); cx.lineTo(ox + Math.cos(l.a) * Math.max(40, r2), oy + Math.sin(l.a) * Math.max(40, r2)); cx.stroke(); });
+      }
+      const spriteW = 150 * sc, rad = 0.65 * spriteW + 22;
+      const rot = Math.max(0, t - 660) / 1000 * Math.PI / 5;
+      // Burst 1: 24 bigger dual-orbit stars (double initial density)
+      for (let i = 0; i < 24; i++) {
+        const ti = reduced ? 200 : t - 660 - (i % 12) * 28;
+        if (ti < 0 || ti >= 460) continue;
+        const sz = ti < 160 ? 1.3 * ease.outBack(ti / 160) : 1.3 * (1 - ease.inQuad((ti - 160) / 300));
+        const a = -Math.PI / 2 + i * (Math.PI / 12) + rot;
+        const rOrb = rad + (i % 2 ? 22 : -6);
+        cx.fillStyle = i % 2 ? '#FDE047' : '#FFFFFF';
+        cx.shadowColor = i % 2 ? 'rgba(251,191,36,0.85)' : 'rgba(255,244,180,0.75)';
+        cx.shadowBlur = 14;
+        star(ox + Math.cos(a) * rOrb, oy + Math.sin(a) * rOrb, (i % 2 ? 21 : 17) * Math.max(0, sz), rot * (i % 2 ? 1 : -1));
+      }
+      // Burst 2: second expanding celebratory burst of 20 gold & cyan stars
+      for (let i = 0; i < 20; i++) {
+        const ti = reduced ? 200 : t - 1020 - (i % 10) * 24;
+        if (ti < 0 || ti >= 500) continue;
+        const k2 = ti / 500;
+        const sz = ti < 150 ? 1.35 * ease.outBack(ti / 150) : 1.35 * (1 - ease.inQuad((ti - 150) / 350));
+        const a = -Math.PI / 2 + i * (Math.PI / 10) + Math.PI / 20 - rot * 0.8;
+        const rExp = rad * (0.95 + 0.55 * ease.outCubic(k2));
+        cx.fillStyle = i % 3 === 0 ? '#BAE6FD' : (i % 2 ? '#FEF08A' : '#FBBF24');
+        cx.shadowColor = 'rgba(253,224,71,0.9)';
+        cx.shadowBlur = 16;
+        star(ox + Math.cos(a) * rExp, oy + Math.sin(a) * rExp, (i % 2 ? 24 : 18) * Math.max(0, sz), -rot);
+      }
+      cx.shadowBlur = 0;
+      if (t >= 1700) {
+        const k = Math.min(1, (t - 1700) / 200);
+        const ps = k < 0.7 ? 1.1 * ease.outBack(k / 0.7) : 1.1 - 0.1 * ((k - 0.7) / 0.3);
+        pill.style.transform = `translateX(-50%) scale(${ps})`; text.style.opacity = Math.min(1, (t - 1700) / 200);
+      }
+      if (freeze < 0 && t >= 2100) { end(); return; }
+      requestAnimationFrame(frame);
+    }
+    el.addEventListener('click', () => { if (last >= 1100 && freeze < 0) end(); });   // taps ignored until 1,100 ms
+    requestAnimationFrame(frame);
+  }
+  function beginFight(f) {
+    const team = teamDrones();
+    const d = team.find(x => x.id === save.activeDroneId && droneStats(x).hp > 0)
+      || team.find(x => droneStats(x).hp > 0)
+      || team[0]
+      || activeDrone();
+    if (d && d.id && save.activeDroneId !== d.id) save.activeDroneId = d.id;
+    fight = Object.assign({ turn: 1, lipoTurns: 0, stunTurns: 0, meStun: 0, vtxUsed: false, karenUsed: false, over: false, log: 'Your move!', drone: d, sides: { me: {}, foe: {} }, lastMoves: {} }, f);
+    noteEnemySeen(fight.enemy);
+    if (window.WhoopRadio) window.WhoopRadio.setDuck(true);
+    save.recentPilots = [f.pilot].concat(save.recentPilots.filter(n => n !== f.pilot)).slice(0, 3);
+    if (f.type === 'wild') save.journal.pilotsMet[f.pilot] = (save.journal.pilotsMet[f.pilot] || 0) + 1;
+    persist();
+    renderFight();
+  }
+  // v0.4 battle screen: field on the top 3/4 (enemy small upper-right, your whoop big lower-left, seen from behind),
+  // one rounded panel on the bottom 1/4 with your drone + FIGHT / ITEMS / FLEE.
+  const UP_ITEMS = ['vtx', 'karen'];                       // flick UP: thrown at the enemy
+  const DOWN_ITEMS = ['glue', 'iron', 'lipo'];    // flick DOWN: used on your own whoop
+  const canSwapInBattle = () => save.level >= 5 && save.droneBag.owned;
+  function fightHtml() {
+    const f = fight, e = f.enemy, d = f.drone;
+    const isBoss = f.type === 'boss';
+    const hasSwap = canSwapInBattle();
+    const leader = isBoss ? D.LEADERS.find(l => l.id === f.leaderId) : null;
+    const partner = isBoss ? duoPartnerOf(leader) : null;
+    const pilotObj = (!isBoss && window.WS_PILOTS) ? window.WS_PILOTS.get(f.pilot) : null;
+    if (isBoss && leader && S.pilotImage) {
+      S.pilotImage(leader.bust); S.pilotImage(leader.full);
+      if (partner) { S.pilotImage(partner.bust); S.pilotImage(partner.full); }
+    } else if (pilotObj && S.pilotImage) { S.pilotImage(pilotObj.bust); S.pilotImage(pilotObj.full); }
+    const portrait = (isBoss && partner)
+      ? `<span class="f2-duo-portraits"><canvas data-draw="leader" data-id="${leader.id}" width="84" height="84" class="f2-portrait boss"></canvas><canvas data-draw="leader" data-id="${partner.id}" width="84" height="84" class="f2-portrait boss"></canvas></span>`
+      : isBoss
+        ? `<canvas data-draw="leader" data-id="${f.leaderId}" width="104" height="104" class="f2-portrait boss"></canvas>`
+        : `<canvas data-draw="pilot" data-name="${esc(f.pilot)}" width="104" height="104" class="f2-portrait"></canvas>`;
+    const fullSrc = isBoss ? (leader && leader.full) : (pilotObj && pilotObj.full);
+    const fullAlt = isBoss ? (leader && leader.name) : (pilotObj && pilotObj.name);
+    const rivalFull = (isBoss && partner)
+      ? `<img class="f2-rival-full duo-a" src="${esc(leader.full)}" alt="${esc(leader.name)}"/><img class="f2-rival-full duo-b" src="${esc(partner.full)}" alt="${esc(partner.name)}"/>`
+      : (fullSrc ? `<img class="f2-rival-full" src="${esc(fullSrc)}" alt="${esc(fullAlt || '')}"/>` : '');
+    const bossTitle = (isBoss && partner) ? (leader.duoName || `${leader.name} & ${partner.name}`) : (isBoss ? leader.name : f.pilot);
+    const rar = rarityById(e.rarity);
+    const sky = f.type === 'boss' ? 'boss' : f.type === 'park' ? 'park' : 'wild';
+    const pipsHtml = (f.enemyTeam && f.enemyTeam.length > 1)
+      ? `<span class="f2-epips" id="f2-epips">${f.enemyTeam.map((tm, idx) => `<span class="f2-epip ${idx < (f.enemyIdx || 0) ? 'ko' : idx === (f.enemyIdx || 0) ? 'cur' : ''}"></span>`).join('')}</span>`
+      : '';
+    return `<div class="f2 ${sky}" id="f2">
+      <div class="f2-field" id="f2-field">
+        <div class="f2-hills"></div>
+        ${rivalFull}
+        <div class="f2-enemy-card" id="enemy-card">
+          ${portrait}
+          <div class="grow">
+            <div class="row" style="justify-content:space-between;gap:4px;"><span class="f2-name">${esc(bossTitle)}${pipsHtml}</span>
+              <span class="rarity-pill rarity-${rar.id === 'mythic' ? 'mythic' : rar.id}" id="f2-erarity" style="font-size:9px;">${isBoss ? `Boss ${((f.enemyIdx || 0) + 1)}/${(f.enemyTeam ? f.enemyTeam.length : 1)}` : rar.label} · Lv.${e.lvl}</span></div>
+            <div class="f2-sub"><span id="f2-esub">${esc(e.name)}${sexGlyph(e)}${shinyPill(e)}${e.mon && dexStateOf(dexKey(e.mon, e.evolved)) < 2 ? '<span class="new-dex-badge" id="f2-new-badge">NEW</span>' : ''}</span><span id="f2-ehp-txt"></span></div>
+            <div class="hp-track"><div class="hp-fill-rival" id="f2-ehp"></div></div>
+          </div>
+        </div>
+        ${isBoss ? `<div class="f2-quote">“${esc(leader.line)}”</div>` : ''}
+        <div class="f2-pad enemy"></div>
+        <div class="f2-enemy" id="f2-enemy"><div class="f2-ring"></div><div class="f2-bob${groundCls(e)}">${e.mon ? monImg(e, 128) : whoopCanvas(e.colors, 118, false, e.traits, true)}</div><div class="f2-stun hidden" id="f2-stun">⚡</div></div>
+        <div class="f2-pad mine"></div>
+        <div class="f2-mine" id="f2-mine"><div class="f2-bob slow${groundCls(d)}">${d.mon ? monImg(d, 230, { back: true }) : `<canvas data-draw="whoopback" data-spin="1" data-c='${JSON.stringify(d.colors)}' ${d.traits ? `data-t='${JSON.stringify(d.traits)}'` : ''} width="540" height="480" style="width:270px;height:240px"></canvas>`}</div></div>
+        <div class="f2-hint hidden" id="f2-hint"></div>
+      </div>
+      <div class="f2-panel${hasSwap ? ' has-swap' : ''}">
+        <div class="row" style="justify-content:space-between;gap:6px;">
+          <span class="f2-myname" id="f2-myname"><span class="f2-mypilot">${esc(pilotDisplayName())} · </span>${esc(d.name)}${sexGlyph(d)} <span class="status-chip hidden" id="f2-lipo"></span></span>
+          <span class="f2-hp-txt" id="f2-php-txt"></span>
+        </div>
+        <div class="hp-track f2-hpbar"><div class="hp-fill-player" id="f2-php"></div></div>
+        ${hasSwap
+          ? `<div class="f2-mid-row"><div class="stat-pills" id="f2-stats"></div><button class="f2-pill flee compact" data-cmd="flee">${isBoss ? 'FORFEIT' : 'FLEE'}</button></div>`
+          : `<div class="stat-pills" id="f2-stats"></div>`}
+        <div class="f2-pills">
+          <button class="f2-pill fight" data-cmd="fight">FIGHT<span class="f2-last" id="f2-last"></span></button>
+          <button class="f2-pill items" data-cmd="items">ITEMS</button>
+          ${hasSwap
+            ? `<button class="f2-pill swap" data-cmd="swap">SWAP</button>`
+            : `<button class="f2-pill flee" data-cmd="flee">${isBoss ? 'FORFEIT' : 'FLEE'}</button>`}
+        </div>
+      </div>
+      <div class="f2-pop hidden" id="f2-menu">${moveMenuHtml(d)}</div>
+      <div class="f2-pop items hidden" id="f2-items"></div>
+      <div class="f2-float hidden" id="f2-float"><div class="f2-arrow up">▲</div><div class="f2-big" id="f2-big"></div><div class="f2-arrow down">▼</div><button class="f2-x" id="f2-x">✕</button></div>
+      <div class="f2-fx" id="f2-fx"></div>
+      <div class="f2-ko hidden" id="f2-ko"><div class="f2-ko-card"><div style="font-size:34px;">💥</div><div class="f2-ko-title" id="f2-ko-title"></div><div class="f2-ko-sub" id="f2-ko-sub"></div><div class="f2-ko-btns" id="f2-ko-btns"></div></div></div>
+    </div>`;
+  }
+  function renderFight() {
+    const el = openLayer(fightHtml(), { fight: true, bags: false, onClose: () => playSfx('buzzStop') });
+    setTimeout(() => playSfx('launch'), 120);
+    const f = fight;
+    f.el = el; f.move = rememberedMove();
+    $('.gscreen', el).classList.add('f2-host');
+    el.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => onCmd(b.dataset.cmd));
+    el.querySelectorAll('[data-move]').forEach(b => b.onclick = () => chooseMove(b.dataset.move));
+    $('#f2-enemy', el).onclick = () => onEnemyTap();
+    $('#f2-field', el).addEventListener('click', ev => { if (fight && fight.mode === 'menu' && !ev.target.closest('.f2-pop')) setMode('target'); });
+    $('#f2-x', el).onclick = () => setMode('target');
+    installFlick($('#f2-big', el));
+    const q = $('.f2-quote', el); if (q) setTimeout(() => q.classList.add('gone'), 3200);
+    updateFightUi();
+    setMode('target');
+  }
+  function moveMenuHtml(d) {
+    return movesFor(d).map(m => `<button class="f2-move ${m.locked ? 'locked' : ''}" data-move="${m.idx}" ${m.locked ? 'aria-disabled="true"' : ''} title="${esc(m.locked ? m.name + ' — unlocks when evolved' : m.text)}"><span class="f2-move-ic">${m.locked ? '🔒' : m.icon}</span><span class="grow"><b>${esc(m.name)}<span class="pw">${m.pow || '—'}</span></b><small>${m.locked ? '🔒 Unlocks when evolved' : esc(m.tag)}</small></span></button>`).join('');
+  }
+  function rememberedMove() {
+    const d = fight ? fight.drone : activeDrone();
+    const list = movesFor(d);
+    const idx = save && save.lastMove && Number.isInteger(save.lastMove[d.id]) ? save.lastMove[d.id] : 0;
+    const m = list[idx];
+    return (m && !m.locked) ? m : (list.find(x => !x.locked) || list[0]);
+  }
+  function moveShort(mv) { return mv.short || mv.name; }
+  function paintMoveHint() {
+    const f = fight; if (!f || !f.el) return;
+    const mv = rememberedMove();
+    const lab = fq('#f2-last'); if (lab) lab.textContent = `${mv.icon} ${moveShort(mv)}`;
+    f.el.querySelectorAll('[data-move]').forEach(b => b.classList.toggle('on', Number(b.dataset.move) === mv.idx));
+    const hint = fq('#f2-hint'); if (hint) hint.textContent = `Tap! ${mv.icon} ${moveShort(mv)}`;
+  }
+  const TIMING_CFG = { w: 280, h: 150, cx: 140, cy: 75, rT: 31, rM: 33 };
+  function circleOverlapArea(d, r1, r2) {
+    if (d >= r1 + r2) return 0;
+    if (d <= Math.abs(r1 - r2)) return Math.PI * Math.min(r1, r2) ** 2;
+    const a1 = r1 * r1 * Math.acos(clamp((d * d + r1 * r1 - r2 * r2) / (2 * d * r1), -1, 1));
+    const a2 = r2 * r2 * Math.acos(clamp((d * d + r2 * r2 - r1 * r1) / (2 * d * r2), -1, 1));
+    const a3 = 0.5 * Math.sqrt(Math.max(0, (-d + r1 + r2) * (d + r1 - r2) * (d - r1 + r2) * (d + r1 + r2)));
+    return Math.max(0, a1 + a2 - a3);
+  }
+  function evalTimingOverlap(dist, rT = TIMING_CFG.rT, rM = TIMING_CFG.rM) {
+    const targetArea = Math.PI * rT * rT;
+    const ratio = targetArea > 0 ? clamp(circleOverlapArea(dist, rT, rM) / targetArea, 0, 1) : 0;
+    if (ratio >= 0.9995) return { tier: 'perfect', mult: 1.5, label: 'PERFECT!', overlap: ratio };
+    if (ratio > 0.5) return { tier: 'full', mult: 1, label: 'FULL HIT!', overlap: ratio };
+    if (ratio > 0) return { tier: 'half', mult: 0.5, label: 'HALF HIT!', overlap: ratio };
+    return { tier: 'miss', mult: 0, label: 'MISS!', overlap: 0 };
+  }
+  function timingPatternForMove(mv) {
+    const pow = Number(mv && mv.pow) || 0;
+    if (pow <= 60) return { tier: 'gentle', label: 'Slow Sweep', speed: 1.55, rx: 106, ry: 0, kind: 'linear' };
+    if (pow <= 88) return { tier: 'arc', label: 'Arc Sweep', speed: 2.25, rx: 106, ry: 36, kind: 'arc' };
+    if (pow <= 104) return { tier: 'figure8', label: 'Figure-8', speed: 2.9, rx: 106, ry: 42, kind: 'fig8' };
+    return { tier: 'weave', label: 'Pro Weave', speed: 3.55, rx: 104, ry: 42, kind: 'weave' };
+  }
+  function timingPosAt(pat, tSec, cfg = TIMING_CFG) {
+    const ph = tSec * pat.speed;
+    let dx = 0, dy = 0;
+    if (pat.kind === 'linear') {
+      dx = Math.cos(ph) * pat.rx;
+    } else if (pat.kind === 'arc') {
+      dx = Math.cos(ph) * pat.rx;
+      dy = Math.sin(2 * ph) * pat.ry * 0.75;
+    } else if (pat.kind === 'fig8') {
+      dx = Math.cos(ph) * pat.rx;
+      dy = Math.sin(2 * ph) * pat.ry;
+    } else {
+      const wph = ph + 0.9;
+      dx = Math.sin(wph) * pat.rx * 0.74 + Math.sin(2 * wph) * pat.rx * 0.26;
+      dy = Math.sin(2 * wph) * pat.ry * 0.68 + Math.sin(3 * wph) * pat.ry * 0.32;
+    }
+    return { x: cfg.cx + dx, y: cfg.cy + dy };
+  }
+  function openAttackTiming(mv, onLock) {
+    const f = fight;
+    if (!f || !f.el || f.over) return;
+    const prev = fq('#f2-timing');
+    if (prev) prev.remove();
+    f.busy = true; setMode('idle'); updateFightUi();
+    const pat = timingPatternForMove(mv);
+    const { w, h, cx, cy, rT, rM } = TIMING_CFG;
+    const ov = document.createElement('div');
+    ov.className = 'f2-timing';
+    ov.id = 'f2-timing';
+    ov.innerHTML = `<div class="f2-timing-stage" style="width:${w}px;height:${h}px;">
+      <div class="f2-timing-target" id="f2-timing-target" style="left:${cx}px;top:${cy}px;width:${rT * 2}px;height:${rT * 2}px;">HIT</div>
+      <div class="f2-timing-mover" id="f2-timing-mover" style="left:${cx + pat.rx}px;top:${cy}px;width:${rM * 2}px;height:${rM * 2}px;"></div>
+    </div>
+    <div class="f2-timing-foot" id="f2-timing-foot"></div>`;
+    f.el.querySelector('#f2').appendChild(ov);
+    const mover = ov.querySelector('#f2-timing-mover');
+    const foot = ov.querySelector('#f2-timing-foot');
+    let raf = 0, locked = false, curPos = timingPosAt(pat, 0);
+    const t0 = performance.now();
+    const tickAnim = now => {
+      if (locked || !ov.isConnected) return;
+      const tSec = ((now - t0) / 1000) / Math.max(1, SLOWMO * 0.5 + 0.5);
+      curPos = timingPosAt(pat, tSec);
+      mover.style.left = curPos.x.toFixed(1) + 'px';
+      mover.style.top = curPos.y.toFixed(1) + 'px';
+      raf = requestAnimationFrame(tickAnim);
+    };
+    raf = requestAnimationFrame(tickAnim);
+    const lockTap = ev => {
+      if (ev) ev.stopPropagation();
+      if (locked) return;
+      locked = true;
+      if (raf) cancelAnimationFrame(raf);
+      const dist = Math.hypot(curPos.x - cx, curPos.y - cy);
+      const res = evalTimingOverlap(dist, rT, rM);
+      const pct = Math.round(res.overlap * 100);
+      mover.classList.add(res.tier);
+      foot.className = 'f2-timing-foot ' + res.tier;
+      foot.textContent = res.tier === 'miss' ? 'MISS!' : `${res.label} (${pct}%)`;
+      playSfx((res.tier === 'perfect' || res.tier === 'full') ? 'super' : res.tier === 'half' ? 'hit' : 'miss');
+      setTimeout(() => {
+        ov.remove();
+        onLock(res);
+      }, 360 * SLOWMO);
+    };
+    ov.addEventListener('pointerdown', lockTap);
+    ov.addEventListener('click', lockTap);
+  }
+  function onEnemyTap() {
+    const f = fight;
+    if (!f || f.over || f.busy) return;
+    if (f.mode === 'items' || f.mode === 'float') return;
+    f.move = rememberedMove();
+    openAttackTiming(f.move, timing => {
+      if (!fight || fight.over) return;
+      fight.busy = false;
+      doAttack(timing);
+    });
+  }
+  function fq(sel) { return fight && fight.el ? fight.el.querySelector(sel) : null; }
+  function updateFightUi() {
+    const f = fight; if (!f || !f.el) return;
+    const e = f.enemy, ps = droneStats(f.drone), lipo = f.lipoTurns > 0;
+    fq('#f2-ehp').style.width = Math.max(0, 100 * e.hp / e.maxHp) + '%';
+    fq('#f2-ehp-txt').textContent = `HP ${Math.max(0, e.hp)}/${e.maxHp}`;
+    fq('#f2-php').style.width = (100 * ps.hp / ps.maxHp) + '%';
+    fq('#f2-php').classList.toggle('low', ps.hp / ps.maxHp < 0.3);
+    fq('#f2-php-txt').textContent = `${ps.hp}/${ps.maxHp}`;
+    fq('#f2-stats').innerHTML = `<span class="stat-pill">HP ${ps.hp}</span><span class="stat-pill dmg ${lipo ? 'boost' : ''}">DMG ${ps.dmg * (lipo ? 2 : 1)}</span><span class="stat-pill def ${lipo ? 'boost' : ''}">DEF ${ps.def * (lipo ? 2 : 1)}</span>`;
+    const lc = fq('#f2-lipo'); lc.classList.toggle('hidden', !lipo); lc.textContent = `LiPo 2× · ${f.lipoTurns}`;
+    fq('#f2-stun').classList.toggle('hidden', !(f.stunTurns > 0));
+    f.el.querySelectorAll('[data-cmd]').forEach(b => b.disabled = !!f.busy || f.over);
+    if (f.mode === 'items' && typeof renderFightItems === 'function') renderFightItems();
+    refreshItemBags();
+    paintMoveHint();
+  }
+  function setMode(m) {
+    const f = fight; if (!f) return;
+    f.mode = m;
+    fq('#f2-menu').classList.toggle('hidden', m !== 'menu');
+    fq('#f2-items').classList.toggle('hidden', m !== 'items');
+    fq('#f2-float').classList.toggle('hidden', m !== 'float');
+    fq('#f2-enemy').classList.toggle('targetable', m === 'target');
+    fq('#f2-hint').classList.toggle('hidden', m !== 'target');
+    f.el.querySelectorAll('[data-cmd]').forEach(b => b.classList.toggle('on', (m === 'menu' || m === 'target') ? b.dataset.cmd === 'fight' : (m === 'items' || m === 'float') ? b.dataset.cmd === 'items' : false));
+  }
+  function healthyReserveDrones() {
+    const cur = fight ? fight.drone.id : save.activeDroneId;
+    return teamDrones().filter(x => x.id !== cur && droneStats(x).hp > 0);
+  }
+  function onCmd(c) {
+    const f = fight;
+    if (!f || f.over || f.busy) return;
+    if (c === 'flee') { endFightFlee(false); return; }
+    if (c === 'fight') { setMode(f.mode === 'menu' ? 'target' : 'menu'); return; }
+    if (c === 'items') { if (f.mode === 'items' || f.mode === 'float') setMode('idle'); else openFightItems(); return; }
+    if (c === 'swap') {
+      if (!healthyReserveDrones().length) { toast('No other healthy whoops to swap in!', 'warn'); return; }
+      setMode('idle');
+      openDroneBag(null, { battleSwap: true, forced: false });
+    }
+  }
+  function swapDroneIntoFight(newDrone, spentTurn) {
+    const f = fight; if (!f || f.over) return;
+    save.activeDroneId = newDrone.id;
+    f.drone = newDrone;
+    f.sides.me = {}; f.lipoTurns = 0; f.meStun = 0;
+    f.move = rememberedMove();
+    persist(); updateHud(); drawHudPortrait();
+    const mine = fq('#f2-mine');
+    if (mine) {
+      mine.classList.remove('down');
+      mine.innerHTML = `<div class="f2-bob slow${groundCls(newDrone)}">${newDrone.mon ? monImg(newDrone, 230, { back: true }) : `<canvas data-draw="whoopback" data-spin="1" data-c='${JSON.stringify(newDrone.colors)}' ${newDrone.traits ? `data-t='${JSON.stringify(newDrone.traits)}'` : ''} width="540" height="480" style="width:270px;height:240px"></canvas>`}</div>`;
+      hydrate(mine);
+    }
+    const nm = fq('#f2-myname'); if (nm) nm.innerHTML = `<span class="f2-mypilot">${esc(pilotDisplayName())} · </span>${esc(newDrone.name)}${sexGlyph(newDrone)} <span class="status-chip hidden" id="f2-lipo"></span>`;
+    const menu = fq('#f2-menu');
+    if (menu) {
+      menu.innerHTML = moveMenuHtml(newDrone);
+      menu.querySelectorAll('[data-move]').forEach(b => b.onclick = () => chooseMove(b.dataset.move));
+    }
+    const ko = fq('#f2-ko'); if (ko) ko.classList.add('hidden');
+    playSfx('swap');
+    fxText('mine', 'GO! ' + newDrone.name, 'boost');
+    updateFightUi();
+    if (spentTurn) { f.busy = true; setMode('idle'); setTimeout(() => enemyTurn(), 700 * SLOWMO); }
+    else { f.busy = false; setMode('target'); }
+  }
+  function showKoChoice() {
+    const f = fight; if (!f || f.over) return;
+    playSfx('faint');
+    const ko = fq('#f2-ko'), healthy = healthyReserveDrones();
+    if (!ko) { loseFight(); return; }
+    fq('#f2-ko-title').textContent = `${f.drone.name} crashed!`;
+    const btns = fq('#f2-ko-btns');
+    if (healthy.length > 0) {
+      fq('#f2-ko-sub').textContent = `Choose another healthy whoop (${healthy.length} ready) or flee the battle.`;
+      btns.innerHTML = `<button class="btn-primary" id="ko-pick">🛸 Pick another whoop</button><button class="btn-danger" id="ko-flee">🏃 ${f.type === 'boss' ? 'Forfeit' : 'Flee'}</button>`;
+      $('#ko-pick', btns).onclick = () => { ko.classList.add('hidden'); openDroneBag(null, { battleSwap: true, forced: true }); };
+      $('#ko-flee', btns).onclick = () => endFightFlee(false);
+    } else {
+      fq('#f2-ko-sub').textContent = 'No healthy whoops left in your bag.';
+      btns.innerHTML = `<button class="btn-primary btn-coral" id="ko-loss">Continue</button><button class="btn-danger" id="ko-flee">🏃 ${f.type === 'boss' ? 'Forfeit' : 'Flee'}</button>`;
+      $('#ko-loss', btns).onclick = () => loseFight();
+      $('#ko-flee', btns).onclick = () => endFightFlee(false);
+    }
+    ko.classList.remove('hidden');
+  }
+  function chooseMove(id) {
+    const f = fight; if (!f || f.busy) return;
+    const list = movesFor(f.drone);
+    const idx = id === 'throttle' ? 0 : id === 'loop' ? 1 : Number(id);
+    const mv = list[idx] || list[0];
+    if (mv.locked) {
+      const btn = f.el && f.el.querySelector(`[data-move="${mv.idx}"]`);
+      if (btn) btn.animate([{ transform: 'none' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'none' }], { duration: 240 });
+      toast(`${mv.name} unlocks when ${f.drone.name} evolves!`, 'warn');
+      return;
+    }
+    save.lastMove[f.drone.id] = mv.idx;
+    f.move = mv;
+    f.el.querySelectorAll('[data-move]').forEach(b => b.classList.toggle('on', Number(b.dataset.move) === mv.idx));
+    persist();
+    paintMoveHint();
+    setMode('target');
+  }
+  function fxText(target, text, cls = '') {
+    const host = fq('#f2-fx'), t = fq(target === 'enemy' ? '#f2-enemy' : '#f2-mine');
+    if (!host || !t) return;
+    const r = t.getBoundingClientRect(), hr = host.getBoundingClientRect();
+    const n = document.createElement('div');
+    n.className = 'f2-num ' + cls; n.textContent = text;
+    n.style.left = (r.left - hr.left + r.width / 2) + 'px'; n.style.top = (r.top - hr.top + r.height * 0.25) + 'px';
+    n.style.animationDuration = 1100 * SLOWMO + 'ms';
+    host.appendChild(n); setTimeout(() => n.remove(), 1150 * SLOWMO);
+  }
+  function hitFx(which, crit) {
+    const el = fq(which === 'enemy' ? '#f2-enemy .f2-bob' : '#f2-mine .f2-bob');
+    if (!el) return;
+    el.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(3) saturate(0)' }, { filter: 'brightness(1)' }, { filter: 'brightness(2.4) saturate(0)' }, { filter: 'brightness(1)' }], { duration: 360 * SLOWMO });
+    el.parentElement.animate([{ translate: '0 0' }, { translate: '-10px 2px' }, { translate: '9px -2px' }, { translate: '-6px 1px' }, { translate: '4px 0' }, { translate: '0 0' }], { duration: 380 * SLOWMO });
+    if (crit || which === 'mine') fq('#f2').animate([{ transform: 'none' }, { transform: 'translate(-5px,3px)' }, { transform: 'translate(5px,-3px)' }, { transform: 'none' }], { duration: 260 * SLOWMO });
+    const fieldEl = fq('#f2-field'), t = fq(which === 'enemy' ? '#f2-enemy' : '#f2-mine');
+    const r = t.getBoundingClientRect(), fr = fieldEl.getBoundingClientRect();
+    const b = document.createElement('div'); b.className = 'f2-burst';
+    b.style.left = (r.left - fr.left + r.width / 2) + 'px'; b.style.top = (r.top - fr.top + r.height / 2) + 'px';
+    b.style.animationDuration = 420 * SLOWMO + 'ms';
+    fieldEl.appendChild(b); setTimeout(() => b.remove(), 450 * SLOWMO);
+  }
+  // Lunge: the attacker darts at the target and snaps back; onHit fires at the strike point.
+  function lunge(who, onHit) {
+    const el = fq(who === 'mine' ? '#f2-mine' : '#f2-enemy');
+    const tgt = fq(who === 'mine' ? '#f2-enemy' : '#f2-mine');
+    const a = el.getBoundingClientRect(), b = tgt.getBoundingClientRect();
+    const dx = (b.left + b.width / 2) - (a.left + a.width / 2), dy = (b.top + b.height / 2) - (a.top + a.height / 2);
+    const k = who === 'mine' ? 0.62 : 0.55, sc = who === 'mine' ? 0.72 : 1.45;
+    const D_ = 560 * SLOWMO;
+    el.animate([
+      { transform: 'none', offset: 0 },
+      { transform: `translate(${-dx * 0.06}px,${-dy * 0.06}px) scale(${who === 'mine' ? 1.04 : 0.95})`, offset: 0.22 },
+      { transform: `translate(${dx * k}px,${dy * k}px) scale(${sc})`, offset: 0.5 },
+      { transform: 'none', offset: 1 }
+    ], { duration: D_, easing: 'ease-in-out' });
+    setTimeout(onHit, D_ * 0.5);
+  }
+  function dmgCalc(atk, mult, def, critChance = 0.08) {
+    const crit = rand() < critChance;
+    const raw = atk * mult * (0.85 + rand() * 0.3) * (crit ? 1.5 : 1) - def * 0.5;
+    return { dmg: Math.max(1, Math.round(raw)), crit };
+  }
+  // ---- v0.7 move engine: power, accuracy, type wheel and the common effects parsed from MONSTERS.md move text.
+  const BEATS = { LiPo: 'Brushless', Brushless: 'Carbon', Carbon: 'Analog', Analog: 'Digital', Digital: 'LiPo' };
+  function typeMult(a, d) { if (!a || !d) return 1; if (BEATS[a] === d) return 1.5; if (BEATS[d] === a) return 0.75; return 1; }
+  const powMult = pow => 0.4 + pow / 85;           // 50 → ~1.0×, 90 → ~1.46×, 120 → ~1.81×
+  const modV = (side, k) => (side[k] && side[k].t > 0 ? side[k].v : 0);
+  const setMod = (side, k, v, t) => { side[k] = { v, t: t + 1 }; };   // +1: the current round's tick doesn't eat it
+  function sideOf(who) { return fight.sides[who]; }
+  function typeOf(who) { const f = fight; return who === 'me' ? (monOf(f.drone) || {}).type : (f.enemy.type || null); }
+  function hpOf(who) { const f = fight; return who === 'me' ? droneStats(f.drone) : { hp: f.enemy.hp, maxHp: f.enemy.maxHp, dmg: f.enemy.dmg, def: f.enemy.def }; }
+  function addHp(who, delta) {
+    const f = fight;
+    if (who === 'me') { const st = droneStats(f.drone); setDroneHp(f.drone, st.hp + delta); }
+    else f.enemy.hp = clamp(Math.round(f.enemy.hp + delta), -9999, f.enemy.maxHp);
+  }
+  function healPulse(who) { if (who === 'me') healFx(); else { const m = fq('#f2-enemy .f2-bob'); if (m) m.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(1.5) drop-shadow(0 0 14px #4ADE80)' }, { filter: 'brightness(1)' }], { duration: 600 * SLOWMO }); } }
+  // Applies one move from `who` ('me' | 'foe'). Returns nothing; updates HP / mods / fx text.
+  function applyMove(who, mv0, timing) {
+    const f = fight, tgt = who === 'me' ? 'foe' : 'me', A = sideOf(who), T = sideOf(tgt);
+    let mv = mv0, fx = mv.fx || {};
+    const tEl = tgt === 'foe' ? 'enemy' : 'mine', aEl = who === 'foe' ? 'enemy' : 'mine';
+    if (fx.copy) {   // Blackbox Replay: copy the opponent's last move at full power
+      const lastOpp = f.lastMoves[tgt];
+      if (lastOpp && !lastOpp.fx.copy) { mv = lastOpp; fx = mv.fx || {}; fxText(aEl, `REPLAY: ${mv.short || mv.name}`, 'boost'); }
+      else mv = Object.assign({}, mv, { pow: 60 }), fx = { acc: 1 };
+    }
+    f.lastMoves[who] = mv0;
+    const tMult = timing && typeof timing.mult === 'number' ? timing.mult : 1;
+    if (tMult === 0) {
+      playSfx('miss');
+      fxText(mv.pow > 0 ? tEl : aEl, 'MISS!', 'miss');
+      return;
+    }
+    if (fx.once) { A.used = A.used || {}; if (A.used[mv.name]) { fxText(aEl, 'ALREADY USED', 'miss'); return; } A.used[mv.name] = 1; }
+    const aSt = hpOf(who), tSt = hpOf(tgt);
+    const lipo = who === 'me' && f.lipoTurns > 0 ? 2 : 1, lipoT = tgt === 'me' && f.lipoTurns > 0 ? 2 : 1;
+    let landed = true;
+    if (mv.pow > 0) {
+      const acc = (mv.acc != null ? mv.acc : fx.acc != null ? fx.acc : 0.95);
+      const hitP = acc >= 1 ? 1 : acc * (1 - modV(A, 'accDown')) * (1 - modV(T, 'dodge'));
+      if (who === 'me' || rand() < hitP) {
+        const tm = typeMult(typeOf(who), typeOf(tgt));
+        const atk = aSt.dmg * lipo * (1 + modV(A, 'dmg')) * (1 - modV(A, 'dmgDown'));
+        const def = tSt.def * lipoT * (1 + modV(T, 'def')) * (1 - modV(T, 'defDown')) * (1 - (fx.pierce || 0));
+        const hits = fx.hits ? randInt(fx.hits[0], fx.hits[1]) : 1;
+        let total = 0, anyCrit = false;
+        for (let h = 0; h < hits; h++) {
+          const r = dmgCalc(atk, powMult(mv.pow) * tm / (hits > 1 ? hits * 0.8 : 1), def, 0.08 + (fx.crit || 0));
+          total += r.dmg; anyCrit = anyCrit || r.crit;
+        }
+        if (tMult !== 1) total = Math.max(1, Math.round(total * tMult));
+        addHp(tgt, -total);
+        hitFx(tEl, anyCrit || tMult === 1.5);
+        playSfx(anyCrit ? 'crit' : (tgt === 'me' ? 'hurt' : 'strike'));
+        const hitTag = tMult === 1.5 ? 'PERFECT ' : tMult === 0.5 ? 'HALF ' : '';
+        fxText(tEl, (anyCrit ? 'CRIT ' : hitTag) + `−${total}` + (hits > 1 ? ` ×${hits}` : ''), (tgt === 'me' ? 'hurt ' : '') + (anyCrit || tMult === 1.5 ? 'crit' : ''));
+        if (tm !== 1) { setTimeout(() => { playSfx(tm > 1 ? 'super' : 'resist'); fxText(tEl, tm > 1 ? 'SUPER EFFECTIVE!' : 'RESISTED', tm > 1 ? 'boost' : 'miss'); }, 220 * SLOWMO); }
+        if (fx.drain) { addHp(who, Math.round(total * fx.drain)); }
+        if (fx.recoil) { addHp(who, -Math.max(1, Math.round(total * fx.recoil))); }
+        if (fx.stun && rand() < fx.stun * tMult) {
+          if (tgt === 'foe') f.stunTurns = Math.max(f.stunTurns, fx.stunT || 1);
+          else { f.meStun = Math.max(f.meStun, fx.stunT || 1); if (f.type === 'boss') f.bossStunCount = (f.bossStunCount || 0) + 1; }
+          setTimeout(() => { playSfx('debuff'); fxText(tEl, 'STUNNED', 'stun'); }, 420 * SLOWMO);
+        }
+        if (fx.burn) { setMod(T, 'burn', fx.burn * tMult, fx.burnT || 3); setTimeout(() => { playSfx('burn'); fxText(tEl, 'BURN', 'crit'); }, 520 * SLOWMO); }
+      } else {
+        landed = false;
+        playSfx('miss');
+        fq(tgt === 'foe' ? '#f2-enemy' : '#f2-mine').animate([{ transform: 'none' }, { transform: `translate(${tgt === 'foe' ? 34 : -34}px,-8px)` }, { transform: 'none' }], { duration: 380 * SLOWMO });
+        fxText(tEl, 'MISS', 'miss');
+      }
+    }
+    if (!landed) return;
+    if (fx.heal) { const before = hpOf(who).hp; addHp(who, Math.ceil(aSt.maxHp * fx.heal * tMult)); playSfx('heal'); fxText(aEl, `+${hpOf(who).hp - before}`, 'heal'); healPulse(who); }
+    if (fx.clear) { if (who === 'me') f.meStun = 0; else f.stunTurns = 0; delete A.burn; delete A.dmgDown; delete A.defDown; delete A.accDown; }
+    if (fx.wipe) { delete T.dmg; delete T.def; delete T.dodge; playSfx('debuff'); fxText(tEl, 'BUFFS WIPED', 'stun'); }
+    if (fx.wish) {
+      const r = randInt(0, 2);
+      if (r === 0) { addHp(who, Math.ceil(aSt.maxHp * 0.3 * tMult)); playSfx('heal'); fxText(aEl, 'WISH: HEAL', 'heal'); healPulse(who); }
+      else { setMod(A, r === 1 ? 'dmg' : 'def', 0.3 * tMult, 3); playSfx('buff'); fxText(aEl, r === 1 ? 'WISH: DMG ▲' : 'WISH: DEF ▲', 'boost'); }
+    } else if (fx.up) {
+      for (const [k, v] of Object.entries(fx.up)) setMod(A, k, v * tMult, fx.upT || 2);
+      playSfx('buff');
+      fxText(aEl, Object.keys(fx.up).map(k => k.toUpperCase() + ' ▲').join(' '), 'boost');
+    }
+    if (fx.down && (fx.downChance == null || rand() < fx.downChance)) {
+      const map = { dmg: 'dmgDown', def: 'defDown', acc: 'accDown' };
+      for (const [k, v] of Object.entries(fx.down)) setMod(T, map[k], v * tMult, fx.downT || 2);
+      setTimeout(() => { playSfx('debuff'); fxText(tEl, Object.keys(fx.down).map(k => k.toUpperCase() + ' ▼').join(' '), 'stun'); }, 300 * SLOWMO);
+    }
+    if (fx.selfBurn) setMod(A, 'selfBurn', fx.selfBurn * tMult, fx.selfBurnT || 3);
+  }
+  // End of a full round: tick timers, apply burns.
+  function roundTick() {
+    const f = fight;
+    for (const who of ['me', 'foe']) {
+      const sd = sideOf(who);
+      const st = hpOf(who);
+      const burn = modV(sd, 'burn') + modV(sd, 'selfBurn');
+      if (burn > 0 && st.hp > 0) { const dmg = Math.max(1, Math.round(st.maxHp * burn)); addHp(who, -dmg); playSfx('burn'); fxText(who === 'me' ? 'mine' : 'enemy', `🔥 −${dmg}`, 'crit'); }
+      for (const k of Object.keys(sd)) if (sd[k] && typeof sd[k] === 'object' && 't' in sd[k]) { sd[k].t--; if (sd[k].t <= 0) delete sd[k]; }
+    }
+    void f;
+  }
+  function pickEnemyMove() {
+    const f = fight, e = f.enemy;
+    const rawList = e.moves && e.moves.length ? e.moves : [{ name: 'Tackle', short: 'Tackle', pow: 55, fx: { acc: 0.95 }, acc: 0.95 }];
+    const unlocked = rawList.filter(m => !(m.lockedUntilEvo && !e.evolved));
+    const list = unlocked.length ? unlocked : rawList;
+    const foe = sideOf('foe'), meSide = sideOf('me'), hpFrac = e.hp / e.maxHp;
+
+    if (f.type === 'boss') {
+      const pSt = hpOf('me'), foeSt = hpOf('foe');
+      const tm = typeMult(typeOf('foe'), typeOf('me'));
+      const lipoT = f.lipoTurns > 0 ? 2 : 1;
+      const atk = foeSt.dmg * (1 + modV(foe, 'dmg')) * (1 - modV(foe, 'dmgDown'));
+      const scored = list.map(m => {
+        const fx = m.fx || {};
+        if (fx.once && foe.used && foe.used[m.name]) return 0;
+        const acc = m.acc != null ? m.acc : fx.acc != null ? fx.acc : 0.95;
+        if (fx.heal) {
+          if (hpFrac < 0.40) return 14;
+          if (hpFrac < 0.62) return 2.5;
+          return 0.05;
+        }
+        if (m.pow > 0) {
+          const def = pSt.def * lipoT * (1 + modV(meSide, 'def')) * (1 - modV(meSide, 'defDown')) * (1 - (fx.pierce || 0));
+          const estDmg = Math.max(1, atk * powMult(m.pow) * tm - def * 0.5);
+          let sc = (m.pow / 22) * acc * (fx.hits ? 1.15 : 1) * (m.sig ? 1.18 : 1);
+          if (estDmg >= pSt.hp * 0.88) sc += 14 * acc;
+          if (fx.stun) {
+            if ((f.bossStunCount || 0) >= 2 || f.meStun > 0) sc *= 0.35;
+            else sc += 4.5;
+          }
+          if (fx.burn && !modV(meSide, 'burn')) sc += 3.5;
+          return Math.max(0.5, sc);
+        }
+        if (fx.up) {
+          const alreadyUp = Object.keys(fx.up).some(k => modV(foe, k) > 0);
+          if (alreadyUp) return 0.1;
+          return hpFrac > 0.55 ? 7.5 : 1.5;
+        }
+        if (fx.down) {
+          const alreadyDown = Object.keys(fx.down).some(k => modV(meSide, k === 'acc' ? 'accDown' : k + 'Down') > 0);
+          return alreadyDown ? 0.1 : (hpFrac > 0.45 ? 4.5 : 1.2);
+        }
+        return 1.2;
+      });
+      const tot = scored.reduce((a, b) => a + b, 0);
+      if (tot > 0) {
+        let v = rand() * tot;
+        for (let i = 0; i < list.length; i++) { if ((v -= scored[i]) < 0) return list[i]; }
+      }
+      return list[0];
+    }
+
+    const w = list.map(m => {
+      const fx = m.fx || {};
+      if (fx.once && foe.used && foe.used[m.name]) return 0;
+      if (m.pow > 0) return 3 * (m.sig ? 1.3 : 1);
+      if (fx.heal) return hpFrac < 0.5 ? 3.5 : 0.25;
+      if (fx.up && Object.keys(fx.up).some(k => modV(foe, k) > 0)) return 0.2;
+      return 1;
+    });
+    let tot = w.reduce((a, b) => a + b, 0), v = rand() * tot;
+    for (let i = 0; i < list.length; i++) { if ((v -= w[i]) < 0) return list[i]; }
+    return list[0];
+  }
+  function advanceBossEnemy() {
+    const f = fight;
+    if (!f || !f.enemyTeam || f.enemyIdx + 1 >= f.enemyTeam.length) { winFight(); return; }
+    const leader = D.LEADERS.find(l => l.id === f.leaderId);
+    setTimeout(() => { playSfx('faint'); const eEl = fq('#f2-enemy'); if (eEl) eEl.classList.add('down'); playSfx('buzzFall'); fxText('enemy', 'KO!', 'crit'); }, 220 * SLOWMO);
+    setTimeout(() => {
+      if (!fight || fight.over) return;
+      f.enemyIdx++;
+      const nxt = f.enemyTeam[f.enemyIdx];
+      f.enemy = nxt;
+      noteEnemySeen(nxt);
+      f.sides.foe = {};
+      f.stunTurns = 0;
+      const eEl = fq('#f2-enemy');
+      if (eEl) {
+        eEl.classList.remove('down');
+        const bob = eEl.querySelector('.f2-bob');
+        if (bob) { bob.classList.toggle('grounded', isGrounded(nxt)); bob.innerHTML = nxt.mon ? monImg(nxt, 128) : whoopCanvas(nxt.colors, 118, false, nxt.traits, true); }
+      }
+      const er = fq('#f2-erarity');
+      if (er) er.textContent = `Boss ${f.enemyIdx + 1}/${f.enemyTeam.length} · Lv.${nxt.lvl}`;
+      const es = fq('#f2-esub');
+      if (es) es.innerHTML = `${esc(nxt.name)}${sexGlyph(nxt)}${shinyPill(nxt)}`;
+      const ep = fq('#f2-epips');
+      if (ep) ep.innerHTML = f.enemyTeam.map((_, idx) => `<span class="f2-epip ${idx < f.enemyIdx ? 'ko' : idx === f.enemyIdx ? 'cur' : ''}"></span>`).join('');
+      fxText('enemy', `${leader ? leader.name : 'Boss'} sends ${nxt.speciesName || nxt.name}!`, 'boost');
+      roundTick();
+      if (f.lipoTurns > 0) f.lipoTurns--;
+      f.turn++; f.busy = false;
+      persist(); updateFightUi();
+      if (droneStats(f.drone).hp <= 0) { f.busy = true; updateFightUi(); fq('#f2-mine').classList.add('down'); playSfx('buzzFall'); setTimeout(() => showKoChoice(), 700 * SLOWMO); return; }
+      setMode('target');
+    }, 980 * SLOWMO);
+  }
+  function doAttack(timing) {
+    const f = fight;
+    if (!f || f.over || f.busy) return;
+    const mv = f.move || rememberedMove();
+    f.move = mv;
+    f.busy = true; setMode('idle'); updateFightUi();
+    if (timing && timing.mult === 0) {
+      applyMove('me', mv, timing); updateFightUi(); afterPlayerAction();
+      return;
+    }
+    playSfx('attack', typeOf('me')); playSfx('buzzAction', 1.7);
+    if (mv.pow > 0) lunge('mine', () => { applyMove('me', mv, timing); updateFightUi(); afterPlayerAction(); });
+    else { fxText('mine', mv.short || mv.name, 'boost'); setTimeout(() => { applyMove('me', mv, timing); updateFightUi(); afterPlayerAction(); }, 260 * SLOWMO); }
+  }
+  function afterPlayerAction() {
+    const f = fight;
+    f.busy = true; updateFightUi(); persist();
+    if (f.enemy.hp <= 0) {
+      if (f.enemyTeam && f.enemyIdx + 1 < f.enemyTeam.length) { advanceBossEnemy(); return; }
+      setTimeout(() => { playSfx('faint'); const e = fq('#f2-enemy'); if (e) e.classList.add('down'); playSfx('buzzFall'); }, 250 * SLOWMO);
+      setTimeout(() => winFight(), 1100 * SLOWMO);
+      return;
+    }
+    if (droneStats(f.drone).hp <= 0) { fq('#f2-mine').classList.add('down'); playSfx('buzzFall'); setTimeout(() => showKoChoice(), 900 * SLOWMO); return; }
+    setTimeout(() => enemyTurn(), 800 * SLOWMO);
+  }
+  function enemyTurn() {
+    const f = fight;
+    if (!f || f.over) return;
+    const finish = () => {
+      if (f.lipoTurns > 0) f.lipoTurns--;
+      roundTick();
+      f.turn++; f.busy = false;
+      persist(); updateFightUi();
+      if (f.enemy.hp <= 0) {
+        f.busy = true; updateFightUi();
+        if (f.enemyTeam && f.enemyIdx + 1 < f.enemyTeam.length) { advanceBossEnemy(); return; }
+        setTimeout(() => { playSfx('faint'); const e = fq('#f2-enemy'); if (e) e.classList.add('down'); playSfx('buzzFall'); }, 150 * SLOWMO);
+        setTimeout(() => winFight(), 1000 * SLOWMO);
+        return;
+      }
+      if (droneStats(f.drone).hp <= 0) { f.busy = true; updateFightUi(); fq('#f2-mine').classList.add('down'); playSfx('buzzFall'); setTimeout(() => showKoChoice(), 900 * SLOWMO); return; }
+      if (f.meStun > 0) {  // your whoop is stunned: it loses this turn
+        f.meStun--; f.busy = true; updateFightUi();
+        fxText('mine', 'NO SIGNAL', 'stun');
+        fq('#f2-mine').animate([{ transform: 'rotate(0)' }, { transform: 'rotate(-6deg)' }, { transform: 'rotate(6deg)' }, { transform: 'rotate(0)' }], { duration: 500 * SLOWMO });
+        setTimeout(() => enemyTurn(), 900 * SLOWMO);
+        return;
+      }
+      setMode('target');
+    };
+    if (f.stunTurns > 0) {
+      f.stunTurns--;
+      fxText('enemy', 'NO SIGNAL', 'stun');
+      fq('#f2-enemy').animate([{ transform: 'rotate(0)' }, { transform: 'rotate(-8deg)' }, { transform: 'rotate(8deg)' }, { transform: 'rotate(0)' }], { duration: 500 * SLOWMO });
+      setTimeout(finish, 600 * SLOWMO);
+      return;
+    }
+    const mv = f.forceEnemyMove || pickEnemyMove();
+    playSfx('attack', typeOf('foe')); playSfx('buzzAction', 1.25);
+    if (mv.pow > 0) lunge('enemy', () => { applyMove('foe', mv); updateFightUi(); setTimeout(finish, 420 * SLOWMO); });
+    else { fxText('enemy', mv.short || mv.name, 'boost'); setTimeout(() => { applyMove('foe', mv); updateFightUi(); setTimeout(finish, 420 * SLOWMO); }, 260 * SLOWMO); }
+  }
+  // ITEMS: pick from the bag, then the item floats big; flick UP to throw at the enemy, DOWN to use on your whoop.
+  function renderFightItems() {
+    const f = fight;
+    const box = fq('#f2-items');
+    if (!f || !box) return;
+    box.innerHTML = `<div class="f2-items-grid">${Object.entries(D.ITEMS).map(([k, it]) => {
+      const usedUp = (k === 'vtx' && f.vtxUsed) || (k === 'karen' && f.karenUsed);
+      const qty = Number((save.items && save.items[k]) || 0);
+      const st = itemUsableState(k, 'fight');
+      const cls = ['f2-item', qty > 0 ? '' : 'empty', st.usable ? '' : 'unusable', usedUp ? 'used' : ''].filter(Boolean).join(' ');
+      return `<button class="${cls}" data-fitem="${k}" aria-disabled="${st.usable ? 'false' : 'true'}">
+        <span class="qty-badge">${usedUp ? '1/fight' : `×${qty}`}</span>${itemIcon(k, 40)}<span class="f2-item-name">${esc(it.name.replace('Soldering ', ''))}</span>
+        <span class="f2-dir ${UP_ITEMS.includes(k) ? 'up' : DOWN_ITEMS.includes(k) ? 'down' : ''}">${UP_ITEMS.includes(k) ? '▲' : DOWN_ITEMS.includes(k) ? '▼' : '—'}</span></button>`;
+    }).join('')}</div>`;
+    hydrate(box);
+    box.querySelectorAll('[data-fitem]').forEach(b => b.onclick = () => {
+      const k = b.dataset.fitem;
+      const st = itemUsableState(k, 'fight');
+      if (!st.usable) {
+        b.animate([{ transform: 'none' }, { transform: 'translateX(-6px)' }, { transform: 'translateX(6px)' }, { transform: 'none' }], { duration: 260 });
+        if (k === 'vtx' && f.vtxUsed) toast('Only 1 VTX Interruptor can be used per fight', 'warn');
+        else if (k === 'karen' && f.karenUsed) toast('Only 1 Karen per fight', 'warn');
+        else if (st.reason && k !== 'props' && (save.items[k] || 0) > 0) toast(st.reason, 'warn');
+        return;
+      }
+      floatItem(k);
+    });
+  }
+  function openFightItems() {
+    renderFightItems();
+    setMode('items');
+  }
+  function floatItem(k) {
+    const f = fight; f.floatKey = k;
+    const big = fq('#f2-big');
+    big.innerHTML = itemIcon(k, 128); hydrate(big);
+    big.style.transform = ''; big.className = 'f2-big';
+    const fl = fq('#f2-float');
+    fl.classList.toggle('want-up', UP_ITEMS.includes(k));
+    fl.classList.toggle('want-down', DOWN_ITEMS.includes(k));
+    setMode('float');
+  }
+  function itemBlockReason(k) {
+    const f = fight, ps = droneStats(f.drone);
+    if ((k === 'glue' || k === 'iron') && ps.hp >= ps.maxHp) return 'Full HP';
+    if (k === 'lipo' && f.lipoTurns > 0) return 'Active';
+    if (k === 'vtx' && f.vtxUsed) return '1 per fight';
+    if (k === 'vtx' && f.stunTurns > 0) return 'Stunned';
+    if (k === 'karen' && f.karenUsed) return '1 per fight';
+    if (k === 'karen' && f.enemy && f.enemy.hp <= 1) return 'Too weak';
+    return null;
+  }
+  function installFlick(big) {
+    let g = null;
+    big.addEventListener('pointerdown', e => {
+      if (!fight || fight.mode !== 'float' || fight.busy) return;
+      big.setPointerCapture(e.pointerId);
+      g = { y0: e.clientY, y: e.clientY, t: performance.now(), samples: [] };
+      big.style.transition = 'none';
+    });
+    big.addEventListener('pointermove', e => {
+      if (!g) return;
+      const now = performance.now();
+      g.samples.push({ dy: e.clientY - g.y, dt: Math.max(1, now - g.t) }); if (g.samples.length > 5) g.samples.shift();
+      g.y = e.clientY; g.t = now;
+      big.style.transform = `translateY(${(e.clientY - g.y0) * 0.8}px)`;
+    });
+    const up = e => {
+      if (!g) return;
+      const total = e.clientY - g.y0, sm = g.samples;
+      const v = sm.length ? sm.reduce((a, x) => a + x.dy, 0) / sm.reduce((a, x) => a + x.dt, 0) : 0;
+      g = null;
+      const dir = (total < -50 && v < -0.25) || total < -140 ? 'up' : (total > 50 && v > 0.25) || total > 140 ? 'down' : null;
+      flick(dir);
+    };
+    big.addEventListener('pointerup', up); big.addEventListener('pointercancel', up);
+  }
+  function bounceBack(msg) {
+    const big = fq('#f2-big');
+    big.style.transition = `transform ${420 * SLOWMO}ms cubic-bezier(.3,1.8,.5,1)`; big.style.transform = 'translateY(0)';
+    if (msg) { const h = fq('#f2-float'); const m = document.createElement('div'); m.className = 'f2-nope'; m.textContent = msg; h.appendChild(m); setTimeout(() => m.remove(), 1000); }
+  }
+  // dir: 'up' | 'down' | null. Wrong direction (or a weak flick) just bounces back.
+  function flick(dir) {
+    const f = fight; if (!f || f.mode !== 'float' || f.busy) return;
+    const k = f.floatKey;
+    const want = UP_ITEMS.includes(k) ? 'up' : 'down';
+    if (dir !== want) { bounceBack(dir ? (want === 'up' ? '▲ Flick up' : '▼ Flick down') : null); return; }
+    const why = itemBlockReason(k);
+    if (why) { bounceBack(why); return; }
+    f.busy = true; updateFightUi();
+    if (want === 'up') playSfx('throw');
+    const big = fq('#f2-big'), tgt = fq(want === 'up' ? '#f2-enemy' : '#f2-mine');
+    const a = big.getBoundingClientRect(), b = tgt.getBoundingClientRect();
+    const dx = (b.left + b.width / 2) - (a.left + a.width / 2), dy = (b.top + b.height / 2) - (a.top + a.height / 2);
+    big.style.transition = 'none';
+    const anim = big.animate([{ transform: big.style.transform || 'none', opacity: 1 },
+      { transform: `translate(${dx}px,${dy}px) scale(${want === 'up' ? 0.3 : 0.45}) rotate(${want === 'up' ? 540 : -200}deg)`, opacity: 0.9 }],
+      { duration: 480 * SLOWMO, easing: 'cubic-bezier(.3,.1,.6,1)', fill: 'forwards' });
+    anim.onfinish = () => {
+      anim.cancel(); big.style.transform = '';
+      setMode('idle');
+      save.items[k]--;
+      const ps = droneStats(f.drone);
+      playSfx('item');
+      if (k === 'karen') {
+        f.karenUsed = true;
+        save.journal.karenCalls = (save.journal.karenCalls || 0) + 1;
+        karenFx(() => {
+          if (!fight || fight !== f) return;
+          const dmg = Math.floor(Math.max(0, f.enemy.hp) / 2);   // half of the enemy's CURRENT HP
+          f.karenLast = { before: f.enemy.hp, dmg };
+          addHp('foe', -dmg);
+          hitFx('enemy'); playSfx('crit');
+          fxText('enemy', `🚓 −${dmg}`, 'crit');
+          updateFightUi();
+          afterPlayerAction();
+        });
+        persist();
+        return;
+      }
+      if (k === 'vtx') { f.vtxUsed = true; f.stunTurns = 3; hitFx('enemy'); playSfx('debuff'); fxText('enemy', 'STUNNED', 'stun'); }
+      else if (k === 'lipo') { f.lipoTurns = 3; playSfx('buff'); fxText('mine', '2× POWER', 'boost'); healFx(); }
+      else {
+        const before = ps.hp;
+        setDroneHp(f.drone, k === 'iron' ? ps.maxHp : Math.min(ps.maxHp, ps.hp + Math.ceil(ps.maxHp / 2)));
+        playSfx('heal');
+        fxText('mine', `+${droneStats(f.drone).hp - before}`, 'heal'); healFx();
+      }
+      updateFightUi();
+      afterPlayerAction();
+    };
+  }
+  // b43 Karen: an angry neighbour peeks out of a window across the street, on the phone to the police.
+  function karenFx(done) {
+    const field = fq('#f2-field');
+    if (!field) { if (done) done(); return; }
+    const w = document.createElement('div');
+    w.className = 'karen-peek';
+    w.innerHTML = `<div class="karen-window"><img src="img/bando/karen_portrait.webp" alt="Karen" draggable="false"></div><div class="karen-siren"></div>`;
+    field.appendChild(w);
+    playSfx('karen');
+    const dur = 2100 * SLOWMO;
+    const a = w.animate([
+      { transform: 'translateX(130%) rotate(8deg)', opacity: 0, easing: 'cubic-bezier(.2,.9,.3,1.15)' },
+      { transform: 'translateX(0) rotate(-3deg)', opacity: 1, offset: 0.2 },
+      { transform: 'translateX(0) rotate(2deg)', opacity: 1, offset: 0.34 },
+      { transform: 'translateX(0) rotate(-2deg)', opacity: 1, offset: 0.48 },
+      { transform: 'translateX(0) rotate(0deg)', opacity: 1, offset: 0.8, easing: 'cubic-bezier(.5,0,.8,.4)' },
+      { transform: 'translateX(130%) rotate(8deg)', opacity: 0 }
+    ], { duration: dur, easing: 'linear', fill: 'forwards' });
+    window.__karenPeek = w;
+    let fired = false;
+    const hit = () => { if (fired) return; fired = true; if (done) done(); };
+    setTimeout(hit, dur * 0.55);          // police arrive while she is still yelling
+    a.onfinish = () => { w.remove(); hit(); };
+  }
+  function healFx() {
+    const m = fq('#f2-mine .f2-bob');
+    m.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(1.5) drop-shadow(0 0 18px #4ADE80)' }, { filter: 'brightness(1)' }], { duration: 700 * SLOWMO });
+    const fieldEl = fq('#f2-field'), t = fq('#f2-mine'), r = t.getBoundingClientRect(), fr = fieldEl.getBoundingClientRect();
+    for (let i = 0; i < 10; i++) {
+      const s = document.createElement('div'); s.className = 'f2-spark';
+      s.style.left = (r.left - fr.left + r.width * (0.2 + rand() * 0.6)) + 'px'; s.style.top = (r.top - fr.top + r.height * (0.4 + rand() * 0.4)) + 'px';
+      s.style.animationDelay = (i * 50 * SLOWMO) + 'ms'; s.style.animationDuration = 800 * SLOWMO + 'ms';
+      fieldEl.appendChild(s); setTimeout(() => s.remove(), (900 + i * 50) * SLOWMO);
+    }
+  }
+  function recordResult(win) {
+    const j = save.journal;
+    j.fights++;
+    if (win) { j.wins++; j.streak++; j.bestStreak = Math.max(j.bestStreak, j.streak); }
+    else { j.losses++; j.streak = 0; }
+  }
+  // v0.8 economy: wild wins always pay $H (common ~2.5x old conditional payout), and tough enemies
+  // (higher level than your drone or higher rarity) award significantly more XP and $H.
+  function wildRewards(enemy, playerLvl, r = rand) {
+    const rIdx = Math.max(0, D.RARITY.findIndex(x => x.id === enemy.rarity));
+    const lvlGap = Math.max(0, enemy.lvl - (playerLvl || 1));
+    const rarXpMult = [1.0, 1.18, 1.4, 1.75, 2.2][rIdx] || 1;
+    const rarBuxMult = [1.0, 1.45, 2.0, 2.9, 4.2][rIdx] || 1;
+    const gapXpMult = 1 + lvlGap * 0.16;
+    const gapBuxMult = 1 + lvlGap * 0.28;
+    const xp = Math.round((18 + 2.2 * enemy.lvl + rIdx * 7) * rarXpMult * gapXpMult);
+    const baseBux = 24 + Math.min(12, Math.floor(enemy.lvl * 0.5)) + Math.floor(r() * 9);
+    const bux = Math.round(baseBux * rarBuxMult * gapBuxMult);
+    const tough = lvlGap > 0 || rIdx >= 2;
+    return { xp, bux, lvlGap, rIdx, tough };
+  }
+  function rollParkBeaconDrop(rngFn = rand) {
+    const rate = Number(D.BEACON_DROP_RATE) || 0.025;
+    return rngFn() < rate ? 'beacon' : null;
+  }
+  function winFight() {
+    const f = fight; if (!f || f.over) return;
+    f.over = true;
+    if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
+    playSfx('buzzStop'); playSfx('win');
+    recordResult(true);
+    let xp, bux = 0, drop = null, rareDrop = null, tough = false, lvlGap = 0;
+    const L = save.level;
+    if (f.type === 'wild') {
+      const rw = wildRewards(f.enemy, f.drone.lvl || L);
+      xp = rw.xp; bux = rw.bux; tough = rw.tough; lvlGap = rw.lvlGap;
+      save.cleared[f.spawn.key] = Date.now();
+      const rIdx = rw.rIdx;
+      const prev = save.journal.rarest ? D.RARITY.findIndex(r => r.id === save.journal.rarest.rarity) : -1;
+      if (rIdx > prev) save.journal.rarest = { name: f.enemy.name, rarity: f.enemy.rarity, pilot: f.pilot };
+      if (f.enemy.shiny) save.journal.shiniesBeaten = (save.journal.shiniesBeaten || 0) + 1;
+    } else if (f.type === 'park') {
+      xp = 75 + 16 * f.tier + Math.round(2.2 * L);
+      bux = 60 * f.tier + randInt(10, 40);
+      // t477u: LiPo drop halved (was 22% x 42% = 9.24% per win -> 4.62%); E6000 stays 22% x 58% = 12.76%.
+      { const dr = rand(); if (dr < 0.1276) drop = 'glue'; else if (dr < 0.1276 + 0.0462) drop = 'lipo'; }
+      rareDrop = rollParkBeaconDrop();
+      if (rareDrop === 'beacon') save.journal.wildBeacons = (save.journal.wildBeacons || 0) + 1;
+      save.parkCooldowns[f.spot.id] = Date.now() + D.PARK_COOLDOWN_MS;
+      save.journal.parkWins++;
+    } else {
+      xp = 240 + 8 * L;
+      bux = 400 + 100 * f.tier + randInt(0, 100);
+      const leader = D.LEADERS.find(l => l.id === f.leaderId);
+      const partner = duoPartnerOf(leader);
+      const rewardLeader = (partner && save.badges[leader.id] && !save.badges[partner.id]) ? partner : leader;
+      save.badges[rewardLeader.id] = Date.now();
+      if (!save.cosmetics.includes(rewardLeader.cosmetic)) save.cosmetics.push(rewardLeader.cosmetic);
+      f.rewardLeaderId = rewardLeader.id;
+      if (f.spot && f.spot.id) {
+        save.gymCooldowns = save.gymCooldowns || {};
+        save.gymCooldowns[f.spot.id] = gymRespawnAt(Date.now());
+        save.gymLastBeaten = save.gymLastBeaten || {};
+        save.gymLastBeaten[f.spot.id] = { group: bossGroupOf(leader), slot: gymSlotOf(Date.now()) };
+        renderSpots();
+      }
+      save.journal.bossWins++;
+      if (rand() < 0.65) drop = rand() < 0.55 ? 'iron' : 'vtx';
+    }
+    // pt298u: a pilot's signature drop (Windchill Cap) on your first win against him, wild or Community Field
+    const sigP = f.type !== 'boss' ? pilotSignature(f.pilot) : null;
+    if (sigP && sigP.drop && D.COSMETICS[sigP.drop] && !save.cosmetics.includes(sigP.drop)) {
+      save.cosmetics.push(sigP.drop); f.pilotDrop = sigP.drop;
+      setTimeout(() => toast(`${f.pilot} tossed you his ${sigP.drop}! Wear it from Customize.`, 'good'), 900);
+    }
+    save.bux += bux;
+    gainXp(xp);
+    const itemsWon = {};
+    if (drop) itemsWon[drop] = 1;
+    if (rareDrop) itemsWon[rareDrop] = 1;
+    if (Object.keys(itemsWon).length) awardItems(itemsWon);
+    if (rareDrop) playSfx('super');
+    lastFight = { won: true, xp, bux, tough, lvlGap, items: itemsWon, rareDrop };
+    persist();
+    closeTop();
+    showWin({ xp, bux, drop, rareDrop, tough, lvlGap });
+  }
+  const sceneWhoop = e => (e.mon ? { img: monSrc(e.mon, e.sex, e.shiny, e.evolved), grounded: isGrounded(e) } : withTraits(e.colors, e.traits));
+  function rewardChips(r) {
+    return `<div class="compact-rewards">
+      <span class="reward-icon-chip">⭐ +${fmt(r.xp)} XP</span>
+      <span class="reward-icon-chip bux">🪙 +$H ${fmt(r.bux || 0)}</span>
+      ${r.tough ? `<span class="reward-icon-chip tough">🔥 Tough Bonus${r.lvlGap > 0 ? ` (+${r.lvlGap} Lv)` : ''}</span>` : ''}
+      ${r.drop ? `<span class="reward-icon-chip">🎁 +1 ${esc(D.ITEMS[r.drop].name)}</span>` : ''}
+      ${r.rareDrop ? `<span class="reward-icon-chip rare-drop">✨ RARE DROP! +1 ${esc(D.ITEMS[r.rareDrop].name)}</span>` : ''}
+    </div>`;
+  }
+  function offerPrice(e) {
+    const rar = rarityById(e.rarity);
+    return Math.round(rar.price * (1 + (fight.spawn.ivs.reduce((a, b) => a + b, 0) / 45) * 0.3));
+  }
+  function showWin(r) {
+    const f = fight;
+    const isWild = f.type === 'wild';
+    const isBoss = f.type === 'boss';
+    const leader = isBoss ? D.LEADERS.find(l => l.id === f.leaderId) : null;
+    const partner = isBoss ? duoPartnerOf(leader) : null;
+    const rewardLeader = (isBoss && f.rewardLeaderId) ? (D.LEADERS.find(l => l.id === f.rewardLeaderId) || leader) : leader;
+    const bossQuote = (isBoss && leader.loserLines && leader.loserLines.length) ? leader.loserLines[Math.floor(rand() * leader.loserLines.length)] : '';
+    const sigLines = !isBoss && pilotSignature(f.pilot) && pilotSignature(f.pilot).lines;
+    const baseLine = isBoss ? (bossQuote ? `${bossQuote} · 🏅 ${rewardLeader.badge} · 👕 ${rewardLeader.cosmetic}` : `Badge earned: ${rewardLeader.badge} · 👕 Unlocked: ${rewardLeader.cosmetic}!`)
+      : (!isWild && sigLines && sigLines.length) ? sigLines[Math.floor(rand() * sigLines.length)]
+      : isWild ? D.WIN_LINES[Math.floor(rand() * D.WIN_LINES.length)] : pickLoserLine();
+    const line = f.pilotDrop ? `${baseLine} · 👕 Unlocked: ${f.pilotDrop}!` : baseLine;
+    const who = (isBoss && partner) ? (leader.duoName || `${leader.name} & ${partner.name}`) : (isBoss ? leader.name : f.pilot);
+    const price = isWild ? offerPrice(f.enemy) : 0;
+    const previewStats = isWild && f.enemy.mon
+      ? droneStats(makeMonDrone(f.enemy.mon, { rarity: f.enemy.rarity, sex: f.enemy.sex, shiny: f.enemy.shiny, ivs: f.spawn.ivs }))
+      : { maxHp: f.enemy.maxHp, dmg: f.enemy.dmg, def: f.enemy.def };
+    const winStatsHtml = isWild ? (() => {
+      const sp = monByNum(f.enemy.mon);
+      const phys = droneSpecs(f.enemy);
+      const mvs = (f.enemy.moves || []).slice(0, 4).map(m => `<span class="win-mv-chip">${m.icon || ''} ${esc(m.short || m.name)}</span>`).join('');
+      return `<div class="win-stats-card" id="win-drone-stats">
+        <div class="win-stats-head">
+          <span>Lv.${f.enemy.lvl} ${sp ? `<span class="type-chip t-${sp.type}" style="font-size:9px;padding:1px 6px;">${sp.icon} ${sp.type}</span>` : ''}${sexGlyph(f.enemy)}${shinyPill(f.enemy)}</span>
+          <span class="muted">IVs ${f.spawn.ivs.join('/')}</span>
+        </div>
+        <div class="win-stat-grid">
+          <div class="win-stat-pill"><b>${previewStats.maxHp}</b><span>HP</span></div>
+          <div class="win-stat-pill"><b>${previewStats.dmg}</b><span>ATT</span></div>
+          <div class="win-stat-pill"><b>${previewStats.def}</b><span>DEF</span></div>
+        </div>
+        <div class="win-specs-row" id="win-drone-specs">
+          <span class="win-spec-chip">Size ${fmtSizeMm(phys.frameMm, { cmAbove: 100 })}</span>
+          <span class="win-spec-chip">Props ${fmtSizeMm(phys.propMm)}</span>
+          <span class="win-spec-chip">Wt ${fmtWeightG(phys.weightG)}</span>
+          <span class="win-spec-chip">Top ${fmtSpeedKmh(phys.topSpeedKmh)}</span>
+        </div>
+        ${mvs ? `<div class="win-mv-row">${mvs}</div>` : ''}
+      </div>`;
+    })() : '';
+    const bustCanvas = (isBoss && partner)
+      ? `<span class="win-duo-busts"><canvas data-draw="leader" data-id="${leader.id}" width="88" height="88" class="win-pilot-bust"></canvas><canvas data-draw="leader" data-id="${partner.id}" width="88" height="88" class="win-pilot-bust"></canvas></span>`
+      : isBoss
+        ? `<canvas data-draw="leader" data-id="${f.leaderId}" width="88" height="88" class="win-pilot-bust"></canvas>`
+        : `<canvas data-draw="pilot" data-name="${esc(f.pilot)}" width="88" height="88" class="win-pilot-bust"></canvas>`;
+    const scene = (isBoss && partner)
+      ? `<div style="display:flex;align-items:center;justify-content:center;gap:10px;padding:22px 12px;background:linear-gradient(180deg,#DBEAFE,#BEEBC2);"><canvas data-draw="leader" data-id="${leader.id}" width="240" height="240" style="width:118px;height:118px;border-radius:50%;border:3px solid #FFF;box-shadow:0 6px 16px rgba(15,23,42,0.16);"></canvas><canvas data-draw="leader" data-id="${partner.id}" width="240" height="240" style="width:118px;height:118px;border-radius:50%;border:3px solid #FFF;box-shadow:0 6px 16px rgba(15,23,42,0.16);"></canvas><div style="font-size:46px;">🏅</div></div>`
+      : isBoss
+        ? `<div style="display:flex;align-items:center;justify-content:center;gap:18px;padding:24px 14px;background:linear-gradient(180deg,#DBEAFE,#BEEBC2);"><canvas data-draw="leader" data-id="${f.leaderId}" width="312" height="312" style="width:156px;height:156px;border-radius:50%;border:3px solid #FFF;box-shadow:0 6px 16px rgba(15,23,42,0.16);"></canvas><div style="font-size:56px;">🏅</div></div>`
+      : `<canvas data-draw="scene" data-spin="1" data-name="${esc(f.pilot)}" data-mode="offer" data-c='${JSON.stringify(sceneWhoop(f.enemy))}' width="640" height="440"></canvas>`;
+    const html = `${header('⚡', 'You Won!', `Lv.${save.level}/90`, rewardChips(r), 'linear-gradient(135deg,#15803D,#0F766E)')}
+      <div class="screen-pad" style="gap:12px;">
+        <div class="outcome-stage win-stage-big">${scene}</div>
+        ${r.rareDrop === 'beacon' ? `<div class="rare-drop-banner"><img src="img/items/beacon.webp" alt="Beacon" /><div><div class="rare-drop-kicker">✨ Extremely Rare Community Field Drop!</div><div class="rare-drop-title">+1 Beacon found!</div><div class="rare-drop-sub">Added to your Item Bag · 30 min 3× local spawns</div></div></div>` : ''}
+        ${isBoss && rewardLeader && rewardLeader.cosmetic ? `<div class="boss-cosmetic-banner" style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;border:2px solid #F59E0B;background:linear-gradient(135deg,#FEF3C7,#E0F2FE);box-shadow:0 4px 12px rgba(245,158,11,0.16);">${cosmeticIconHtml(rewardLeader.cosmetic, 42)}<div><div class="rare-drop-kicker">★ GYM BOSS GEAR UNLOCKED</div><div class="rare-drop-title">${esc(rewardLeader.cosmetic)}</div><div class="rare-drop-sub">${esc(rewardLeader.badge)} · Ready in your Pilot Wardrobe</div></div></div>` : ''}
+        <div class="rival-quote-pill">${bustCanvas}<div class="grow"><div style="font-size:10px;font-weight:900;color:#0369A1;text-transform:uppercase;">${esc(who)}</div>
+          <div style="font-size:15px;font-weight:900;color:#1E293B;">“${esc(line)}”</div></div>
+          ${isWild ? `<span style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;"><span class="rarity-pill rarity-${f.enemy.rarity}" style="font-size:10px;">${rarityById(f.enemy.rarity).label}</span><span style="font-size:11px;font-weight:900;color:#334155;white-space:nowrap;">${esc(f.enemy.name)}${sexGlyph(f.enemy)}${shinyPill(f.enemy)}</span></span>` : ''}</div>
+
+        <div class="win-bottom-wrap" style="margin-top:auto;">
+          <div class="buy-popup-bubble hidden" id="buy-bubble"></div>
+          ${isWild ? `${winStatsHtml}<div class="win-bal-row" id="win-bal">Your balance: <b>$H ${fmt(save.bux)}</b> · Offer: <b>$H ${fmt(price)}</b></div>
+            <div class="win-pill-row">
+              <button class="pill-buy-btn ${canBuyDrone() ? '' : 'locked-look'}" id="buy-btn"><span>${canBuyDrone() ? '' : '🔒 '}Buy</span><span class="pill-buy-price">$H ${price}</span></button>
+              <button class="pill-no-btn" id="no-btn">No, Thanks</button></div>`
+            : `<button class="btn-primary" style="width:100%;" id="no-btn">Continue</button>`}
+        </div>
+      </div>`;
+    const el = openLayer(html, { bags: true, onClose: () => { fight = null; renderSpawns(); renderSpots(); } });
+    $('#no-btn', el).onclick = () => afterFightContinue();
+    const buy = $('#buy-btn', el);
+    if (buy) buy.onclick = () => tryBuyDrone(el, price);
+  }
+  function canBuyDrone() { return !!save.droneBag.owned; }   // t352u: the Beginner Bag lets new pilots buy right away (no Lv.5 gate)
+  function tryBuyDrone(el, price) {
+    const bubble = $('#buy-bubble', el);
+    const say = msg => { bubble.textContent = msg; bubble.classList.remove('hidden'); };
+    if (!save.droneBag.owned) return say('You must own a Drone Bag');
+    if (bagCount() >= save.droneBag.cap) return say(`Your Drone Bag is full (${bagCount()}/${save.droneBag.cap})`);
+    if (save.bux < price) return say(`Not enough $H (need ${price})`);
+    const f = fight, e = f.enemy, rm = rarityById(e.rarity).m, iv = f.spawn.ivs;
+    save.bux -= price;
+    playSfx('buy');
+    void rm;
+    const nearPlace = spots.slice().sort((a, b) => distM(f.spawn || pos, a) - distM(f.spawn || pos, b)).find(sp => sp.label && distM(f.spawn || pos, sp) < 600);
+    const cPlace = nearPlace ? nearPlace.label : (f.spawn ? `${f.spawn.lat.toFixed(3)}°, ${f.spawn.lon.toFixed(3)}°` : 'Wild field');
+    const isNewDex = !!(e.mon && dexStateOf(dexKey(e.mon, e.evolved)) < 2);
+    save.journal.catches = (save.journal.catches || 0) + 1;
+    save.drones.push(makeMonDrone(e.mon, { id: 'd-' + f.spawn.key.replace(/:/g, '-'), rarity: e.rarity, sex: e.sex, shiny: e.shiny, ivs: iv, hp: 0, origin: f.pilot, caughtAt: Date.now(), caughtPlace: cPlace }));
+    if (e.evolved && evoOf(e.mon)) { const nd = save.drones[save.drones.length - 1]; nd.evolved = true; nd.name = evoOf(e.mon).name; markDexEvo(e.mon, true, e.shiny); }
+    else markDex(e.mon, true, e.shiny);
+    persist();
+    toast(`${e.name} added to Drone Bag (Crashed — repair before flying)`, 'good');
+    if (isNewDex) {
+      closeTop();
+      openDexUnlockReveal(e, () => openAfterFight());
+    } else {
+      afterFightContinue();
+    }
+  }
+  function openDexUnlockReveal(e, onDone) {
+    const prev = document.getElementById('dex-reveal');
+    if (prev) prev.remove();
+    const sp = monByNum(e.mon);
+    const rar = rarityById(e.rarity);
+    const wrap = document.createElement('div');
+    wrap.className = 'dex-reveal-wrap';
+    wrap.id = 'dex-reveal';
+    wrap.setAttribute('data-close', '1');
+    wrap.innerHTML = `
+      <div class="dex-reveal-sun"></div>
+      <div class="dex-reveal-stage">
+        <div class="dex-reveal-mon silhouette" id="dr-mon">${monImg({ mon: e.mon, sex: e.sex, shiny: e.shiny, evolved: e.evolved, name: e.name }, 190)}</div>
+      </div>
+      <div class="dex-reveal-banner" id="dr-banner">
+        <div class="dex-reveal-title">${esc(e.name)} added to DroneDex</div>
+        <div class="dex-reveal-sub">#${dexNoStr(e.mon, e.evolved)} · ${esc(rar.label)}${sp ? ` · ${esc(sp.icon + ' ' + sp.type)}` : ''}</div>
+      </div>
+      <div class="dex-reveal-tap" id="dr-tap">Tap anywhere to continue</div>`;
+    document.body.appendChild(wrap);
+    const revealNow = () => {
+      const m = wrap.querySelector('#dr-mon'), bn = wrap.querySelector('#dr-banner'), tp = wrap.querySelector('#dr-tap');
+      if (m && m.classList.contains('silhouette')) {
+        m.classList.remove('silhouette'); m.classList.add('revealed');
+        if (bn) bn.classList.add('on');
+        if (tp) tp.classList.add('on');
+        playSfx('super');
+      }
+    };
+    const timer = setTimeout(revealNow, 560 * SLOWMO);
+    let closed = false;
+    wrap.onclick = () => {
+      if (closed) return;
+      closed = true;
+      clearTimeout(timer);
+      wrap.remove();
+      if (onDone) onDone();
+    };
+    return wrap;
+  }
+  function afterFightContinue() {
+    closeTop();
+    openAfterFight();
+  }
+  // After-fight screen: what you won + your whoop's HP + one Repair button (opens the repair-item popup).
+  let lastFight = null;
+  function openAfterFight() {
+    const r = lastFight || { won: false, xp: 0, bux: 0, items: {} };
+    const d = activeDrone();
+    const keys = []; for (const [k, q] of Object.entries(r.items || {})) for (let i = 0; i < q; i++) keys.push(k);
+    const loot = `${r.xp ? `<div class="af-loot xp"><b>+${fmt(r.xp)}</b><small>XP</small></div>` : ''}
+      <div class="af-loot bux ${r.bux ? '' : 'none'}"><b>${r.bux ? '+' + fmt(r.bux) : '0'}</b><small>$H</small></div>
+      ${keys.map(k => `<div class="af-loot item${k === 'beacon' ? ' rare-drop' : ''}">${itemIcon(k, 40)}</div>`).join('')}`;
+    const html = `<div class="af-wrap">
+      <div class="af-title ${r.won ? 'won' : 'lost'}">${r.won ? 'Victory!' : 'Crashed'}</div>
+      <div class="af-loot-row">${loot}</div>
+      <div class="af-drone" id="af-drone"></div>
+      <div class="af-btns"><button class="btn-primary af-repair" id="af-repair">🔧 Repair</button><button class="btn-ghost" id="af-done">Continue</button></div>
+    </div>`;
+    const el = openLayer(html, { bags: false, onClose: () => { renderSpawns(); } });
+    const paint = () => {
+      const st = droneStats(d), full = st.hp >= st.maxHp;
+      $('#af-drone', el).innerHTML = `${droneArt(d, 120, st.hp <= 0)}
+        <div class="af-dname">${esc(d.name)}${sexGlyph(d)}${shinyPill(d)}</div>
+        <div class="hp-track af-hp"><div class="hp-fill-player ${st.hp / st.maxHp < 0.3 ? 'low' : ''}" style="width:${100 * st.hp / st.maxHp}%"></div></div>
+        <div class="af-hptxt">${st.hp <= 0 ? 'Crashed · ' : ''}HP ${st.hp}/${st.maxHp}</div>`;
+      hydrate($('#af-drone', el));
+      $('#af-repair', el).disabled = full;
+      $('#af-repair', el).textContent = full ? '✓ Full HP' : '🔧 Repair';
+    };
+    paint();
+    el._refresh = paint;
+    $('#af-done', el).onclick = () => closeTop();
+    $('#af-repair', el).onclick = () => openRepairPopup(d, paint);
+    return el;
+  }
+  function openRepairPopup(d, after) {
+    const html = `<div class="row" style="justify-content:space-between;"><div class="big-title">Repair</div>${closeBtn}</div>
+      <div id="rp-body"></div>
+      <button class="btn-ghost" data-close style="margin-top:6px;">Done</button>`;
+    const el = openLayer(html, { sheet: true });
+    wireClose(el);
+    const render = () => {
+      const st = droneStats(d), full = st.hp >= st.maxHp, crashed = st.hp <= 0;
+      const pct = Math.round(100 * st.hp / st.maxHp);
+      $('#rp-body', el).innerHTML = `
+        <div class="rp-hp-card ${full ? 'full' : ''}">
+          ${droneArt(d, 44, crashed)}
+          <div class="grow">
+            <div class="rp-hp-txt">${crashed ? 'Crashed · ' : full ? '✓ Full HP · ' : ''}HP ${st.hp}/${st.maxHp}</div>
+            <div class="hp-track" style="margin-top:4px;"><div class="hp-fill-player ${st.hp / st.maxHp < 0.3 ? 'low' : ''}" style="width:${pct}%"></div></div>
+          </div>
+        </div>
+        <div class="rp-grid">${['glue', 'iron'].map(k => `<button class="item-tile r-${D.ITEMS[k].rarity} ${!save.items[k] || full ? 'empty' : ''}" data-rp="${k}">
+          <span class="qty-badge">×${save.items[k]}</span>${itemIcon(k, 52)}
+          <div style="font-size:12px;font-weight:900;margin-top:3px;">${esc(D.ITEMS[k].name)}</div>
+          <div class="muted" style="font-size:10px;">${k === 'glue' ? `+${Math.ceil(st.maxHp / 2)} HP` : 'Full heal'}</div></button>`).join('')}</div>`;
+      hydrate($('#rp-body', el));
+      el.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => {
+        const k = b.dataset.rp;
+        if (!save.items[k] || droneStats(d).hp >= droneStats(d).maxHp) {
+          b.animate([{ transform: 'none' }, { transform: 'translateX(-6px)' }, { transform: 'translateX(6px)' }, { transform: 'none' }], { duration: 260 });
+          return;
+        }
+        if (applyRepair(d, k)) {
+          if (after) after();
+          if ((save.items.glue || 0) <= 0 && (save.items.iron || 0) <= 0) closeTop();
+          else render();
+        }
+      });
+    };
+    render();
+  }
+
+  function loseFight() {
+    const f = fight; if (!f || f.over) return;
+    f.over = true;
+    if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
+    playSfx('defeat'); setTimeout(() => playSfx('lose'), 700);
+    lastFight = { won: false, xp: 0, bux: 0, items: {} };
+    recordResult(false);
+    if (f.type === 'wild') save.cleared[f.spawn.key] = Date.now();
+    persist();
+    closeTop();
+    const who = f.type === 'boss' ? D.LEADERS.find(l => l.id === f.leaderId).name : f.pilot;
+    const loseBust = f.type === 'boss'
+      ? `<canvas data-draw="leader" data-id="${f.leaderId}" width="88" height="88" class="win-pilot-bust"></canvas>`
+      : `<canvas data-draw="pilot" data-name="${esc(f.pilot)}" width="88" height="88" class="win-pilot-bust"></canvas>`;
+    const scene = f.type === 'boss'
+      ? `<div style="display:flex;align-items:center;justify-content:center;gap:16px;padding:18px;background:linear-gradient(180deg,#FFE4E6,#BEEBC2);"><canvas data-draw="leader" data-id="${f.leaderId}" width="240" height="240" style="width:120px;height:120px;border-radius:50%;border:3px solid #FFF"></canvas>${droneArt(f.enemy, 90, false, true)}</div>`
+      : `<canvas data-draw="scene" data-spin="1" data-name="${esc(f.pilot)}" data-mode="laugh" data-c='${JSON.stringify(sceneWhoop(f.enemy))}' width="640" height="440"></canvas>`;
+    const html = `${header('💥', 'You Lost', esc(who), '<span class="soft-chip coral">0 HP · Crashed</span>', 'linear-gradient(135deg,#F43F5E,#F97316)')}
+      <div class="screen-pad" style="gap:12px;">
+        <div class="outcome-stage">${scene}</div>
+        <div class="rival-quote-pill">${loseBust}<div class="grow"><div style="font-size:10px;font-weight:900;color:#E11D48;text-transform:uppercase;">${esc(who)}</div>
+          <div style="font-size:16px;font-weight:900;color:#1E293B;">“${esc(D.LOSE_LINES[Math.floor(rand() * D.LOSE_LINES.length)])}”</div></div></div>
+        <div class="win-bottom-wrap" style="margin-top:auto;"><button class="btn-primary btn-coral" style="width:100%;" id="cont-btn">Continue</button></div>
+      </div>`;
+    const el = openLayer(html, { bags: true, onClose: () => { fight = null; renderSpawns(); } });
+    $('#cont-btn', el).onclick = () => afterFightContinue();
+  }
+  function endFightFlee(forced) {
+    const f = fight;
+    if (!f) return;
+    f.over = true;
+    if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
+    save.journal.flees++;
+    save.journal.streak = 0;
+    if (f.type === 'wild' && f.spawn && f.spawn.key) save.cleared[f.spawn.key] = Date.now();
+    persist();
+    closeTop();
+    fight = null;
+    if (f.type === 'wild') renderSpawns();
+    toast(forced ? 'Fight paused — speed lock' : f.type === 'boss' ? 'Forfeited — the Props are spent' : 'You fled');
+  }
+
+  // ------------------------------------------------------------------ battle grounds & bosses
+  function spotSubLabel(s, fallback) {
+    if (s.osm && s.poiType) return `${s.poiType} · OpenStreetMap`;
+    if (s.osm) return 'OpenStreetMap location';
+    return `${fallback} · demo spot`;
+  }
+  function rollSpinCount() {
+    const r = rand();
+    return r < 0.50 ? 1 : r < 0.85 ? 2 : 3;
+  }
+  // t477u: LiPo weight halved 42 -> 21 (per-item LiPo chance 42% -> 26.6%).
+  function rollPropStopHaul(n) {
+    const keys = [];
+    for (let i = 0; i < n; i++) keys.push(pickWeighted([{ k: 'props', w: 5 }, { k: 'lipo', w: 21 }, { k: 'glue', w: 42 }, { k: 'iron', w: 6 }, { k: 'vtx', w: 5 }]).k);
+    return keys;
+  }
+  function bandoDronePool() {
+    const L = Math.max(1, save.level || 1);
+    const ok = MON.filter(m => !m.starter && ['common', 'uncommon', 'rare'].includes(m.rarity));
+    const lvlOk = ok.filter(m => monMinLvl(m) <= L);
+    return lvlOk.length ? lvlOk : ok.filter(m => m.rarity === 'common');
+  }
+  // Drone parts find: a random salvaged whoop (crashed, repair before flying). Full/no bag -> that species' Parts.
+  function grantBandoDrone(s, r) {
+    const pool = bandoDronePool();
+    const m = pool[Math.floor(r() * pool.length)] || MON.find(x => !x.starter);
+    const sex = r() < 0.5 ? 'f' : 'm';
+    const iv = [Math.floor(r() * 12), Math.floor(r() * 12), Math.floor(r() * 12)];
+    if (save.droneBag && save.droneBag.owned && bagCount() < save.droneBag.cap) {
+      const d = makeMonDrone(m.num, { id: `d-bando-${String(s.id).replace(/[^a-z0-9-]/gi, '')}-${Date.now().toString(36)}`, sex, ivs: iv, hp: 0, origin: 'Bando', caughtAt: Date.now(), caughtPlace: 'Bando' });
+      save.drones.push(d);
+      const isNew = markDex(m.num, true, false);
+      return { type: 'drone', num: m.num, name: m.name, sex, isNew, droneId: d.id };
+    }
+    addSpeciesParts(m.num, 1);
+    markDex(m.num, false, false);
+    return { type: 'parts', num: m.num, name: m.name };
+  }
+  function searchBando(s, now = Date.now()) {
+    if (bandoSearchedNow(s, now)) return null;
+    const { win, keys, r } = bandoLoot(s, now);
+    const items = {}; const finds = [];
+    for (const k of keys) {
+      if (k === 'drone') finds.push(grantBandoDrone(s, r));
+      else { items[k] = (items[k] || 0) + 1; finds.push({ type: 'item', k }); }
+    }
+    // t369u: random 1-12h restock wait (any amount of time 12h or less)
+    save.bandoNextAt = save.bandoNextAt || {}; save.bandoN = save.bandoN || {};
+    save.bandoN[s.id] = (save.bandoN[s.id] || 0) + 1;
+    save.bandoNextAt[s.id] = now + BANDO_MIN_WAIT_MS + Math.floor(rand() * (BANDO_MS() - BANDO_MIN_WAIT_MS + 1));
+    const curWin = bandoWindow(s, now).win;
+    save.bandoSearched[s.id] = curWin;
+    save.bandoLastFind = save.bandoLastFind || {};
+    save.bandoLastFind[s.id] = { win: curWin, finds };
+    // keep the save small: drop records for windows that already rolled over (they no longer block anything)
+    const ids = Object.keys(save.bandoSearched);
+    if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) { delete save.bandoSearched[id]; if (save.bandoLastFind) delete save.bandoLastFind[id]; if (save.bandoNextAt) delete save.bandoNextAt[id]; if (save.bandoN) delete save.bandoN[id]; }
+    if (Object.keys(items).length) addItems(items);
+    if (items.beacon) save.journal.wildBeacons = (save.journal.wildBeacons || 0) + items.beacon;
+    save.journal.bandoSearches = (save.journal.bandoSearches || 0) + 1;
+    persist(); updateHud(); renderSpots();
+    return { win, finds, items };
+  }
+  function bandoFindHtml(f) {
+    if (f.type === 'item') { const it = D.ITEMS[f.k]; return `<div class="bando-find r-${it.rarity}">${itemIcon(f.k, 44)}<b>${esc(it.name)}</b><small>${it.rarity === 'ultra' ? 'ultra rare' : esc(it.rarity)}</small></div>`; }
+    const sp = monByNum(f.num);
+    const img = sp ? `<img src="${monSrc(f.num, f.sex || 'm', false)}" alt="" style="width:44px;height:44px;object-fit:contain">` : partsIcon(f.num, 44);
+    if (f.type === 'drone') return `<div class="bando-find r-drone">${img}<b>${esc(f.name)}</b><small>salvaged drone</small></div>`;
+    return `<div class="bando-find r-parts">${partsIcon(f.num, 44)}<b>${esc(f.name)} Parts</b><small>bag full</small></div>`;
+  }
+  function openBando(s) {
+    let tick = null;
+    const html = `<div class="bando-screen" id="bando-screen">
+        <div class="bando-bg"></div>
+        <div class="bando-top">${closeBtn}<div class="bando-title"><div class="bando-name">Bando</div><div class="bando-sub">${esc(spotDistSuffix(s).replace(/^\s*·\s*/, ''))}</div></div></div>
+        <div class="bando-light" id="bando-light"></div>
+        <div class="bando-panel" id="bando-panel"></div>
+      </div>`;
+    const el = openLayer(html, { bags: true, onClose: () => { if (tick) { clearInterval(tick); tick = null; } } });
+    wireClose(el);
+    const panel = $('#bando-panel', el);
+    const paint = (justFound) => {
+      const searched = bandoSearchedNow(s);
+      const last = save.bandoLastFind && save.bandoLastFind[s.id];
+      const curWin = bandoWindow(s).win;
+      // t243u: finds are only shown right after the search; once you leave and come back the room is empty
+      // (items were added to the bag at search time, so nothing is lost or re-collectable)
+      const finds = (justFound && last && last.win === curWin) ? last.finds : null;
+      if (!searched) {
+        panel.innerHTML = `<button class="btn-primary bando-search-btn" id="bando-search">🔦 Search</button>`;
+        $('#bando-search', el).onclick = doSearch;
+      } else {
+        panel.innerHTML = `${finds && finds.length ? `<div class="bando-finds ${justFound ? 'pop' : ''}">${finds.map(bandoFindHtml).join('')}</div>` : ''}
+          <div class="bando-searched" id="bando-searched">Searched · refreshes in <span id="bando-cd">${formatCooldownPill(bandoWindow(s).nextAt - Date.now())}</span></div>`;
+        hydrate(panel);
+      }
+    };
+    const doSearch = () => {
+      const btn = $('#bando-search', el); if (!btn || btn.disabled) return;
+      btn.disabled = true; btn.textContent = 'Searching…';
+      const light = $('#bando-light', el); if (light) light.classList.add('on');
+      playSfx('buy');
+      setTimeout(() => {
+        if (!el.isConnected) return;
+        const res = searchBando(s);
+        if (light) light.classList.remove('on');
+        paint(true);
+        if (res) {
+          const drone = res.finds.find(f => f.type === 'drone');
+          toast(`Bando: found ${res.finds.length} item${res.finds.length > 1 ? 's' : ''}${drone ? ` · ${drone.name} added to Drone Bag (Crashed — repair before flying)` : ''}`, 'good');
+          if (res.finds.some(f => f.type === 'item' && f.k === 'karen')) toast('Ultra rare: Karen!', 'good');
+        }
+      }, 900 * SLOWMO);
+    };
+    paint(false);
+    tick = setInterval(() => {
+      if (!el.isConnected) return;
+      const cd = $('#bando-cd', el);
+      if (bandoSearchedNow(s)) { if (cd) cd.textContent = formatCooldownPill(bandoWindow(s).nextAt - Date.now()); }
+      else if (cd) paint(false); // refreshed while open
+    }, 1000);
+    return el;
+  }
+  function openBattleGround(s) {
+    const cooling = spotCooling(s);
+    const html = `<div class="row" style="justify-content:space-between;"><div><div class="big-title">${esc(s.label)}</div>
+        <div class="muted">Battle Ground · Tier ${s.tier} · ${esc(spotSubLabel(s, 'Local Park'))}${esc(spotDistSuffix(s))}</div></div>${closeBtn}</div>
+      <div class="spot-hero"><canvas data-draw="mappin" data-kind="battle" width="160" height="200" style="width:80px;height:100px"></canvas></div>
+      <button class="btn-primary btn-coral" id="bg-duel" ${cooling ? 'disabled' : ''}>⚔️ NPC Duel ${cooling ? '· cooling down' : '· free'}</button>
+      <div class="muted" style="text-align:center;font-size:10.5px;">Fight a local pilot. Gym leaders have their own spots.</div>`;
+    const el = openLayer(html, { sheet: true });
+    wireClose(el);
+    $('#bg-duel', el).onclick = () => {
+      if (!canFight()) return;
+      closeTop();
+      const lvl = clamp(save.level + randInt(1, 2), 1, D.MAX_LEVEL);
+      const { parkPilot, m } = parkDuelPick(s);
+      const enemy = monEnemy(m, lvl, 1.12 * (1 + 0.08 * (s.tier - 1)), null, { rarity: 'rare', sex: hash32(s.id + 'sex') % 2 ? 'f' : 'm' });
+      beginFight({ type: 'park', spot: s, tier: s.tier, pilot: parkPilot, title: `${s.label}`, subtitle: `Tier ${s.tier} · NPC Duel`, enemy });
+    };
+  }
+  // Community Field duel: pilot + drone for this field and 10-min window
+  function parkDuelPick(s, bucket = bucketNow()) {
+    const pool = MON.filter(m => !m.starter && (m.rarity === 'uncommon' || m.rarity === 'rare'));
+    const parkPilot = D.PILOTS[hash32(s.id + 'pilot' + bucket) % D.PILOTS.length];
+    // pt298u: pilots with a signature team (Windchill) duel with one of their own species
+    const sig = pilotSignature(parkPilot);
+    const sigTeam = sig ? (sig.team || []).map(monByNum).filter(Boolean) : [];
+    const m = sigTeam.length ? sigTeam[hash32(s.id + 'duel' + bucket) % sigTeam.length] : pool[hash32(s.id + 'duel' + bucket) % pool.length];
+    return { parkPilot, m };
+  }
+  function buildBossSquad(leader, s) {
+    const teamLvls = teamDrones().map(d => Number(d.lvl) || save.level || 1);
+    const maxPlayerLvl = Math.max(save.level || 1, ...teamLvls);
+    const baseLvl = clamp(maxPlayerLvl + 3 + Math.min(2, (s && s.tier) || 1), 1, D.MAX_LEVEL);
+    const rarePool = MON.filter(m => !m.starter && m.rarity === 'rare');
+    const epicPool = MON.filter(m => !m.starter && m.rarity === 'epic');
+    const h = hash32(leader.id + '|' + ((s && s.id) || 'gym'));
+    let m0 = rarePool[h % rarePool.length] || MON[0];
+    let m1 = epicPool[(h + 3) % epicPool.length] || rarePool[(h + 5) % rarePool.length] || MON[1];
+    if (m1.num === m0.num) m1 = epicPool[(h + 4) % epicPool.length] || MON[2];
+    let m2 = epicPool[(h + 7) % epicPool.length] || MON[3];
+    if (m2.num === m0.num || m2.num === m1.num) m2 = epicPool.find(x => x.num !== m0.num && x.num !== m1.num) || m2;
+    // t277: bosses with a signature `team` always field the same three species (none use it since pt298u)
+    if (Array.isArray(leader.team) && leader.team.length === 3) {
+      const fixed = leader.team.map(n => MON.find(x => x.num === n));
+      if (fixed.every(Boolean)) { m0 = fixed[0]; m1 = fixed[1]; m2 = fixed[2]; }
+    }
+    const specs = [
+      { m: m0, lvl: clamp(baseLvl - 1, 1, D.MAX_LEVEL), mult: { hp: 1.55, dmg: 1.15, def: 1.15 }, rarity: 'rare', evolved: false },
+      { m: m1, lvl: baseLvl, mult: { hp: 1.80, dmg: 1.22, def: 1.20 }, rarity: 'epic', evolved: false },
+      { m: m2, lvl: clamp(baseLvl + 2, 1, D.MAX_LEVEL), mult: { hp: 2.20, dmg: 1.32, def: 1.28 }, rarity: 'epic', evolved: true }
+    ];
+    return specs.map((sp, i) => {
+      const sex = hash32(leader.id + 'sex' + i) % 2 ? 'f' : 'm';
+      const evoName = sp.evolved && evoOf(sp.m.num) ? evoOf(sp.m.num).name : sp.m.name;
+      const en = monEnemy(sp.m, sp.lvl, 1.15 + 0.05 * ((s && s.tier) || 1), sp.mult, {
+        name: `${leader.name}'s ${evoName}`,
+        rarity: sp.rarity,
+        sex, evolved: sp.evolved, evoBoost: false
+      });
+      en.speciesName = evoName;
+      en.evolved = sp.evolved;
+      en.moves = movesFor(en);
+      return en;
+    });
+  }
+  function openGym(s) {
+    const leader = gymLeaderFor(s);
+    const partner = duoPartnerOf(leader);
+    s.leader = leader.id;
+    markLeaderMet(leader); if (partner) markLeaderMet(partner);
+    const rewardLeader = (partner && save.badges[leader.id] && !save.badges[partner.id]) ? partner : leader;
+    const won = partner ? (!!save.badges[leader.id] && !!save.badges[partner.id]) : !!save.badges[leader.id];
+    const bossName = partner ? (leader.duoName || `${leader.name} & ${partner.name}`) : leader.name;
+    const bossShort = partner ? 'Team Infinity Loops' : leader.name;
+    const bossTitle = partner ? (leader.duoTitle || 'Team Infinity Loops Duo') : leader.title;
+    const bossCoolMs = () => gymCooldownLeftMs(s);
+    const respawning = bossCoolMs() > 0; // CA-17: defeated gym shows the respawn silhouette + countdown
+    const bossSquad = buildBossSquad(leader, s);
+    const bossAce = bossSquad[bossSquad.length - 1];
+    const bossMonUrl = monSrc(bossAce.mon, bossAce.sex, false, bossAce.evolved);
+    if (S.monImage) bossSquad.forEach(b => S.monImage(monSrc(b.mon, b.sex, false, b.evolved)));
+    const spinKey = s.id + ':spin';
+    const cooling = () => (save.spinCooldowns[spinKey] || 0) > Date.now();
+    const leftMin = () => Math.ceil(Math.max(0, (save.spinCooldowns[spinKey] || 0) - Date.now()) / 60000);
+    const gymBusts = partner
+      ? `<span class="gym-duo-busts"><canvas data-draw="leader" data-id="${leader.id}" width="96" height="96" style="width:48px;height:48px;border-radius:50%;border:2px solid #F59E0B;"></canvas><canvas data-draw="leader" data-id="${partner.id}" width="96" height="96" style="width:48px;height:48px;border-radius:50%;border:2px solid #F59E0B;"></canvas></span>`
+      : `<canvas data-draw="leader" data-id="${leader.id}" width="112" height="112" style="width:56px;height:56px;border-radius:50%;border:2px solid #F59E0B;flex-shrink:0"></canvas>`;
+    const html = `${header('🏆', s.label || 'Community Gym', `Tier ${s.tier} Gym · ${spotSubLabel(s, 'Community Gym')}${spotDistSuffix(s)}`, `<span class="soft-chip" style="background:#FEF3C7;color:#92400E;">Props ×${save.items.props}</span>`, 'linear-gradient(135deg,#7C3AED,#0EA5E9)')}
+      <div class="screen-pad" style="gap:10px;">
+        <div class="gym-scene-wrap">
+          ${respawning
+            ? `<canvas id="gym-scene-cvs" class="gym-respawn-scene" data-draw="gymscene" data-spin="1" data-leader="__respawn" width="720" height="400"></canvas>`
+            : `<canvas id="gym-scene-cvs" data-draw="gymscene" data-spin="1" data-leader="${leader.id}" ${partner ? `data-partner="${partner.id}"` : ''} data-mon="${esc(bossMonUrl)}"${isGrounded(bossAce) ? ' data-grounded="1"' : ''} width="720" height="400"></canvas>`}
+        </div>
+        ${respawning ? `<div class="card gym-respawn-card" id="gym-respawn-card">
+          <div class="gym-respawn-label">New Boss Approaching In:</div>
+          <div class="gym-respawn-timer" id="gym-respawn-timer">${formatCooldownPill(bossCoolMs())}</div>
+        </div>` : `<div class="card row" style="gap:10px;">
+          ${gymBusts}
+          <div class="grow">
+            <div style="font-size:15px;font-weight:900;">${esc(bossName)}</div>
+            <div class="muted">${esc(bossTitle)} · 3-Drone Squad (Lv.${bossSquad[0].lvl}–${bossAce.lvl})</div>
+            <div class="muted" style="font-size:10.5px;margin-top:1px;">${bossSquad.map(b => esc(b.speciesName)).join(' · ')}</div>
+            <div style="font-size:11px;font-weight:800;color:${won ? '#15803D' : '#64748B'};margin-top:3px;display:flex;align-items:center;flex-wrap:wrap;gap:2px;"><span>${won ? '★ ' : '🔒 '}${esc(rewardLeader.badge)} ·</span>${cosmeticIconHtml(rewardLeader.cosmetic, 22)}<span>${esc(rewardLeader.cosmetic)}</span></div>
+          </div>
+        </div>
+        <button class="btn-primary btn-sky" id="bg-boss">🏆 Challenge ${esc(bossShort)} · −1 Props (you have ${save.items.props})</button>`}
+        <div class="gym-spin-card" id="gym-propstop">
+          <div class="gym-mini-disc ${cooling() ? 'cooling' : ''}" id="gym-spin-disc"><img class="gym-ps-logo" src="img/locations/propstop-spin.webp" alt="Prop-Stop" draggable="false"></div>
+          <div class="grow">
+            <div class="gym-ps-title">Gym Prop-Stop</div>
+            <div class="muted gym-ps-msg" id="gym-spin-msg">${cooling() ? `Cooling down · ${leftMin()} min` : 'Tap or spin for items & +20 XP'}</div>
+          </div>
+          <button class="use-btn gym-spin-btn${cooling() ? ' cooling' : ''}" id="gym-spin-btn" ${cooling() ? 'disabled aria-label="Prop-Stop cooling down"' : ''}>${cooling() ? GYM_SPIN_COOL_HTML : 'Spin'}</button>
+        </div>
+        <div class="muted" style="text-align:center;font-size:10.5px;">New Gym Leader every 2 hours · beat them to unlock their badge &amp; outfit!</div>
+        <button class="btn-ghost" data-close>← Leave Gym</button>
+      </div>`;
+    let gymCdTimer = null;
+    const el = openLayer(html, { bags: true, onClose: () => { if (gymCdTimer) { clearInterval(gymCdTimer); gymCdTimer = null; } } });
+    wireClose(el);
+    ensureSpinLoop();
+    const syncBossBtn = () => {
+      if (respawning) {
+        // same clock + formatter as the overworld gym-cd-pill
+        const ms = bossCoolMs();
+        const tEl = $('#gym-respawn-timer', el);
+        if (tEl) tEl.textContent = formatCooldownPill(ms);
+        if (ms <= 0 && stack.length && stack[stack.length - 1].el === el) { closeLayerEl(el); openGym(s); }
+        return;
+      }
+      const btn = $('#bg-boss', el);
+      if (!btn) return;
+      const ms = bossCoolMs();
+      btn.disabled = ms > 0;
+      btn.textContent = ms > 0
+        ? `⏳ Gym Closed · ${formatCooldownPill(ms)}`
+        : `🏆 Challenge ${bossShort} · −1 Props (you have ${save.items.props})`;
+    };
+    const syncGymSpin = () => {
+      const sb = $('#gym-spin-btn', el);
+      if (!sb) return;
+      const cool = cooling();
+      if (sb.classList.contains('cooling') !== cool) {
+        setGymSpinBtn(sb, cool);
+        const disc = $('#gym-spin-disc', el), msg = $('#gym-spin-msg', el);
+        if (disc && !cool) disc.classList.remove('cooling');
+        if (msg && !cool) msg.textContent = 'Tap or spin for items & +20 XP';
+      }
+    };
+    gymCdTimer = setInterval(() => { syncBossBtn(); syncGymSpin(); }, 1000);
+    const doGymSpin = () => {
+      if (cooling()) { toast(`Cooling down (${leftMin()} min)`, 'warn'); return; }
+      const keys = rollPropStopHaul(rollSpinCount());
+      const got = {}; keys.forEach(k => got[k] = (got[k] || 0) + 1);
+      const bux = rand() < 0.25 ? randInt(8, 18) : 0;
+      save.spinCooldowns[spinKey] = Date.now() + D.SPIN_COOLDOWN_MS;
+      save.journal.spins++;
+      if (bux) save.bux += bux;
+      awardItems(got);
+      gainXp(20);
+      persist(); updateHud();
+      playSfx('buy');
+      const disc = $('#gym-spin-disc', el), btn = $('#gym-spin-btn', el), msg = $('#gym-spin-msg', el);
+      if (disc) {
+        disc.classList.add('spin-anim');
+        setTimeout(() => { disc.classList.remove('spin-anim'); disc.classList.add('cooling'); }, 900);
+      }
+      if (btn) setGymSpinBtn(btn, true);
+      const summary = Object.entries(got).map(([k, q]) => `${q}× ${D.ITEMS[k].name}`).join(', ');
+      if (msg) msg.textContent = `+20 XP${bux ? ` · +$H ${bux}` : ''} · ${summary}`;
+      toast(`Gym Prop-Stop: ${summary} (+20 XP)`, 'good');
+    };
+    const spinBtn = $('#gym-spin-btn', el);
+    const spinDisc = $('#gym-spin-disc', el);
+    if (spinBtn) spinBtn.onclick = doGymSpin;
+    if (spinDisc) spinDisc.onclick = doGymSpin;
+    if ($('#bg-boss', el)) $('#bg-boss', el).onclick = () => {
+      if (bossCoolMs() > 0) { toast(`Gym closed for ${formatCooldownPill(bossCoolMs())}`, 'warn'); return; }
+      if (save.items.props < 1) { toast('You need 1 Prop Set to start a boss fight', 'warn'); return; }
+      if (!canFight()) return;
+      save.items.props--;
+      persist();
+      closeTop();
+      const freshSquad = buildBossSquad(leader, s);
+      beginFight({ type: 'boss', spot: s, tier: s.tier, leaderId: leader.id, partnerId: partner ? partner.id : null, pilot: bossName, title: `Tier ${s.tier} Boss Battle!`, subtitle: `${bossName} · ${bossTitle}`, enemyTeam: freshSquad, enemyIdx: 0, enemy: freshSquad[0], bossStunCount: 0 });
+    };
+  }
+
+  // t477u: the Gym Prop-Stop Spin button turns grey and shows the Prop-Stop logo while it cools down
+  // (same grey look as the cooling Prop-Stop disc).
+  const GYM_SPIN_COOL_HTML = '<img class="gym-spin-btn-logo" src="img/locations/propstop-spin.webp" alt="" draggable="false">';
+  function setGymSpinBtn(btn, cool) {
+    if (!btn) return;
+    btn.disabled = !!cool;
+    btn.classList.toggle('cooling', !!cool);
+    if (cool) { btn.innerHTML = GYM_SPIN_COOL_HTML; btn.setAttribute('aria-label', 'Prop-Stop cooling down'); }
+    else { btn.textContent = 'Spin'; btn.removeAttribute('aria-label'); }
+  }
+  // ------------------------------------------------------------------ prop-stop
+  let propFling = null;
+  function openPropStop(s) {
+    const cooling = () => (save.spinCooldowns[s.id] || 0) > Date.now();
+    const leftMin = () => Math.ceil(Math.max(0, (save.spinCooldowns[s.id] || 0) - Date.now()) / 60000);
+    const html = `<div class="row" style="justify-content:space-between;"><div><div class="big-title">${esc(s.label)}</div><div class="muted">Prop-Stop · ${esc(spotSubLabel(s, 'Public Spot'))}${esc(spotDistSuffix(s))}</div></div>${closeBtn}</div>
+      <div class="propstop-stage"><div style="font-size:18px;font-weight:900;">Swipe the prop!</div>
+        <div class="spinner-disc swipe-disc ${cooling() ? 'cooling' : ''}" id="ps-disc"><div id="ps-prop" class="ps-prop"><img src="img/locations/propstop-spin.webp" alt="Prop-Stop" draggable="false" /></div><div class="swipe-hint" id="ps-hint">👆 ⟳</div></div>
+        <div id="ps-result" class="ps-result">${cooling() ? `Cooling down · ${leftMin()} min` : 'Flick your finger across the prop'}</div></div>`;
+    let finishTimer1 = 0, finishTimer2 = 0, autoCloseTimer = 0;
+    const el = openLayer(html, { sheet: true, onClose: () => {
+      if (st.raf) { cancelAnimationFrame(st.raf); st.raf = 0; }
+      if (finishTimer1) { clearTimeout(finishTimer1); finishTimer1 = 0; }
+      if (finishTimer2) { clearTimeout(finishTimer2); finishTimer2 = 0; }
+      if (autoCloseTimer) { clearTimeout(autoCloseTimer); autoCloseTimer = 0; }
+      propFling = null;
+      if (!st.rewarded && st.armed && st.plan) {
+        st.done = true;
+        st.rewarded = true;
+        const rect = disc ? disc.getBoundingClientRect() : null;
+        while (bubbles.length < st.plan.keys.length) popBubble(bubbles.length, rect);
+        popXpBubble(rect);
+        const r = settleHaul();
+        const col = $('#orbs'), cr = col ? col.getBoundingClientRect() : null, base = col ? col.children.length : 0;
+        const k = SLOWMO;
+        if (cr && bubbles.length) {
+          bubbles.forEach((b, i) => {
+            const br = b.getBoundingClientRect();
+            const tx = cr.left - 3 - br.left, ty = cr.top - 3 + (base + i) * 63 - br.top;
+            b.classList.add('flying');
+            b.animate([
+              { transform: 'translate(0,0) scale(1)' },
+              { transform: `translate(${tx * 0.5}px,${ty * 0.5 - 30}px) scale(1.12)`, offset: 0.45 },
+              { transform: `translate(${tx}px,${ty}px) scale(1)` }
+            ], { duration: 280 * k, delay: i * 18 * k, easing: 'cubic-bezier(.4,0,.3,1)', fill: 'forwards' });
+          });
+          setTimeout(() => bubbles.forEach(b => b.remove()), (290 + Math.max(0, bubbles.length - 1) * 18) * k);
+        } else {
+          bubbles.forEach(b => b.remove());
+        }
+        awardItems(r.got, true);
+        gainXp(20);
+        if (r.bux) toast(`Prop-Stop: +20 XP · +$H ${r.bux}`, 'good');
+      } else {
+        bubbles.forEach(b => b.remove());
+        xpBubbles.forEach(b => b.remove());
+      }
+    } });
+    wireClose(el);
+    const disc = $('#ps-disc', el), prop = $('#ps-prop', el), out = $('#ps-result', el);
+    const st = { angle: 0, w: 0, drag: null, raf: 0, last: 0, spun: 0, armed: false, done: false, rewarded: false, plan: null, spinT: 0, xpPopped: false };
+    // v0.4: the haul is rolled when the swipe lands; one bubble pops out per item, evenly spaced over the spin.
+    const bubbles = [], xpBubbles = [];
+    const planHaul = () => {
+      const keys = rollPropStopHaul(rollSpinCount());
+      const T = Math.log(0.012 / Math.max(0.013, Math.abs(st.w))) / Math.log(0.9965) * (PSLOW ? SLOWMO : 1);
+      st.plan = { keys, T, at: keys.map((_, i) => T * (i + 1) / (keys.length + 1)) };
+      st.spinT = 0;
+    };
+    const popXpBubble = (rectOverride) => {
+      if (st.xpPopped) return;
+      st.xpPopped = true;
+      const r = rectOverride || disc.getBoundingClientRect();
+      const b = document.createElement('div');
+      b.className = 'ps-xp-bubble';
+      b.textContent = '⭐ +20 XP';
+      b.style.left = (r.left + r.width / 2) + 'px';
+      b.style.top = (r.top + r.height * 0.28) + 'px';
+      b.style.animationDuration = `${1500 * SLOWMO}ms`;
+      $('#flyer').appendChild(b);
+      xpBubbles.push(b);
+      setTimeout(() => b.remove(), 1550 * SLOWMO);
+    };
+    const popBubble = (i, rectOverride) => {
+      popXpBubble(rectOverride);
+      const k = st.plan.keys[i], it = D.ITEMS[k], n = st.plan.keys.length;
+      const r = rectOverride || disc.getBoundingClientRect(), cxp = r.left + r.width / 2, cyp = r.top + r.height / 2;
+      const ang = (-160 + (n === 1 ? 70 : (140 / (n - 1)) * i)) * Math.PI / 180;
+      const rad = r.width / 2 + 34;
+      const b = document.createElement('div');
+      b.className = 'ps-bubble';
+      b.style.left = (cxp + Math.cos(ang) * rad - 30) + 'px'; b.style.top = (cyp + Math.sin(ang) * rad * 0.9 - 30) + 'px';
+      b.style.setProperty('--fx', `${-Math.cos(ang) * rad}px`); b.style.setProperty('--fy', `${-Math.sin(ang) * rad * 0.9}px`);
+      b.style.animationDuration = `${520 * SLOWMO}ms, 2.2s`;
+      b.innerHTML = itemIcon(k, 36);
+      $('#flyer').appendChild(b); hydrate(b);
+      bubbles.push(b);
+    };
+    const centre = () => { const r = disc.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+    const angAt = (x, y) => { const c = centre(); return Math.atan2(y - c.y, x - c.x) * 180 / Math.PI; };
+    const render = () => {
+      prop.style.transform = `rotate(${st.angle}deg)`;
+      prop.style.filter = Math.abs(st.w) > 0.9 ? 'blur(1.5px)' : Math.abs(st.w) > 0.45 ? 'blur(0.6px)' : 'none';
+    };
+    const loop = (t) => {
+      const dt = Math.min(48, t - (st.last || t)); st.last = t;
+      if (!st.drag) {
+        st.angle += st.w * dt; st.spun += Math.abs(st.w * dt);
+        if (st.plan) { st.spinT += dt; while (bubbles.length < st.plan.keys.length && st.spinT >= st.plan.at[bubbles.length]) popBubble(bubbles.length); }
+        st.w *= Math.pow(0.9965, dt * (PSLOW ? 1 / SLOWMO : 1));
+        if (Math.abs(st.w) < 0.012) {
+          st.w = 0; render(); st.raf = 0; st.last = 0;
+          if (st.armed && !st.done) finish();
+          return;
+        }
+      }
+      render();
+      st.raf = requestAnimationFrame(loop);
+    };
+    const kick = () => { if (!st.raf) { st.last = 0; st.raf = requestAnimationFrame(loop); } };
+    const fling = (w) => {
+      st.w = clamp(w, -2.6, 2.6);
+      if (Math.abs(st.w) > 0.22 && !st.done) {
+        if (cooling()) out.textContent = `Cooling down · ${leftMin()} min`;
+        else {
+          if (!st.armed) planHaul();
+          st.armed = true;
+          out.textContent = '';
+          disc.classList.add('cooling');
+        }
+      } else if (!st.done && !cooling()) out.textContent = 'Swipe faster!';
+      $('#ps-hint', el).style.opacity = 0;
+      kick();
+    };
+    propFling = fling;
+    disc.addEventListener('pointerdown', e => {
+      disc.setPointerCapture(e.pointerId);
+      st.drag = { a: angAt(e.clientX, e.clientY), t: performance.now(), samples: [] };
+      st.w = 0;
+    });
+    disc.addEventListener('pointermove', e => {
+      if (!st.drag) return;
+      const a = angAt(e.clientX, e.clientY), now = performance.now();
+      let d = a - st.drag.a; if (d > 180) d -= 360; if (d < -180) d += 360;
+      st.angle += d; st.drag.a = a;
+      st.drag.samples.push({ d, dt: Math.max(1, now - st.drag.t) }); st.drag.t = now;
+      if (st.drag.samples.length > 5) st.drag.samples.shift();
+      render();
+    });
+    const up = (e) => {
+      if (e && e.pointerId != null) { try { if (disc.hasPointerCapture(e.pointerId)) disc.releasePointerCapture(e.pointerId); } catch (_) {} }
+      if (!st.drag) return;
+      const sm = st.drag.samples; st.drag = null;
+      const w = sm.length ? sm.reduce((a, x) => a + x.d, 0) / sm.reduce((a, x) => a + x.dt, 0) : 0;
+      fling(w);
+    };
+    disc.addEventListener('pointerup', up); disc.addEventListener('pointercancel', up); disc.addEventListener('lostpointercapture', up);
+    // Tap anywhere on the Prop-Stop sheet once armed (swipe landed) to close immediately
+    const sheetEl = $('.sheet', el);
+    if (sheetEl) {
+      let quickPt = null;
+      sheetEl.addEventListener('pointerdown', e => {
+        if (!st.armed || e.target.closest('[data-close]')) { quickPt = null; return; }
+        if (e.target.closest('#ps-disc') && !st.done) { quickPt = null; return; }
+        quickPt = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      });
+      sheetEl.addEventListener('pointerup', e => {
+        if (!quickPt || e.pointerId !== quickPt.id) return;
+        const dist = Math.hypot(e.clientX - quickPt.x, e.clientY - quickPt.y);
+        quickPt = null;
+        if (dist <= 28 && st.armed) { e.preventDefault(); closeLayerEl(el); }
+      });
+    }
+    function settleHaul() {
+      const keys = st.plan ? st.plan.keys : [];
+      const got = {};
+      keys.forEach(k => { got[k] = (got[k] || 0) + 1; });
+      const bux = rand() < 0.30 ? randInt(8, 18) : 0;
+      save.bux += bux;
+      save.spinCooldowns[s.id] = Date.now() + D.SPIN_COOLDOWN_MS;
+      save.journal.spins++;
+      persist(); renderSpots();
+      return { keys, got, bux };
+    }
+    function finish() {
+      st.done = true;
+      const keys = st.plan ? st.plan.keys : [];
+      while (bubbles.length < keys.length) popBubble(bubbles.length);
+      popXpBubble();
+      const { got, bux } = settleHaul();
+      if (!st.rewarded) {
+        st.rewarded = true;
+        awardItems(got, true);
+        gainXp(20);
+      }
+      disc.classList.add('cooling');
+      out.textContent = bux ? `+20 XP · +$H ${bux}` : '+20 XP';
+      // visual bubbles fly over to the orb stack, never blocking or delaying close
+      const col = $('#orbs'), cr = col ? col.getBoundingClientRect() : null, base = col ? col.children.length : 0;
+      const k = SLOWMO;
+      finishTimer1 = setTimeout(() => {
+        if (!el.isConnected || !cr) { bubbles.forEach(b => b.remove()); return; }
+        bubbles.forEach((b, i) => {
+          const r = b.getBoundingClientRect();
+          const tx = cr.left - 3 - r.left, ty = cr.top - 3 + (base + i) * 63 - r.top;
+          b.classList.add('flying');
+          b.animate([{ transform: 'translate(0,0) scale(1)' }, { transform: `translate(${tx * 0.5}px,${ty * 0.5 - 40}px) scale(1.15)`, offset: 0.45 }, { transform: `translate(${tx}px,${ty}px) scale(1)` }],
+            { duration: 700 * k, delay: i * 110 * k, easing: 'cubic-bezier(.4,0,.3,1)', fill: 'forwards' });
+        });
+        finishTimer2 = setTimeout(() => {
+          bubbles.forEach(b => b.remove());
+        }, (700 + Math.max(0, bubbles.length - 1) * 110) * k + 20);
+      }, 280 * k);
+      autoCloseTimer = setTimeout(() => {
+        if (el.isConnected) closeLayerEl(el);
+      }, (1150 + Math.max(0, bubbles.length - 1) * 110) * k);
+    }
+  }
+
+  // ------------------------------------------------------------------ clothing store
+  const SHOP_WINDOW_MS = 3 * 3600 * 1000;
+  const isClothOwned = (slot, id) => {
+    if (D.CLOTHES_DEFAULTS && D.CLOTHES_DEFAULTS.includes(`${slot}:${id}`)) return true;
+    return Array.isArray(save.ownedClothes) && save.ownedClothes.includes(`${slot}:${id}`);
+  };
+  // CA-17: every store has a deterministic specialty + its own carried subset of the catalog,
+  // so neighbouring stores stock different things. Each 3h window rotates within that subset.
+  const STORE_PROFILES = [
+    { id: 'street',  name: 'Streetwear Shop',    mix: { top: 3, bottom: 2, shoe: 1, acc: 1 } },
+    { id: 'sneaker', name: 'Sneaker Spot',       mix: { shoe: 3, bottom: 2, top: 1, hat: 1 } },
+    { id: 'shades',  name: 'Hats & Shades',      mix: { hat: 3, eyewear: 3, acc: 1 } },
+    { id: 'outfit',  name: 'Pilot Outfitters',   mix: { top: 2, bottom: 2, shoe: 1, hat: 1, eyewear: 1 } },
+    { id: 'gear',    name: 'Gear & Accessories', mix: { acc: 3, eyewear: 2, hat: 1, top: 1 } }
+  ];
+  function storeProfile(s) { return STORE_PROFILES[hash32(String(s.id) + '|store-profile') % STORE_PROFILES.length]; }
+  function storeCarried(s) {
+    const cat = D.CLOTHES_CATALOG || [];
+    const bySlot = {};
+    for (const item of cat) { if (item.merch) continue; (bySlot[item.slot] = bySlot[item.slot] || []).push(item); }
+    const out = {};
+    for (const sl of Object.keys(bySlot)) {
+      const list = bySlot[sl].slice().sort((a, b) => (hash32(s.id + '|carry|' + a.key) - hash32(s.id + '|carry|' + b.key)) || a.key.localeCompare(b.key));
+      out[sl] = list.slice(0, Math.max(1, Math.ceil(list.length * 0.67)));
+    }
+    return out;
+  }
+  function shopInventory(s, now = Date.now()) {
+    const winId = Math.floor(now / SHOP_WINDOW_MS);
+    const nextInMs = (winId + 1) * SHOP_WINDOW_MS - now;
+    if (s.kind === 'merch') {  // t239u: merch stores always carry the full (small) Infinity Loops & 90%er line
+      const items = (D.CLOTHES_CATALOG || []).filter(x => x.merch);
+      const stock = {}; for (const it of items) stock[it.key] = 1;
+      return { winId, nextInMs, items, stock, profile: 'merch', profileName: 'Infinity Loops Merch', merch: true };
+    }
+    const r = rngFrom(`cshop|${s.id}|${winId}`);
+    const profile = storeProfile(s);
+    const carried = storeCarried(s);
+    const picked = [];
+    const seen = new Set();
+    const pickOne = list => {
+      const avail = (list || []).filter(x => !seen.has(x.key));
+      if (!avail.length) return;
+      const it = avail[Math.floor(r() * avail.length)];
+      seen.add(it.key); picked.push(it);
+    };
+    for (const [sl, n] of Object.entries(profile.mix)) for (let i = 0; i < n; i++) pickOne(carried[sl]);
+    const stock = {};
+    for (const it of picked) stock[it.key] = 1;
+    return { winId, nextInMs, items: picked, stock, profile: profile.id, profileName: profile.name };
+  }
+  function clothingIconUrl(slot, id) {
+    return `img/items/clothing/${slot}_${id}.webp`;
+  }
+  function cosmeticIconHtml(cosmeticName, size = 20) {
+    const P = window.WS_PLAYER;
+    const meta = P && P.COSMETIC_TO_LAYER && P.COSMETIC_TO_LAYER[cosmeticName];
+    if (!meta) return '👕';
+    return `<img src="${clothingIconUrl(meta.slot, meta.id)}" alt="${esc(cosmeticName)}" style="width:${size}px;height:${size}px;vertical-align:middle;border-radius:6px;background:#F1F5F9;border:1px solid #E2E8F0;object-fit:contain;margin-right:4px;flex-shrink:0;">`;
+  }
+  function formatRestock(ms) {
+    const mins = Math.max(1, Math.ceil(ms / 60000));
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return h ? `${h}h ${m}m` : `${m}m`;
+  }
+  function openShop(s) {
+    const line = D.CLERK_LINES[hash32(s.id + new Date().getHours()) % D.CLERK_LINES.length];
+    const clerkIdx = 1 + (hash32(s.id) % 4);
+    const inv = shopInventory(s);
+    const rows = inv.items.map(it => {
+      const owned = isClothOwned(it.slot, it.id);
+      return `<div class="shop-row ${owned ? 'owned' : ''}" data-srow="${esc(it.key)}">
+        <div class="slot-icon-box"><img class="cloth-icon-img" src="${clothingIconUrl(esc(it.slot), esc(it.id))}" alt="${esc(it.name)}"></div>
+        <div class="grow"><div style="font-size:10px;font-weight:900;color:${owned ? '#15803D' : '#0369A1'};text-transform:uppercase;">${esc(it.cat)} · <span data-own="${esc(it.key)}">${owned ? 'in wardrobe' : 'style'}</span></div>
+          <div style="font-size:13px;font-weight:900;">${esc(it.name)}</div><div class="muted" style="font-size:10.5px;">${esc(it.desc)}</div></div>
+        <div data-action="${esc(it.key)}">${owned ? `<span class="sold-out-pill owned">OWNED ✓</span>` : `<button class="price-btn" data-buy-cloth="${esc(it.key)}">$H ${it.price}</button>`}</div>
+      </div>`;
+    }).join('');
+    const bagHtml = () => {
+      const next = nextBag();
+      const curCfg = bagTierConfigFor(save);
+      if (!next) {
+        return `<div class="shop-row owned" id="shop-bag-row">
+          <div class="slot-icon-box">${iconCanvas('dronebag', curCfg ? curCfg.packColor : '#FACC15', curCfg ? curCfg.packAccent : '#EC4899', 32, curCfg ? curCfg.fx : '')}</div>
+          <div class="grow"><div style="font-size:10px;font-weight:900;color:#15803D;">DRONE BAG</div>
+            <div style="font-size:13px;font-weight:900;">${esc(curCfg ? curCfg.name : 'Rainbow Master Bag')} · ${save.droneBag.cap} slots</div>
+            <div class="muted" style="font-size:10.5px;">${bagCount()}/${save.droneBag.cap} slots</div></div>
+          <span class="sold-out-pill owned">Sold out</span>
+        </div>`;
+      }
+      const labelColor = next.packColor === '#F8FAFC' ? '#475569' : (next.packColor || '#7C3AED');
+      return `<div class="shop-row ${next.locked ? 'locked' : ''}" id="shop-bag-row">
+        <div class="slot-icon-box">${iconCanvas('dronebag', next.packColor || '#0EA5E9', next.packAccent || '#FACC15', 32, next.fx || '')}</div>
+        <div class="grow"><div style="font-size:10px;font-weight:900;color:${labelColor};">DRONE BAG · LV.${next.level}</div>
+          <div style="font-size:13px;font-weight:900;">${esc(next.name || 'Drone Bag')} · ${next.cap} slots</div>
+          <div class="muted" style="font-size:10.5px;">${save.droneBag.owned ? `Now ${bagCount()}/${save.droneBag.cap} · ${next.tierLabel || 'New'} color!` : 'Unlocks at Lv.5 · Carry & collect whoops'}</div></div>
+        <div>
+          ${next.locked ? `<span class="lock-pill future">Lv.${next.level}</span>` : `<button class="price-btn" data-bag="1">$H ${fmt(next.price)}</button>`}
+        </div>
+      </div>`;
+    };
+    const clerkHtml = `<div class="clerk-card"><canvas data-draw="clerk" data-clerk="${clerkIdx}" width="172" height="172" style="width:86px;height:86px;border-radius:16px;border:2px solid #F59E0B;flex-shrink:0"></canvas>
+          <div class="speech-bubble"><div style="font-size:10px;font-weight:900;color:#D97706;">CLOTHING CLERK</div>
+          <div style="font-size:12px;font-weight:800;color:#1E293B;margin-top:2px;line-height:1.3;">"${esc(line)}"</div></div></div>`;
+    const html = `<div class="shop-top-bar">${closeBtn}<span class="soft-chip bux" id="shop-bux">$H ${fmt(save.bux)}</span></div>
+      <div class="screen-pad" style="gap:8px;padding-top:6px;">
+        ${inv.merch ? `<div class="merch-banner" id="merch-banner"><img src="img/locations/merch_logo.webp" alt="Infinity Loops"><div class="merch-banner-sub">OFFICIAL MERCH · 90 PERCENTERS</div></div>` : clerkHtml}
+        ${rows}${inv.merch ? '' : `<div id="shop-bag-slot">${bagHtml()}</div>`}
+        <div class="shop-meta">${inv.merch ? 'Infinity Loops Merch · the full collection, always in stock' : `${esc(inv.profileName)} · rotating styles · refreshes in ${formatRestock(inv.nextInMs)}`}</div>
+        <button class="btn-ghost" data-close>← Leave Store</button>
+      </div>`;
+    const el = openLayer(html, { bags: false });
+    wireClose(el);
+    if (inv.merch) { const gs = el.querySelector('.gscreen'); if (gs) gs.classList.add('merch-shop'); }
+
+    const wireBagBtn = () => {
+      const bb = el.querySelector('[data-bag]');
+      if (bb) bb.onclick = () => {
+        if (purchaseNextBagTier()) refreshShopInPlace();
+      };
+      const tb = el.querySelector('[data-open-tiers]');
+      if (tb) tb.onclick = () => openBagUpgrades({ onBought: () => refreshShopInPlace() });
+    };
+    const refreshShopInPlace = () => {
+      const buxEl = $('#shop-bux', el);
+      if (buxEl) buxEl.textContent = `$H ${fmt(save.bux)}`;
+      for (const it of inv.items) {
+        const owned = isClothOwned(it.slot, it.id);
+        const ownEl = el.querySelector(`[data-own="${it.key}"]`);
+        if (ownEl) ownEl.textContent = owned ? 'in wardrobe' : 'style';
+        const row = el.querySelector(`[data-srow="${it.key}"]`);
+        if (row) row.classList.toggle('owned', owned);
+        if (owned) {
+          const act = el.querySelector(`[data-action="${it.key}"]`);
+          if (act) act.innerHTML = `<span class="sold-out-pill owned">OWNED ✓</span>`;
+        }
+      }
+      const bagSlot = $('#shop-bag-slot', el);
+      if (bagSlot) { bagSlot.innerHTML = bagHtml(); hydrate(bagSlot); wireBagBtn(); }
+    };
+    el.querySelectorAll('[data-buy-cloth]').forEach(b => b.onclick = () => {
+      const key = b.dataset.buyCloth;
+      const it = inv.items.find(x => x.key === key);
+      if (!it) return;
+      if (isClothOwned(it.slot, it.id)) { toast('Already in your Outfit Changer!', 'warn'); return; }
+      if (save.bux < it.price) { toast(`Not enough $H (need $H ${it.price})`, 'warn'); return; }
+      save.bux -= it.price;
+      save.ownedClothes = save.ownedClothes || [];
+      if (!save.ownedClothes.includes(it.key)) save.ownedClothes.push(it.key);
+      if (inv.merch || it.merch) save.journal.merchBuys = (save.journal.merchBuys || 0) + 1;
+      playSfx('buy');
+      toast(`Unlocked ${it.name} in Outfit Changer!`, 'good');
+      persist();
+      refreshShopInPlace();
+    });
+    wireBagBtn();
+  }
+  function nextBag() {
+    const cur = save.droneBag.owned ? save.droneBag.cap : 0;
+    const n = D.BAG_LADDER.find(b => b.cap > cur);
+    if (!n) return null;
+    return Object.assign({ locked: save.level < n.level }, n);
+  }
+  function purchaseNextBagTier() {
+    const n = nextBag();
+    if (!n) { toast('Drone Bag already at max Tier 18!', 'good'); return false; }
+    if (n.locked) { toast(`Reach Pilot Lv.${n.level} to unlock ${n.name}.`, 'warn'); return false; }
+    if (save.bux < n.price) { toast(`Need $H ${fmt(n.price)} for ${n.name}.`, 'warn'); return false; }
+    save.bux -= n.price;
+    save.droneBag.owned = true;
+    save.droneBag.cap = n.cap;
+    syncBagGear();
+    persist();
+    updateHud();
+    if (window.WS_PLAYER) {
+      window.WS_PLAYER.preloadCommon();
+      window.WS_PLAYER.listLayers(save.avatar, save.gear).forEach(l => window.WS_PLAYER.loadLayer(l.key));
+    }
+    drawHudPortrait();
+    lastFrameAt = 0;
+    playSfx('buy');
+    toast(`${n.name} · ${n.cap} slots! (${bagCount()}/${n.cap})`, 'good');
+    return true;
+  }
+  function openBagUpgrades({ onBought = null } = {}) {
+    const renderBody = () => {
+      const curTier = bagTierFor(save);
+      const curCfg = bagTierConfigFor(save);
+      const next = nextBag();
+      const heroAccent = curCfg ? (curCfg.packColor === '#F8FAFC' ? '#64748B' : curCfg.packColor) : '#64748B';
+      const heroHtml = `<div class="bag-tier-hero" style="border-color:${heroAccent};">
+        <div class="bag-tier-swatch" style="width:52px;height:52px;">${iconCanvas('dronebag', curCfg ? curCfg.packColor : '#CBD5E1', curCfg ? curCfg.packAccent : '#94A3B8', 40, curCfg ? curCfg.fx : '')}</div>
+        <div class="grow" style="min-width:0;">
+          <div style="font-size:10px;font-weight:900;color:${heroAccent};text-transform:uppercase;">${curCfg ? (curTier > 0 ? `CURRENT · TIER ${curTier}/18` : 'CURRENT · BEGINNER BAG') : 'NO DRONE BAG YET'}</div>
+          <div style="font-size:15px;font-weight:1000;color:#0F172A;">${esc(curCfg ? curCfg.name : 'Unlocks at Pilot Lv.5')}</div>
+          <div class="muted" style="font-size:11px;font-weight:800;">${save.droneBag.owned ? `${bagCount()}/${save.droneBag.cap} drones stored` : 'Buy Tier 1 at Lv.5 to collect drones'}</div>
+        </div>
+        ${next && !next.locked ? `<button type="button" class="price-btn" id="bt-buy-top">Buy T${next.tier}<br>$H ${fmt(next.price)}</button>`
+          : next ? `<span class="lock-pill future">Next Lv.${next.level}</span>`
+          : `<span class="sold-out-pill owned">MAXED ✓</span>`}
+      </div>`;
+      const cardsHtml = D.BAG_LADDER.map(t => {
+        const isOwned = curTier >= t.tier;
+        const isCurrent = curTier === t.tier;
+        const isNext = next && next.tier === t.tier;
+        const canBuyNow = isNext && !next.locked;
+        const cls = isCurrent ? 'current' : isOwned ? 'owned' : canBuyNow ? 'next-avail' : 'locked';
+        const fxBadge = t.fx && t.fx !== 'solid' ? `<span class="bag-tier-fx-pill ${t.fx}">${t.fx}</span>` : `<span class="bag-tier-fx-pill">Lv.${t.level}</span>`;
+        const footRight = isCurrent ? `<span class="sold-out-pill owned">EQUIPPED</span>`
+          : isOwned ? `<span class="sold-out-pill owned">OWNED ✓</span>`
+          : canBuyNow ? `<button type="button" class="price-btn" data-buy-tier="${t.tier}" style="padding:4px 9px;font-size:11px;">$H ${fmt(t.price)}</button>`
+          : `<span class="lock-pill future">Lv.${t.level} · $H ${fmt(t.price)}</span>`;
+        return `<div class="bag-tier-card ${cls}" data-tier-card="${t.tier}">
+          <div class="bag-tier-top">
+            <div class="bag-tier-swatch">${iconCanvas('dronebag', t.packColor, t.packAccent, 32, t.fx)}</div>
+            <div class="bag-tier-meta">
+              <div class="bag-tier-num">TIER ${t.tier} · LV.${t.level}</div>
+              <div class="bag-tier-name">${esc(t.tierLabel || t.name)}</div>
+              <div class="bag-tier-cap">${t.cap} slots</div>
+            </div>
+          </div>
+          <div class="bag-tier-foot">${fxBadge}${footRight}</div>
+        </div>`;
+      }).join('');
+      return `${heroHtml}<div class="bag-tiers-grid">${cardsHtml}</div>`;
+    };
+    const headerCfg = bagTierConfigFor(save);
+    const hdrGrad = headerCfg && headerCfg.fx === 'rainbow'
+      ? 'linear-gradient(135deg,#EF4444,#F59E0B,#22C55E,#0EA5E9,#A855F7)'
+      : headerCfg && headerCfg.packColor && headerCfg.packColor !== '#F8FAFC'
+      ? `linear-gradient(135deg,${headerCfg.packColor},${headerCfg.packAccent || '#0EA5E9'})`
+      : 'linear-gradient(135deg,#0EA5E9,#8B5CF6)';
+    const html = `${header('🎒', 'Drone Bag Tiers', '18 tiers · Lv.5 to Lv.90 · Buy each upgrade with $H', `<span class="soft-chip bux" id="bt-bux">$H ${fmt(save.bux)}</span>`, hdrGrad)}
+      <div class="screen-pad" style="gap:10px;">
+        <div id="bt-body">${renderBody()}</div>
+        <button class="btn-ghost" data-close>Back</button>
+      </div>`;
+    const el = openLayer(html, { bags: false });
+    wireClose(el);
+    const wire = () => {
+      hydrate($('#bt-body', el));
+      const buxEl = $('#bt-bux', el);
+      if (buxEl) buxEl.textContent = `$H ${fmt(save.bux)}`;
+      const doBuy = () => {
+        if (purchaseNextBagTier()) {
+          $('#bt-body', el).innerHTML = renderBody();
+          wire();
+          if (typeof onBought === 'function') onBought();
+        }
+      };
+      const topBtn = $('#bt-buy-top', el);
+      if (topBtn) topBtn.onclick = doBuy;
+      el.querySelectorAll('[data-buy-tier]').forEach(b => { b.onclick = doBuy; });
+    };
+    wire();
+    return el;
+  }
+
+  // ------------------------------------------------------------------ item bag / drone bag / repair
+  function itemUsableState(k, ctx = 'map') {
+    const qty = Number((save.items && save.items[k]) || 0);
+    const it = D.ITEMS[k];
+    if (qty <= 0) return { usable: false, reason: `No ${it ? it.name : k} — find them at Prop-Stops or battles.` };
+    const inFight = ctx === 'fight' && !!(fight && !fight.over);
+    if (inFight) {
+      if (k === 'beacon') return { usable: false, reason: 'Use Beacon on the overworld map, not during a fight.' };
+      if (k === 'props') return { usable: false, reason: 'Spend Prop Sets at a Community Gym.' };
+      const blk = itemBlockReason(k);
+      if (k === 'karen' && blk === '1 per fight') return { usable: false, reason: 'Karen already called the police this fight.' };
+      if (blk === 'Full HP') return { usable: false, reason: `${fight.drone.name} is already at full HP.` };
+      if (blk === 'Active') return { usable: false, reason: 'LiPo boost is already active.' };
+      if (blk === '1 per fight') return { usable: false, reason: 'Only 1 VTX Interruptor can be used per fight.' };
+      if (blk === 'Stunned') return { usable: false, reason: 'Enemy is already stunned.' };
+
+      if (blk === 'Too weak') return { usable: false, reason: 'The enemy drone is barely flying already.' };
+      return { usable: true, reason: null };
+    }
+    if (k === 'lipo' || k === 'vtx' || k === 'karen') {
+      return { usable: false, reason: `${it.name} can only be used during a fight (🎒 Items).` };
+    }
+    if (k === 'glue' || k === 'iron') {
+      const anyHurt = Array.isArray(save.drones) && save.drones.some(d => droneStats(d).hp < droneStats(d).maxHp);
+      if (!anyHurt) return { usable: false, reason: 'All whoops are at full HP.' };
+      return { usable: true, reason: null };
+    }
+    if (k === 'props') {
+      const openGymSpot = spots.find(s => s.kind === 'gym' && isWithinReach(s.lat, s.lon) && !spotCooling(s));
+      if (openGymSpot) return { usable: true, reason: null, gym: openGymSpot };
+      const anyGymInReach = spots.some(s => s.kind === 'gym' && isWithinReach(s.lat, s.lon));
+      return {
+        usable: false,
+        reason: anyGymInReach ? 'Nearby Community Gym is on cooldown.' : 'Move near an open Community Gym to spend 1 Prop Set.'
+      };
+    }
+    if (k === 'beacon') {
+      const rem = beaconRemainingMs();
+      if (rem > 0) return { usable: false, reason: `Beacon is already active (${formatBeaconTimer(rem)} left).` };
+      return { usable: true, reason: null };
+    }
+    return { usable: true, reason: null };
+  }
+  function refreshItemBags() {
+    for (const layer of stack) {
+      if (layer && layer.el && layer.el.dataset && layer.el.dataset.itemBag === '1' && typeof layer.el._refresh === 'function') {
+        layer.el._refresh();
+      }
+    }
+    if (fight && !fight.over && fight.mode === 'items') renderFightItems();
+  }
+  function openItemBag(ctx = 'map') {
+    const liveCtx = () => (ctx === 'fight' || (fight && !fight.over)) ? 'fight' : 'map';
+    const html = `<div class="row" style="justify-content:space-between;"><div><div class="big-title">Item Bag</div><div class="muted" id="ib-sub"></div></div>${closeBtn}</div>
+      <div class="item-grid" id="ib-grid"></div>
+      <div class="muted" id="ib-hint" style="text-align:center;min-height:16px;"></div>`;
+    let ibTimer = null, lastGridHtml = '';
+    const el = openLayer(html, { sheet: true, onClose: () => { if (ibTimer) { clearInterval(ibTimer); ibTimer = null; } } });
+    el.dataset.itemBag = '1';
+    wireClose(el);
+    const renderBag = () => {
+      if (!el.isConnected) return;
+      const curCtx = liveCtx();
+      const inFight = curCtx === 'fight';
+      const sub = $('#ib-sub', el);
+      if (sub) sub.textContent = inFight ? 'In a fight: use ITEMS button to throw or heal' : 'Tap Beacon to activate, Glue/Iron to repair, or Props at a Gym';
+      const grid = $('#ib-grid', el);
+      if (!grid) return;
+      const gridHtml = Object.entries(D.ITEMS).map(([k, it]) => {
+        const qty = Number((save.items && save.items[k]) || 0);
+        const st = itemUsableState(k, curCtx);
+        const cls = ['item-tile', `r-${it.rarity}`, qty > 0 ? '' : 'empty', st.usable ? '' : 'unusable'].filter(Boolean).join(' ');
+        return `
+          <div class="${cls}" data-item="${k}" aria-disabled="${st.usable ? 'false' : 'true'}">
+            <div class="item-tile-icon">${itemIcon(k, 44)}</div>
+            <div class="item-tile-info">
+              <div class="item-tile-head"><span class="item-tile-name">${esc(it.name)}</span><span class="item-tile-rarity">${it.rarity === 'ultra' ? 'ultra rare' : esc(it.rarity)}</span></div>
+              <div class="item-tile-desc">${esc(it.desc || '')}</div>
+            </div>
+            <span class="qty-badge">×${qty}</span>
+          </div>`;
+      }).join('');
+      // t488 perf: the 1 s refresh only rebuilds the grid when a count or usable state actually changed.
+      if (gridHtml === lastGridHtml && grid.childElementCount) return;
+      lastGridHtml = gridHtml;
+      grid.innerHTML = gridHtml;
+      hydrate(grid);
+      grid.querySelectorAll('[data-item]').forEach(t => t.onclick = () => {
+        const k = t.dataset.item, it = D.ITEMS[k];
+        const hint = $('#ib-hint', el);
+        const cur = liveCtx();
+        const st = itemUsableState(k, cur);
+        if (!st.usable) {
+          hint.textContent = st.reason || `${it.name} cannot be used right now.`;
+          t.animate([{ transform: 'none' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'none' }], { duration: 220 });
+          return;
+        }
+        if (cur === 'fight') {
+          hint.textContent = 'Use the ITEMS button in the fight.';
+          return;
+        }
+        if (k === 'beacon') { if (activateBeacon()) closeTop(); }
+        else if (k === 'glue' || k === 'iron') { closeTop(); pickDroneToRepair(k); }
+        else if (k === 'props' && st.gym) { closeTop(); openGym(st.gym); }
+        else hint.textContent = `${it.name} is used during a fight (🎒 Items).`;
+      });
+    };
+    el._refresh = renderBag;
+    renderBag();
+    ibTimer = setInterval(renderBag, 1000);
+  }
+  function isHurtDrone(d) { const st = droneStats(d); return st.hp < st.maxHp; }
+  function pickDroneToRepair(key) {
+    const hurt = save.drones.filter(isHurtDrone);
+    if (!hurt.length) { toast('All your drones are at full health', 'good'); return; }   // t496: nothing consumed
+    if (hurt.length === 1 || !save.droneBag.owned) { applyRepair(hurt.find(d => d.id === save.activeDroneId) || hurt[0], key); return; }
+    openDroneBag(key);
+  }
+  function refreshDroneViews() {
+    for (const layer of stack) {
+      if (layer && layer.el && typeof layer.el._refresh === 'function') layer.el._refresh();
+    }
+    if (typeof drawHudPortrait === 'function') drawHudPortrait();
+    if (typeof refreshItemBags === 'function') refreshItemBags();
+  }
+  function applyRepair(d, key) {
+    if (!save.items[key]) { toast(`No ${D.ITEMS[key].name} left`, 'warn'); return false; }
+    const st = droneStats(d);
+    if (st.hp >= st.maxHp) { toast(`${d.name} is already at full HP`); return false; }
+    save.items[key]--;
+    setDroneHp(d, key === 'iron' ? st.maxHp : Math.min(st.maxHp, st.hp + Math.ceil(st.maxHp / 2)));
+    persist();
+    playSfx('heal');
+    refreshDroneViews();
+    toast(`${d.name}: ${droneStats(d).hp}/${st.maxHp} HP`, 'good');
+    return true;
+  }
+  function openRepair(d, afterFight) {
+    const html = `${header('🔧', 'Repair Your Whoop', afterFight ? `After fight · ${esc(d.name)}` : esc(d.name), `<span class="soft-chip lvl">LV.${save.level}/90</span>`, 'linear-gradient(135deg,#F59E0B,#EF4444)')}
+      <div class="screen-pad" style="gap:10px;" id="rep-pad"></div>`;
+    const el = openLayer(html, { bags: true });
+    const render = () => {
+      const st = droneStats(d), full = st.hp >= st.maxHp;
+      $('#rep-pad', el).innerHTML = `
+        <div class="card row" style="background:linear-gradient(135deg,#FFF7ED,#FFFFFF);border-color:#FED7AA;">
+          ${droneArt(d, 84, st.hp <= 0)}
+          <div class="grow"><div style="font-size:16px;font-weight:900;">${esc(d.name)}${sexGlyph(d)}${shinyPill(d)}</div>
+            <div style="font-size:12px;font-weight:800;color:${full ? '#15803D' : '#C2410C'};">${st.hp <= 0 ? 'Crashed · ' : full ? '✓ Full HP · ' : ''}HP ${st.hp} / ${st.maxHp}</div>
+            <div class="hp-track" style="margin-top:6px;"><div class="hp-fill-rival" style="width:${100 * st.hp / st.maxHp}%;background:${full ? 'linear-gradient(90deg,#22C55E,#16A34A)' : 'linear-gradient(90deg,#FB923C,#F97316)'};"></div></div></div>
+        </div>
+        ${['glue', 'iron'].map(k => `<div class="item-row"><div class="slot-icon-box">${itemIcon(k, 36)}</div>
+          <div class="grow"><div style="font-size:13px;font-weight:900;">${D.ITEMS[k].name} ×${save.items[k]}</div><div class="muted" style="font-size:11px;">${k === 'glue' ? `+${Math.ceil(st.maxHp / 2)} HP` : 'Full heal'} · consumed</div></div>
+          <button class="use-btn" data-rep="${k}" ${save.items[k] && !full ? '' : 'disabled'}>Use</button></div>`).join('')}
+        <button class="btn-ghost" data-close>${full ? 'Done' : 'Back'}</button>`;
+      hydrate($('#rep-pad', el));
+      wireClose(el);
+      el.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => {
+        if (applyRepair(d, b.dataset.rep)) {
+          if ((save.items.glue || 0) <= 0 && (save.items.iron || 0) <= 0) closeTop();
+          else render();
+        }
+      });
+    };
+    render();
+  }
+  // t477u: a drone on the Battle Team or a Locked drone can't be torn down (single or batch), traded or gifted.
+  function isDroneLocked(d) { return !!(d && d.locked === true); }
+  function tearDownBlockReason(d) {
+    if (!d) return "That drone can't be torn down.";
+    if (d.id === save.activeDroneId || d.id === 'd-starter' || String(d.id).startsWith('d-starter-') || d.origin === 'Starter') return 'Active and starter drones cannot be torn down';
+    if (isDronePendingTrade(d)) return 'In a pending trade';
+    if (isDroneLocked(d)) return 'Locked. Unlock it on its details page first';
+    if (isOnTeam(d.id)) return 'Remove from your Battle Team first';
+    return '';
+  }
+  function canTearDownDrone(d) { return !!d && !tearDownBlockReason(d); }
+  function setDroneLocked(d, on) {
+    if (!d) return false;
+    if (on && isDronePendingTrade(d)) { toast('In a pending trade. Cancel it first.', 'warn'); return isDroneLocked(d); }
+    if (on) d.locked = true; else delete d.locked;
+    persist();
+    return isDroneLocked(d);
+  }
+  function attachShinyTwinkles(box) {
+    if (!box) return null;
+    const prev = box.querySelector('.shiny-twinkle-layer');
+    if (prev) prev.remove();
+    const layer = document.createElement('div');
+    layer.className = 'shiny-twinkle-layer';
+    box.appendChild(layer);
+    const spawnStar = () => {
+      if (!layer.isConnected) return;
+      if (layer.children.length >= 6) return;
+      const st = document.createElement('span');
+      st.className = 'shiny-twinkle-star';
+      const x = 18 + Math.random() * 64;
+      const y = 12 + Math.random() * 54;
+      const sz = 11 + Math.round(Math.random() * 12);
+      const dur = (1.05 + Math.random() * 0.65).toFixed(2) + 's';
+      st.style.left = x.toFixed(1) + '%';
+      st.style.top = y.toFixed(1) + '%';
+      st.style.setProperty('--sz', sz + 'px');
+      st.style.setProperty('--dur', dur);
+      st.addEventListener('animationend', () => st.remove(), { once: true });
+      layer.appendChild(st);
+    };
+    spawnStar();
+    setTimeout(spawnStar, 140);
+    setTimeout(spawnStar, 280);
+    const iv = setInterval(() => {
+      if (!layer.isConnected) { clearInterval(iv); return; }
+      spawnStar();
+    }, 380);
+    return () => { clearInterval(iv); layer.remove(); };
+  }
+  // ------------------------------------------------------------------ CA-24 evolution (player action)
+  // Rule (D.EVOLUTION): Pilot Lv.minLevel+ and `parts` of that species' Parts. One-way. Keeps nickname, buddy,
+  // team slot, IVs, sex, shiny. Evolved: stats x statMult, Special 2 unlocks as a MAX signature move.
+  function evolveStatus(d) {
+    const E = D.EVOLUTION || {}, ev = d && d.mon ? evoOf(d.mon) : null, sp = monOf(d);
+    if (!ev || !sp) return { hidden: true };
+    const need = E.parts || 100, minLvl = E.minLevel || 15, have = partsCount(d.mon);
+    const out = { name: ev.name, baseName: sp.name, parts: need, have, ok: false, why: '' };
+    if (d.evolved) return Object.assign(out, { why: 'Already evolved' });
+    if (fight) return Object.assign(out, { why: 'Finish your battle first' });
+    if (save.level < minLvl) return Object.assign(out, { why: `Unlocks at Pilot Lv.${minLvl} · walk with it or tear down extras to collect Parts` });
+    if (have < need) return Object.assign(out, { why: `Walk with it or tear down extras` });
+    out.ok = true; return out;
+  }
+  function askEvolve(d, after) {
+    const ev = evolveStatus(d); if (!ev.ok) { toast(ev.why, 'warn'); return; }
+    openConfirmModal({
+      title: `Evolve ${d.name}?`,
+      message: `${d.name} will grow up into something new: about +${Math.round((((D.EVOLUTION && D.EVOLUTION.statMult) || 1.3) - 1) * 100)}% HP, DMG and DEF and a new MAX signature move. Uses ${ev.parts} ${ev.baseName} Parts. This can't be undone.`,
+      confirmLabel: '✨ Evolve', cancelLabel: 'Not yet',
+      onConfirm: () => evolveDrone(d, after)
+    });
+  }
+  function evolveDrone(d, after) {
+    const ev = evolveStatus(d); if (!ev.ok) return false;
+    const sp = monOf(d), before = Object.assign({}, d);
+    const oldMax = droneStats(d).maxHp;
+    save.parts[d.mon] = Math.max(0, partsCount(d.mon) - ev.parts);
+    if (d.name === sp.name) d.name = ev.name;          // keep nicknames; default name follows the species
+    d.evolved = true; d.evolvedAt = Date.now();
+    // t339u: evolving from the Drone Bag always gives a strong evolution: every IV is lifted to at least 12 (random 12-15).
+    if (!sp.starter && Array.isArray(d.ivs) && d.ivs.length === 3) {
+      d.ivs = d.ivs.map(v => Math.max(Number(v) || 0, randInt(12, 15)));
+      d.base = baseFromIvs(d.ivs, rarityById(d.rarity || sp.rarity).m, monKf(sp));
+    }
+    const newMax = droneStats(d).maxHp;
+    d.hp = Math.min(newMax, Math.round((Number(d.hp) || 0) * newMax / Math.max(1, oldMax)));
+    markDexEvo(d.mon, true, d.shiny);              // t316u: the evolved form's own Dex entry is now owned
+    noteEvolution(); achSchedule();
+    persist(); refreshDroneViews();
+    playEvolution(before, d, () => { if (after) after(); });
+    return true;
+  }
+  // Universal evolution animation: shake (intensifying) -> white light covers -> art swaps under the light ->
+  // light fades to the evolved silhouette -> the real artwork fills in. ?evofreeze=shake|light|sil|reveal holds a stage.
+  function playEvolution(from, to, done) {
+    const freeze = params.get('evofreeze');
+    const el = document.createElement('div'); el.id = 'evo-anim'; el.className = 'evo-anim st-start';
+    el.innerHTML = `<div class="evo-stage"><div class="evo-glow"></div><img class="evo-img" src="${monSrc(from.mon, from.sex, from.shiny, false)}" alt="">
+      <div class="evo-ball"></div></div><div class="evo-text">What? ${esc(from.name)} is evolving!</div>`;
+    document.body.appendChild(el);
+    const img = $('.evo-img', el), txt = $('.evo-text', el);
+    const newSrc = monSrc(to.mon, to.sex, to.shiny, true);
+    const pre = new Image(); pre.src = newSrc;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const T = reduced ? { shake: 300, cover: 300, hold: 200, fade: 400, fill: 400, end: 900 } : { shake: 1800, cover: 650, hold: 450, fade: 1500, fill: 1100, end: 1600 };
+    let t = 0; const at = [];
+    const step = (ms, name, fn) => { t += ms; at.push({ t, name, fn }); };
+    const stage = name => { el.className = 'evo-anim st-' + name; el.dataset.stage = name; };
+    stage('shake');
+    step(T.shake, 'light', () => stage('light'));
+    step(T.cover, 'swap', () => { img.src = newSrc; img.classList.add('sil'); stage('covered'); });
+    step(T.hold, 'sil', () => stage('sil'));
+    step(T.fade, 'reveal', () => { stage('reveal'); img.classList.remove('sil'); });
+    step(T.fill, 'done', () => { stage('done'); playSfx('levelup'); txt.innerHTML = `${esc(from.name)} evolved into <b>${esc(speciesLabel(to))}</b>!`; });
+    step(T.end, 'close', () => { el.remove(); if (done) done(); });
+    const order = ['shake', 'light', 'sil', 'reveal'];
+    let i = 0;
+    const next = () => {
+      if (i >= at.length) return;
+      const cur = at[i], wait = cur.t - (i ? at[i - 1].t : 0);
+      if (freeze && order.indexOf(freeze) >= 0 && el.dataset.stage === freeze) return; // test hold
+      setTimeout(() => { if (!el.isConnected) return; cur.fn(); i++; next(); }, wait);
+    };
+    next();
+    return el;
+  }
+  function openDroneDetail(d, opts = {}) {
+    const hostEl = opts.inPlaceEl || null;
+    const el = hostEl || openLayer('<div class="dd-host"></div>', { bags: false });
+    const gscreen = el.querySelector('.gscreen');
+
+    const paintDetail = (curD, dir = 0) => {
+      const sp = monOf(curD), moves = movesFor(curD), rar = rarityById(curD.rarity);
+      const baseList = (Array.isArray(opts.listIds) && opts.listIds.length)
+        ? opts.listIds
+        : sortDrones(save.drones).map(x => x.id);
+      const liveIds = baseList.filter(id => save.drones.some(x => x.id === id));
+      if (!liveIds.includes(curD.id)) liveIds.unshift(curD.id);
+      const curIdx = liveIds.indexOf(curD.id);
+      const stepDrone = stepDir => {
+        if (liveIds.length < 2) return;
+        const nextIdx = (curIdx + stepDir + liveIds.length) % liveIds.length;
+        const nextD = save.drones.find(x => x.id === liveIds[nextIdx]);
+        if (nextD) paintDetail(nextD, stepDir);
+      };
+      const caughtStr = curD.caughtAt ? new Date(curD.caughtAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Earlier';
+      const placeStr = curD.caughtPlace || (curD.starter ? 'Starter hangar' : curD.origin || 'Unknown');
+      const sexSymbol = curD.sex === 'f' ? '<span class="sexg f">♀</span>' : curD.sex === 'm' ? '<span class="sexg m">♂</span>' : '';
+      const sexWord = curD.sex === 'f' ? 'Female' : curD.sex === 'm' ? 'Male' : '—';
+      const moveRows = moves.map(mv => {
+        const mType = mv.type || (sp && sp.type) || 'Neutral';
+        return `<div class="dex-move-row ${mv.sig ? 'sig' : ''} ${mv.locked ? 'locked' : ''}">
+          <span style="font-size:18px;">${mv.locked ? '🔒' : mv.icon}</span>
+          <div class="grow">
+            <div style="font-size:12.5px;font-weight:900;">${esc(mv.name)} <span class="type-chip t-${esc(mType)}" style="font-size:9px;padding:1px 6px;">${esc(mType)}</span>${mv.locked ? '<span class="mv-lock-chip">🔒 Evolves</span>' : ''}</div>
+            <div class="muted" style="font-size:10.5px;">${mv.locked ? 'Unlocks when evolved · ' : ''}${esc(mv.text || mv.tag || '')}</div>
+          </div>
+          <span class="soft-chip" style="font-size:10px;">${mv.pow ? 'POW ' + mv.pow : 'Status'}</span>
+        </div>`;
+      }).join('');
+      const rightChip = curD.mon
+        ? `<button type="button" class="soft-chip sky" id="dd-dex-jump" style="cursor:pointer;border:none;font-weight:900;">#${dexNoStr(curD.mon, curD.evolved)} Dex →</button>`
+        : `<span class="soft-chip lvl">LV.${save.level}/90</span>`;
+      const slideCls = dir > 0 ? 'swipe-anim-next' : dir < 0 ? 'swipe-anim-prev' : '';
+      if (dir !== 0 && gscreen) gscreen.classList.add('no-fade');
+      gscreen.innerHTML = `${header('🛸', curD.name, `${sp ? '#' + dexNoStr(sp.num, curD.evolved) + ' · ' : ''}${curD.evolved && sp && evoOf(sp.num) ? esc(evoOf(sp.num).name) + ' · ' : ''}${rar.label}`, rightChip, 'linear-gradient(135deg,#8B5CF6,#0EA5E9)')}
+        <div class="screen-pad ${slideCls}" style="gap:10px;" id="dd-pad">
+          <div class="dd-hero" id="dd-hero-box"></div>
+          ${liveIds.length > 1 ? `<div class="dd-swipe-hint">Swipe left or right · ${curIdx + 1} / ${liveIds.length}</div>` : ''}
+          <div class="dd-stats" id="dd-stats-box"></div>
+          <div class="dd-specs" id="dd-specs-box"></div>
+          <div class="card dd-details" style="font-size:12.5px;line-height:1.6;">
+            <div class="card-title">DETAILS</div>
+            <div id="dd-sex-row">${sexSymbol} ${sexWord}</div>
+            <div><b>Bought at:</b> ${esc(placeStr)}</div>
+            <div id="dd-walk-row"></div>
+            <div class="muted" style="font-size:11px;">${esc(caughtStr)}</div>
+          </div>
+          <div class="card">
+            <div class="card-title" style="margin-bottom:6px;">Moves</div>
+            <div class="dex-move-list">${moveRows}</div>
+          </div>
+          <div class="dd-team-row">
+            <button type="button" class="dd-team-btn" id="dd-team"></button>
+            <button type="button" class="dd-lock-btn" id="dd-lock" aria-pressed="false"></button>
+          </div>
+          <div class="dd-actions">
+            <button class="btn-primary" id="dd-repair" style="background:linear-gradient(180deg,#FBBF24,#EA580C);">🔧 Repair</button>
+            <button class="btn-primary btn-sky" id="dd-fly">✈️ Fly</button>
+            <button class="btn-danger" id="dd-tear">♻ Teardown</button>
+          </div>
+          <div class="dd-block-note hidden" id="dd-block-note"></div>
+          <div class="dd-evo-card" id="dd-evo-card"></div>
+          <button class="btn-ghost" data-close>← Back to Drone Bag</button>
+        </div>`;
+      wireClose(el);
+      const renderDynamic = () => {
+        const st = droneStats(curD), crashed = st.hp <= 0, active = curD.id === save.activeDroneId;
+        const pct = Math.round(100 * st.hp / st.maxHp);
+        const partsTl = curD.mon
+          ? `<div class="parts-chip dd-parts-tl" id="dd-parts-chip">${partsIcon(curD.mon, 22)}<span><b>${esc(sp ? sp.name : curD.name)} Parts</b> <span id="dd-parts-qty">×${partsCount(curD.mon)}</span></span></div>`
+          : '';
+        const navArrows = liveIds.length > 1
+          ? `<button type="button" class="dd-swipe-arrow prev" id="dd-prev" aria-label="Previous drone">‹</button><button type="button" class="dd-swipe-arrow next" id="dd-next" aria-label="Next drone">›</button>`
+          : '';
+        $('#dd-hero-box', el).innerHTML = `
+          <div class="dd-tl">
+            <div class="dd-rarity r-${esc(rar.id)}" id="dd-rarity-lbl">${esc(rar.label)}</div>
+            ${partsTl}
+          </div>
+          ${curD.shiny ? '<span class="shiny-corner-logo" title="Shiny">✦</span>' : ''}
+          ${navArrows}
+          ${droneArt(curD, 196, crashed)}
+          <div class="dd-namebox">
+            <div class="dd-name">${isDroneLocked(curD) ? '<span class="dd-lock-ic" id="dd-name-lock" title="Locked">🔒</span>' : ''}${esc(curD.name)}</div>
+            ${sp ? `<span class="type-chip dd-type-sm t-${sp.type}">${sp.icon} ${sp.type}</span>` : ''}
+          </div>
+          <div style="width:100%;max-width:260px;">
+            <div class="row" style="justify-content:space-between;font-size:11px;font-weight:900;color:${crashed ? '#C2410C' : '#15803D'};margin-bottom:3px;">
+              <span>${crashed ? 'Crashed · 0/' + st.maxHp : 'HP ' + st.hp + '/' + st.maxHp}</span>
+              <span>XP ${fmt(save.xp)}/${fmt(xpNeed(save.level))}</span>
+            </div>
+            <div class="hp-track"><div class="hp-fill-player" style="width:${pct}%"></div></div>
+          </div>`;
+        $('#dd-stats-box', el).innerHTML = `
+          <div class="dd-stat"><b>${st.maxHp}</b><span>Max HP</span></div>
+          <div class="dd-stat"><b>${st.dmg}</b><span>DMG</span></div>
+          <div class="dd-stat"><b>${st.def}</b><span>DEF</span></div>
+          <div class="dd-stat"><b>${curD.ivs.join('/')}</b><span>IVs</span></div>`;
+        const phys = droneSpecs(curD);
+        const specsBox = $('#dd-specs-box', el);
+        if (specsBox) specsBox.innerHTML = `
+          <div class="dd-spec"><b>${fmtSizeMm(phys.frameMm, { cmAbove: 100 })}</b><span>Frame</span></div>
+          <div class="dd-spec"><b>${fmtSizeMm(phys.propMm)}</b><span>Props</span></div>
+          <div class="dd-spec"><b>${fmtWeightG(phys.weightG)}</b><span>Weight</span></div>
+          <div class="dd-spec"><b>${fmtSpeedKmh(phys.topSpeedKmh)}</b><span>Top Spd</span></div>`;
+        const walkRow = $('#dd-walk-row', el);
+        if (walkRow) walkRow.innerHTML = curD.mon
+          ? `<b>Buddy Walk:</b> ${fmtDist(save.walkPartM || 0, { preferMiles: true, smallMiDec: 2 })} / ${isMetricUnits() ? '1.6 km' : '1.0 mi'} (next Part)`
+          : '';
+        const repBtn = $('#dd-repair', el), flyBtn = $('#dd-fly', el), tearBtn = $('#dd-tear', el), teamBtn = $('#dd-team', el);
+        if (teamBtn) {
+          const onT = isOnTeam(curD.id);
+          const slotIdx = onT ? save.battleTeam.indexOf(curD.id) + 1 : 0;
+          const cnt = (save.battleTeam || []).length;
+          teamBtn.classList.toggle('on', onT);
+          teamBtn.textContent = onT ? `✓ On Battle Team (Slot ${slotIdx}/${BATTLE_TEAM_MAX}) · Tap to Remove` : `＋ Add to Battle Team (${cnt}/${BATTLE_TEAM_MAX})`;
+        }
+        if (repBtn) repBtn.disabled = st.hp >= st.maxHp;
+        if (flyBtn) { flyBtn.disabled = active; flyBtn.textContent = active ? '✓ Flying' : '✈️ Fly'; }
+        const tearWhy = tearDownBlockReason(curD);
+        if (tearBtn) tearBtn.disabled = !!tearWhy;
+        const lockBtn = $('#dd-lock', el);
+        if (lockBtn) {
+          const lk = isDroneLocked(curD);
+          lockBtn.classList.toggle('on', lk);
+          lockBtn.setAttribute('aria-pressed', String(lk));
+          lockBtn.innerHTML = lk ? '🔒 Locked' : '🔓 Lock';
+          lockBtn.title = lk ? 'Locked: can\'t be traded, gifted or torn down. Tap to unlock.' : 'Lock to protect from trade, gift and teardown';
+        }
+        const noteEl = $('#dd-block-note', el);
+        if (noteEl) {
+          const why = tearWhy && !/Active and starter/.test(tearWhy) ? (isDroneLocked(curD) ? '🔒 Locked: can\'t be traded, gifted or torn down.' : '⚔️ On your Battle Team: remove it from the team to tear down, trade or gift.') : '';
+          noteEl.textContent = why;
+          noteEl.classList.toggle('hidden', !why);
+        }
+        const pq = $('#dd-parts-qty', el); if (pq && curD.mon) pq.textContent = `×${partsCount(curD.mon)}`;
+        const evoCard = $('#dd-evo-card', el);
+        if (evoCard) {
+          const ev = evolveStatus(curD);
+          evoCard.innerHTML = ev.hidden ? '' : curD.evolved
+            ? `<div class="dd-evo-done">✨ Evolved form · ${esc(speciesLabel(curD))}</div>`
+            : `<button class="btn-primary dd-evo-btn${ev.ok ? ' ready' : ''}" id="dd-evolve" ${ev.ok ? '' : 'disabled'}>✨ Evolve${ev.ok ? '' : ` <span class="dd-evo-count" id="dd-evo-count">${Math.min(ev.have, ev.parts)}/${ev.parts} Parts</span>`}</button>
+               <div class="dd-evo-req ${ev.ok ? 'ok' : ''}">${ev.ok ? `Ready! Uses ${ev.parts} ${esc(ev.baseName)} Parts · one-way` : esc(ev.why)}</div>`;
+          const eb = $('#dd-evolve', evoCard);
+          if (eb) eb.onclick = () => askEvolve(curD, () => { paintDetail(curD, 0); });
+        }
+        const ddBox = $('#dd-hero-box', el);
+        hydrate(ddBox);
+        if (curD.shiny) attachShinyTwinkles(ddBox);
+        const pBtn = $('#dd-prev', el), nBtn = $('#dd-next', el);
+        if (pBtn) pBtn.onclick = ev => { ev.stopPropagation(); stepDrone(-1); };
+        if (nBtn) nBtn.onclick = ev => { ev.stopPropagation(); stepDrone(1); };
+      };
+      renderDynamic();
+      el._refresh = renderDynamic;
+      installHorizontalSwipe($('#dd-pad', el), () => stepDrone(-1), () => stepDrone(1));
+      const dexJump = $('#dd-dex-jump', el);
+      if (dexJump && curD.mon) {
+        dexJump.onclick = () => {
+          const bagMonOrder = liveIds.map(id => {
+            const item = save.drones.find(x => x.id === id);
+            return item && item.mon ? dexKey(item.mon, item.evolved) : null;
+          }).filter(Boolean);
+          openDexEntry(dexKey(curD.mon, curD.evolved), bagMonOrder.length ? bagMonOrder : DEX_LIST.map(x => x.key));
+        };
+      }
+      const teamBtn = $('#dd-team', el);
+      if (teamBtn) teamBtn.onclick = () => {
+        const res = toggleTeamMember(curD.id);
+        if (!res.full && !res.blocked) toast(res.onTeam ? `${curD.name} added to Battle Team!` : `${curD.name} removed from Battle Team`, res.onTeam ? 'good' : '');
+      };
+      const lockBtnEl = $('#dd-lock', el);
+      if (lockBtnEl) lockBtnEl.onclick = () => {
+        const wasLocked = isDroneLocked(curD);
+        const now = setDroneLocked(curD, !wasLocked);
+        if (now === wasLocked) return;   // t511: blocked (pending trade), setDroneLocked already explained why
+        toast(now ? `🔒 ${curD.name} locked` : `🔓 ${curD.name} unlocked`, now ? 'good' : '');
+        refreshDroneViews();
+        renderDynamic();
+      };
+      const repBtn = $('#dd-repair', el);
+      if (repBtn) repBtn.onclick = () => openRepair(curD, false);
+      const flyBtn = $('#dd-fly', el);
+      if (flyBtn) flyBtn.onclick = () => {
+        save.activeDroneId = curD.id; persist(); refreshDroneViews();
+        toast(`${curD.name} is now your active whoop!`, 'good');
+        closeTop();
+      };
+      const tearBtn = $('#dd-tear', el);
+      if (tearBtn) tearBtn.onclick = () => {
+        const spLabel = sp ? sp.name : curD.name;
+        openConfirmModal({
+          title: `Teardown for ${curD.name} Parts?`,
+          message: curD.mon
+            ? `Recycle ${curD.name} for 1× ${spLabel} Parts (saved for evolutions). This whoop is gone for good.`
+            : `Recycle ${curD.name}? This whoop is gone for good.`,
+          confirmLabel: 'Teardown',
+          cancelLabel: 'Cancel',
+          danger: true,
+          onConfirm: () => {
+            save.drones = save.drones.filter(x => x !== curD);
+            removeFromTeam(curD.id);
+            if (curD.mon) {
+              const total = addSpeciesParts(curD.mon, 1);
+              const pc = partsColorFor(curD.mon);
+              persist(); closeTop(); refreshDroneViews();
+              showCustomOrb('parts', pc.p, pc.a);
+              toast(`♻️ Tore down ${curD.name} · +1 ${spLabel} Parts (×${total})`, 'good');
+            } else {
+              persist(); closeTop(); refreshDroneViews();
+              toast('Recycled for spare parts');
+            }
+            gainXp(8); persist();
+          }
+        });
+      };
+    };
+
+    paintDetail(d, 0);
+  }
+  const DRONE_SORT_MODES = [
+    { id: 'recent', short: 'New', badge: '🕒', label: 'Recently caught' },
+    { id: 'az', short: 'A–Z', badge: 'AZ', label: 'A–Z by name' },
+    { id: 'dex', short: 'Dex #', badge: '#', label: 'Dex # ascending' },
+    { id: 'rarity', short: 'Rarity', badge: '★', label: 'Rarity (rarest first)' },
+    { id: 'hp', short: 'HP', badge: '♥', label: 'Overall HP (highest first)' }
+  ];
+  const RARITY_RANK = { mythic: 5, legendary: 5, epic: 4, rare: 3, uncommon: 2, common: 1 };
+  const AZ_COLLATOR = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+  function sortDrones(list, mode = (save.settings && save.settings.droneSort) || 'recent') {
+    const indexed = list.map((d, i) => ({ d, i }));
+    indexed.sort((a, b) => {
+      if (mode === 'az') {
+        // t511: full name A-Z (case/accent-insensitive, natural), so same-name drones sit together;
+        // then OVERALL (max) health high to low, regardless of current HP / crashed; then current HP, then id
+        const cmp = AZ_COLLATOR.compare(a.d.name || '', b.d.name || '');
+        if (cmp) return cmp;
+        const sa = droneStats(a.d), sb = droneStats(b.d);
+        return ((sb.maxHp || 0) - (sa.maxHp || 0))
+          || ((sb.hp || 0) - (sa.hp || 0))
+          || String(a.d.id || '').localeCompare(String(b.d.id || ''))
+          || (a.i - b.i);
+      }
+      if (mode === 'dex') {
+        const cmp = (a.d.mon || 999) - (b.d.mon || 999);
+        return cmp || (a.d.name || '').localeCompare(b.d.name || '') || (a.i - b.i);
+      }
+      if (mode === 'rarity') {
+        const ra = RARITY_RANK[String(a.d.rarity || 'common').toLowerCase()] || 0;
+        const rb = RARITY_RANK[String(b.d.rarity || 'common').toLowerCase()] || 0;
+        return (rb - ra) || ((a.d.mon || 999) - (b.d.mon || 999)) || (a.d.name || '').localeCompare(b.d.name || '') || (a.i - b.i);
+      }
+      if (mode === 'hp') {
+        const ha = droneStats(a.d).maxHp || 0;
+        const hb = droneStats(b.d).maxHp || 0;
+        return (hb - ha) || ((a.d.mon || 999) - (b.d.mon || 999)) || (a.d.name || '').localeCompare(b.d.name || '') || (a.i - b.i);
+      }
+      const ta = a.d.caughtAt || 0, tb = b.d.caughtAt || 0;
+      return (tb - ta) || (b.i - a.i);
+    });
+    return indexed.map(x => x.d);
+  }
+  // t505: Drone Bag tile names render big (CSS 16px); a name that doesn't fit its tile shrinks to fit (min 10px).
+  // One batched read pass then one write pass per render (no per-frame work, no layout thrash).
+  const TILE_NAME_MAX = 16, TILE_NAME_MIN = 10;
+  function fitTileNames(root) {
+    const els = Array.from(root.querySelectorAll('.dt-name-tx'));
+    if (!els.length) return;
+    const jobs = [];
+    for (const n of els) {
+      const cw = n.clientWidth, sw = n.scrollWidth;
+      if (cw > 0 && sw > cw) jobs.push([n, Math.max(TILE_NAME_MIN, Math.floor(TILE_NAME_MAX * (cw / sw) * 0.96 * 10) / 10)]);
+    }
+    for (const [n, px] of jobs) n.style.fontSize = px + 'px';
+    if (!root._fitFontsHook && document.fonts && document.fonts.status === 'loading') {
+      root._fitFontsHook = true;   // web fonts changed the text width after first paint: refit once
+      document.fonts.ready.then(() => {
+        if (!root.isConnected) return;
+        root.querySelectorAll('.dt-name-tx').forEach(n => { n.style.fontSize = ''; });
+        fitTileNames(root);
+      }).catch(() => {});
+    }
+  }
+  function openDroneBag(repairKey, swapOpts) {
+    const bSwap = !!(swapOpts && swapOpts.battleSwap);
+    const forced = !!(swapOpts && swapOpts.forced);
+    const pickBuddy = !!(swapOpts && swapOpts.pickBuddy);   // CA-23: opened from the Character screen's buddy picture
+    const tp = (swapOpts && swapOpts.tradePick) || null;    // t496: trade / gift picker ({ title, sub, blockFor(d), onPick(d), incoming })
+    let selectMode = false;
+    let teamEditMode = false;
+    const selected = new Set();
+    let suppressClickId = null;
+    const subText = () => tp ? (tp.sub || 'Pick a whoop') : pickBuddy ? 'Tap a whoop to make it your buddy'
+      : bSwap ? (forced ? 'Pick a healthy Battle Team whoop to continue' : 'Pick a Battle Team whoop to swap in (uses 1 turn)')
+      : repairKey ? `Tap a whoop to use ${D.ITEMS[repairKey].name} (×${save.items[repairKey] || 0})`
+      : teamEditMode ? 'Tap whoops to add/remove from your 3-drone Battle Team'
+      : selectMode ? 'Tap drones to select · active & starter stay safe'
+      : 'Tap to inspect · hold a tile for batch teardown';
+    const curSort = () => (save.settings && DRONE_SORT_MODES.some(m => m.id === save.settings.droneSort)) ? save.settings.droneSort : 'recent';
+    const sortButtons = DRONE_SORT_MODES.map(m =>
+      `<button type="button" class="db-sort-opt ${curSort() === m.id ? 'active' : ''}" data-sort="${m.id}" title="${esc(m.label)}">${m.badge}</button>`
+    ).join('');
+    const tierCfg = bagTierConfigFor(save);
+    const hdrColor = tp ? 'linear-gradient(135deg,#8B5CF6,#F97316)' : tierCfg && tierCfg.fx === 'rainbow'
+      ? 'linear-gradient(135deg,#EF4444,#F59E0B,#22C55E,#0EA5E9,#A855F7)'
+      : tierCfg && tierCfg.packColor && tierCfg.packColor !== '#F8FAFC'
+      ? `linear-gradient(135deg,${tierCfg.packColor},${tierCfg.packAccent || '#0EA5E9'})`
+      : 'linear-gradient(135deg,#64748B,#0EA5E9)';
+    const chipBg = tierCfg && tierCfg.packColor !== '#F8FAFC' ? 'rgba(255,255,255,0.92)' : '#F1F5F9';
+    const chipFg = tierCfg && tierCfg.packColor !== '#F8FAFC' ? '#0F172A' : '#334155';
+    const tierBadgeBtn = '';   // t329u: removed (Tiers stay reachable from the shop)
+    const bagCompact = !bSwap && !repairKey && !pickBuddy && !tp;
+    const html = `${(bagCompact ? (h => h.replace('class="sub-header"', 'class="sub-header compact"')) : (h => h))(header(bagCompact ? '' : (tp ? ICON_FRIENDS : '🛸'), tp ? (tp.title || 'Pick a whoop') : pickBuddy ? 'Pick Buddy' : bSwap ? 'Swap Whoop' : (tierCfg ? tierCfg.name : 'Drone Bag'), bagCompact ? '' : subText(), `<div style="display:flex;align-items:center;gap:6px;">${tierBadgeBtn}<span class="soft-chip" id="db-cap-chip" style="background:${chipBg};color:${chipFg};font-size:13px;font-weight:900;">${bagCount()}/${save.droneBag.cap || 1}</span></div>`, hdrColor))}
+      <div class="screen-pad" style="gap:10px;">
+        ${tp && tp.incoming ? `<div class="trade-offer-card" id="trade-their-offer">
+          <div class="friends-me-label">They offered</div>
+          <div class="trade-offer-row">${droneArt(tp.incoming, 56)}<div class="grow"><div class="friends-name">${esc(tp.incoming.name || 'Whoop')}${tp.incoming.shiny ? shinyPill(tp.incoming) : ''}</div>
+            <div class="friends-sub">${esc(tradeLabel(tp.incoming))}</div></div></div>
+        </div>` : ''}
+        ${!bSwap && !repairKey && !pickBuddy && !tp ? '<div class="db-team-bar" id="db-team-bar"></div>' : ''}
+        <div class="db-sort-bar">
+          <button type="button" class="db-sort-btn" id="db-sort-btn" aria-expanded="false"></button>
+          <div class="db-sort-tray" id="db-sort-tray">${sortButtons}</div>
+        </div>
+        <div class="db-select-bar hidden" id="db-select-bar">
+          <div style="font-size:12.5px;font-weight:1000;color:#991B1B;" id="db-sel-count">0 selected</div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button type="button" class="btn-ghost" id="db-sel-all" style="padding:5px 9px;font-size:11px;">Select All</button>
+            <button type="button" class="btn-ghost" id="db-sel-cancel" style="padding:5px 9px;font-size:11px;">Cancel</button>
+          </div>
+        </div>
+        <div class="drone-grid" id="db-grid"></div>
+        <button class="btn-ghost" data-close>Back</button>
+      </div>
+      <button type="button" class="btn-danger db-tear-fab hidden" id="db-sel-tear" disabled>♻ Teardown</button>`;
+    const el = openLayer(html, { bags: false, onClose: () => { if (bSwap && forced && fight && !fight.over && droneStats(fight.drone).hp <= 0) { const ko = fq('#f2-ko'); if (ko) ko.classList.remove('hidden'); } } });
+    wireClose(el);
+    const tbBtn = $('#db-tiers-btn', el);
+    if (tbBtn) tbBtn.onclick = () => openBagUpgrades({ onBought: () => { closeTop(); openDroneBag(repairKey, swapOpts); } });
+    let trayOpen = false;
+    const syncSelectBar = () => {
+      for (const id of Array.from(selected)) {
+        const dr = save.drones.find(x => x.id === id);
+        if (!canTearDownDrone(dr)) selected.delete(id);
+      }
+      const bar = $('#db-select-bar', el);
+      const cnt = $('#db-sel-count', el);
+      const tear = $('#db-sel-tear', el);
+      const allBtn = $('#db-sel-all', el);
+      if (bar) bar.classList.toggle('hidden', !selectMode);
+      const padEl = $('.screen-pad', el);
+      if (padEl) padEl.classList.toggle('db-selecting', selectMode);
+      if (cnt) cnt.textContent = `${selected.size} selected`;
+      if (tear) {
+        tear.classList.toggle('hidden', !selectMode);
+        tear.disabled = selected.size === 0;
+        tear.textContent = selected.size ? `♻ Teardown (${selected.size})` : '♻ Teardown';
+      }
+      if (allBtn) {
+        const eligible = save.drones.filter(canTearDownDrone);
+        const allPicked = eligible.length > 0 && eligible.every(d => selected.has(d.id));
+        allBtn.textContent = allPicked ? 'Clear' : 'Select All';
+      }
+    };
+    const syncSortUi = () => {
+      const mode = curSort();
+      const meta = DRONE_SORT_MODES.find(m => m.id === mode) || DRONE_SORT_MODES[0];
+      const btn = $('#db-sort-btn', el), tray = $('#db-sort-tray', el);
+      if (btn) { btn.textContent = `⇅ Sort · ${meta.short}`; btn.classList.toggle('open', trayOpen); btn.setAttribute('aria-expanded', String(trayOpen)); }
+      if (tray) tray.classList.toggle('open', trayOpen);
+      el.querySelectorAll('.db-sort-opt').forEach(o => o.classList.toggle('active', o.dataset.sort === mode));
+    };
+    const renderTeamBar = () => {
+      const bar = $('#db-team-bar', el);
+      if (!bar) return;
+      const team = teamDrones();
+      bar.classList.toggle('editing', teamEditMode);
+      const slotsHtml = [0, 1, 2].map(idx => {
+        const d = team[idx];
+        if (!d) {
+          return `<div class="db-team-slot" data-team-slot="${idx}"><span class="db-team-slot-num">#${idx + 1}</span><span class="db-team-empty">＋ Empty</span></div>`;
+        }
+        const crashed = droneStats(d).hp <= 0;
+        return `<div class="db-team-slot filled ${crashed ? 'crashed' : ''}" data-team-slot="${idx}" data-team-id="${d.id}">
+          <span class="db-team-slot-num">#${idx + 1}</span>
+          <button type="button" class="db-team-slot-x" data-team-rm="${d.id}" aria-label="Remove ${esc(d.name)}">×</button>
+          <div>${droneArt(d, 34, crashed)}</div>
+          <div class="db-team-slot-name">${esc(d.name)}</div>
+        </div>`;
+      }).join('');
+      bar.innerHTML = `<div class="db-team-head">
+        <span class="db-team-title">⚔️ Battle Team (${team.length}/${BATTLE_TEAM_MAX})</span>
+        <button type="button" class="db-team-edit-btn ${teamEditMode ? 'on' : ''}" id="db-team-edit-btn">${teamEditMode ? 'Done' : 'Edit Team'}</button>
+      </div>
+      <div class="db-team-slots">${slotsHtml}</div>`;
+      hydrate(bar);
+      const editBtn = $('#db-team-edit-btn', bar);
+      if (editBtn) editBtn.onclick = () => { selectMode = false; selected.clear(); teamEditMode = !teamEditMode; renderTiles(); };
+      bar.querySelectorAll('[data-team-rm]').forEach(x => x.onclick = ev => {
+        ev.stopPropagation();
+        toggleTeamMember(x.dataset.teamRm);
+      });
+      bar.querySelectorAll('[data-team-slot]').forEach(slot => slot.onclick = () => {
+        if (!slot.dataset.teamId) {
+          teamEditMode = true; selectMode = false; selected.clear(); renderTiles();
+        } else if (!teamEditMode) {
+          const dr = save.drones.find(x => x.id === slot.dataset.teamId);
+          if (dr) openDroneDetail(dr, { listIds: team.map(x => x.id) });
+        }
+      });
+    };
+    const renderTiles = () => {
+      // t496: heal items (glue / iron) only list drones that are below full health
+      const sourcePool = bSwap ? teamDrones() : (repairKey ? save.drones.filter(isHurtDrone) : save.drones);
+      const sorted = sortDrones(sourcePool, curSort());
+      const sortedIds = sorted.map(x => x.id);
+      const subEl = $('.sub-subtitle', el), capEl = $('#db-cap-chip', el);
+      if (subEl) subEl.textContent = subText();
+      if (capEl) capEl.textContent = `${bagCount()}/${save.droneBag.cap || 1}`;
+      renderTeamBar();
+      syncSelectBar();
+      const grid = $('#db-grid', el);
+      if (repairKey && !sorted.length) {
+        grid.innerHTML = `<div class="db-empty" id="db-empty"><div class="db-empty-ico">💚</div><div class="db-empty-t">All your drones are at full health</div><div class="db-empty-s">Nothing to repair right now. Your ${esc(D.ITEMS[repairKey].name)} is safe.</div></div>`;
+        syncSortUi();
+        return;
+      }
+      grid.innerHTML = sorted.map(d => {
+        const st = droneStats(d), crashed = st.hp <= 0, active = bSwap && fight ? d.id === fight.drone.id : d.id === save.activeDroneId;
+        const pct = Math.round(100 * st.hp / st.maxHp);
+        const swapAttr = bSwap && !active && !crashed ? `data-swap="${d.id}"` : '';
+        const fixAttr = repairKey ? `data-fix="${d.id}"` : '';
+        const onT = isOnTeam(d.id);
+        const teamIdx = onT ? save.battleTeam.indexOf(d.id) + 1 : 0;
+        const eligible = canTearDownDrone(d);
+        const isSel = selectMode && eligible && selected.has(d.id);
+        let tpBlock = null;
+        if (tp) tpBlock = tp.blockFor ? tp.blockFor(d) : null;
+        const unSelCls = (selectMode && !eligible) || tpBlock ? 'unselectable' : '';
+        const blockWhy = tp ? (tpBlock ? tpBlock.message : '') : (selectMode && !eligible ? tearDownBlockReason(d) : '');
+        const whyShort = tp ? ({ team: 'On Team', locked: 'Locked', last: 'Last drone', pending: 'Pending', shiny: 'Shiny', mythic: 'Mythic' }[tpBlock && tpBlock.code] || 'Blocked')
+          : (/Battle Team/.test(blockWhy) ? 'On Team' : /Locked/.test(blockWhy) ? 'Locked' : 'Active');
+        const corner = d.shiny || selectMode || (onT && !bSwap);   // t505: corner badge present -> keep the name clear of it
+        return `<button type="button" class="drone-tile ${corner ? 'has-corner' : ''} ${active ? 'active' : ''} ${onT ? 'on-team' : ''} ${crashed ? 'crashed' : ''} ${isSel ? 'selected' : ''} ${unSelCls}" data-tile="${d.id}" ${swapAttr} ${fixAttr}${tp && tpBlock ? ' disabled aria-disabled="true"' : ''}${blockWhy ? ` title="${esc(blockWhy)}"` : ''}>
+          ${selectMode ? `<span class="dt-check">${isSel ? '✓' : (eligible ? '' : '🔒')}</span>` : (onT && !bSwap ? `<span class="dt-team-badge">T${teamIdx}</span>` : '')}
+          ${d.shiny ? '<span class="shiny-corner-logo" title="Shiny">✦</span>' : ''}
+          <div class="dt-name">${isDroneLocked(d) ? '<span class="dt-lock" title="Locked">🔒</span>' : ''}<span class="dt-name-tx">${esc(d.name || 'Whoop')}</span></div>
+          <div class="dt-art">${droneArt(d, 58, crashed, false, true)}</div>
+          ${blockWhy ? `<span class="dt-why">${whyShort}</span>` : ''}
+          <div class="dt-hp">
+            <div class="hp-track" style="height:5px;"><div class="hp-fill-player" style="width:${pct}%"></div></div>
+            <div class="dt-hp-txt">${st.hp}/${st.maxHp}</div>
+          </div>
+        </button>`;
+      }).join('');
+      hydrate(grid);
+      fitTileNames(grid);
+      grid.querySelectorAll('[data-tile]').forEach(b => {
+        const id = b.dataset.tile;
+        if (!bSwap && !repairKey && !pickBuddy && !tp) {
+          let holdTimer = null, sx = 0, sy = 0;
+          const clearHold = () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } };
+          b.addEventListener('pointerdown', ev => {
+            if (ev.button && ev.button !== 0) return;
+            sx = ev.clientX; sy = ev.clientY;
+            clearHold();
+            holdTimer = setTimeout(() => {
+              holdTimer = null;
+              suppressClickId = id;
+              selectMode = true;
+              const dr = save.drones.find(x => x.id === id);
+              if (canTearDownDrone(dr)) selected.add(id);
+              else toast(tearDownBlockReason(dr) || 'That drone cannot be selected', 'warn');
+              renderTiles();
+            }, 460);
+          });
+          b.addEventListener('pointermove', ev => {
+            if (holdTimer && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 10) clearHold();
+          });
+          b.addEventListener('pointerup', clearHold);
+          b.addEventListener('pointercancel', clearHold);
+        }
+        b.onclick = () => {
+          if (suppressClickId === id) { suppressClickId = null; return; }
+          const d = save.drones.find(x => x.id === id);
+          if (!d) return;
+          if (tp) {
+            const why = (tp.blockFor && tp.blockFor(d));
+            if (why) { toast(why.message, 'warn'); return; }
+            tp.onPick(d);
+            return;
+          }
+          if (selectMode) {
+            if (!canTearDownDrone(d)) { toast(tearDownBlockReason(d) || 'That drone cannot be torn down', 'warn'); return; }
+            if (selected.has(d.id)) selected.delete(d.id); else selected.add(d.id);
+            renderTiles();
+            return;
+          }
+          if (teamEditMode) {
+            const res = toggleTeamMember(d.id);
+            if (!res.full && !res.blocked) toast(res.onTeam ? `${d.name} added to Battle Team!` : `${d.name} removed from Battle Team`, res.onTeam ? 'good' : '');
+            return;
+          }
+          if (pickBuddy) {
+            if (d.id === save.activeDroneId) { toast(`${d.name} is already your buddy`); closeTop(); return; }
+            save.activeDroneId = d.id; persist(); refreshDroneViews();
+            toast(`${d.name} is now your buddy!`, 'good');
+            closeTop();
+            return;
+          }
+          if (bSwap) {
+            if (fight && d.id === fight.drone.id) { toast('Already flying!'); return; }
+            if (droneStats(d).hp <= 0) { toast('Crashed — needs repair!', 'warn'); return; }
+            closeTop(); swapDroneIntoFight(d, !forced);
+          } else if (repairKey) {
+            applyRepair(d, repairKey);
+          } else {
+            openDroneDetail(d, { listIds: sortedIds });
+          }
+        };
+      });
+      syncSortUi();
+    };
+    el._refresh = renderTiles;
+    $('#db-sel-cancel', el).onclick = () => { selectMode = false; selected.clear(); renderTiles(); };
+    $('#db-sel-all', el).onclick = () => {
+      const eligible = save.drones.filter(canTearDownDrone);
+      const allPicked = eligible.length > 0 && eligible.every(d => selected.has(d.id));
+      selected.clear();
+      if (!allPicked) eligible.forEach(d => selected.add(d.id));
+      renderTiles();
+    };
+    $('#db-sel-tear', el).onclick = () => {
+      const targets = save.drones.filter(d => selected.has(d.id) && canTearDownDrone(d));
+      if (!targets.length) return;
+      const n = targets.length;
+      openConfirmModal({
+        title: `Teardown ${n} ${n === 1 ? 'drone' : 'drones'} for Parts?`,
+        message: `Each drone gives 1 Parts box of its species. Torn-down drones are gone for good.`,
+        confirmLabel: 'Teardown',
+        cancelLabel: 'Cancel',
+        danger: true,
+        onConfirm: () => {
+          const rmIds = new Set(targets.map(d => d.id));
+          save.drones = save.drones.filter(d => !rmIds.has(d.id));
+          for (const id of rmIds) removeFromTeam(id);
+          const orbShown = new Set();
+          let partsGained = 0;
+          for (const td of targets) {
+            if (td.mon) {
+              addSpeciesParts(td.mon, 1);
+              partsGained++;
+              if (!orbShown.has(td.mon)) {
+                orbShown.add(td.mon);
+                const pc = partsColorFor(td.mon);
+                showCustomOrb('parts', pc.p, pc.a);
+              }
+            }
+          }
+          gainXp(8 * n);
+          selectMode = false;
+          selected.clear();
+          persist();
+          refreshDroneViews();
+          toast(`♻️ Tore down ${n} ${n === 1 ? 'drone' : 'drones'} · +${partsGained} Parts`, 'good');
+        }
+      });
+    };
+    $('#db-sort-btn', el).onclick = () => { trayOpen = !trayOpen; syncSortUi(); };
+    el.querySelectorAll('.db-sort-opt').forEach(o => o.onclick = () => {
+      save.settings.droneSort = o.dataset.sort;
+      trayOpen = false;
+      syncSortUi();
+      persist();
+      renderTiles();
+    });
+    renderTiles();
+    return el;
+  }
+
+  // ------------------------------------------------------------------ flying whoops: keep the 4 props spinning (fight + floating win/lose)
+  let spinRaf = 0;
+  function paintSpinCanvas(c, t) {
+    const kind = c.dataset.draw;
+    const opts = JSON.parse(c.dataset.c || '{}');
+    if (c.dataset.sad) opts.happy = false;
+    const down = c.closest && c.closest('.down');
+    opts.spin = down ? null : t * 0.052; // ~8 rev/s
+    const tr = c.dataset.t ? JSON.parse(c.dataset.t) : {};
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, c.width, c.height);
+    const sz = Math.min(c.width, c.height);
+    if (kind === 'whoopback') S.drawWhoopBack(ctx, c.width / 2, c.height * 0.5, sz * (tr.wings ? 0.66 : 0.82), opts, tr);
+    else if (kind === 'whoop') {
+      if (c.dataset.t) S.drawMonsterWhoop(ctx, c.width / 2, c.height / 2 + sz * 0.04, sz * (tr.wings ? 0.7 : 0.8), opts, tr);
+      else S.drawCritterWhoop(ctx, c.width / 2, c.height / 2, sz * 0.92, opts);
+    } else if (kind === 'scene') {
+      S.drawWildPilotScene(c, c.dataset.name, c.dataset.mode, 0, c.dataset.c ? JSON.parse(c.dataset.c) : null, t);
+    } else if (kind === 'gymscene') {
+      S.drawGymScene(c, c.dataset.leader, c.dataset.mon || '', t, c.dataset.partner || '');
+    }
+  }
+  function ensureSpinLoop() {
+    if (spinRaf) return;
+    const loop = (t) => {
+      const els = document.querySelectorAll('canvas[data-spin]');
+      if (!els.length) { spinRaf = 0; return; }
+      els.forEach(c => { try { paintSpinCanvas(c, t); } catch (e) { } });
+      spinRaf = requestAnimationFrame(loop);
+    };
+    spinRaf = requestAnimationFrame(loop);
+  }
+
+  // ------------------------------------------------------------------ item orbs (the ONLY item-received notice)
+  let orbHold = [];
+  function addItems(obj) { for (const [k, q] of Object.entries(obj)) save.items[k] = (save.items[k] || 0) + q; persist(); refreshItemBags(); }
+  function awardItems(obj, arrived) {
+    addItems(obj);
+    if (levelUpShowing) { orbHold.push(obj); return; }
+    showOrbs(obj, arrived);
+  }
+  function showCustomOrb(kind, primary, accent) {
+    if (levelUpShowing) return;
+    const col = $('#orbs');
+    if (!col) return;
+    const orb = document.createElement('div');
+    orb.className = 'item-orb arrived';
+    orb.innerHTML = iconCanvas(kind, primary, accent, 34);
+    col.appendChild(orb); hydrate(orb);
+    setTimeout(() => {
+      orb.classList.add('pop');
+      setTimeout(() => orb.remove(), 420);
+    }, 3600 * SLOWMO);
+  }
+  function showOrbs(obj, arrived) {
+    const col = $('#orbs');
+    const keys = []; for (const [k, q] of Object.entries(obj)) for (let i = 0; i < q; i++) keys.push(k);
+    keys.slice(0, 9).forEach((k, i) => {
+      const it = D.ITEMS[k];
+      const orb = document.createElement('div');
+      orb.className = 'item-orb' + (arrived ? ' arrived' : '');
+      orb.style.animationDelay = `${i * 110}ms`;
+      orb.innerHTML = it.img ? itemIcon(k, 34) : iconCanvas(it.icon, it.p, it.a, 34);
+      col.appendChild(orb); hydrate(orb);
+      setTimeout(() => {
+        orb.classList.add('pop');
+        setTimeout(() => orb.remove(), 420);
+      }, (3600 + Math.random() * 800) * SLOWMO);
+    });
+  }
+
+  // ------------------------------------------------------------------ level-up medallion
+  let levelUpShowing = false;
+  const levelQueue = [];
+  function queueLevelUp(from, to, reward) {
+    addItems(reward);
+    const last = levelQueue[levelQueue.length - 1];
+    if (last && !last.started) { last.to = to; for (const [k, q] of Object.entries(reward)) last.reward[k] = (last.reward[k] || 0) + q; }
+    else levelQueue.push({ from, to, reward: Object.assign({}, reward) });
+    if (!levelUpShowing) setTimeout(nextLevelUp, 250);
+  }
+  function nextLevelUp() {
+    if (levelUpShowing) return;
+    const lu = levelQueue.shift();
+    if (!lu) return;
+    lu.started = true; levelUpShowing = true;
+    const k = SLOWMO;
+    const wrap = $('#levelup');
+    // Timeline (~4.8 s): medallion pops (0–0.6 s) · old number wobbles & glows (1.3 s) · the new GOLDEN number
+    // blasts through from behind and the old one breaks into chunky shards (2.0 s) · confetti · tap to close from
+    // 3.9 s · auto-close at 4.8 s. No drawn crack lines.
+    wrap.innerHTML = `<div class="lu-backdrop"></div><div class="lu-rays"></div>
+      <div class="lu-center">
+        <div class="lu-title">LEVEL UP!</div>
+        <div class="lu-medal" style="animation-duration:${620 * k}ms">
+          <div class="lu-ring"></div>
+          <canvas class="lu-prop" width="360" height="360"></canvas>
+          <div class="lu-glow"></div>
+          <div class="lu-num gold">${lu.to}</div>
+          <div class="lu-num old">${lu.from}</div>
+          <div class="lu-shards"></div>
+        </div>
+        <div class="lu-sub">Pilot Level ${lu.to} / ${D.MAX_LEVEL}</div>
+      </div>
+      <div class="lu-confetti"></div>`;
+    playSfx('levelup');
+    S.drawPartIcon($('.lu-prop', wrap), 'props', { primary: '#FFF1A8', accent: '#FBBF24' });
+    wrap.classList.remove('hidden', 'charge', 'burst');
+    const old = $('.lu-num.old', wrap), gold = $('.lu-num.gold', wrap);
+    // 1) brief wobble + glow (no crack lines)
+    setTimeout(() => {
+      wrap.classList.add('charge');
+      old.animate([
+        { transform: 'none', filter: 'brightness(1)' },
+        { transform: 'translate(-5px,2px) rotate(-2.5deg) scale(1.05)', filter: 'brightness(1.35) drop-shadow(0 0 12px #FDE047)' },
+        { transform: 'translate(5px,-2px) rotate(2.5deg) scale(1.08)', filter: 'brightness(1.7) drop-shadow(0 0 22px #FDE047)' },
+        { transform: 'translate(-3px,1px) rotate(-1deg) scale(1.04)', filter: 'brightness(1.45) drop-shadow(0 0 14px #FDE047)' },
+        { transform: 'scale(1.06)', filter: 'brightness(1.9) drop-shadow(0 0 28px #FFF)' }
+      ], { duration: 700 * k, easing: 'ease-in-out' });
+    }, 1300 * k);
+    // 2) blow-through: gold number punches forward from behind, old number shatters into chunky shards
+    setTimeout(() => {
+      wrap.classList.add('burst');
+      old.style.visibility = 'hidden';
+      const shardsBox = $('.lu-shards', wrap);
+      const N = 7, cx = 50, cy = 54;
+      for (let i = 0; i < N; i++) {
+        const a0 = (i / N) * Math.PI * 2 + (rand() - 0.5) * 0.06;
+        const a1 = ((i + 1) / N) * Math.PI * 2 + (rand() - 0.5) * 0.06;
+        const ma = (a0 + a1) / 2;
+        const inner = 5 + rand() * 7, r0 = 68 + rand() * 18, r1 = 68 + rand() * 18, jag = 36 + rand() * 22;
+        const pIn = [cx + Math.cos(ma) * inner, cy + Math.sin(ma) * inner];
+        const p0 = [cx + Math.cos(a0) * r0, cy + Math.sin(a0) * r0];
+        const pJ = [cx + Math.cos(ma) * (jag + 18), cy + Math.sin(ma) * (jag + 18)];
+        const p1 = [cx + Math.cos(a1) * r1, cy + Math.sin(a1) * r1];
+        const sh = document.createElement('div');
+        sh.className = 'lu-num shard'; sh.textContent = lu.from;
+        sh.style.clipPath = `polygon(${pIn[0]}% ${pIn[1]}%, ${p0[0]}% ${p0[1]}%, ${pJ[0]}% ${pJ[1]}%, ${p1[0]}% ${p1[1]}%)`;
+        sh.style.transformOrigin = `${cx + Math.cos(ma) * 16}% ${cy + Math.sin(ma) * 16}%`;
+        shardsBox.appendChild(sh);
+        const dist = 140 + rand() * 180, rz = (rand() - 0.5) * 380, sc = 1.9 + rand() * 0.8;
+        const ox = Math.cos(ma), oy = Math.sin(ma);
+        sh.animate([
+          { transform: 'translate(0,0) rotate(0) scale(1)', opacity: 1, filter: 'blur(0px) brightness(1.15)', easing: 'ease-out' },
+          { transform: `translate(${ox * 16}px,${oy * 16}px) rotate(${rz * 0.08}deg) scale(1.12)`, opacity: 1, filter: 'blur(0.3px) brightness(1.55)', offset: 0.16, easing: 'cubic-bezier(.3,.6,.5,1)' },
+          { transform: `translate(${ox * dist * 0.5}px,${oy * dist * 0.5}px) rotate(${rz * 0.5}deg) scale(${1 + (sc - 1) * 0.55})`, opacity: 0.92, filter: 'blur(1.5px) brightness(1.15)', offset: 0.55 },
+          { transform: `translate(${ox * dist}px,${oy * dist + 70}px) rotate(${rz}deg) scale(${sc})`, opacity: 0, filter: 'blur(3.2px) brightness(1)' }
+        ], { duration: (1400 + rand() * 500) * k, easing: 'linear', fill: 'forwards' });
+      }
+      gold.animate([
+        { transform: 'translateZ(-200px) scale(.25)', opacity: 0, filter: 'blur(6px) brightness(2)' },
+        { transform: 'translateZ(60px) scale(1.45)', opacity: 1, filter: 'blur(0) brightness(1.6)', offset: 0.45 },
+        { transform: 'translateZ(0) scale(.94)', opacity: 1, filter: 'brightness(1.1)', offset: 0.75 },
+        { transform: 'translateZ(0) scale(1)', opacity: 1, filter: 'none' }
+      ], { duration: 900 * k, easing: 'cubic-bezier(.2,.9,.3,1)', fill: 'forwards' });
+      const box = $('.lu-confetti', wrap);
+      const colors = ['#FACC15', '#F97316', '#22C55E', '#38BDF8', '#F472B6', '#A78BFA', '#FFFFFF'];
+      for (let i = 0; i < 90; i++) {
+        const c = document.createElement('i');
+        const a = rand() * Math.PI * 2, d = 140 + rand() * 260;
+        c.style.setProperty('--x', `${Math.cos(a) * d}px`);
+        c.style.setProperty('--y', `${Math.sin(a) * d - 60}px`);
+        c.style.setProperty('--r', `${randInt(-540, 540)}deg`);
+        c.style.background = colors[i % colors.length];
+        c.style.animationDuration = `${(1600 + rand() * 1000) * k}ms`;
+        c.style.animationDelay = `${(i % 3) * 90 * k}ms`;
+        if (i % 3 === 0) c.style.borderRadius = '50%';
+        box.appendChild(c);
+      }
+    }, 2000 * k);
+    const close = () => {
+      if (!levelUpShowing || wrap.dataset.closing) return;
+      wrap.classList.add('hidden'); wrap.classList.remove('burst', 'charge'); wrap.innerHTML = ''; wrap.onclick = null;
+      levelUpShowing = false;
+      showOrbs(lu.reward);
+      const held = orbHold; orbHold = []; held.forEach(showOrbs);
+      if (lu.from < 5 && lu.to >= 5) toast('Drone Bag Tier 1 unlocked at Clothing Stores!', 'good');
+      const step = D.BAG_LADDER.find(b => b.level > lu.from && b.level <= lu.to && b.level > 5);
+      if (step) toast(`Drone Bag Tier ${step.tier} (${step.cap} slots) unlocked!`, 'good');
+      openLevelRewardsPopup(lu, () => {
+        if (levelQueue.length) setTimeout(nextLevelUp, 250);
+      });
+    };
+    setTimeout(() => { wrap.onclick = close; }, 3900 * k);
+    setTimeout(close, 4800 * k);
+  }
+  function closeLevelRewardsPopup() {
+    const ov = $('#levelup-rewards');
+    if (ov) ov.remove();
+  }
+  function openLevelRewardsPopup(lu, onDone = null) {
+    closeLevelRewardsPopup();
+    const reward = (lu && lu.reward) || {};
+    const order = ['karen', 'beacon', 'iron', 'vtx', 'props', 'glue', 'lipo'];
+    const entries = Object.entries(reward)
+      .filter(([, q]) => q > 0)
+      .sort((a, b) => (order.indexOf(a[0]) === -1 ? 99 : order.indexOf(a[0])) - (order.indexOf(b[0]) === -1 ? 99 : order.indexOf(b[0])));
+    if (!entries.length) { if (onDone) onDone(); return null; }
+    const from = Number(lu.from) || save.level - 1;
+    const to = Number(lu.to) || save.level;
+    let isMilestone = false;
+    for (let L = from + 1; L <= to; L++) { if (L % 5 === 0) { isMilestone = true; break; } }
+    const rowsHtml = entries.map(([k, q]) => {
+      const it = D.ITEMS[k] || { name: k, rarity: 'common' };
+      const isRare = it.rarity === 'rare';
+      return `<div class="lu-reward-row ${isRare ? 'rare' : ''}" data-reward-item="${esc(k)}">
+        <div class="lu-reward-ic">${itemIcon(k, 34)}</div>
+        <div class="lu-reward-info">
+          <div class="lu-reward-name">${esc(it.name)}</div>
+          <div class="lu-reward-rar">${esc(it.rarity || 'common')}</div>
+        </div>
+        <div class="lu-reward-qty">×${q}</div>
+      </div>`;
+    }).join('');
+    const ov = document.createElement('div');
+    ov.id = 'levelup-rewards';
+    ov.className = 'lu-rewards-overlay';
+    ov.innerHTML = `<div class="lu-rewards-card ${isMilestone ? 'milestone' : ''}">
+      <div class="lu-rewards-head">
+        <span class="lu-rewards-badge">${isMilestone ? `★ Level ${to} Milestone Bonus` : `Level ${to} Rewards`}</span>
+        <div class="lu-rewards-title">${from + 1 < to ? `Levels ${from + 1}–${to} Reached!` : `Reached Pilot Lv.${to}!`}</div>
+        <div class="lu-rewards-sub">${isMilestone ? 'Rare gear mixed in every 5 levels!' : 'Added directly to your Item Bag.'}</div>
+      </div>
+      <div class="lu-rewards-list">${rowsHtml}</div>
+      <button type="button" class="btn-primary" id="lu-rewards-claim" style="width:100%;font-size:15px;">Awesome! Claim Items</button>
+    </div>`;
+    document.getElementById('app').appendChild(ov);
+    hydrate(ov);
+    const done = () => { closeLevelRewardsPopup(); if (onDone) onDone(); };
+    $('#lu-rewards-claim', ov).onclick = done;
+    ov.onclick = ev => { if (ev.target === ov) done(); };
+    return ov;
+  }
+
+  // ------------------------------------------------------------------ t258u achievements
+  // Icons are inline SVG (clean vector, no image files).
+  var ICON_TROPHY = '<svg class="ic-svg" width="26" height="26" viewBox="0 0 48 48" aria-hidden="true"><path d="M14 10H7.5c0 7 3 10.5 8 11.5M34 10h6.5c0 7-3 10.5-8 11.5" fill="none" stroke="#B45309" stroke-width="3" stroke-linecap="round"/><path d="M13 5h22v11c0 8-5 13.5-11 13.5S13 24 13 16z" fill="#FACC15" stroke="#B45309" stroke-width="2.2" stroke-linejoin="round"/><path d="M17.5 8.5v7c0 4 1.6 7 4 8.6" fill="none" stroke="#FEF9C3" stroke-width="2.4" stroke-linecap="round"/><path d="M24 11.5l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z" fill="#FFFBEB"/><rect x="20.5" y="29" width="7" height="6.5" fill="#EAB308" stroke="#B45309" stroke-width="2"/><rect x="14" y="35" width="20" height="8" rx="2.5" fill="#92400E" stroke="#78350F" stroke-width="2"/><rect x="19" y="37.6" width="10" height="2.6" rx="1.2" fill="#FDE68A"/></svg>';
+  var ICON_ARM_CURL = '<svg class="ic-svg" width="28" height="28" viewBox="0 0 48 48" aria-hidden="true"><rect x="8" y="7.2" width="31" height="3.6" rx="1.6" fill="#64748B"/><rect x="3.5" y="2.5" width="6.5" height="13" rx="2.2" fill="#1E293B"/><rect x="37" y="2.5" width="6.5" height="13" rx="2.2" fill="#1E293B"/><path d="M19.5 15l7.5-.5 10.8 22.3c1.3 3.2-.6 6.3-4 6.9l-4.6.6z" fill="#FDBA8C" stroke="#7C2D12" stroke-width="1.8" stroke-linejoin="round"/><path d="M2 46.5V37c5.5-5.6 11-7.4 16.2-7 1.7-6 11.5-7.4 15.7-.4l4.4 8c1.4 4.3-1.4 8.6-6.2 8.9z" fill="#FDBA8C" stroke="#7C2D12" stroke-width="1.8" stroke-linejoin="round"/><path d="M20 31.5c3-3.4 8.4-3.6 11.2.2" fill="none" stroke="#EA8A5B" stroke-width="1.8" stroke-linecap="round"/><rect x="17.5" y="4.5" width="12" height="11.5" rx="4.5" fill="#FDBA8C" stroke="#7C2D12" stroke-width="1.8"/><path d="M20.5 9h6.5M20.5 12.3h6.5" stroke="#C2410C" stroke-width="1.4" stroke-linecap="round"/></svg>';
+  var ICON_FRIENDS = '<svg class="ic-svg" width="26" height="26" viewBox="0 0 48 48" aria-hidden="true"><circle cx="18" cy="15" r="7" fill="#7DD3FC" stroke="#0369A1" stroke-width="2"/><path d="M6.5 36.5c1.2-8 6-12 11.5-12s10.3 4 11.5 12" fill="#BAE6FD" stroke="#0369A1" stroke-width="2" stroke-linecap="round"/><circle cx="33" cy="16.5" r="6" fill="#FDBA74" stroke="#C2410C" stroke-width="2"/><path d="M26 36.5c1-6.5 4.8-10 9-10 4.4 0 8.4 3.4 9.5 10" fill="#FED7AA" stroke="#C2410C" stroke-width="2" stroke-linecap="round"/></svg>';
+  function achStat(key) {
+    const j = save.journal || {};
+    if (key === 'km') return Number(j.km) || 0;
+    if (key === 'hemmingson') return (j.pilotsMet && Object.keys(j.pilotsMet).some(n => n.toLowerCase() === 'hemmingsonfpv' && j.pilotsMet[n] > 0)) ? 1 : 0;
+    if (key === 'evolves') return Math.max(Number(j.evolves) || 0, (save.drones || []).filter(d => d && d.evolved).length);
+    if (key === 'dexOwned') return DEX_LIST.filter(e => dexStateOf(e.key) >= 2).length;   // t316u: evo entries count too
+    if (key === 'shinies') return Object.keys(save.dexShiny || {}).length;
+    if (key === 'bossWins') return Math.max(Number(j.bossWins) || 0, Object.keys(save.badges || {}).length);
+    if (key === 'level') return save.level || 1;
+    return Number(j[key]) || 0;
+  }
+  const achUnlockedCount = () => D.ACHIEVEMENTS.filter(a => save.achievements && save.achievements.unlocked[a.id]).length;
+  // Future evolution code should call this once per evolution.
+  function noteEvolution() { save.journal.evolves = (save.journal.evolves || 0) + 1; persist(); }
+  var achTimer = null; // var: persist() can run during boot before this line
+  // FEATURES.achievements follows the build channel (on: test/dev, off: live until v1)
+  function achOn() { return !!(D && D.FEATURES && D.FEATURES.achievements); }
+  function achSchedule() { if (achTimer) return; achTimer = setTimeout(() => { achTimer = null; achCheck(); }, 60); }
+  // Automated test boots (autologin/shot/fresh/...) leave achievements off unless ?ach=1, so older smoke tests keep exact XP/item counts.
+  const ACH_OFF = ['shot', 'starter', 'fresh', 'seedlegacy', 'autologin'].some(k => params.has(k)) && params.get('ach') !== '1';
+  function achCheck() {
+    if (!achOn() || !save || !save.achievements || !gameStarted || ACH_OFF) return [];
+    if (fight && !fight.over) return [];          // never interrupt a battle: checked again after it ends
+    if (needsStarter()) return [];
+    const A = save.achievements, backfill = !!A.needsBackfill, now = Date.now();
+    const got = D.ACHIEVEMENTS.filter(a => !A.unlocked[a.id] && achStat(a.stat) >= a.goal);
+    A.needsBackfill = false;
+    if (!got.length) { if (backfill) persistLocal(); return []; }
+    let xp = 0; const items = {};
+    for (const a of got) {
+      A.unlocked[a.id] = now;
+      if (backfill) A.backfilled[a.id] = now;
+      xp += a.reward.xp || 0;
+      for (const [k, q] of Object.entries(a.reward.items || {})) items[k] = (items[k] || 0) + q;
+    }
+    // banners: one per achievement; a big backfill shows the first two and a "+N more" banner
+    const names = got.map(a => a.name);
+    if (backfill && names.length > 3) achBanner(names.slice(0, 2).concat([`+${names.length - 2} more achievements`]));
+    else achBanner(names);
+    playSfx('levelup');
+    persist();
+    awardItems(items);
+    if (xp) gainXp(xp);
+    updateHud();
+    refreshDroneViews();
+    return got.map(a => a.id);
+  }
+  var achQueue = [], achShowing = false, achShownLog = [];
+  function achBanner(names) {
+    for (const n of names) achQueue.push(n);
+    if (!achShowing) achNextBanner();
+  }
+  function achNextBanner() {
+    const host = $('#ach-banners');
+    const name = achQueue.shift();
+    if (!host || name == null) { achShowing = false; return; }
+    achShowing = true;
+    achShownLog.push({ name, t: Date.now() }); if (achShownLog.length > 30) achShownLog.shift();
+    const b = document.createElement('div');
+    b.className = 'ach-banner';
+    b.setAttribute('role', 'status');
+    b.innerHTML = `<span class="ach-banner-ic">${ICON_TROPHY}</span><b class="ach-banner-name">${esc(name)}</b><span class="ach-banner-go">›</span>`;
+    b.setAttribute('role', 'button'); b.setAttribute('aria-label', `${name}: open Achievements`);
+    b.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); achBannerTap(b); });
+    host.appendChild(b);
+    requestAnimationFrame(() => requestAnimationFrame(() => b.classList.add('in')));
+    setTimeout(() => {
+      b.classList.remove('in'); b.classList.add('out');
+      setTimeout(() => { b.remove(); achNextBanner(); }, 380);
+    }, 3200 * SLOWMO);
+  }
+  // t323u: tapping an achievement banner opens the Achievements screen. One tap only (banner disarms itself, the rest of
+  // the banner queue is dropped since the screen lists them, and openLayer's ghost-tap guard swallows a follow-up tap).
+  // During a battle (fight set, including its win/lose screen) the screen is queued and opens once the fight is closed.
+  let achOpenPending = null;
+  function achDismissBanners() {
+    achQueue.length = 0;
+    const host = $('#ach-banners');
+    if (host) host.querySelectorAll('.ach-banner').forEach(x => { x.classList.remove('in'); x.classList.add('out'); x.style.pointerEvents = 'none'; setTimeout(() => x.remove(), 380); });
+    setTimeout(() => { achShowing = false; }, 400);
+  }
+  function achOpenScreenSafe() {
+    if (document.querySelector('#ach-pad')) return;   // already on the Achievements screen
+    openAchievements();
+  }
+  function achBannerTap(b) {
+    if (!achOn() || !b || b.dataset.tapped) return;
+    b.dataset.tapped = '1';
+    achDismissBanners();
+    if (fight) {
+      if (!achOpenPending) {
+        toast('🏆 Achievements will open after this battle');
+        achOpenPending = setInterval(() => { if (fight) return; clearInterval(achOpenPending); achOpenPending = null; setTimeout(achOpenScreenSafe, 450); }, 400);
+      }
+      return;
+    }
+    achOpenScreenSafe();
+  }
+  function achProgressText(a) {
+    const v = achStat(a.stat);
+    if (a.stat === 'km') {
+      if (isMetricUnits()) return `${Math.min(v, a.goal).toFixed(v < 10 ? 2 : 1)} / ${a.goal} km`;
+      const mi = v * 0.621371, gmi = a.goal * 0.621371;
+      return `${Math.min(mi, gmi).toFixed(mi < 10 ? 2 : 1)} / ${gmi.toFixed(gmi < 100 ? 1 : 0)} mi`;
+    }
+    return `${fmt(Math.min(v, a.goal))} / ${fmt(a.goal)}`;
+  }
+  function openAchievements() {
+    const html = `${header(ICON_TROPHY, 'Achievements', 'Rewards for exploring, battling & walking', `<span class="soft-chip bux" id="ach-count">${achUnlockedCount()}/${D.ACHIEVEMENTS.length}</span>`, 'linear-gradient(135deg,#F59E0B,#EA580C)')}
+      <div class="screen-pad" style="gap:8px;" id="ach-pad"></div>`;
+    const el = openLayer(html);
+    const paint = () => {
+      const A = save.achievements;
+      const rows = D.ACHIEVEMENTS.map(a => {
+        const on = !!A.unlocked[a.id];
+        const v = achStat(a.stat), pct = Math.max(0, Math.min(100, Math.round(100 * v / a.goal)));
+        const showBar = !on && a.goal > 1;
+        const reward = `<span class="ach-xp">+${fmt(a.reward.xp)} XP</span>` + Object.entries(a.reward.items || {}).map(([k, q]) => `<span class="ach-item r-${esc((D.ITEMS[k] || {}).rarity || 'common')}" title="${esc((D.ITEMS[k] || {}).name || k)}">${itemIcon(k, 18)}${q > 1 ? `×${q}` : ''}</span>`).join('');
+        const when = on ? new Date(A.unlocked[a.id]).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+        return `<div class="ach-row ${on ? 'on' : 'locked'}" data-ach="${a.id}">
+          <div class="ach-ic">${on ? ICON_TROPHY : '<span class="ach-lock">🔒</span>'}</div>
+          <div class="grow" style="min-width:0;">
+            <div class="ach-name">${esc(a.name)}</div>
+            <div class="ach-text">${esc(a.text)}</div>
+            ${showBar ? `<div class="ach-bar"><div class="hp-track" style="height:6px;"><div class="hp-fill-player" style="width:${pct}%"></div></div><span>${achProgressText(a)}</span></div>` : ''}
+            <div class="ach-reward">${reward}</div>
+          </div>
+          ${on ? `<span class="ach-done">✓ ${esc(when)}</span>` : ''}
+        </div>`;
+      }).join('');
+      $('#ach-pad', el).innerHTML = `${rows}<button class="btn-ghost" data-close>Back</button>`;
+      hydrate($('#ach-pad', el));
+      wireClose(el);
+      const c = $('#ach-count', el); if (c) c.textContent = `${achUnlockedCount()}/${D.ACHIEVEMENTS.length}`;
+    };
+    paint();
+    el._refresh = paint;
+    return el;
+  }
+
+
+  // ------------------------------------------------------------------ friends (t344u)
+  function tradingConfig() {
+    return Object.assign({ blockShiny: false, blockMythic: false, blockLastDrone: true, serverless: true, expireDays: 7 }, (D && D.TRADING) || {});
+  }
+  function tradeExpireMs() {
+    const days = Number(tradingConfig().expireDays);
+    return ((Number.isFinite(days) && days > 0) ? days : 7) * 24 * 60 * 60 * 1000;
+  }
+  function isTradeExpired(t) {
+    if (!t) return false;
+    const created = Number(t.createdAtMs || (t.payload && t.payload.createdAtMs) || 0);
+    return created > 0 && (Date.now() - created) > tradeExpireMs();
+  }
+  function isGiftRequest(r) {
+    return !!(r && (r.gift || (r.payload && r.payload.gift)));
+  }
+  function isMythicDrone(d) { return !!(d && String(d.rarity || '').toLowerCase() === 'mythic'); }
+  // t511: a drone that is part of a trade still waiting on someone (our own offer/reply, or a reply we have to confirm)
+  // is "Pending": it can't be offered elsewhere, torn down, locked or added to the Battle Team.
+  function pendingTradeDroneIds() {
+    const ids = new Set();
+    const snap = (typeof friendsSnap !== 'undefined' && friendsSnap) || {};
+    (snap.outgoingTrades || []).forEach(r => { const d = r && r.payload && r.payload.drone; if (d && d.id && !isTradeExpired(r)) ids.add(d.id); });
+    (snap.requests || []).forEach(r => {
+      const o = r && r.status === 'pending' && r.payload && r.payload.counter && r.payload.offered;
+      if (o && o.id && !isTradeExpired(r)) ids.add(o.id);
+    });
+    return ids;
+  }
+  function isDronePendingTrade(d) { return !!(d && d.id && pendingTradeDroneIds().has(d.id)); }
+  // Shared trade gate. Shinies and Mythics are allowed while blockShiny / blockMythic
+  // are false (Heads's decision). The only rule that blocks a trade is last-drone.
+  function tradeBlockReason(d, list) {
+    const cfg = tradingConfig();
+    const bag = Array.isArray(list) ? list : ((save && Array.isArray(save.drones)) ? save.drones : []);
+    if (!d) return { code: 'missing', message: "That drone can't be traded." };
+    if (cfg.blockLastDrone !== false && bag.length <= 1) {
+      return { code: 'last', message: "That's your last drone, so it can't be traded." };
+    }
+    if (isDronePendingTrade(d)) return { code: 'pending', message: 'Offer pending' };
+    if (isDroneLocked(d)) return { code: 'locked', message: 'Locked. Unlock it first' };
+    if (isOnTeam(d.id)) return { code: 'team', message: 'Remove from your Battle Team first' };
+    if (cfg.blockShiny && d.shiny) return { code: 'shiny', message: "Shiny drones can't be traded." };
+    if (cfg.blockMythic && isMythicDrone(d)) return { code: 'mythic', message: "Mythic drones can't be traded." };
+    return null;
+  }
+  function canTradeDrone(d, list) { return !tradeBlockReason(d, list); }
+  function tradeBlockNote(d, list) { const r = tradeBlockReason(d, list); return r ? r.message : ''; }
+
+
+  function tradeLabel(d) {
+    if (!d) return 'a drone';
+    const iv = Array.isArray(d.ivs) ? `IVs ${d.ivs.join('/')}` : '';
+    const bits = [d.name || 'Whoop'];
+    if (d.shiny) bits.push('Shiny');
+    if (isMythicDrone(d)) bits.push('Mythic');
+    else if (d.rarity) bits.push(String(d.rarity));
+    if (iv) bits.push(iv);
+    return bits.join(' · ');
+  }
+  function cloneDrone(d) {
+    try { return JSON.parse(JSON.stringify(d)); } catch (e) { return d; }
+  }
+  function preferReducedMotion() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  }
+  function rememberOutgoingOffer(tradeId, friend, drone, gift) {
+    if (!tradeId || !save) return;
+    const fs = ensureFriendsSave();
+    fs.outgoingOffers = fs.outgoingOffers || {};
+    fs.outgoingOffers[tradeId] = {
+      friendName: (friend && (friend.name || friend.handle)) || '',
+      friendUid: (friend && friend.uid) || '',
+      drone: drone ? cloneDrone(drone) : null,
+      gift: !!gift,
+      at: Date.now()
+    };
+    const ids = Object.keys(fs.outgoingOffers);
+    if (ids.length > 24) {
+      ids.sort((a, b) => (fs.outgoingOffers[a].at || 0) - (fs.outgoingOffers[b].at || 0));
+      ids.slice(0, ids.length - 24).forEach(id => { delete fs.outgoingOffers[id]; });
+    }
+    try { persistLocal(); } catch (e) { /* ignore */ }
+  }
+  function outgoingOfferMemory(tradeId) {
+    if (!tradeId || !save || !save.friends || !save.friends.outgoingOffers) return null;
+    return save.friends.outgoingOffers[tradeId] || null;
+  }
+  function resolveTradePeerName(result) {
+    if (!result) return '';
+    const direct = result.friendName || result.peerName || result.fromName || result.toName
+      || (result.friend && (result.friend.name || result.friend.handle));
+    if (direct && String(direct).trim()) return String(direct).trim();
+    const mem = outgoingOfferMemory(result.tradeId);
+    if (mem && mem.friendName) return mem.friendName;
+    const uid = result.friendUid || result.peerUid || result.fromUid || result.toUid || (mem && mem.friendUid);
+    if (uid && friendsSnap && Array.isArray(friendsSnap.friends)) {
+      const f = friendsSnap.friends.find(x => x && x.uid === uid);
+      if (f && (f.name || f.handle)) return f.name || f.handle;
+    }
+    return '';
+  }
+  function resolveGivenDrone(result, givenId) {
+    if (result && result.given && typeof result.given === 'object') return cloneDrone(result.given);
+    const id = givenId || (result && (result.givenId || result.give)) || null;
+    if (id && save && Array.isArray(save.drones)) {
+      const inBag = save.drones.find(d => d && d.id === id);
+      if (inBag) return cloneDrone(inBag);
+    }
+    const mem = outgoingOfferMemory(result && result.tradeId);
+    if (mem && mem.drone) return cloneDrone(mem.drone);
+    if (id) return { id: id, name: 'a whoop' };
+    return null;
+  }
+  function markTradeConfirmed(tradeId) {
+    if (!tradeId) return;
+    const fs = ensureFriendsSave();
+    fs.confirmedTradeIds = fs.confirmedTradeIds || [];
+    if (!fs.confirmedTradeIds.includes(tradeId)) {
+      fs.confirmedTradeIds.push(tradeId);
+      if (fs.confirmedTradeIds.length > 80) fs.confirmedTradeIds = fs.confirmedTradeIds.slice(-80);
+      try { persistLocal(); } catch (e) { /* ignore */ }
+    }
+  }
+  function tradeWasConfirmed(tradeId) {
+    return !!(tradeId && save && save.friends && (save.friends.confirmedTradeIds || []).includes(tradeId));
+  }
+
+  function isPreResetTradeResult(result) {
+    if (!save) return false;
+    if (save.resetIgnoreTrades) return true;
+    const resetAt = Number(save.resetAtMs) || 0;
+    if (!resetAt) return false;
+    const created = Number(result && (result.createdAtMs || result.createdAt)) || 0;
+    return created > 0 && created < resetAt;
+  }
+  function applyCompletedTrade(result) {
+    if (!result || !result.ok || !save) return { ok: false, reason: 'missing' };
+    const tradeId = result.tradeId || '';
+    const fs = ensureFriendsSave();
+    if (tradeId && (fs.appliedTradeIds || []).includes(tradeId)) {
+      return { ok: true, already: true, tradeId, gift: !!result.gift, friendName: resolveTradePeerName(result) };
+    }
+    if (isPreResetTradeResult(result)) {
+      if (tradeId) {
+        fs.appliedTradeIds = fs.appliedTradeIds || [];
+        if (!fs.appliedTradeIds.includes(tradeId)) fs.appliedTradeIds.push(tradeId);
+        fs.confirmedTradeIds = fs.confirmedTradeIds || [];
+        if (!fs.confirmedTradeIds.includes(tradeId)) fs.confirmedTradeIds.push(tradeId);
+        try { persist(); } catch (e) { /* ignore */ }
+      }
+      return { ok: true, already: true, ignored: true, tradeId, gift: !!result.gift, friendName: resolveTradePeerName(result) };
+    }
+    const givenId = result.givenId || result.give || null;
+    const givenDrone = resolveGivenDrone(result, givenId);
+    let incoming = result.received ? cloneDrone(result.received) : (result.receive ? cloneDrone(result.receive) : null);
+    // Gifts: the sender only has givenId (nothing comes back). Never read incoming.id when incoming is null —
+    // that TypeError blanked the Friends screen (header + "0") every time it opened after a gift was accepted.
+    if (!incoming && !givenId) return { ok: false, reason: 'missing', message: 'No drone came back from that trade.' };
+    if (givenId) {
+      save.drones = (save.drones || []).filter(d => d && d.id !== givenId);
+      if (save.activeDroneId === givenId) save.activeDroneId = (save.drones[0] && save.drones[0].id) || (incoming && incoming.id) || null;
+      if (Array.isArray(save.battleTeam)) save.battleTeam = save.battleTeam.filter(id => id !== givenId);
+    }
+    if (incoming) {
+      delete incoming.locked;
+      if ((save.drones || []).some(d => d && d.id === incoming.id)) {
+        incoming.id = 'd-trade-' + Date.now().toString(36);
+      }
+      if (!Array.isArray(save.drones)) save.drones = [];
+      save.drones.push(incoming);
+      if (!save.activeDroneId && incoming.id) save.activeDroneId = incoming.id;
+      if (incoming.mon) {
+        markDex(incoming.mon, true, incoming.shiny);
+        if (incoming.evolved) markDexEvo(incoming.mon, true, incoming.shiny);
+      }
+    }
+    if (result.tradeRevision) save.tradeRevision = Math.max(Number(save.tradeRevision) || 0, Number(result.tradeRevision) || 0);
+    else save.tradeRevision = (Number(save.tradeRevision) || 0) + 1;
+    if (tradeId) {
+      fs.appliedTradeIds = fs.appliedTradeIds || [];
+      if (!fs.appliedTradeIds.includes(tradeId)) fs.appliedTradeIds.push(tradeId);
+      if (fs.appliedTradeIds.length > 80) fs.appliedTradeIds = fs.appliedTradeIds.slice(-80);
+      if (fs.outgoingOffers && fs.outgoingOffers[tradeId]) delete fs.outgoingOffers[tradeId];
+    }
+    persist();
+    try { refreshDroneViews(); } catch (e) { /* ignore */ }
+    try { updateHud(); } catch (e) { /* ignore */ }
+    return {
+      ok: true,
+      received: incoming || null,
+      given: givenDrone || null,
+      gift: !!result.gift,
+      tradeId,
+      friendName: resolveTradePeerName(result),
+      already: !!result.already
+    };
+  }
+
+  let tradeCompleteQueue = [];
+  let tradeCompleteShowing = false;
+  let tradeCompleteTimer = null;
+
+  function tradeDroneCardHtml(d, size) {
+    if (!d) return '';
+    try {
+      const flair = (d.shiny ? ' shiny' : '') + (isMythicDrone(d) ? ' mythic' : '');
+      return `<div class="trade-done-col${flair}">${droneArt(d, size || 72)}<div class="friends-name">${esc(tradeLabel(d))}${d.shiny ? shinyPill(d) : ''}</div></div>`;
+    } catch (e) {
+      return `<div class="trade-done-col"><div class="friends-name">${esc((d && (d.name || 'a whoop')) || 'a whoop')}</div></div>`;
+    }
+  }
+  function tradeSparkleHtml(d) {
+    if (!d) return '';
+    const kind = isMythicDrone(d) ? ' mythic' : (d.shiny ? ' shiny' : '');
+    return `<span class="trade-sparkles${kind}" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>`;
+  }
+  function confirmCompletedTrade(info) {
+    if (!info || !info.ok || info.already) return;
+    const tradeId = info.tradeId || '';
+    if (tradeId && tradeWasConfirmed(tradeId)) return;
+    if (!info.received && !info.given) return;
+    if (tradeId) markTradeConfirmed(tradeId);
+    tradeCompleteQueue.push({
+      received: info.received || null,
+      given: info.given || null,
+      gift: !!info.gift,
+      friendName: info.friendName || resolveTradePeerName(info) || '',
+      tradeId
+    });
+    pumpTradeCompleteQueue();
+  }
+  function pumpTradeCompleteQueue() {
+    if (tradeCompleteShowing && document.getElementById('trade-complete-modal')) return;
+    tradeCompleteShowing = false;
+    const next = tradeCompleteQueue.shift();
+    if (!next) return;
+    tradeCompleteShowing = true;
+    showTradeComplete(next.received, next.given, next.gift, next.friendName, next.tradeId);
+  }
+  function showTradeComplete(received, given, gift, friendName, tradeId) {
+    try {
+      const prev = document.getElementById('trade-complete-modal');
+      if (prev) prev.remove();
+      if (tradeCompleteTimer) { clearTimeout(tradeCompleteTimer); tradeCompleteTimer = null; }
+      const friend = (friendName && String(friendName).trim()) || 'your friend';
+      const giftRecv = !!(gift && received && !given);
+      const giftSend = !!(gift && given && !received);
+      const title = giftRecv ? "It's a gift!" : (giftSend ? 'Gift sent!' : 'Trade complete!');
+      const headline = giftRecv
+        ? `${friend} gifted you ${tradeLabel(received) || 'a whoop'}`
+        : (giftSend
+          ? `You gifted ${tradeLabel(given) || 'a whoop'} to ${friend}`
+          : (received ? `You received ${tradeLabel(received)}` : 'Trade complete!'));
+      const gaveLine = (!giftRecv && given) ? `You gave ${tradeLabel(given)}` : '';
+      const withLine = (!gift && friendName) ? `with ${friend}` : '';
+      const reduced = preferReducedMotion();
+      const wrap = document.createElement('div');
+      wrap.className = 'ws-modal-backdrop trade-complete-modal' + (reduced ? ' is-final' : ' is-anim');
+      wrap.id = 'trade-complete-modal';
+      if (tradeId) wrap.setAttribute('data-trade-id', tradeId);
+      wrap.setAttribute('data-phase', reduced ? 'done' : 'anim');
+      if (gift) wrap.setAttribute('data-gift', giftRecv ? 'recv' : (giftSend ? 'send' : '1'));
+      const givenActor = given ? `<div class="trade-complete-actor is-given${given.shiny ? ' shiny' : ''}${isMythicDrone(given) ? ' mythic' : ''}" id="trade-done-given-actor">${tradeDroneCardHtml(given, 88)}</div>` : '';
+      const gotActor = received ? `<div class="trade-complete-actor is-received${received.shiny ? ' shiny' : ''}${isMythicDrone(received) ? ' mythic' : ''}" id="trade-done-got-actor">${tradeDroneCardHtml(received, 88)}${tradeSparkleHtml(received)}</div>` : '';
+      const summaryGiven = given ? `<div class="trade-done-col${given.shiny ? ' shiny' : ''}${isMythicDrone(given) ? ' mythic' : ''}"><div class="friends-me-label">${giftSend ? 'You gifted' : 'You gave'}</div>${droneArt(given, 72)}<div class="friends-name">${esc(tradeLabel(given))}</div>${giftSend ? `<div class="trade-done-to">to ${esc(friend)}</div>` : ''}</div>` : '';
+      const summaryGot = received ? `<div class="trade-done-col${received.shiny ? ' shiny' : ''}${isMythicDrone(received) ? ' mythic' : ''}"><div class="friends-me-label">${giftRecv ? 'You received' : 'You received'}</div>${droneArt(received, 72)}<div class="friends-name">${esc(tradeLabel(received))}</div>${giftRecv ? `<div class="trade-done-to">from ${esc(friend)}</div>` : ''}</div>` : '';
+      const arrow = (given && received) ? '<div class="trade-done-arrow">⇄</div>' : '';
+      wrap.innerHTML = `<div class="ws-modal-card trade-complete" role="dialog" aria-labelledby="trade-done-title" aria-modal="true">
+      <div class="ws-modal-title" id="trade-done-title">${esc(title)}</div>
+      ${withLine ? `<div class="trade-complete-sub" id="trade-done-sub">${esc(withLine)}</div>` : ''}
+      <div class="trade-complete-stage" id="trade-done-stage">${givenActor}${gotActor}</div>
+      <div class="trade-complete-summary" id="trade-done-summary">
+        <div class="trade-done-headline" id="trade-done-headline">${esc(headline)}</div>
+        ${gaveLine && !giftSend ? `<div class="trade-done-subline" id="trade-done-gave">${esc(gaveLine)}</div>` : ''}
+        <div class="trade-done-row">${summaryGiven}${arrow}${summaryGot}</div>
+      </div>
+      <div class="ws-modal-btns trade-complete-btns"><button type="button" class="btn-primary" id="trade-done-ok">Nice</button></div>
+    </div>`;
+      document.body.appendChild(wrap);
+      const finishAnim = () => {
+        if (tradeCompleteTimer) { clearTimeout(tradeCompleteTimer); tradeCompleteTimer = null; }
+        wrap.classList.remove('is-anim');
+        wrap.classList.add('is-final');
+        wrap.setAttribute('data-phase', 'done');
+      };
+      const dismiss = () => {
+        if (tradeCompleteTimer) { clearTimeout(tradeCompleteTimer); tradeCompleteTimer = null; }
+        if (wrap.parentNode) wrap.remove();
+        tradeCompleteShowing = false;
+        pumpTradeCompleteQueue();
+      };
+      const ok = wrap.querySelector('#trade-done-ok');
+      if (ok) ok.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); if (wrap.getAttribute('data-phase') !== 'done') finishAnim(); else dismiss(); };
+      wrap.onclick = ev => {
+        if (ev.target === wrap) {
+          if (wrap.getAttribute('data-phase') !== 'done') finishAnim();
+          else dismiss();
+          return;
+        }
+        if (wrap.getAttribute('data-phase') !== 'done' && ev.target && ev.target.id !== 'trade-done-ok') finishAnim();
+      };
+      if (!reduced) {
+        const dur = 2500 * (typeof SLOWMO === 'number' ? SLOWMO : 1);
+        tradeCompleteTimer = setTimeout(finishAnim, dur);
+      }
+      return wrap;
+    } catch (e) {
+      console.warn('showTradeComplete', e);
+      tradeCompleteShowing = false;
+      try { toast('Trade complete!', 'good'); } catch (e2) { /* ignore */ }
+      pumpTradeCompleteQueue();
+      return null;
+    }
+  }
+
+  function openTradePicker(opts) {
+    opts = opts || {};
+    const friend = opts.friend || {};
+    const incoming = opts.incoming || (opts.request && opts.request.payload && opts.request.payload.drone) || null;
+    const mode = opts.mode || (opts.request ? 'accept' : 'offer');
+    const friendName = friend.name || (opts.request && opts.request.fromName) || 'your friend';
+    const title = mode === 'accept' ? 'Reply to trade' : (mode === 'gift' ? 'Gift' : 'Trade');
+    const sub = mode === 'accept'
+      ? `Pick a whoop to send ${esc(friendName)}`
+      : (mode === 'gift' ? `Pick a whoop to gift ${esc(friendName)}` : `Pick a whoop to offer or gift ${esc(friendName)}`);
+    // t496: use the current Drone Bag (tiles, sort, lazy images, lock/team visuals) in pick mode.
+    return openDroneBag(null, { tradePick: {
+      title, sub,
+      incoming,
+      blockFor: d => tradeBlockReason(d, (save && save.drones) || []),
+      onPick: d => confirmTradeChoice(mode, friend, opts.request, d, incoming)
+    } });
+  }
+
+  async function submitOffer(friend, mine, gift) {
+    if (!friendsApi || !friendsApi.offerTrade) { toast('Trading is not available right now', 'warn'); return; }
+    const r = await friendsApi.offerTrade(friend.uid, cloneDrone(mine), (save.drones || []).slice(), { gift: !!gift });
+    if (r && r.ok) {
+      if (r.tradeId) rememberOutgoingOffer(r.tradeId, friend, mine, gift);
+      toast(gift ? `Gifted ${mine.name} to ${(friend && friend.name) || 'your friend'}. Waiting for them to accept.` : `Offered ${mine.name} to ${(friend && friend.name) || 'your friend'}`, 'good');
+      try { closeTop(); } catch (e) { /* ignore */ }
+      applyFriendsSnapshot();
+    } else toast((r && r.message) || 'Could not send that offer', 'warn');
+  }
+  function confirmTradeChoice(mode, friend, request, mine, incoming) {
+    const friendName = (friend && friend.name) || (request && request.fromName) || 'your friend';
+    if (mode === 'gift') {
+      openConfirmModal({
+        title: 'Gift this whoop?',
+        message: `${friendName} will get ${tradeLabel(mine)}, and nothing is asked back.`,
+        confirmLabel: 'Gift',
+        onConfirm: () => submitOffer(friend, mine, true)
+      });
+      return;
+    }
+    if (mode === 'accept') {
+      // t511: replying only PROPOSES the swap. It stays "waiting for the offerer to confirm" until they accept.
+      openConfirmModal({
+        title: 'Send your reply?',
+        message: `Offer ${tradeLabel(mine)} for ${tradeLabel(incoming)}? ${friendName} gets to confirm first, and nothing swaps until they do.`,
+        confirmLabel: 'Send reply',
+        onConfirm: async () => {
+          if (!friendsApi || !friendsApi.replyTrade) { toast('Trading is not available right now', 'warn'); return; }
+          const r = await friendsApi.replyTrade(request.id, cloneDrone(mine), (save.drones || []).slice());
+          if (r && r.ok) {
+            toast(`Reply sent. Waiting for ${friendName} to confirm.`, 'good');
+            try { closeTop(); } catch (e) { /* ignore */ }
+            applyFriendsSnapshot();
+          } else toast((r && r.message) || 'Could not send that reply', 'warn');
+        }
+      });
+    } else {
+      openTradeSendModal(friend, mine);
+    }
+  }
+  function openTradeSendModal(friend, mine) {
+    const prev = document.getElementById('ws-confirm-modal');
+    if (prev) prev.remove();
+    const friendName = (friend && friend.name) || 'your friend';
+    const wrap = document.createElement('div');
+    wrap.className = 'ws-modal-backdrop';
+    wrap.id = 'ws-confirm-modal';
+    wrap.innerHTML = `<div class="ws-modal-card" role="dialog" aria-modal="true">
+      <div class="ws-modal-title">Send to ${esc(friendName)}?</div>
+      <div class="ws-modal-msg">${esc(tradeLabel(mine))} can be a trade (they pick a whoop to send back) or a gift (they just get it).</div>
+      <div class="ws-modal-btns">
+        <button type="button" class="btn-ghost" id="ws-modal-cancel">Cancel</button>
+        <button type="button" class="btn-ghost" id="ws-modal-gift">Gift this whoop</button>
+        <button type="button" class="btn-primary" id="ws-modal-confirm">Send trade offer</button>
+      </div>
+    </div>`;
+    document.body.appendChild(wrap);
+    const dismiss = () => wrap.remove();
+    wrap.onclick = ev => { if (ev.target === wrap) dismiss(); };
+    wrap.querySelector('#ws-modal-cancel').onclick = dismiss;
+    wrap.querySelector('#ws-modal-confirm').onclick = () => { dismiss(); submitOffer(friend, mine, false); };
+    wrap.querySelector('#ws-modal-gift').onclick = () => { dismiss(); submitOffer(friend, mine, true); };
+    return wrap;
+  }
+
+
+  function ensureFriendsSave() {
+    if (!save.friends || typeof save.friends !== 'object') {
+      save.friends = { code: '', handle: '', handleClaimed: false, seenRequestIds: [], appliedTradeIds: [], confirmedTradeIds: [], outgoingOffers: {} };
+    }
+    if (!Array.isArray(save.friends.seenRequestIds)) save.friends.seenRequestIds = [];
+    if (!Array.isArray(save.friends.appliedTradeIds)) save.friends.appliedTradeIds = [];
+    if (!Array.isArray(save.friends.confirmedTradeIds)) save.friends.confirmedTradeIds = [];
+    if (!save.friends.outgoingOffers || typeof save.friends.outgoingOffers !== 'object' || Array.isArray(save.friends.outgoingOffers)) save.friends.outgoingOffers = {};
+    if (!Array.isArray(save.friends.seenDeclinedIds)) save.friends.seenDeclinedIds = [];
+    if (!Number.isFinite(Number(save.tradeRevision))) save.tradeRevision = 0;
+    return save.friends;
+  }
+  function isPreResetOffer(r) {
+    if (!r || !save) return false;
+    const isTrade = (r.type === 'trade' || r.kind === 'trade' || !!(r.payload && r.payload.drone));
+    if (!isTrade) return false;
+    const resetAt = Number(save.resetAtMs) || 0;
+    const created = Number(r.createdAtMs || (r.payload && r.payload.createdAtMs)) || 0;
+    if (save.resetIgnoreTrades) return true;
+    return !!(resetAt && created > 0 && created < resetAt);
+  }
+  function friendsPending() {
+    return (friendsSnap.requests || []).filter(r => r && r.status !== 'accepted' && r.status !== 'declined' && r.status !== 'cancelled' && !isTradeExpired(r) && !isPreResetOffer(r));
+  }
+  function friendsPendingCount() { return friendsPending().length; }
+  function friendsListsLoaded() {
+    if (!friendsSnap) return false;
+    if (friendsSnap.status === 'loading') return false;
+    if (friendsSnap.friendsLoaded === false || friendsSnap.listsLoaded === false) return false;
+    return friendsSnap.status === 'ready';
+  }
+  function friendsIsLoading() {
+    if (!friendsSnap) return true;
+    if (friendsSnap.status === 'loading') return true;
+    if (friendsSnap.friendsLoaded === false || friendsSnap.listsLoaded === false) return true;
+    return false;
+  }
+  function friendsBtnSub() {
+    if (friendsIsLoading()) return 'Loading…';
+    const n = friendsPendingCount();
+    if (n === 1) return '1 new request';
+    if (n > 1) return n + ' new requests';
+    if (friendsSnap.status !== 'ready') return 'Add friends';
+    const f = (friendsSnap.friends || []).length;
+    return f ? (f + ' friend' + (f === 1 ? '' : 's')) : 'Add friends';
+  }
+  function refreshFriendsChrome() {
+    const dot = document.getElementById('pl-friends-dot');
+    if (dot) dot.hidden = !friendsPendingCount();
+    const hudDot = document.getElementById('hud-friends-dot');
+    if (hudDot) hudDot.hidden = !friendsPendingCount();
+    const sub = document.querySelector('#pl-friends small');
+    if (sub) sub.textContent = friendsBtnSub();
+  }
+  function friendsInitial(c) {
+    const n = String((c && (c.name || c.handle)) || '?').trim();
+    return (n.charAt(0) || '?').toUpperCase();
+  }
+  function markRequestsSeen(ids) {
+    const fs = ensureFriendsSave();
+    const have = new Set(fs.seenRequestIds);
+    let added = false;
+    for (const id of ids) {
+      if (id && !have.has(id)) { fs.seenRequestIds.push(id); have.add(id); added = true; }
+    }
+    if (fs.seenRequestIds.length > 80) fs.seenRequestIds = fs.seenRequestIds.slice(-80);
+    if (added) persistLocal();
+  }
+  function friendsBannerFor(req) {
+    const name = req.fromName || 'A pilot';
+    if (req.type === 'trade' && req.payload && req.payload.counter) return name + ' replied to your trade. Tap to confirm';
+    if (req.type === 'trade' && isGiftRequest(req)) return name + ' is gifting you a drone';
+    if (req.type === 'trade') return name + ' sent a trade request';
+    return name + ' sent a friend request';
+  }
+  function showFriendsBanner(req) {
+    friendsBannerQueue.push(req);
+    if (!friendsBannerShowing) friendsNextBanner();
+  }
+  function friendsNextBanner() {
+    const host = $('#ach-banners');
+    const req = friendsBannerQueue.shift();
+    if (!host || !req) { friendsBannerShowing = false; return; }
+    friendsBannerShowing = true;
+    const b = document.createElement('div');
+    b.className = 'ach-banner friends-banner';
+    b.id = 'friends-banner';
+    b.setAttribute('role', 'status');
+    b.innerHTML = `<span class="ach-banner-ic">${ICON_FRIENDS}</span><b class="ach-banner-name">${esc(friendsBannerFor(req))}</b><span class="ach-banner-go">›</span>`;
+    b.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); b.dataset.tapped = '1'; openFriends({ openRequest: req }); });
+    host.appendChild(b);
+    requestAnimationFrame(() => requestAnimationFrame(() => b.classList.add('in')));
+    setTimeout(() => {
+      b.classList.remove('in'); b.classList.add('out');
+      setTimeout(() => { b.remove(); friendsBannerShowing = false; friendsNextBanner(); }, 380);
+    }, 3200 * (typeof SLOWMO === 'number' ? SLOWMO : 1));
+  }
+  function maybeToastNewRequests() {
+    if (!friendsBannersReady) return;
+    const fresh = friendsPending().filter(r => r.id && !(save.friends && (save.friends.seenRequestIds || []).includes(r.id)));
+    if (!fresh.length) return;
+    markRequestsSeen(fresh.map(r => r.id));
+    fresh.forEach(r => showFriendsBanner(r));
+  }
+  function enableFriendsBanners() {
+    friendsBannersReady = true;
+    maybeToastNewRequests();
+  }
+  async function copyText(text) {
+    const s = String(text || '');
+    if (!s) return false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(s); return true; }
+    } catch (e) { /* fall through */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = s; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.left = '-9999px';
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand('copy'); ta.remove();
+      return ok;
+    } catch (e) { return false; }
+  }
+  async function maybeAutoClaimHandle() {
+    if (!friendsApi || friendsSnap.status !== 'ready') return;
+    const fs = ensureFriendsSave();
+    if (fs.handleClaimed && fs.handle) return;
+    const name = sanitizePilotName((save && save.pilotName) || (account && account.name) || '');
+    const v = window.WhoopFriends && window.WhoopFriends.isValidHandle(name, sanitizePilotName);
+    if (!v || !v.ok) return;
+    try {
+      const r = await friendsApi.claimHandle(v.name);
+      if (r && r.ok) {
+        fs.handle = r.handle || v.name;
+        fs.handleClaimed = true;
+        persist();
+        refreshFriendsChrome();
+      }
+      // If taken, leave the display name alone and let the Friends screen explain.
+    } catch (e) { /* still playable without a claimed name */ }
+  }
+  function absorbPreResetTrades() {
+    if (!save || !save.resetIgnoreTrades || !friendsListsLoaded()) return;
+    const fs = ensureFriendsSave();
+    fs.appliedTradeIds = fs.appliedTradeIds || [];
+    fs.confirmedTradeIds = fs.confirmedTradeIds || [];
+    const done = (friendsSnap && friendsSnap.completedTrades) || [];
+    for (const t of done) {
+      const id = t && t.tradeId;
+      if (!id) continue;
+      if (!fs.appliedTradeIds.includes(id)) fs.appliedTradeIds.push(id);
+      if (!fs.confirmedTradeIds.includes(id)) fs.confirmedTradeIds.push(id);
+    }
+    const pending = [].concat(friendsSnap.requests || [], friendsSnap.outgoingTrades || []);
+    for (const req of pending) {
+      if (!req || !req.id || !isPreResetOffer(req)) continue;
+      try {
+        if (friendsApi && friendsApi.decline) friendsApi.decline(req.id);
+      } catch (e) { /* never crash */ }
+    }
+    save.resetIgnoreTrades = false;
+    try { persist(); } catch (e) { /* ignore */ }
+  }
+  function applyFriendsSnapshot() {
+    if (!friendsApi) return;
+    friendsSnap = friendsApi.snapshot() || friendsSnap;
+    const fs = ensureFriendsSave();
+    const prof = friendsSnap.profile;
+    if (prof && prof.code && !fs.code) { fs.code = prof.code; persistLocal(); }
+    if (prof && prof.handle && fs.handleClaimed && !fs.handle) fs.handle = sanitizePilotName(prof.handle);
+    try { if (friendsApi.sweepExpired) friendsApi.sweepExpired(); } catch (e) { /* ignore */ }
+    try { absorbPreResetTrades(); } catch (e) { console.warn('absorbPreResetTrades', e); }
+    const done = friendsSnap.completedTrades || [];
+    for (const t of done) {
+      if (!t || !t.tradeId) continue;
+      if ((fs.appliedTradeIds || []).includes(t.tradeId)) continue;
+      try {
+        const applied = applyCompletedTrade({
+          ok: true,
+          tradeId: t.tradeId,
+          givenId: t.givenId || t.give,
+          received: t.received || t.receive,
+          given: t.given,
+          gift: !!t.gift,
+          friendName: t.friendName || t.peerName || t.fromName || t.toName,
+          friendUid: t.friendUid || t.peerUid || t.fromUid || t.toUid,
+          tradeRevision: t.tradeRevision,
+          createdAtMs: t.createdAtMs || t.createdAt,
+          already: !!t.already
+        });
+        if (applied && applied.ok && !applied.already) confirmCompletedTrade(applied);
+      } catch (e) { console.warn('applyCompletedTrade', e); }
+    }
+    try { noticeDeclinedTrades(); } catch (e) { console.warn('noticeDeclinedTrades', e); }
+    maybeToastNewRequests();
+    refreshFriendsChrome();
+  }
+  // t511: tell the sender when a trade they sent (offer, or their reply) was declined. The first snapshot after
+  // this ships only seeds the "already seen" list, so old declined offers never pop up.
+  function noticeDeclinedTrades() {
+    if (!friendsSnap || friendsSnap.declinedLoaded === false || !Array.isArray(friendsSnap.declinedTrades)) return;
+    if (!friendsListsLoaded()) return;
+    const fs = ensureFriendsSave();
+    const seen = new Set(fs.seenDeclinedIds);
+    const fresh = friendsSnap.declinedTrades.filter(r => r && r.id && !seen.has(r.id));
+    if (!fresh.length) { if (!fs.declinedBaseline) { fs.declinedBaseline = true; persistLocal(); } return; }
+    fresh.forEach(r => seen.add(r.id));
+    fs.seenDeclinedIds = Array.from(seen).slice(-120);
+    const baseline = !!fs.declinedBaseline;
+    fs.declinedBaseline = true;
+    persistLocal();
+    if (!baseline) return;
+    fresh.forEach(r => {
+      const who = r.toName || 'Your friend';
+      toast(r.payload && r.payload.counter ? `${who} declined your reply. Your whoop is free again.` : `${who} declined your trade. Your whoop is free again.`, 'warn');
+    });
+    try { refreshDroneViews(); } catch (e) { /* ignore */ }
+  }
+  // t477u: the public "look" a friend sees: avatar + outfit colors/worn cosmetics, plus the buddy drone and badge count
+  // for the read-only friend Character screen. Stored on profiles/{uid}.look (needs 'look' in the profiles rules).
+  function friendLookPayload() {
+    if (!save) return null;
+    const g = save.gear || {};
+    const worn = {};
+    for (const [k, v] of Object.entries(g.worn || {})) if (typeof v === 'string' && v) worn[k] = v.slice(0, 48);
+    const gear = { bagTier: Number(g.bagTier) || 0, worn };
+    for (const k of ['hatColor', 'goggleColor', 'hoodieColor', 'packColor', 'packAccent']) if (typeof g[k] === 'string') gear[k] = g[k].slice(0, 16);
+    let buddy = null;
+    try {
+      const ad = activeDrone();
+      if (ad && ad.mon) buddy = { mon: Number(ad.mon) || 0, name: String(ad.name || '').slice(0, 24), shiny: !!ad.shiny, evolved: !!ad.evolved, rarity: String(ad.rarity || '').slice(0, 12), sex: ad.sex === 'f' ? 'f' : 'm' };
+    } catch (e) { buddy = null; }
+    const look = { v: 1, avatar: Object.assign({}, save.avatar || {}), gear, badges: Object.keys(save.badges || {}).length };
+    if (buddy) look.buddy = buddy;
+    return look;
+  }
+  let friendsSyncTimer = null;
+  function maybeSyncFriendsProfile() {
+    if (!friendsApi || !friendsApi.syncProfile || !save || !account) return;
+    let look = null, lookKey = '';
+    try { look = friendLookPayload(); lookKey = JSON.stringify(look); } catch (e) { look = null; }
+    const key = pilotDisplayName() + '|' + save.level + '|' + ((account && account.photo) || '') + '|' + lookKey;
+    if (key === lastFriendsSyncKey) return;
+    lastFriendsSyncKey = key;
+    // Debounced so tapping through the customizer sends one profile write, not one per tap.
+    if (friendsSyncTimer) clearTimeout(friendsSyncTimer);
+    friendsSyncTimer = setTimeout(() => {
+      friendsSyncTimer = null;
+      try { friendsApi.syncProfile({ name: pilotDisplayName(), level: save.level, photo: (account && account.photo) || '', look: friendLookPayload() }); } catch (e) { /* ignore */ }
+    }, params.get('mockfriends') === '1' ? 50 : 2500);
+  }
+  function startFriendsService() {
+    if (friendsApi) return;
+    const F = window.WhoopFriends;
+    if (!F || !F.create) {
+      friendsSnap = { status: 'unavailable', profile: null, friends: [], requests: [], message: 'Friends is not available right now.' };
+      return;
+    }
+    let offline = false;
+    try { offline = NATIVE ? !!(window.Android.isOnline && !window.Android.isOnline()) : (typeof navigator !== 'undefined' && navigator.onLine === false); } catch (e) { offline = false; }
+    try {
+      friendsApi = F.create({
+        params,
+        sanitize: sanitizePilotName,
+        account: account || null,
+        level: save && save.level,
+        native: !!(NATIVE && window.Android && typeof window.Android.friendsStart === 'function'),
+        offline,
+        profile: { uid: account && account.uid, name: (typeof pilotDisplayName === 'function' && save) ? pilotDisplayName() : '', level: (save && save.level) || 1, photo: (account && account.photo) || '', look: (() => { try { return friendLookPayload(); } catch (e) { return null; } })() }
+      });
+    } catch (e) {
+      friendsApi = null;
+      friendsSnap = { status: 'unavailable', profile: null, friends: [], requests: [], message: 'Friends is not available right now.' };
+      return;
+    }
+    applyFriendsSnapshot();
+    try { friendsUnsub = friendsApi.onChange(() => applyFriendsSnapshot()); } catch (e) { friendsUnsub = null; }
+    const prof = friendsSnap.profile;
+    if (prof && prof.code) { ensureFriendsSave().code = prof.code; persistLocal(); }
+    maybeAutoClaimHandle();
+    if (friendsApi.syncProfile) {
+      try { friendsApi.syncProfile({ name: pilotDisplayName(), level: save.level, photo: (account && account.photo) || '', look: friendLookPayload() }); } catch (e) { /* ignore */ }
+    }
+  }
+  function findFriendsRequest(id) {
+    if (!id) return null;
+    return (friendsSnap.requests || []).find(x => x && x.id === id)
+      || (friendsSnap.outgoingTrades || []).find(x => x && x.id === id)
+      || null;
+  }
+  function acceptIncomingGift(req) {
+    const offered = req && req.payload && req.payload.drone;
+    openConfirmModal({
+      title: 'A gift for you!',
+      message: `${(req && req.fromName) || 'A friend'} is gifting you ${tradeLabel(offered)}. Accept it?`,
+      confirmLabel: 'Accept gift',
+      onConfirm: async () => {
+        if (!friendsApi || !friendsApi.acceptTrade) { toast('Trading is not available right now', 'warn'); return; }
+        const r = await friendsApi.acceptTrade(req.id, null, (save.drones || []).slice());
+        if (r && r.ok) {
+          const applied = applyCompletedTrade(r);
+          if (applied.ok) {
+            confirmCompletedTrade({
+              ok: true,
+              tradeId: applied.tradeId || r.tradeId,
+              received: applied.received || r.received || r.receive,
+              given: null,
+              gift: true,
+              friendName: applied.friendName || (req && req.fromName) || ''
+            });
+            applyFriendsSnapshot();
+          } else toast((applied && applied.message) || 'Gift arrived, but your bag could not be updated.', 'warn');
+        } else toast((r && r.message) || 'Could not accept that gift', 'warn');
+      }
+    });
+  }
+  // t511: the offerer's confirmation screen. B replied with a drone; nothing swaps until the offerer taps Accept here.
+  function openTradeConfirm(req) {
+    const reply = req && req.payload && req.payload.drone;           // what they would send us
+    const offered = req && req.payload && req.payload.offered;        // what we would give
+    const friendName = (req && req.fromName) || 'your friend';
+    const mine = offered && (save.drones || []).find(d => d && d.id === offered.id);
+    const giveD = mine || offered;
+    const card = (label, d) => `<div class="trade-offer-card trade-confirm-card">
+        <div class="friends-me-label">${label}</div>
+        <div class="trade-offer-row">${droneArt(d, 72)}<div class="grow"><div class="friends-name">${esc(d.name || 'Whoop')}${d.shiny ? shinyPill(d) : ''}</div>
+          <div class="friends-sub">${esc(tradeLabel(d))}</div></div></div>
+      </div>`;
+    const html = `${header(ICON_FRIENDS, 'Confirm trade', `${esc(friendName)} chose a whoop to send you`, '', 'linear-gradient(135deg,#8B5CF6,#F97316)')}
+      <div class="screen-pad" style="gap:10px;" id="trade-confirm-pad">
+        ${giveD ? card('You give', giveD) : ''}
+        <div class="trade-confirm-arrow" aria-hidden="true">⇅</div>
+        ${reply ? card('You get', reply) : ''}
+        <div class="muted" style="text-align:center;font-size:12px;">Nothing swaps until you accept. Decline keeps your whoop.</div>
+        <button type="button" class="btn-primary" id="trade-confirm-accept">Accept trade</button>
+        <button type="button" class="btn-ghost" id="trade-confirm-decline">Decline</button>
+        <button type="button" class="btn-ghost" data-close>Back</button>
+      </div>`;
+    const el = openLayer(html);
+    hydrate($('#trade-confirm-pad', el));
+    wireClose(el);
+    const acceptBtn = $('#trade-confirm-accept', el), declineBtn = $('#trade-confirm-decline', el);
+    if (!giveD || !reply) { acceptBtn.disabled = true; }
+    acceptBtn.onclick = async () => {
+      if (acceptBtn.disabled) return;
+      if (!mine) { toast('That whoop is no longer in your bag, so this trade can\'t go through. Decline it.', 'warn'); return; }
+      if (isTradeExpired(req)) { toast('That offer is more than 7 days old, so it expired.', 'warn'); return; }
+      if (!friendsApi || !friendsApi.acceptTrade) { toast('Trading is not available right now', 'warn'); return; }
+      acceptBtn.disabled = true; declineBtn.disabled = true;
+      const r = await friendsApi.acceptTrade(req.id, null, (save.drones || []).slice());
+      if (r && r.ok) {
+        const applied = applyCompletedTrade(r);
+        if (applied.ok) {
+          try { closeTop(); } catch (e) { /* ignore */ }
+          confirmCompletedTrade({
+            ok: true,
+            tradeId: applied.tradeId || r.tradeId,
+            received: applied.received || r.received || r.receive,
+            given: applied.given || mine,
+            gift: false,
+            friendName: applied.friendName || friendName
+          });
+          applyFriendsSnapshot();
+        } else { toast((applied && applied.message) || 'Trade finished, but your bag could not be updated.', 'warn'); }
+      } else {
+        acceptBtn.disabled = false; declineBtn.disabled = false;
+        toast((r && r.message) || 'Could not complete that trade', 'warn');
+      }
+    };
+    declineBtn.onclick = async () => {
+      if (!friendsApi || !friendsApi.decline) return;
+      acceptBtn.disabled = true; declineBtn.disabled = true;
+      const r = await friendsApi.decline(req.id);
+      if (r && r.ok) {
+        toast(`Trade declined. ${giveD ? giveD.name : 'Your whoop'} stays with you.`);
+        try { closeTop(); } catch (e) { /* ignore */ }
+        applyFriendsSnapshot();
+      } else { acceptBtn.disabled = false; declineBtn.disabled = false; toast((r && r.message) || 'Could not decline', 'warn'); }
+    };
+    return el;
+  }
+  function openIncomingOffer(req) {
+    if (!req) { toast('That offer is no longer available.', 'warn'); return false; }
+    if (isTradeExpired(req)) { toast('That offer is more than 7 days old, so it expired.', 'warn'); return false; }
+    const live = findFriendsRequest(req.id) || req;
+    if (live.type && live.type !== 'trade') return false;
+    if (isTradeExpired(live)) { toast('That offer is more than 7 days old, so it expired.', 'warn'); return false; }
+    const gone = live.status && live.status !== 'pending' && live.status !== 'open';
+    if (gone || (req.id && !findFriendsRequest(req.id) && live === req && req.type === 'trade')) {
+      toast('That offer is no longer available.', 'warn');
+      return false;
+    }
+    const current = findFriendsRequest(req.id) || live;
+    if (current.type !== 'trade') return false;
+    const friend = { uid: current.fromUid, name: current.fromName };
+    if (current.payload && current.payload.counter) { openTradeConfirm(current); return true; }
+    if (isGiftRequest(current)) { acceptIncomingGift(current); return true; }
+    openTradePicker({ mode: 'accept', friend, request: current, incoming: current.payload && current.payload.drone });
+    return true;
+  }
+  function friendsRequestRowHtml(r) {
+    const trade = r.type === 'trade';
+    const gift = trade && isGiftRequest(r);
+    const counter = trade && !!(r.payload && r.payload.counter);
+    const offered = trade && r.payload && r.payload.drone;
+    const sub = counter
+      ? `Would send ${offered ? tradeLabel(offered) : 'a whoop'}`
+      : gift
+      ? `${r.fromName || 'A friend'} is gifting you a drone`
+      : (trade ? (offered ? tradeLabel(offered) : 'Wants to trade') : 'Wants to be friends');
+    const accept = gift
+      ? `<button type="button" class="btn-primary" data-gift-accept="${esc(r.id)}">Accept</button>`
+      : (trade
+        ? `<button type="button" class="btn-primary" data-trade-accept="${esc(r.id)}">${counter ? 'Review' : 'Accept'}</button>`
+        : `<button type="button" class="btn-primary" data-accept="${esc(r.id)}">Accept</button>`);
+    const art = offered ? `<div class="friends-trade-art">${droneArt(offered, 48)}</div>` : `<div class="friends-av">${esc(friendsInitial(r.fromName ? { name: r.fromName } : r))}</div>`;
+    return `<div class="friends-req${trade ? ' trade' : ''}${gift ? ' gift' : ''}" data-req="${esc(r.id)}">
+      ${art}
+      <div class="grow" style="min-width:0;"><div class="friends-type">${gift ? 'Gift' : (counter ? 'Trade reply' : (trade ? 'Trade request' : 'Friend request'))}</div>
+        <div class="friends-name">${esc(r.fromName || 'Pilot')}</div><div class="friends-sub">${esc(sub)}</div></div>
+      <div class="friends-actions">${accept}<button type="button" class="btn-ghost" data-decline="${esc(r.id)}">Decline</button></div>
+    </div>`;
+  }
+  function friendsOutgoingRowHtml(r) {
+    const offered = r.payload && r.payload.drone;
+    const gift = isGiftRequest(r);
+    const counter = !!(r.payload && r.payload.counter);
+    return `<div class="friends-req trade outgoing${gift ? ' gift' : ''}${counter ? ' counter' : ''}" data-out="${esc(r.id)}">
+      ${offered ? `<div class="friends-trade-art">${droneArt(offered, 48)}</div>` : '<div class="friends-av">⇄</div>'}
+      <div class="grow" style="min-width:0;"><div class="friends-type">${gift ? 'Gift waiting' : (counter ? 'Waiting for their confirmation' : 'Waiting for reply')}</div>
+        <div class="friends-name">${esc(r.toName || 'Friend')}</div>
+        <div class="friends-sub">${esc(offered ? (counter ? 'You offered ' : '') + tradeLabel(offered) : (gift ? 'Gift sent' : 'Trade offer sent'))}</div></div>
+      <div class="friends-actions">${friendsApi && friendsApi.kind === 'mock' && !counter ? `<button type="button" class="btn-primary" data-sim-accept="${esc((r.payload && r.payload.tradeId) || '')}">Friend replies</button>` : ''}<button type="button" class="btn-ghost" data-decline="${esc(r.id)}">Cancel</button></div>
+    </div>`;
+  }
+  // t477u: friend look (headshot + read-only Character screen). Falls back to the first letter when a friend
+  // has not published a look yet (older app, or profiles rules not yet allowing 'look').
+  function friendLookOf(f) {
+    const lk = f && f.look;
+    if (!lk || typeof lk !== 'object' || !lk.avatar || typeof lk.avatar !== 'object') return null;
+    const P = window.WS_PLAYER;
+    const gear = (lk.gear && typeof lk.gear === 'object') ? lk.gear : {};
+    const safeGear = { bagTier: Math.max(0, Math.min(18, Number(gear.bagTier) || 0)), worn: (gear.worn && typeof gear.worn === 'object') ? gear.worn : {} };
+    for (const k of ['hatColor', 'goggleColor', 'hoodieColor', 'packColor', 'packAccent']) if (typeof gear[k] === 'string' && /^#[0-9a-f]{3,8}$/i.test(gear[k])) safeGear[k] = gear[k];
+    let avatar = lk.avatar;
+    try { if (P && P.normalizeAvatar) avatar = P.normalizeAvatar(lk.avatar, safeGear); } catch (e) { return null; }
+    let buddy = null;
+    const b = lk.buddy;
+    if (b && typeof b === 'object' && Number(b.mon) > 0 && monByNum(Number(b.mon))) {
+      buddy = { id: 'friend-buddy', mon: Number(b.mon), name: String(b.name || '').slice(0, 24) || monByNum(Number(b.mon)).name, shiny: !!b.shiny, evolved: !!b.evolved, rarity: String(b.rarity || ''), sex: b.sex === 'f' ? 'f' : 'm' };
+    }
+    return { avatar, gear: safeGear, buddy, badges: Math.max(0, Number(lk.badges) || 0) };
+  }
+  function friendByUid(uid) { return (friendsSnap.friends || []).find(x => x && x.uid === uid) || null; }
+  function friendAvatarHtml(f, size = 44) {
+    const lk = friendLookOf(f);
+    if (!lk) return `<div class="friends-av">${esc(friendsInitial(f))}</div>`;
+    return `<div class="friends-av friends-av-look"><canvas data-draw="friendhero" data-uid="${esc(f.uid)}" width="${size * 2}" height="${size * 2}" style="width:${size}px;height:${size}px;"></canvas></div>`;
+  }
+  function friendsRowHtml(f) {
+    const pending = (friendsSnap.outgoingTrades || []).some(r => r.toUid === f.uid);
+    const nm = f.name || f.handle || 'Pilot';
+    return `<div class="friends-row" data-friend="${esc(f.uid)}">
+      <button type="button" class="friends-who" data-friend-view="${esc(f.uid)}" aria-label="View ${esc(nm)}">${friendAvatarHtml(f)}<span class="friends-name">${esc(nm)}</span></button>
+      <div class="friends-actions"><button type="button" class="btn-primary" data-trade="${esc(f.uid)}" ${pending ? 'disabled title="Offer already pending"' : ''}>${pending ? 'Pending' : 'Trade'}</button><button type="button" class="btn-ghost" data-remove="${esc(f.uid)}">Remove</button></div>
+    </div>`;
+  }
+  // t477u: read-only Character screen for a friend (their look, name, buddy and badge count).
+  function openFriendCharacter(uid) {
+    const f = friendByUid(uid);
+    if (!f) { toast('That pilot is no longer on your friends list', 'warn'); return null; }
+    const lk = friendLookOf(f);
+    const nm = f.name || f.handle || 'Pilot';
+    const handle = f.handle && f.handle !== nm ? `@${f.handle}` : '';
+    const seen = (window.WhoopFriends && window.WhoopFriends.fmtLastSeen(f.lastSeenAtMs)) || '';
+    // t481u: last recorded level, from the live profiles/{uid}.level (hydrated or freshly read below); hidden if unknown.
+    const knownLvl = Number(f.profileLevel) > 0 ? Math.floor(Number(f.profileLevel)) : 0;
+    const lvlSpan = `<span class="fc-level${knownLvl ? '' : ' hidden'}" id="fc-level">${knownLvl ? `Level ${knownLvl}` : ''}</span> `;
+    const subBits = ['Friend'];
+    if (handle) subBits.push(esc(handle));
+    if (lk) subBits.push(`${lk.badges}/${D.LEADERS.length} badges`);
+    const stage = lk
+      ? `<div class="pilot-stage friend-stage" id="friend-stage">
+          ${lk.buddy ? `<div class="pilot-buddy friend-buddy">${droneArt(lk.buddy, 56)}<span class="pilot-buddy-lbl">${esc(lk.buddy.name)}</span></div>` : ''}
+          <canvas id="friend-herofull" data-draw="friendfull" data-uid="${esc(f.uid)}" width="600" height="800" style="width:282px;height:376px;"></canvas>
+        </div>`
+      : `<div class="friend-nolook"><div class="friends-av friend-nolook-av">${esc(friendsInitial(f))}</div><div class="muted">${esc(nm)} hasn't shared their look yet. It shows up once they open the latest version.</div></div>`;
+    const html = `${header('🧢', nm, lvlSpan + subBits.join(' · '), '', 'linear-gradient(135deg,#0EA5E9,#F97316)')}
+      <div class="screen-pad" style="gap:10px;" id="friend-char-pad">
+        ${stage}
+        ${seen ? `<div class="muted friend-seen">Last seen ${esc(seen)}</div>` : ''}
+        <button type="button" class="btn-primary" id="fc-trade">Trade with ${esc(nm)}</button>
+        <button type="button" class="btn-ghost" data-close>← Back to Friends</button>
+      </div>`;
+    const el = openLayer(html);
+    wireClose(el);
+    const tb = $('#fc-trade', el);
+    if (tb) tb.onclick = () => openTradePicker({ mode: 'offer', friend: f });
+    if (friendsApi && friendsApi.getProfile) {
+      Promise.resolve(friendsApi.getProfile(uid)).then(r => {
+        if (!r || !r.ok || !el.isConnected) return;
+        const lv = Number(r.level);
+        const live = friendByUid(uid);
+        if (live && lv > 0) { live.level = lv; live.profileLevel = lv; }
+        const lvEl = $('#fc-level', el);
+        if (lvEl) {
+          lvEl.textContent = lv > 0 ? `Level ${Math.floor(lv)}` : '';
+          lvEl.classList.toggle('hidden', !(lv > 0));
+        }
+        if (live && r.look && typeof r.look === 'object' && JSON.stringify(r.look) !== JSON.stringify(live.look || null)) {
+          live.look = r.look;
+          const stage = $('#friend-stage', el); if (stage) hydrate(stage);
+        }
+      }).catch(() => { /* keep whatever we had */ });
+    }
+    return el;
+  }
+  function friendsUnavailableText() {
+    if (friendsSnap.message) return friendsSnap.message;
+    if (friendsSnap.status === 'offline') return 'Friends needs an internet connection. Your friends list will show up when you are back online.';
+    if (friendsSnap.status === 'guest') return 'Sign in to add friends.';
+    return 'Friends is not available right now. Check your connection, or try again after an update.';
+  }
+
+  let lastFriendLookRefreshAt = 0;
+  function refreshFriendLooks() {
+    // t477u: native re-reads friends' profiles (names + looks) after each profile sync; at most once a minute here.
+    if (!friendsApi || !friendsApi.syncProfile || friendsApi.kind !== 'native' || !save || !account) return;
+    if (Date.now() - lastFriendLookRefreshAt < 60000) return;
+    lastFriendLookRefreshAt = Date.now();
+    try { friendsApi.syncProfile({ name: pilotDisplayName(), level: save.level, photo: (account && account.photo) || '', look: friendLookPayload() }); } catch (e) { /* ignore */ }
+  }
+  function openFriends(opts) {
+    opts = opts || {};
+    startFriendsService();
+    refreshFriendLooks();
+    let pendingOpen = opts.openRequest || (opts.openRequestId ? { id: opts.openRequestId } : null);
+    const myCode = () => (friendsSnap.profile && friendsSnap.profile.code) || (save.friends && save.friends.code) || '';
+    const myHandle = () => (save.friends && save.friends.handle) || (friendsSnap.profile && friendsSnap.profile.handle) || '';
+    const claimed = () => !!(save.friends && save.friends.handleClaimed && myHandle());
+    const html = `${header(ICON_FRIENDS, 'Friends', 'Add pilots by unique name or friend code', `<span class="soft-chip bux" id="friends-count"></span>`, 'linear-gradient(135deg,#0EA5E9,#F97316)')}
+      <div class="screen-pad" style="gap:10px;" id="friends-pad"></div>`;
+    const el = openLayer(html);
+    const pad = $('#friends-pad', el);
+    const paint = () => {
+      if (pad._painting) return;
+      pad._painting = true;
+      const count = $('#friends-count', el);
+      let meName = '';
+      try {
+        try { applyFriendsSnapshot(); } catch (e) { console.warn('friends snapshot', e); }
+        const loaded = friendsListsLoaded();
+        const loading = friendsIsLoading();
+        const nFriends = (friendsSnap.friends || []).length;
+        if (count) count.textContent = loaded ? String(nFriends) : '…';
+        const reqs = friendsPending();
+        const ready = friendsSnap.status === 'ready' && loaded;
+        meName = claimed() ? myHandle() : pilotDisplayName();
+        let body = '';
+        body += `<div class="friends-me">
+        <div class="friends-me-row"><div class="grow"><div class="friends-me-label">Your name</div><div class="friends-me-val">${esc(meName || '—')}</div></div>
+          <button type="button" class="btn-ghost friends-copy" id="fr-copy-name">Copy</button></div>
+        <div class="friends-me-row"><div class="grow"><div class="friends-me-label">Your friend code</div><div class="friends-me-val" id="fr-my-code">${esc(myCode() || '—')}</div></div>
+          <button type="button" class="btn-ghost friends-copy" id="fr-copy-code">Copy</button></div>
+      </div>`;
+        if (loading) {
+          body += `<div class="friends-offline" id="friends-loading">Loading your friends…</div>`;
+          body += `<button type="button" class="btn-primary" id="fr-add">Add Friend</button>`;
+        } else if (!ready) {
+          body += `<div class="friends-offline" id="friends-unavailable">${esc(friendsUnavailableText())}</div>`;
+          body += `<button type="button" class="btn-primary" id="fr-add">Add Friend</button>`;
+        } else {
+          if (!claimed()) {
+            const v = window.WhoopFriends && window.WhoopFriends.isValidHandle(pilotDisplayName(), sanitizePilotName);
+            body += `<div class="friends-hint" id="friends-claim-hint">${v && v.ok
+              ? `“${esc(v.name)}” is not yet reserved for search. Claim it so friends can find you by name, or just share your code.`
+              : 'Pick a unique pilot name (3+ letters) to be found by search, or share your friend code. Your current name will not be changed unless you claim a new one.'}</div>
+            <button type="button" class="btn-primary" id="fr-claim" ${v && v.ok ? '' : 'disabled'}>${v && v.ok ? `Claim “${esc(v.name)}”` : 'Set a name in Customize first'}</button>`;
+          }
+          if (reqs.length) {
+            body += `<div class="friends-section-title" id="friends-requests-title">Requests</div><div id="friends-requests">`;
+            body += reqs.map(r => {
+              try { return friendsRequestRowHtml(r); }
+              catch (e) {
+                console.warn('friends request row', e);
+                return `<div class="friends-req" data-req="${esc((r && r.id) || '')}"><div class="grow"><div class="friends-name">${esc((r && r.fromName) || 'Pilot')}</div><div class="friends-sub">Couldn't show this request.</div></div></div>`;
+              }
+            }).join('');
+            body += `</div>`;
+          }
+          const outgoing = friendsSnap.outgoingTrades || [];
+          if (outgoing.length) {
+            body += `<div class="friends-section-title" id="friends-outgoing-title">Outgoing trades</div><div id="friends-outgoing">`;
+            body += outgoing.map(r => {
+              try { return friendsOutgoingRowHtml(r); }
+              catch (e) {
+                console.warn('friends outgoing row', e);
+                return `<div class="friends-req trade outgoing" data-out="${esc((r && r.id) || '')}"><div class="grow"><div class="friends-name">${esc((r && r.toName) || 'Friend')}</div><div class="friends-sub">Couldn't show this offer.</div></div></div>`;
+              }
+            }).join('');
+            body += `</div>`;
+          }
+          const list = friendsSnap.friends || [];
+          if (list.length) {
+            body += `<div class="friends-section-title">Friends</div><div id="friends-list">`;
+            body += list.map(f => {
+              try { return friendsRowHtml(f); }
+              catch (e) {
+                console.warn('friends row', e);
+                return `<div class="friends-row" data-friend="${esc((f && f.uid) || '')}"><div class="grow"><div class="friends-name">${esc((f && (f.name || f.handle)) || 'Pilot')}</div></div></div>`;
+              }
+            }).join('');
+            body += `</div>`;
+          } else {
+            body += `<div class="friends-empty" id="friends-empty">No friends yet. Add one by unique name or friend code.</div>`;
+          }
+          body += `<button type="button" class="btn-primary" id="fr-add">Add Friend</button>`;
+        }
+        body += `<button type="button" class="btn-ghost" data-close>Back</button>`;
+        pad.innerHTML = body;
+      } catch (e) {
+        console.warn('friends paint', e);
+        if (count && !friendsListsLoaded()) count.textContent = '…';
+        pad.innerHTML = `<div class="friends-me"><div class="friends-me-row"><div class="grow"><div class="friends-me-label">Friends</div><div class="friends-me-val">Couldn't show everything just now.</div></div></div></div>
+          <div class="friends-offline" id="friends-unavailable">Your friends are still here. Close this screen and try again, or add a friend below.</div>
+          <button type="button" class="btn-primary" id="fr-add">Add Friend</button>
+          <button type="button" class="btn-ghost" data-close>Back</button>`;
+      }
+      try {
+        hydrate(pad);
+        wireClose(el);
+        const copyName = $('#fr-copy-name', pad);
+        if (copyName) copyName.onclick = async () => { if (await copyText(meName || pilotDisplayName())) toast('Name copied', 'good', 'fr-copy'); };
+        const copyCode = $('#fr-copy-code', pad);
+        if (copyCode) copyCode.onclick = async () => { if (await copyText(myCode())) toast('Friend code copied', 'good', 'fr-copy'); };
+        const claim = $('#fr-claim', pad);
+        if (claim) claim.onclick = async () => {
+          const v = window.WhoopFriends.isValidHandle(pilotDisplayName(), sanitizePilotName);
+          if (!v.ok) { toast(v.message || 'Pick a different name', 'warn'); return; }
+          const r = await friendsApi.claimHandle(v.name);
+          if (r && r.ok) {
+            const fs = ensureFriendsSave();
+            fs.handle = r.handle || v.name;
+            fs.handleClaimed = true;
+            persist();
+            toast('Name claimed', 'good');
+            applyFriendsSnapshot();
+            paint();
+          } else toast((r && r.message) || 'Could not claim that name', 'warn');
+        };
+        pad.querySelectorAll('[data-accept]').forEach(b => b.onclick = async () => {
+          const r = await friendsApi.accept(b.dataset.accept);
+          if (r && r.ok) { toast('Friend added', 'good'); applyFriendsSnapshot(); paint(); }
+          else toast((r && r.message) || 'Could not accept', 'warn');
+        });
+        pad.querySelectorAll('[data-trade-accept]').forEach(b => b.onclick = () => {
+          const req = findFriendsRequest(b.dataset.tradeAccept);
+          if (!req) { toast('That trade is no longer available', 'warn'); return; }
+          openIncomingOffer(req);
+        });
+        pad.querySelectorAll('[data-gift-accept]').forEach(b => b.onclick = () => {
+          const req = findFriendsRequest(b.dataset.giftAccept);
+          if (!req) { toast('That gift is no longer available', 'warn'); return; }
+          openIncomingOffer(req);
+        });
+        pad.querySelectorAll('[data-trade]').forEach(b => b.onclick = () => {
+          const f = (friendsSnap.friends || []).find(x => x.uid === b.dataset.trade);
+          if (!f) return;
+          openTradePicker({ mode: 'offer', friend: f });
+        });
+        pad.querySelectorAll('[data-friend-view]').forEach(b => b.onclick = () => openFriendCharacter(b.dataset.friendView));
+        pad.querySelectorAll('[data-sim-accept]').forEach(b => b.onclick = async () => {
+          if (!friendsApi || !friendsApi.simulatePeerAccept) return;
+          const r = await friendsApi.simulatePeerAccept(b.dataset.simAccept, null, (save.drones || []).slice());
+          if (r && r.ok && r.countered) {   // t511: the friend replied; the offerer (us) must confirm
+            toast('Your friend replied. Open the reply to confirm or decline.', 'good');
+            applyFriendsSnapshot(); paint();
+            return;
+          }
+          if (r && r.ok) {
+            const applied = applyCompletedTrade(r);
+            if (applied.ok) {
+              confirmCompletedTrade({
+                ok: true,
+                tradeId: applied.tradeId || r.tradeId,
+                received: applied.received || r.received || r.receive,
+                given: applied.given || r.given,
+                gift: !!(applied.gift || (r && r.gift)),
+                friendName: applied.friendName || r.friendName || r.toName || r.fromName || ''
+              });
+              applyFriendsSnapshot();
+              paint();
+            } else toast((applied && applied.message) || 'Trade finished, but your bag could not be updated.', 'warn');
+          } else toast((r && r.message) || 'Friend could not accept', 'warn');
+        });
+        pad.querySelectorAll('[data-decline]').forEach(b => b.onclick = async () => {
+          const r = await friendsApi.decline(b.dataset.decline);
+          if (r && r.ok) { applyFriendsSnapshot(); paint(); }
+          else toast((r && r.message) || 'Could not decline', 'warn');
+        });
+        pad.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => {
+          const uid = b.dataset.remove;
+          const f = (friendsSnap.friends || []).find(x => x.uid === uid);
+          openConfirmModal({
+            title: 'Remove friend?',
+            message: `Remove ${f && f.name ? f.name : 'this pilot'} from your friends list?`,
+            confirmLabel: 'Remove',
+            onConfirm: async () => {
+              const r = await friendsApi.remove(uid);
+              if (r && r.ok) { applyFriendsSnapshot(); paint(); }
+              else toast((r && r.message) || 'Could not remove', 'warn');
+            }
+          });
+        });
+        pad.querySelectorAll('[data-block]').forEach(b => b.onclick = () => {
+          const uid = b.dataset.block;
+          const f = (friendsSnap.friends || []).find(x => x.uid === uid);
+          openConfirmModal({
+            title: 'Block this pilot?',
+            message: `You will be unfriended, and they will not be able to send you requests.`,
+            confirmLabel: 'Block',
+            danger: true,
+            onConfirm: async () => {
+              const r = await friendsApi.block(uid);
+              if (r && r.ok) { toast(`Blocked ${f && f.name ? f.name : 'pilot'}`, 'good'); applyFriendsSnapshot(); paint(); }
+              else toast((r && r.message) || 'Could not block', 'warn');
+            }
+          });
+        });
+        const add = $('#fr-add', pad);
+        if (add) add.onclick = () => openAddFriend(() => paint());
+      } catch (e) { console.warn('friends wire', e); try { wireClose(el); } catch (e2) {} }
+      pad._painting = false;
+      if (pendingOpen && friendsListsLoaded()) {
+        const req = pendingOpen;
+        pendingOpen = null;
+        setTimeout(() => { try { openIncomingOffer(req); } catch (e) { toast('That offer is no longer available.', 'warn'); } }, 0);
+      }
+    };
+    pad._paint = paint;
+    paint();
+    el._refresh = paint;
+    if (friendsApi && friendsApi.onChange) {
+      const off = friendsApi.onChange(() => { if (pad.isConnected && !pad._painting) paint(); });
+      const prev = el._onClose;
+      el._onClose = () => { try { if (off) off(); } catch (e) {} if (prev) prev(); };
+    }
+    return el;
+  }
+
+
+  function openAddFriend(onDone) {
+    if (document.getElementById('friends-add-modal')) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'ws-modal-backdrop';
+    wrap.id = 'friends-add-modal';
+    wrap.innerHTML = `<div class="ws-modal-card" role="dialog" aria-modal="true" aria-labelledby="fr-add-title">
+      <div class="ws-modal-title" id="fr-add-title">Add Friend</div>
+      <div class="ws-modal-msg">Enter their unique pilot name or friend code (for example WS-7K4M2Q).</div>
+      <input class="friends-add-input" id="fr-add-q" type="text" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Name or WS-XXXXXX" />
+      <div class="friends-add-err" id="fr-add-err"></div>
+      <div class="ws-modal-btns">
+        <button type="button" class="btn-ghost" id="fr-add-cancel">Cancel</button>
+        <button type="button" class="btn-primary" id="fr-add-send">Send Request</button>
+      </div>
+    </div>`;
+    document.body.appendChild(wrap);
+    const inp = wrap.querySelector('#fr-add-q');
+    const err = wrap.querySelector('#fr-add-err');
+    const dismiss = () => { wrap.remove(); if (onDone) onDone(); };
+    wrap.onclick = ev => { if (ev.target === wrap) dismiss(); };
+    wrap.querySelector('#fr-add-cancel').onclick = dismiss;
+    const send = async () => {
+      const q = inp.value.trim();
+      err.textContent = '';
+      if (!friendsApi) { err.textContent = friendsUnavailableText(); return; }
+      const r = await friendsApi.sendRequest(q, 'friend');
+      if (r && r.ok) { toast('Friend request sent', 'good'); dismiss(); }
+      else err.textContent = (r && r.message) || 'Could not send that request.';
+    };
+    wrap.querySelector('#fr-add-send').onclick = send;
+    inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') send(); });
+    setTimeout(() => inp.focus(), 50);
+    return wrap;
+  }
+
+
+  // ------------------------------------------------------------------ pilot / wardrobe / repair hub
+  function drawHudPortrait() {
+    const c = $('#hud-portrait'); if (c) S.drawPilotPortrait(c, save.gear, save.avatar, () => S.drawPilotPortrait(c, save.gear, save.avatar));
+  }
+  function openPilot() {
+    const btn = (id, icon, label, sub, extra = '') => `<button class="pilot-btn" id="${id}"><span class="pilot-btn-ic">${icon}</span><span class="pilot-btn-tx"><b>${label}</b><small>${sub}</small></span>${extra}</button>`;
+    const renderBuddyHtml = () => {
+      const ad = activeDrone();
+      const crashed = droneStats(ad).hp <= 0;
+      return `${droneArt(ad, 56, crashed)}<span class="pilot-buddy-lbl">${esc(ad.name)}</span>`;
+    };
+    const html = `${header('🧢', pilotDisplayName(), `Pilot · Lv.${save.level}/90 · <span class="bux-text">$H ${fmt(save.bux)}</span>`, `<span class="soft-chip bux">${Object.keys(save.badges).length}/${D.LEADERS.length} badges</span>`, 'linear-gradient(135deg,#0EA5E9,#22C55E)')}
+      <div class="screen-pad" style="gap:10px;">
+        <div class="pilot-stage" id="pilot-stage">
+          <div class="pilot-buddy${isGrounded(activeDrone()) ? ' grounded' : ''}" id="pilot-buddy">${renderBuddyHtml()}</div>
+          <canvas id="pilot-herofull" data-draw="herofull" width="600" height="800" style="width:282px;height:376px;"></canvas>
+          <div class="pilot-xp"><div class="hud-xp-track"><div class="hud-xp-fill" id="pilot-xp-fill" style="width:${save.level >= D.MAX_LEVEL ? 100 : Math.round(100 * save.xp / xpNeed(save.level))}%"></div></div>
+            <div class="muted" id="pilot-xp-txt" style="font-size:10.5px;margin-top:3px;">XP ${save.xp} / ${xpNeed(save.level)} · flying ${esc(activeDrone().name)}</div>
+            <div class="pilot-walk-line" id="pilot-walk-txt"></div></div>
+        </div>
+        <div class="pilot-grid">
+          ${btn('pl-outfit', '👕', 'Customize', 'Look & Wardrobe')}
+          ${btn('pl-friends', ICON_FRIENDS, 'Friends', friendsBtnSub(), `<span class="friends-dot" id="pl-friends-dot"${friendsPendingCount() ? '' : ' hidden'}></span>`)}
+          ${btn('pl-journal', '📖', 'Journal', `${save.journal.fights} fights`)}
+          ${btn('pl-leaders', ICON_ARM_CURL, 'Gym Leaders', `${Object.keys(save.badges).length}/${D.LEADERS.length} badges`)}
+          ${achOn() ? btn('pl-ach', ICON_TROPHY, 'Achievements', `${achUnlockedCount()}/${D.ACHIEVEMENTS.length} unlocked`) : (save.droneBag.owned ? btn('pl-bag', '\u{1F6F8}', 'Drone Bag', `${bagCount()}/${save.droneBag.cap}`) : '')}
+        </div>
+        <button class="btn-ghost" data-close>Back to Map</button>
+      </div>`;
+    const el = openLayer(html);
+    wireClose(el);
+    const paintWalk = () => {
+      const wt = $('#pilot-walk-txt', el);
+      if (!wt) return;
+      const xpGoal = isMetricUnits() ? '500 m' : fmtDist(WALK_MILESTONE_M, { preferMiles: true, smallMiDec: 2 });
+      const partGoal = isMetricUnits() ? '1.6 km' : '1.0 mi';
+      const xpCur = fmtDist(save.walkXpM || 0, { preferMiles: true, smallMiDec: 2 });
+      const partCur = fmtDist(save.walkPartM || 0, { preferMiles: true, smallMiDec: 2 });
+      const totStr = isMetricUnits() ? `${save.journal.km.toFixed(2)} km` : `${(save.journal.km * 0.621371).toFixed(2)} mi`;
+      wt.textContent = `Walk: ${totStr} · XP ${xpCur}/${xpGoal} · Parts ${partCur}/${partGoal}`;
+    };
+    paintWalk();
+    el._refresh = () => {
+      const stage = $('#pilot-stage', el);
+      const buddy = $('#pilot-buddy', el);
+      if (buddy) { buddy.classList.toggle('grounded', isGrounded(activeDrone())); buddy.innerHTML = renderBuddyHtml(); hydrate(buddy); }
+      if (stage) hydrate(stage);
+      const hName = $('.sub-title', el); if (hName) hName.textContent = pilotDisplayName();
+      const fill = $('#pilot-xp-fill', el), txt = $('#pilot-xp-txt', el);
+      if (fill) fill.style.width = `${save.level >= D.MAX_LEVEL ? 100 : Math.round(100 * save.xp / xpNeed(save.level))}%`;
+      if (txt) txt.textContent = `XP ${save.xp} / ${xpNeed(save.level)} · flying ${activeDrone().name}`;
+      paintWalk();
+      const achSub = $('#pl-ach small', el); if (achSub) achSub.textContent = `${achUnlockedCount()}/${D.ACHIEVEMENTS.length} unlocked`;
+      const bagSub = $('#pl-bag small', el); if (bagSub) bagSub.textContent = `${bagCount()}/${save.droneBag.cap}`;
+      const frSub = $('#pl-friends small', el); if (frSub) frSub.textContent = friendsBtnSub();
+      const frDot = $('#pl-friends-dot', el); if (frDot) frDot.hidden = !friendsPendingCount();
+    };
+    $('#pl-outfit', el).onclick = () => openCustomizer();
+    const frb = $('#pl-friends', el); if (frb) frb.onclick = () => openFriends();
+    $('#pl-journal', el).onclick = () => openJournal();
+    $('#pl-leaders', el).onclick = () => openLeaders();
+    const achb = $('#pl-ach', el); if (achb) achb.onclick = () => openAchievements();
+    const bagb = $('#pl-bag', el); if (bagb) bagb.onclick = () => openDroneBag();
+    const buddyEl = $('#pilot-buddy', el); if (buddyEl) bindTap(buddyEl, () => openDroneBag(null, { pickBuddy: true }));
+  }
+
+  function promptAvatarSetup() {
+    const html = `<div style="padding:8px 4px;display:flex;flex-direction:column;gap:12px;text-align:center;">
+      <div style="display:flex;justify-content:center;"><canvas data-draw="hero" width="160" height="160" style="width:88px;height:88px;border-radius:50%;box-shadow:0 6px 18px rgba(15,23,42,.15);"></canvas></div>
+      <div style="font-size:18px;font-weight:900;color:#0F172A;">Create Your Pilot Look!</div>
+      <div class="muted" style="font-size:13px;line-height:1.4;">Whoop Scout now has a full anime character customizer — pick your body, face, hair, accessories, and wardrobe. Your existing outfit has been carried over!</div>
+      <button class="btn-primary" id="ap-go">Customize Pilot</button>
+      <button class="btn-ghost" id="ap-keep">Keep Current Look</button>
+    </div>`;
+    const el = openLayer(html, { sheet: true });
+    $('#ap-go', el).onclick = () => { closeTop(); openCustomizer({ onboarding: true, onDone: () => maybePromptBeaconGift() }); };
+    $('#ap-keep', el).onclick = () => { save.avatarSet = true; persist(); closeTop(); toast('You can customize anytime under Pilot!', 'good'); maybePromptBeaconGift(); };
+    return el;
+  }
+
+  function openWardrobe(opts = {}) { return openCustomizer(Object.assign({ tab: 'clothes', clothCat: 'top' }, opts)); }
+  function openCustomizer(opts = {}) {
+    const P = window.WS_PLAYER;
+    if (!P) return;
+    save.gear.worn = save.gear.worn || {};
+    save.avatar = P.resolveAvatar(save.avatar, save.gear);
+    let activeTab = opts.tab || 'body';
+    let clothCat = opts.clothCat || 'top';
+
+    const TABS = [
+      { id: 'body', label: 'Body' },
+      { id: 'face', label: 'Face' },
+      { id: 'hair', label: 'Hair' },
+      { id: 'gear', label: 'Gear' },
+      { id: 'clothes', label: 'Clothes' }
+    ];
+    const CLOTH_CATS = [
+      { id: 'top', label: 'Tops' },
+      { id: 'bottom', label: 'Bottoms' },
+      { id: 'shoe', label: 'Shoes' },
+      { id: 'hat', label: 'Hats' },
+      { id: 'pack', label: 'Packs' }
+    ];
+
+    const syncFromAvatar = () => {
+      const a = save.avatar;
+      save.gear.hoodieColor = a.topColor;
+      save.gear.hatColor = a.hatColor;
+      save.gear.packColor = a.packColor;
+      const topMeta = P.TOPS.find(t => t.id === a.top);
+      const hatMeta = P.HATS.find(h => h.id === a.hat);
+      const eyeMeta = P.EYEWEAR.find(e => e.id === a.eyewear);
+      const packMeta = P.PACKS.find(p => p.id === a.pack);
+      save.gear.worn.top = (topMeta && topMeta.cosmetic) ? topMeta.cosmetic : null;
+      save.gear.worn.hat = (hatMeta && hatMeta.cosmetic) ? hatMeta.cosmetic : null;
+      save.gear.worn.eyewear = (eyeMeta && eyeMeta.cosmetic) ? eyeMeta.cosmetic : null;
+      save.gear.worn.pack = (packMeta && packMeta.cosmetic) ? packMeta.cosmetic : null;
+    };
+
+    const html = `${header('🧢', opts.onboarding ? 'Create Pilot' : 'Customize Pilot', 'Live anime preview', opts.onboarding ? '' : closeBtn, 'linear-gradient(135deg,#0EA5E9,#8B5CF6)')}
+      <div class="screen-pad" style="gap:9px;">
+        <div class="cust-stage">
+          <canvas id="cust-full" class="cust-preview-full" width="414" height="552"></canvas>
+          <div class="cust-side-col">
+            <canvas id="cust-bust" class="cust-preview-bust" width="246" height="246"></canvas>
+            <button type="button" class="cust-rand-btn" id="cust-rand">🎲 Randomize</button>
+          </div>
+        </div>
+        <div class="cust-tabs" id="cust-tabs">
+          ${TABS.map(t => `<button type="button" class="cust-tab ${activeTab === t.id ? 'on' : ''}" data-ctab="${t.id}">${t.label}</button>`).join('')}
+        </div>
+        <div id="cust-body"></div>
+        <button class="btn-primary" id="cust-done">${opts.onboarding ? 'Save Pilot Look' : 'Done'}</button>
+      </div>`;
+    const el = openLayer(html, {});
+    wireClose(el);
+
+    const cfPreview = $('#cust-full', el);
+    const drawPreviews = () => {
+      const cb = $('#cust-bust', el);
+      if (cfPreview) {
+        const xf = cfPreview.getContext('2d');
+        if (xf) {
+          xf.clearRect(0, 0, cfPreview.width, cfPreview.height);
+          P.composeFull(xf, 0, 0, cfPreview.width, cfPreview.height, save.avatar, save.gear, drawPreviews, { shadow: true, angle: 'front', flip: false });
+        }
+      }
+      if (cb) {
+        const xb = cb.getContext('2d');
+        if (xb) {
+          xb.clearRect(0, 0, cb.width, cb.height);
+          P.composeBust(xb, cb.width / 2, cb.height / 2, cb.width / 2 - 2, save.avatar, save.gear, drawPreviews);
+        }
+      }
+    };
+
+    const drawThumbs = () => {
+      const a = save.avatar;
+      const g = a.body;
+      el.querySelectorAll('canvas[data-thumb]').forEach(cv => {
+        const kind = cv.dataset.thumb;
+        const val = cv.dataset.val;
+        const paint = () => {
+          const cx = cv.getContext('2d');
+          cx.clearRect(0, 0, cv.width, cv.height);
+          if (kind === 'face') {
+            P.renderThumbnail(cv, `body_${g}`, a.skin, [156, 24, 288, 288], paint);
+            const rec = P.loadLayer(`face_${g}_${val}`, paint);
+            if (rec.loaded) cx.drawImage(rec.img, 156, 24, 288, 288, 0, 0, cv.width, cv.height);
+          } else if (kind === 'beard') {
+            P.renderThumbnail(cv, 'body_m', a.skin, [156, 56, 288, 288], paint);
+            if (val !== 'none') P.renderThumbnail(cv, `beard_${val}`, a.hairColor, [156, 56, 288, 288], paint);
+          } else if (kind === 'hair') {
+            if (val === 'bald') {
+              P.renderThumbnail(cv, `body_${g}`, a.skin, [148, 8, 304, 304], paint);
+            } else {
+              const hMeta = P.HAIRSTYLES.find(h => h.id === val);
+              const tCol = (val === 'hoodup' && P.resolveHoodColor) ? P.resolveHoodColor(a, save.gear) : a.hairColor;
+              if (hMeta && hMeta.back) P.renderThumbnail(cv, `hair_${val}_back`, tCol, [128, 0, 344, 344], paint);
+              P.renderThumbnail(cv, `hair_${val}_front`, tCol, [128, 0, 344, 344], paint);
+            }
+          }
+        };
+        paint();
+      });
+    };
+
+    const commit = (reRenderBody = false) => {
+      save.avatar = P.normalizeAvatar(save.avatar, save.gear);
+      syncFromAvatar();
+      persist();
+      refreshDroneViews();
+      drawHudPortrait();
+      lastFrameAt = 0;
+      drawPreviews();
+      if (reRenderBody) renderBody();
+      else drawThumbs();
+    };
+
+    const swatchRow = (key, colors) => `<div class="swatch-row">${colors.map(c =>
+      `<button type="button" class="swatch ${save.avatar[key].toUpperCase() === c.toUpperCase() ? 'on' : ''}" data-sw="${key}" ${key === 'topColor' ? 'data-g="hoodieColor"' : ''} data-c="${c}" style="background:${c}"></button>`).join('')}</div>`;
+
+    const renderBody = () => {
+      const a = save.avatar;
+      const bodyEl = $('#cust-body', el);
+      let out = '';
+
+      if (activeTab === 'body') {
+        const curName = save.pilotName || '';
+        const cntLen = (curName || defaultPilotName()).length;
+        out = `<div class="card cust-name-card"><div class="card-title-row"><label class="card-title" for="cust-pilot-name">Pilot Name</label><span class="muted" id="cust-name-cnt" style="font-size:10.5px;">${cntLen}/16</span></div>
+          <div class="cust-name-row"><input type="text" id="cust-pilot-name" class="cust-name-input" maxlength="16" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" placeholder="${esc(defaultPilotName())}" value="${esc(curName)}" /></div>
+          <div class="muted" style="font-size:10px;margin-top:4px;">1–16 chars · letters, numbers, spaces &amp; punctuation</div></div>
+          <div class="card"><div class="card-title">Body Type</div>
+          <div class="cust-body-row">${P.BODIES.map(b =>
+            `<button type="button" class="cust-body-btn ${a.body === b.id ? 'on' : ''}" data-set="body" data-v="${b.id}"><span>${b.icon}</span><span>${b.label}</span></button>`).join('')}</div></div>
+          <div class="card"><div class="card-title">Skin Tone</div>${swatchRow('skin', P.SKIN_TONES.map(s => s.hex))}</div>
+          <div class="card"><div class="card-title">Portrait Backdrop</div>${swatchRow('bg', P.BG_PASTELS)}</div>`;
+      } else if (activeTab === 'face') {
+        out = `<div class="card"><div class="card-title">Expression (${P.FACES.length})</div>
+          <div class="cust-grid">${P.FACES.map(f =>
+            `<button type="button" class="cust-item ${a.face === f.id ? 'on' : ''}" data-set="face" data-v="${f.id}"><canvas class="cust-thumb" data-thumb="face" data-val="${f.id}" width="128" height="128"></canvas><span class="cust-item-lbl">${f.label}</span></button>`).join('')}</div></div>`;
+        if (a.body === 'm') {
+          out += `<div class="card"><div class="card-title">Facial Hair</div>
+            <div class="cust-grid">${P.FACIAL_HAIR.map(b =>
+              `<button type="button" class="cust-item ${a.beard === b.id ? 'on' : ''}" data-set="beard" data-v="${b.id}"><canvas class="cust-thumb" data-thumb="beard" data-val="${b.id}" width="128" height="128"></canvas><span class="cust-item-lbl">${b.label}</span></button>`).join('')}</div></div>`;
+        }
+      } else if (activeTab === 'hair') {
+        out = `<div class="card"><div class="card-title">Hair Color</div>${swatchRow('hairColor', P.HAIR_COLORS.map(c => c.hex))}</div>
+          <div class="card"><div class="card-title">Hairstyles (${P.HAIRSTYLES.length})</div>
+          <div class="cust-grid">${P.HAIRSTYLES.map(h =>
+            `<button type="button" class="cust-item ${a.hair === h.id ? 'on' : ''}" data-set="hair" data-v="${h.id}"><canvas class="cust-thumb" data-thumb="hair" data-val="${h.id}" width="128" height="128"></canvas><span class="cust-item-lbl">${h.label}</span></button>`).join('')}</div></div>`;
+      } else if (activeTab === 'gear') {
+        const ownedEye = P.EYEWEAR.filter(ew => ew.cosmetic || isClothOwned('eyewear', ew.id));
+        const ownedAcc = P.TOGGLE_ACCESSORIES.filter(t => isClothOwned('acc', t.key));
+        out = `<div class="card"><div class="card-title">Eyewear &amp; Boss Specs</div>
+          <div class="cust-grid">${ownedEye.map(ew => {
+            const locked = ew.cosmetic && !save.cosmetics.includes(ew.cosmetic);
+            const on = a.eyewear === ew.id;
+            return `<button type="button" class="cust-item ${ew.cosmetic ? `leader cosmetic-btn ${locked ? '' : 'unlocked'} ${on ? 'equipped' : ''}` : ''} ${on ? 'on' : ''}" ${ew.cosmetic ? `data-cos="${esc(ew.cosmetic)}"` : ''} data-set="eyewear" data-v="${ew.id}" ${locked ? 'disabled' : ''}>
+              ${ew.cosmetic ? `<span class="cust-badge">${locked ? '🔒' : '★'}</span>` : ''}
+              ${ew.id === 'none' ? `<span style="font-size:20px;line-height:50px;">🚫</span>` : `<img class="cust-thumb" src="${clothingIconUrl('eyewear', ew.id)}" alt="${esc(ew.label)}">`}
+              <span class="cust-item-lbl">${esc(ew.label)}</span></button>`;
+          }).join('')}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more eyewear at Clothing Stores!</div></div>
+          <div class="card"><div class="card-title">FPV Gear &amp; Accessories (tap to toggle)</div>
+          <div class="cust-toggles">${ownedAcc.map(t =>
+            `<button type="button" class="cust-toggle ${a[t.key] ? 'on' : ''}" data-tog="${t.key}"><img src="${clothingIconUrl('acc', t.key)}" alt="${esc(t.label)}"><span>${t.label}</span></button>`).join('')}</div>
+          <div class="muted" style="font-size:10.5px;margin-top:6px;">More accessories available at Clothing Stores!</div></div>`;
+      } else if (activeTab === 'clothes') {
+        out = `<div class="cust-subtabs">${CLOTH_CATS.map(cc =>
+          `<button type="button" class="cust-subtab ${clothCat === cc.id ? 'on' : ''}" data-ccat="${cc.id}">${cc.label}</button>`).join('')}</div>`;
+        if (clothCat === 'top') {
+          const curTop = P.TOPS.find(t => t.id === a.top);
+          const visTops = P.TOPS.filter(t => t.cosmetic || isClothOwned('top', t.id));
+          if (!curTop || curTop.tintable) out += `<div class="card"><div class="card-title">Top Color</div>${swatchRow('topColor', P.CLOTHING_COLORS.top)}</div>`;
+          out += `<div class="card"><div class="card-title">Tops &amp; Boss Jackets</div><div class="cust-grid">${visTops.map(t => {
+            const locked = t.cosmetic && !save.cosmetics.includes(t.cosmetic);
+            return `<button type="button" class="cust-item ${t.cosmetic ? `leader cosmetic-btn ${locked ? '' : 'unlocked'} ${a.top === t.id ? 'equipped' : ''}` : ''} ${a.top === t.id ? 'on' : ''}" ${t.cosmetic ? `data-cos="${esc(t.cosmetic)}"` : ''} data-set="top" data-v="${t.id}" ${locked ? 'disabled' : ''}>
+              ${t.cosmetic ? `<span class="cust-badge">${locked ? '🔒' : '★'}</span>` : ''}
+              <img class="cust-thumb" src="${clothingIconUrl('top', t.id)}" alt="${esc(t.label)}">
+              <span class="cust-item-lbl">${esc(t.label)}</span></button>`;
+          }).join('')}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more tops at Clothing Stores! Beat Gym Bosses for exclusives.</div></div>`;
+        } else if (clothCat === 'bottom') {
+          const bots = P.BOTTOMS.filter(b => b.bodies.includes(a.body) && isClothOwned('bottom', b.id));
+          out += `<div class="card"><div class="card-title">Bottom Color</div>${swatchRow('bottomColor', P.CLOTHING_COLORS.bottom)}</div>
+            <div class="card"><div class="card-title">Bottoms</div><div class="cust-grid">${bots.map(b =>
+              `<button type="button" class="cust-item ${a.bottom === b.id ? 'on' : ''}" data-set="bottom" data-v="${b.id}"><img class="cust-thumb" src="${clothingIconUrl('bottom', b.id)}" alt="${esc(b.label)}"><span class="cust-item-lbl">${esc(b.label)}</span></button>`).join('')}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more bottoms at Clothing Stores!</div></div>`;
+        } else if (clothCat === 'shoe') {
+          const shoes = P.SHOES.filter(sh => isClothOwned('shoe', sh.id));
+          out += `<div class="card"><div class="card-title">Shoe Color</div>${swatchRow('shoeColor', P.CLOTHING_COLORS.shoe)}</div>
+            <div class="card"><div class="card-title">Footwear</div><div class="cust-grid">${shoes.map(sh =>
+              `<button type="button" class="cust-item ${a.shoe === sh.id ? 'on' : ''}" data-set="shoe" data-v="${sh.id}"><img class="cust-thumb" src="${clothingIconUrl('shoe', sh.id)}" alt="${esc(sh.label)}"><span class="cust-item-lbl">${esc(sh.label)}</span></button>`).join('')}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more shoes at Clothing Stores!</div></div>`;
+        } else if (clothCat === 'hat') {
+          const curHat = P.HATS.find(h => h.id === a.hat);
+          const hats = P.HATS.filter(h => h.cosmetic || isClothOwned('hat', h.id));
+          if (curHat && curHat.tintable) out += `<div class="card"><div class="card-title">Hat Color</div>${swatchRow('hatColor', P.CLOTHING_COLORS.hat)}</div>`;
+          out += `<div class="card"><div class="card-title">Hats &amp; Boss Headwear</div><div class="cust-grid">${hats.map(h => {
+            const locked = h.cosmetic && !save.cosmetics.includes(h.cosmetic);
+            return `<button type="button" class="cust-item ${h.cosmetic ? `leader cosmetic-btn ${locked ? '' : 'unlocked'} ${a.hat === h.id ? 'equipped' : ''}` : ''} ${a.hat === h.id ? 'on' : ''}" ${h.cosmetic ? `data-cos="${esc(h.cosmetic)}"` : ''} data-set="hat" data-v="${h.id}" ${locked ? 'disabled' : ''}>
+              ${h.cosmetic ? `<span class="cust-badge">${locked ? '🔒' : '★'}</span>` : ''}
+              ${h.id === 'none' ? `<span style="font-size:20px;line-height:50px;">🚫</span>` : `<img class="cust-thumb" src="${clothingIconUrl('hat', h.id)}" alt="${esc(h.label)}">`}
+              <span class="cust-item-lbl">${esc(h.label)}</span></button>`;
+          }).join('')}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more hats at Clothing Stores!</div></div>`;
+        } else if (clothCat === 'pack') {
+          if (a.pack === 'default') out += `<div class="card"><div class="card-title">Backpack Color</div>${swatchRow('packColor', P.CLOTHING_COLORS.pack)}</div>`;
+          out += `<div class="card"><div class="card-title">Backpacks</div><div class="cust-grid">${P.PACKS.map(pk => {
+            const locked = pk.cosmetic && !save.cosmetics.includes(pk.cosmetic);
+            return `<button type="button" class="cust-item ${pk.cosmetic ? `leader cosmetic-btn ${locked ? '' : 'unlocked'} ${a.pack === pk.id ? 'equipped' : ''}` : ''} ${a.pack === pk.id ? 'on' : ''}" ${pk.cosmetic ? `data-cos="${esc(pk.cosmetic)}"` : ''} data-set="pack" data-v="${pk.id}" ${locked ? 'disabled' : ''}>
+              ${pk.cosmetic ? `<span class="cust-badge">${locked ? '🔒' : '★'}</span>` : ''}
+              ${pk.id === 'none' ? `<span style="font-size:20px;line-height:50px;">🚫</span>` : `<img class="cust-thumb" src="${clothingIconUrl('pack', pk.id)}" alt="${esc(pk.label)}">`}
+              <span class="cust-item-lbl">${esc(pk.label)}</span></button>`;
+          }).join('')}</div></div>`;
+        }
+      }
+      bodyEl.innerHTML = out;
+
+      bodyEl.querySelectorAll('[data-ccat]').forEach(b => b.onclick = () => { clothCat = b.dataset.ccat; renderBody(); });
+      bodyEl.querySelectorAll('[data-sw]').forEach(b => b.onclick = () => {
+        save.avatar[b.dataset.sw] = b.dataset.c;
+        if (b.dataset.sw === 'packColor') save.avatar.customPackColor = true;
+        bodyEl.querySelectorAll(`[data-sw="${b.dataset.sw}"]`).forEach(x => x.classList.toggle('on', x === b));
+        commit(false);
+      });
+      bodyEl.querySelectorAll('[data-set]').forEach(b => b.onclick = () => {
+        const k = b.dataset.set;
+        const v = k === 'face' ? Number(b.dataset.v) : b.dataset.v;
+        if (['top', 'bottom', 'shoe', 'hat', 'eyewear', 'pack'].includes(k)) {
+          if (b.dataset.cos) { if (!save.cosmetics.includes(b.dataset.cos)) return; }
+          else if (!isClothOwned(k, v)) return;
+        }
+        if (b.dataset.cos && save.avatar[k] === v) {
+          save.avatar[k] = k === 'top' ? 'pullover_hoodie' : k === 'hat' ? 'cap_fwd' : k === 'pack' ? 'default' : 'none';
+        } else {
+          save.avatar[k] = v;
+        }
+        const reRender = (k === 'body' || k === 'top' || k === 'hat' || k === 'pack' || k === 'eyewear');
+        commit(reRender);
+        if (!reRender) bodyEl.querySelectorAll(`[data-set="${k}"]`).forEach(x => x.classList.toggle('on', x === b));
+      });
+      bodyEl.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => {
+        const k = b.dataset.tog;
+        if (!isClothOwned('acc', k)) return;
+        save.avatar[k] = !save.avatar[k];
+        b.classList.toggle('on', save.avatar[k]);
+        commit(false);
+      });
+      const nameInp = $('#cust-pilot-name', bodyEl);
+      const nameCnt = $('#cust-name-cnt', bodyEl);
+      if (nameInp) {
+        nameInp.oninput = () => {
+          const filtered = nameInp.value.replace(/[^a-zA-Z0-9 ._\-'!]/g, '').slice(0, 16);
+          if (nameInp.value !== filtered) nameInp.value = filtered;
+          const clean = sanitizePilotName(filtered);
+          save.pilotName = clean;
+          if (nameCnt) nameCnt.textContent = `${(clean || defaultPilotName()).length}/16`;
+        };
+        nameInp.onchange = () => {
+          const clean = sanitizePilotName(nameInp.value);
+          nameInp.value = clean;
+          save.pilotName = clean;
+          if (nameCnt) nameCnt.textContent = `${(clean || defaultPilotName()).length}/16`;
+          persist();
+          refreshDroneViews();
+          updateHud();
+        };
+        nameInp.onfocus = () => {
+          setTimeout(() => {
+            try { nameInp.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+            catch (e) { try { nameInp.scrollIntoView(false); } catch (_) {} }
+          }, 220);
+        };
+        nameInp.onkeydown = e => {
+          if (e.key === 'Enter') { e.preventDefault(); nameInp.blur(); }
+        };
+      }
+      drawThumbs();
+    };
+
+    el.querySelectorAll('[data-ctab]').forEach(b => b.onclick = () => {
+      activeTab = b.dataset.ctab;
+      el.querySelectorAll('[data-ctab]').forEach(x => x.classList.toggle('on', x === b));
+      renderBody();
+    });
+    $('#cust-rand', el).onclick = () => {
+      save.avatar = P.randomAvatar(save.avatar.body, save.ownedClothes, save.cosmetics);
+      commit(true);
+      toast('Randomized look!', 'good');
+    };
+    $('#cust-done', el).onclick = () => {
+      const nameInp = $('#cust-pilot-name', el);
+      if (nameInp) {
+        const clean = sanitizePilotName(nameInp.value);
+        nameInp.value = clean;
+        save.pilotName = clean;
+      }
+      save.avatarSet = true;
+      commit(false);
+      closeTop();
+      updateHud();
+      if (typeof opts.onDone === 'function') opts.onDone();
+    };
+
+    drawPreviews();
+    renderBody();
+    return el;
+  }
+  function openRepairHub() {
+    const rows = save.drones.map(d => {
+      const st = droneStats(d), crashed = st.hp <= 0, full = st.hp >= st.maxHp;
+      return `<div class="item-row drone-row ${crashed ? 'crashed' : ''}">${droneArt(d, 50, crashed)}
+        <div class="grow"><div style="font-size:13px;font-weight:900;">${esc(d.name)}${sexGlyph(d)}${shinyPill(d)}</div>
+          <div style="font-size:11px;font-weight:800;color:${crashed ? '#C2410C' : full ? '#15803D' : '#B45309'};">${crashed ? 'Crashed · ' : ''}HP ${st.hp}/${st.maxHp}</div>
+          <div class="hp-track" style="margin-top:4px;"><div class="hp-fill-player" style="width:${100 * st.hp / st.maxHp}%"></div></div></div>
+        <div style="display:flex;flex-direction:column;gap:4px;">
+          <button class="use-btn" data-hub="glue" data-d="${d.id}" ${full || !save.items.glue ? 'disabled' : ''}>Glue ×${save.items.glue}</button>
+          <button class="use-btn" style="background:#E0F2FE;color:#0369A1;" data-hub="iron" data-d="${d.id}" ${full || !save.items.iron ? 'disabled' : ''}>Iron ×${save.items.iron}</button></div></div>`;
+    }).join('');
+    const html = `${header('🔧', 'Repair Bench', 'Glue: half heal · Soldering Iron: full heal', '', 'linear-gradient(135deg,#F59E0B,#EF4444)')}
+      <div class="screen-pad" style="gap:8px;">${rows}<button class="btn-ghost" data-close>Back</button></div>`;
+    const el = openLayer(html);
+    wireClose(el);
+    el.querySelectorAll('[data-hub]').forEach(b => b.onclick = () => {
+      const d = save.drones.find(x => x.id === b.dataset.d);
+      if (applyRepair(d, b.dataset.hub)) { closeTop(); openRepairHub(); }
+    });
+  }
+
+  // ------------------------------------------------------------------ journal / leaders / settings
+  function dexCard() {
+    const owned = DEX_LIST.filter(e => dexStateOf(e.key) >= 2).length, seen = DEX_LIST.filter(e => dexStateOf(e.key) >= 1).length;
+    const shinies = DEX_LIST.filter(e => dexStateOf(e.key) >= 2 && dexShinyOf(e.key)).length;
+    const cells = DEX_LIST.map(e => {
+      const st = dexStateOf(e.key), cls = (st >= 2 ? 'owned' : st === 1 ? 'seen' : 'unseen') + (e.evo ? ' evo' : '');
+      const nm = dexNameOf(e), no = pad3(e.dexNo);
+      const title = st >= 2 ? nm : st === 1 ? `#${no} · Spotted` : `#${no} · Unknown`;
+      const body = st === 0
+        ? `<span class="dex-q">?</span>`
+        : monImg({ mon: e.num, sex: 'm', shiny: false, evolved: e.evo, name: st >= 2 ? nm : '' }, 48);
+      return `<button type="button" class="dex-cell ${cls}" data-dex="${e.key}" title="${esc(title)}"><span class="dex-n">${no}</span>${st >= 2 && dexShinyOf(e.key) ? '<span class="dex-s">✦</span>' : ''}${body}</button>`;
+    }).join('');
+    return `<div class="card" id="whoopdex"><div class="card-title-row"><span class="card-title">WhoopDex</span><span class="muted">${owned}/${DEX_LIST.length} owned · ${seen} spotted · ✦ ${shinies}</span></div><div class="dex-grid">${cells}</div></div>`;
+  }
+  function dexEvoRow(m) {
+    const ev = evoOf(m.num), E = D.EVOLUTION || {};
+    if (!ev) return m.evo ? `<div class="muted" style="font-size:10.5px;">${esc(m.evo)}</div>` : '';
+    const evoSt = dexStateOf('e' + m.num), seen = evoSt >= 1;
+    return `<div class="dex-evo-row${seen ? ' seen' : ''}" data-dex-go="e${m.num}" style="cursor:pointer;">${monImg({ mon: m.num, sex: 'm', shiny: false, evolved: true, name: ev.name }, 56, { cls: seen ? '' : 'evo-sil' })}
+      <div><div style="font-size:12px;font-weight:900;color:#0F172A;">Evolves into ${seen ? esc(ev.name) : '???'} <span class="muted">#${dexNoStr(m.num, true)} →</span></div>
+      <div class="muted" style="font-size:10.5px;">Pilot Lv.${E.minLevel || 15}+ · ${E.parts || 100} ${esc(m.name)} Parts${evoSt >= 2 ? ' · ✓ Registered' : ''}</div></div></div>`;
+  }
+  // Evolved form's own Dex entry body (t316u): same layout as a base entry, evo art, "Evolves from", MAX move.
+  function dexEvoBody(m, st, shiny) {
+    const ev = evoOf(m.num), E = D.EVOLUTION || {}, no = dexNoStr(m.num, true);
+    const evoD = { mon: m.num, sex: 'm', shiny: false, evolved: true, name: ev.name };
+    const fromRow = `<div class="dex-evo-row seen" data-dex-go="${m.num}" style="cursor:pointer;">${monImg({ mon: m.num, sex: 'm', shiny: false, name: m.name }, 56)}
+      <div><div style="font-size:12px;font-weight:900;color:#0F172A;">Evolves from ${dexStateOf(String(m.num)) >= 1 ? esc(m.name) : '???'} <span class="muted">#${dexNoStr(m.num, false)} ←</span></div>
+      <div class="muted" style="font-size:10.5px;">Pilot Lv.${E.minLevel || 15}+ · ${E.parts || 100} ${esc(m.name)} Parts · one-way</div></div></div>`;
+    if (st === 0) return `<div class="dex-detail-hero unknown"><div class="dex-detail-q">?</div>
+          <div style="font-size:16px;font-weight:1000;color:#334155;">#${no} · Unknown</div>
+          <div class="muted" style="text-align:center;">An evolved form. Evolve your own (Pilot Lv.${E.minLevel || 15}+ and ${E.parts || 100} Parts) to reveal it.</div></div>`;
+    if (st === 1) return `<div class="dex-detail-hero spotted">${monImg(Object.assign({}, evoD, { name: '' }), 128)}
+          <div style="font-size:16px;font-weight:1000;color:#334155;">#${no} · Spotted</div>
+          <div class="muted" style="text-align:center;">You met one in battle. Evolve your own to unlock its name, lore &amp; moves.</div></div>`;
+    const rar = rarityById(m.rarity), mult = Math.round(((E.statMult || 1.3) - 1) * 100);
+    const phys = droneSpecs({ mon: m.num, rarity: m.rarity, species: ev.name, name: ev.name, evolved: true });
+    const mvs = movesFor({ mon: m.num, evolved: true });
+    return `<div class="dex-detail-hero owned">
+            <div style="display:flex;align-items:center;justify-content:center;gap:14px;">
+              ${monImg(evoD, 124)}
+              ${shiny ? `<div class="dex-shiny-wrap" style="position:relative;text-align:center;padding:4px 8px;">${monImg(Object.assign({}, evoD, { shiny: true }), 96)}<div class="shiny-pill" style="position:static;display:inline-block;margin-top:2px;">✦ SHINY</div></div>` : ''}
+            </div>
+            <div style="font-size:19px;font-weight:1000;color:#0F172A;">#${no} ${esc(ev.name)}</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;">
+              <span class="type-chip t-${m.type}">${m.icon} ${m.type}</span>
+              <span class="rarity-pill rarity-${rar.id}">${rar.label}</span>
+              <span class="soft-chip" style="background:#EDE9FE;color:#6D28D9;font-size:10px;">✨ Evolved${ev.grounded ? ' · Grounded' : ''}</span>
+            </div>
+            <div style="font-size:12.5px;font-weight:700;color:#334155;text-align:center;line-height:1.4;margin-top:2px;">${esc(ev.desc || '')}</div>
+            ${fromRow}
+            <div class="win-specs-row" id="dex-specs-row" style="margin-top:2px;">
+              <span class="win-spec-chip">+${mult}% HP · DMG · DEF</span>
+              <span class="win-spec-chip">Size ${fmtSizeMm(phys.frameMm, { cmAbove: 100 })}</span>
+              <span class="win-spec-chip">Top ${fmtSpeedKmh(phys.topSpeedKmh)}</span>
+            </div>
+          </div>
+          <div class="card-title" style="margin-top:4px;">Moves</div>
+          <div class="dex-move-list">${mvs.map(mv => `<div class="dex-move-row ${mv.sig ? 'sig' : ''}">
+            <span style="font-size:20px;width:28px;text-align:center;">${mv.icon || m.icon}</span>
+            <div class="grow"><div style="font-size:13px;font-weight:900;color:#0F172A;">${esc(mv.name)} ${mv.sig ? '<span class="soft-chip" style="background:#FEF3C7;color:#B45309;font-size:9px;padding:1px 5px;">★ Signature</span>' : ''}</div>
+              <div class="muted" style="font-size:11px;">${esc(mv.text || mv.tag || '')}</div></div>
+            <span class="soft-chip" style="font-size:10.5px;">${mv.pow ? 'POW ' + mv.pow : 'Utility'}</span>
+          </div>`).join('')}</div>`;
+  }
+  function openDexEntry(num, listOrder, opts = {}) {
+    // t316u: entries are Dex keys ("N" base, "eN" evolved form); plain species numbers still work.
+    const order = ((Array.isArray(listOrder) && listOrder.length) ? listOrder : DEX_LIST.map(x => x.key)).map(dexKeyOf).filter(k => DEX_BY_KEY[k]);
+    const el = opts.inPlaceEl || openLayer('<div class="dex-host"></div>', { bags: false });
+    const gscreen = el.querySelector('.gscreen');
+
+    const paintDex = (curKeyIn, dir = 0) => {
+      const curKey = dexKeyOf(curKeyIn), ent = DEX_BY_KEY[curKey]; if (!ent) return;
+      const m = monByNum(ent.num); if (!m) return;
+      const curNum = m.num;
+      const curIdx = Math.max(0, order.indexOf(curKey));
+      const stepDex = stepDir => {
+        if (order.length < 2) return;
+        const nextIdx = (curIdx + stepDir + order.length) % order.length;
+        paintDex(order[nextIdx], stepDir);
+      };
+      const st = dexStateOf(curKey);
+      const hasShiny = st >= 2 && dexShinyOf(curKey);
+      const no = pad3(ent.dexNo), entName = dexNameOf(ent);
+      let body;
+      if (ent.evo) body = dexEvoBody(m, st, hasShiny);
+      else if (st === 0) {
+        body = `<div class="dex-detail-hero unknown"><div class="dex-detail-q">?</div>
+          <div style="font-size:16px;font-weight:1000;color:#334155;">#${no} · Unknown</div>
+          <div class="muted" style="text-align:center;">Spot this whoop on the overworld map to reveal its silhouette.</div></div>`;
+      } else if (st === 1) {
+        body = `<div class="dex-detail-hero spotted">${monImg({ mon: m.num, sex: 'm', shiny: false, name: '' }, 128)}
+          <div style="font-size:16px;font-weight:1000;color:#334155;">#${no} · Spotted</div>
+          <div class="muted" style="text-align:center;">Defeat and buy this whoop from a pilot after a battle to unlock its name, lore &amp; moves.</div></div>`;
+      } else {
+        const rar = rarityById(m.rarity);
+        const phys = droneSpecs({ mon: m.num, rarity: m.rarity, species: m.name, name: m.name });
+        body = `<div class="dex-detail-hero owned">
+            <div style="display:flex;align-items:center;justify-content:center;gap:14px;">
+              ${monImg({ mon: m.num, sex: 'm', shiny: false, name: m.name }, 124)}
+              ${hasShiny ? `<div class="dex-shiny-wrap" style="position:relative;text-align:center;padding:4px 8px;">${monImg({ mon: m.num, sex: 'm', shiny: true, name: m.name }, 96)}<div class="shiny-pill" style="position:static;display:inline-block;margin-top:2px;">✦ SHINY</div></div>` : ''}
+            </div>
+            <div style="font-size:19px;font-weight:1000;color:#0F172A;">#${no} ${esc(m.name)}</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;">
+              <span class="type-chip t-${m.type}">${m.icon} ${m.type}</span>
+              <span class="rarity-pill rarity-${rar.id}">${rar.label}</span>
+            </div>
+            <div style="font-size:12.5px;font-weight:700;color:#334155;text-align:center;line-height:1.4;margin-top:2px;">${esc(m.desc)}</div>
+            ${dexEvoRow(m)}
+            <div class="win-specs-row" id="dex-specs-row" style="margin-top:2px;">
+              <span class="win-spec-chip">Size ${fmtSizeMm(phys.frameMm, { cmAbove: 100 })}</span>
+              <span class="win-spec-chip">Props ${fmtSizeMm(phys.propMm)}</span>
+              <span class="win-spec-chip">Wt ${fmtWeightG(phys.weightG)}</span>
+              <span class="win-spec-chip">Top ${fmtSpeedKmh(phys.topSpeedKmh)}</span>
+            </div>
+            <div class="parts-chip" style="margin-top:4px;" id="dex-parts-chip">${partsIcon(m.num, 30)}<span><b>${esc(m.name)} Parts:</b> <span id="dex-parts-qty">×${partsCount(m.num)}</span></span></div>
+          </div>
+          <div class="card-title" style="margin-top:4px;">Moves</div>
+          <div class="dex-move-list">${m.moves.map(mv => `<div class="dex-move-row ${mv.sig ? 'sig' : ''} ${mv.lockedUntilEvo ? 'locked' : ''}">
+            <span style="font-size:20px;width:28px;text-align:center;">${mv.lockedUntilEvo ? '🔒' : (mv.icon || m.icon)}</span>
+            <div class="grow"><div style="font-size:13px;font-weight:900;color:#0F172A;">${esc(mv.name)} ${mv.sig ? '<span class="soft-chip" style="background:#FEF3C7;color:#B45309;font-size:9px;padding:1px 5px;">★ Signature</span>' : ''}${mv.lockedUntilEvo ? '<span class="mv-lock-chip">🔒 Unlocks on evo</span>' : ''}</div>
+              <div class="muted" style="font-size:11px;">${mv.lockedUntilEvo ? 'Special 2 · unlocks when evolved — ' : ''}${esc(mv.text)}</div></div>
+            <span class="soft-chip" style="font-size:10.5px;">${mv.pow ? 'POW ' + mv.pow : 'Utility'}</span>
+          </div>`).join('')}</div>`;
+      }
+      const navBtns = order.length > 1
+        ? `<button type="button" class="dd-swipe-arrow prev" id="dex-prev" aria-label="Previous species">‹</button><button type="button" class="dd-swipe-arrow next" id="dex-next" aria-label="Next species">›</button>`
+        : '';
+      const slideCls = dir > 0 ? 'swipe-anim-next' : dir < 0 ? 'swipe-anim-prev' : '';
+      if (dir !== 0 && gscreen) gscreen.classList.add('no-fade');
+      gscreen.innerHTML = `${header('📖', st >= 2 ? entName : '#' + no, st >= 2 ? (ent.evo ? 'WhoopDex Entry · Evolved Form' : 'WhoopDex Entry') : st === 1 ? 'Spotted Silhouette' : 'Unknown Whoop')}
+        <div class="screen-pad ${slideCls}" style="gap:10px;" id="dex-pad">
+          <div style="position:relative;">${navBtns}${body}</div>
+          ${order.length > 1 ? `<div class="dd-swipe-hint">Swipe left or right · ${curIdx + 1} / ${order.length}</div>` : ''}
+          <button class="btn-ghost" data-close>Back</button>
+        </div>`;
+      hydrate(gscreen);
+      if (hasShiny) attachShinyTwinkles($(".dex-shiny-wrap", gscreen));
+      wireClose(el);
+      installHorizontalSwipe($('#dex-pad', el), () => stepDex(-1), () => stepDex(1));
+      const pBtn = $('#dex-prev', el), nBtn = $('#dex-next', el);
+      if (pBtn) pBtn.onclick = () => stepDex(-1);
+      if (nBtn) nBtn.onclick = () => stepDex(1);
+      gscreen.querySelectorAll('[data-dex-go]').forEach(b => { b.onclick = () => { const k = b.dataset.dexGo; if (order.indexOf(k) < 0) order.splice(curIdx + (k[0] === 'e' ? 1 : 0), 0, k); paintDex(k, k[0] === 'e' ? 1 : -1); }; });
+    };
+
+    paintDex(num, 0);
+  }
+  function openJournal() {
+    const j = save.journal;
+    const rate = j.fights ? Math.round(100 * j.wins / j.fights) : 0;
+    const html = `${header('📖', 'Encounter Journal', 'Fights, wins & records', `<span class="soft-chip sky">${j.fights} Fights</span>`, 'linear-gradient(135deg,#0EA5E9,#6366F1)')}
+      <div class="screen-pad" style="gap:9px;">
+        <div class="kpi-3col"><div class="kpi-box"><div class="kpi-num" style="color:#16A34A;">${rate}%</div><div class="kpi-lbl">Win Rate</div></div>
+          <div class="kpi-box"><div class="kpi-num" style="color:#0284C7;">${j.wins} / ${j.losses}</div><div class="kpi-lbl">Wins / Losses</div></div>
+          <div class="kpi-box"><div class="kpi-num" style="color:#F97316;">${j.bestStreak} 🔥</div><div class="kpi-lbl">Best Streak</div></div></div>
+        <div class="kpi-3col"><div class="kpi-box"><div class="kpi-num">${j.flees}</div><div class="kpi-lbl">Flees</div></div>
+          <div class="kpi-box"><div class="kpi-num">${j.spins}</div><div class="kpi-lbl">Prop Spins</div></div>
+          <div class="kpi-box"><div class="kpi-num" id="j-walk-num">${isMetricUnits() ? j.km.toFixed(2) : (j.km * 0.621371).toFixed(2)}</div><div class="kpi-lbl" id="j-walk-lbl">${isMetricUnits() ? 'km Walked' : 'mi Walked'}</div></div></div>
+        <div class="kpi-2col"><div class="kpi-box" style="text-align:left;padding:9px 12px;"><div class="kpi-lbl">RAREST OPPONENT</div>
+            <div style="font-size:13px;font-weight:900;color:#B45309;">${j.rarest ? '★ ' + esc(j.rarest.name) : '—'}</div><div class="muted" style="font-size:10.5px;">${j.rarest ? rarityById(j.rarest.rarity).label + ' · ' + esc(j.rarest.pilot) : 'Win a wild fight'}</div></div>
+          <div class="kpi-box" style="text-align:left;padding:9px 12px;"><div class="kpi-lbl">BATTLE RECORD</div>
+            <div style="font-size:13px;font-weight:900;color:#7C3AED;">${j.parkWins} park · ${j.bossWins} boss</div><div class="muted" style="font-size:10.5px;">${Object.keys(save.badges).length} / ${D.LEADERS.length} badges</div></div></div>
+        ${dexCard()}
+        <div class="card"><div class="card-title-row"><span class="card-title">${esc(pilotDisplayName())} · Pilot Card</span><span class="muted">Lv.${save.level}/90 · <span class="bux-text">$H ${fmt(save.bux)}</span></span></div>
+          <div class="muted">XP ${save.xp} / ${xpNeed(save.level)} to next level · Cosmetics: ${save.cosmetics.length ? save.cosmetics.map(esc).join(', ') : 'none yet'}</div>
+          <div class="muted" id="j-walk-prog" style="margin-top:4px;"></div></div>
+        <button class="btn-ghost" data-close>Back to Map</button>
+      </div>`;
+    const el = openLayer(html);
+    wireClose(el);
+    const paintJournalWalk = () => {
+      const numEl = $('#j-walk-num', el), lblEl = $('#j-walk-lbl', el), progEl = $('#j-walk-prog', el);
+      if (numEl) numEl.textContent = isMetricUnits() ? j.km.toFixed(2) : (j.km * 0.621371).toFixed(2);
+      if (lblEl) lblEl.textContent = isMetricUnits() ? 'km Walked' : 'mi Walked';
+      if (progEl) {
+        const xpGoal = isMetricUnits() ? '500 m' : fmtDist(WALK_MILESTONE_M, { preferMiles: true, smallMiDec: 2 });
+        const partGoal = isMetricUnits() ? '1.6 km' : '1.0 mi';
+        progEl.textContent = `XP walk: ${fmtDist(save.walkXpM || 0, { preferMiles: true, smallMiDec: 2 })} / ${xpGoal} · Parts walk: ${fmtDist(save.walkPartM || 0, { preferMiles: true, smallMiDec: 2 })} / ${partGoal} · Speed cap: ${fmtSpeedKmh(D.WALK_MAX_MPS * 3.6)}`;
+      }
+    };
+    paintJournalWalk();
+    el._refresh = paintJournalWalk;
+    el.querySelectorAll('[data-dex]').forEach(b => b.onclick = () => openDexEntry(b.dataset.dex, DEX_LIST.map(e => e.key)));
+  }
+  function markLeaderMet(L) {
+    if (!L || !L.id) return;
+    save.leadersMet = save.leadersMet || {};
+    if (!save.leadersMet[L.id]) { save.leadersMet[L.id] = Date.now(); persist(); }
+  }
+  const leaderMet = L => !!(save.badges[L.id] || (save.leadersMet && save.leadersMet[L.id]));
+  function openLeaders() {
+    const cards = D.LEADERS.map(L => {
+      const won = !!save.badges[L.id];
+      if (!leaderMet(L)) return `<div class="card row leader-unmet" style="padding:8px 9px;gap:8px;"><span class="leader-sil-wrap"><canvas class="leader-sil" data-draw="leader" data-id="${L.id}" width="88" height="88" style="width:44px;height:44px;border-radius:50%;border:1.5px solid #CBD5E1;flex-shrink:0"></canvas><b class="leader-sil-q">?</b></span>
+        <div class="grow"><div style="font-size:16px;font-weight:1000;color:#334155;">?</div><div class="muted" style="font-size:9.5px;">?</div>
+        <span style="font-size:9px;font-weight:900;padding:1px 6px;border-radius:999px;color:#64748B;background:#F1F5F9">🔒 ?</span></div></div>`;
+      return `<div class="card row" style="padding:8px 9px;gap:8px;"><canvas data-draw="leader" data-id="${L.id}" width="88" height="88" style="width:44px;height:44px;border-radius:50%;border:1.5px solid #CBD5E1;flex-shrink:0"></canvas>
+        <div class="grow"><div style="font-size:12px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(L.name)}</div><div class="muted" style="font-size:9.5px;">${esc(L.title)}</div>
+        <span style="font-size:9px;font-weight:900;padding:1px 6px;border-radius:999px;${won ? 'color:#15803D;background:#DCFCE7' : 'color:#64748B;background:#F1F5F9'}">${won ? '★' : '🔒'} ${esc(L.badge.replace(' Badge', ''))}</span></div></div>`;
+    }).join('');
+    const html = `${header('🏆', 'FPV Gym Bosses', 'Find them at Community Gyms', `<span class="soft-chip bux">${Object.keys(save.badges).length} / ${D.LEADERS.length}</span>`, 'linear-gradient(135deg,#F59E0B,#EF4444)')}
+      <div class="screen-pad" style="gap:8px;"><div class="card" style="padding:8px 12px;background:#FFFBEB;border-color:#FDE68A;font-size:12px;font-weight:800;color:#92400E;">🌀 A boss fight costs <b>1 Prop Set</b>. You have ${save.items.props}.</div>
+        <div class="badge-grid">${cards}</div>
+        <div class="muted" style="text-align:center;font-size:9.5px;">Gym Leaders rotate every 2 hours across community gyms · beat each to unlock their outfit!</div>
+        <button class="btn-ghost" data-close>Back to Map</button></div>`;
+    wireClose(openLayer(html));
+  }
+  let radioPaint = null;
+  function startRadio() {
+    const R_ = window.WhoopRadio; if (!R_ || radioStarted) return;
+    radioStarted = true;
+    R_.onChange(() => { if (radioPaint) radioPaint(); });
+    R_.init({ enabled: save.settings.radio && params.get('noradio') !== '1', volume: save.settings.radioVol, toast: params.get('noradiotoast') !== '1' });
+  }
+  let radioStarted = false;
+  function openSettings() {
+    const ver = NATIVE ? window.Android.appVersion() : 'web';
+    const tg = (id, on) => `<button class="toggle ${on ? 'on' : ''}" id="${id}"></button>`;
+    const html = `${header('⚙️', 'Settings', 'Whoop Scout demo ' + esc(ver))}
+      <div class="screen-pad" style="gap:9px;">
+        <div class="card account-card"><div class="card-title">Account</div>
+          <div class="row" style="margin-top:8px;gap:10px;">
+            ${account && account.photo ? `<img class="acct-photo" src="${esc(account.photo)}" referrerpolicy="no-referrer" alt=""/>` : `<div class="acct-photo acct-initial">${esc(((account && (account.name || account.email)) || '?').trim().charAt(0).toUpperCase())}</div>`}
+            <div class="grow" style="min-width:0;"><div style="font-size:14px;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc((account && account.name) || 'Google account')}</div>
+              <div class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc((account && account.email) || '')}</div></div>
+            <span class="soft-chip" style="background:#E8F0FE;color:#1A73E8;font-size:10px;">Google</span>
+          </div>
+          <div class="muted" id="st-cloud" style="margin-top:9px;font-size:11.5px;">${cloudStatusHtml()}</div>
+          <button class="btn-ghost" id="st-signout" style="margin-top:9px;width:100%;">Sign out</button></div>
+        <div class="card" id="st-units-card"><div class="card-title">📏 Units</div>
+          <div class="units-seg" style="margin-top:8px;">
+            <button type="button" class="units-btn ${!isMetricUnits() ? 'on' : ''}" id="st-units-freedom" data-units="freedom">Freedom Units</button>
+            <button type="button" class="units-btn ${isMetricUnits() ? 'on' : ''}" id="st-units-commie" data-units="commie">Commie Units</button>
+          </div>
+          <div class="muted" id="st-units-desc" style="margin-top:6px;font-size:11px;">${isMetricUnits() ? 'Metric: km/m, km/h, °C, kg/g, cm/mm' : 'US customary: mi/ft, mph, °F, lb/oz, inches'}</div>
+        </div>
+        <div class="card" id="st-radio-card"><div class="card-title">📻 8-bit Radio</div>
+          <div class="row" style="margin-top:8px;"><div class="grow"><div style="font-size:13px;font-weight:900;">Radio</div><div class="muted">Heads' Infinity Loops 8-bit station · free-to-use tracks streamed from archive.org</div></div>${tg('st-radio', save.settings.radio)}</div>
+          <div class="radio-ctrl"><span style="font-size:14px;">🔈</span><input type="range" id="st-radio-vol" min="0" max="100" step="1" value="${Math.round(save.settings.radioVol * 100)}"><span style="font-size:14px;">🔊</span><button class="radio-btn" id="st-radio-next">⏭ Next</button></div>
+          <div class="radio-now" id="st-radio-now"></div></div>
+        <div class="card" id="st-sfx-card"><div class="card-title">🔊 Sound Effects</div>
+          <div class="row" style="margin-top:8px;"><div class="grow"><div style="font-size:13px;font-weight:900;">Battle &amp; UI SFX</div><div class="muted">Prop buzz, launch whoosh, hits &amp; hurts, burns, Karen's siren, items, level-ups &amp; shiny chimes</div></div>${tg('st-sfx', save.settings.sfx)}</div>
+          <div class="radio-ctrl"><span style="font-size:14px;">🔈</span><input type="range" id="st-sfx-vol" min="0" max="100" step="1" value="${Math.round(save.settings.sfxVol * 100)}"><span style="font-size:14px;">🔊</span><button class="radio-btn" id="st-sfx-test" style="background:#F97316;">▶ Test</button></div></div>
+        <div class="card" id="st-map-card"><div class="card-title">Map &amp; Gameplay</div>
+          <div class="row" style="margin-top:8px;"><div class="grow"><div style="font-size:13px;font-weight:900;">Screensaver button</div><div class="muted">Adds a sun button on the map to black out the screen while keeping GPS &amp; walking XP active</div></div>${tg('st-screensaver', save.settings.screensaver)}</div>
+          <div class="row" style="margin-top:12px;"><div class="grow"><div style="font-size:13px;font-weight:900;">Tap anything at any distance</div><div class="muted" id="st-any-desc">Couch testing: ignore the ${fmtDist(D.REACH_M)} range</div></div>${tg('st-any', save.settings.anyDistance)}</div>
+          <div class="muted" style="margin-top:10px;line-height:1.4;">Map: drag with one finger (or twist two fingers) to rotate · pinch to zoom · tap the compass for north-up.</div></div>
+        <div class="card"><div class="card-title">Safety</div><div class="muted" style="line-height:1.4;margin-top:4px;">Never play while driving — play only on foot or as a passenger. Watch where you walk; public places only.</div></div>
+        <div class="card"><div class="card-title">Credits &amp; map data</div><div class="muted" style="line-height:1.5;margin-top:4px;">
+          Map data © <b>OpenStreetMap contributors</b>, available under the Open Database License (ODbL) — openstreetmap.org/copyright<br/>
+          Vector tiles © <b>OpenMapTiles</b> (openmaptiles.org) · hosted by <b>OpenFreeMap</b> (openfreemap.org)<br/>
+          Map renderer: <b>MapLibre GL JS</b> (BSD-3-Clause)<br/>
+          Places: OSM data via the <b>Overpass API</b><br/>
+          Spots marked "demo spot" are generated when few real places are found. The small ⓘ in the map corner shows the same credits.</div></div>
+        <div class="card" id="st-patch-card"><div class="card-title">📰 Patch Notes</div>
+          <div class="row" style="margin-top:8px;"><div class="grow"><div style="font-size:13px;font-weight:900;">What's New in ${esc(/^\d/.test(APP_VERSION) ? APP_VERSION : (D.PATCH_NOTES ? D.PATCH_NOTES.version : ''))}</div><div class="muted">See everything that changed in this update</div></div><button class="btn-ghost pn-open-btn" id="st-patch">Patch Notes</button></div></div>
+        <div class="card" id="st-storage-card"><div class="card-title">🧹 Storage</div>
+          <div class="muted" style="margin-top:6px;line-height:1.4;">Clears leftover update files this app downloaded to its own cache.</div>
+          <button class="btn-ghost" id="st-cleanup" style="margin-top:9px;width:100%;">Clean up storage</button>
+          ${NATIVE ? '<button class="btn-ghost" id="st-downloads" style="margin-top:8px;width:100%;">Open Downloads folder</button>' : ''}
+          <div class="muted" id="st-cleanup-status" style="margin-top:8px;font-size:11.5px;"></div>
+          <div class="muted" style="margin-top:6px;line-height:1.4;font-size:11.5px;">Old APKs you downloaded in a browser stay in your Downloads folder — this can't remove those. Open Files and delete WhoopScout.apk / WhoopScout-test.apk (and copies like WhoopScout-test (1).apk).</div></div>
+        <button class="btn-ghost" id="st-reset" style="color:#B91C1C;">Reset progress</button>
+        <button class="btn-primary" data-close>Done</button>
+      </div>`;
+    const el = openLayer(html, { onClose: () => { radioPaint = null; } });
+    wireClose(el);
+    el.querySelectorAll('[data-units]').forEach(b => b.onclick = () => {
+      save.settings.units = b.dataset.units === 'commie' ? 'commie' : 'freedom';
+      el.querySelectorAll('[data-units]').forEach(x => x.classList.toggle('on', x === b));
+      const desc = $('#st-units-desc', el);
+      if (desc) desc.textContent = isMetricUnits() ? 'Metric: km/m, km/h, °C, kg/g, cm/mm' : 'US customary: mi/ft, mph, °F, lb/oz, inches';
+      const anyDesc = $('#st-any-desc', el);
+      if (anyDesc) anyDesc.textContent = `Couch testing: ignore the ${fmtDist(D.REACH_M)} range`;
+      persist();
+      syncEnv();
+      stack.forEach(s => s.el && s.el !== el && s.el._refresh && s.el._refresh());
+    });
+    $('#st-any', el).onclick = e => { save.settings.anyDistance = !save.settings.anyDistance; e.target.classList.toggle('on', save.settings.anyDistance); persist(); };
+    $('#st-screensaver', el).onclick = e => { save.settings.screensaver = !save.settings.screensaver; e.target.classList.toggle('on', save.settings.screensaver); persist(); updateHud(); };
+    const paintRadio = () => {
+      const r = window.WhoopRadio ? window.WhoopRadio.state() : null, now = $('#st-radio-now', el);
+      if (!now) return;
+      const label = !r || !r.enabled ? 'Radio off' : r.status === 'tap' ? 'Tap anywhere to start the radio' : r.status === 'offline' ? 'Radio offline · retrying soon' : r.current ? r.current.title + ' · ' + r.current.artist : 'Tuning in…';
+      now.innerHTML = `<span>${r && r.enabled ? (r.status === 'playing' ? '♪' : '…') : '⏸'}</span><span class="rn-t" id="st-radio-title">${esc(label)}</span><span class="muted" style="font-size:10px;">${r ? fmt(r.trackCount) + ' tracks' : ''}</span>`;
+      $('#st-radio-next', el).disabled = !(r && r.enabled);
+    };
+    paintRadio();
+    radioPaint = paintRadio;
+    $('#st-radio', el).onclick = e => { save.settings.radio = !save.settings.radio; e.target.classList.toggle('on', save.settings.radio); persist(); if (window.WhoopRadio) window.WhoopRadio.setEnabled(save.settings.radio); paintRadio(); };
+    $('#st-radio-vol', el).oninput = e => { save.settings.radioVol = clamp(Number(e.target.value) / 100, 0, 1); if (window.WhoopRadio) window.WhoopRadio.setVolume(save.settings.radioVol); };
+    $('#st-radio-vol', el).onchange = () => persist();
+    $('#st-radio-next', el).onclick = () => { if (window.WhoopRadio) window.WhoopRadio.next(); paintRadio(); };
+    $('#st-sfx', el).onclick = e => { save.settings.sfx = !save.settings.sfx; e.target.classList.toggle('on', save.settings.sfx); persist(); if (window.WhoopSfx) window.WhoopSfx.setEnabled(save.settings.sfx); if (save.settings.sfx) playSfx('buy'); };
+    $('#st-sfx-vol', el).oninput = e => { save.settings.sfxVol = clamp(Number(e.target.value) / 100, 0, 1); if (window.WhoopSfx) window.WhoopSfx.setVolume(save.settings.sfxVol); };
+    $('#st-sfx-vol', el).onchange = () => { persist(); playSfx('buy'); };
+    $('#st-sfx-test', el).onclick = () => { playSfx('launch'); setTimeout(() => { playSfx('buzzAction', 1.7); playSfx('attack', 'Brushless'); }, 450); setTimeout(() => playSfx('strike'), 650); setTimeout(() => playSfx('buzzStop'), 1500); };
+
+    $('#st-signout', el).onclick = () => openConfirmModal({
+      title: 'Sign out of Whoop Scout?',
+      message: 'Your pilot stays saved to your account.',
+      confirmLabel: 'Sign out',
+      cancelLabel: 'Cancel',
+      onConfirm: () => signOutNow()
+    });
+    $('#st-patch', el).onclick = () => openPatchNotes();
+    const cleanupStatus = $('#st-cleanup-status', el);
+    const cleanupBtn = $('#st-cleanup', el);
+    if (cleanupBtn) cleanupBtn.onclick = () => {
+      if (!NATIVE || !window.Android || typeof window.Android.cleanupStorage !== 'function') {
+        if (cleanupStatus) cleanupStatus.textContent = 'Storage cleanup is only available in the Android app.';
+        return;
+      }
+      try {
+        const r = JSON.parse(window.Android.cleanupStorage() || '{}');
+        if (cleanupStatus) cleanupStatus.textContent = r.message || (r.freedBytes > 0 ? ('Freed ' + r.freedLabel + '.') : 'No leftover update files to remove.');
+      } catch (e) {
+        if (cleanupStatus) cleanupStatus.textContent = 'Could not clean up storage.';
+      }
+    };
+    const dlBtn = $('#st-downloads', el);
+    if (dlBtn) dlBtn.onclick = () => {
+      try { if (window.Android && window.Android.openDownloads) window.Android.openDownloads(); } catch (e) { }
+    };
+    $('#st-reset', el).onclick = () => openConfirmModal({
+      title: 'Reset all progress?',
+      message: 'This erases your local progress and overwrites your cloud save.',
+      confirmLabel: 'Reset',
+      cancelLabel: 'Cancel',
+      danger: true,
+      onConfirm: () => {
+        const keepOwner = save.ownerUid; save = defaultSave(); save.ownerUid = keepOwner; persist(); flushCloud('force');
+        setTimeout(() => location.reload(), 900);
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------ sign-in (required) + boot
+  const G_LOGO = '<svg width="20" height="20" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+  let loginEl = null, loadTimer = null, signingIn = false;
+  function hideBootSplash() {
+    const el = document.getElementById('boot-splash');
+    if (el) el.classList.add('hidden');
+  }
+  function showLogin(statusText) {
+    const ver = NATIVE ? window.Android.appVersion() : 'web';
+    const html = `<div class="title-screen">
+        <div class="title-logo">
+          <div class="title-edition">90 PERCENTERS EDITION</div>
+          <div class="title-word">WHOOP<br/>SCOUT</div>
+          <div class="title-tag">Walk · Battle · Collect Micro FPV</div>
+        </div>
+        <div class="title-bottom">
+          <div class="title-loadbar hidden" id="login-loadbar" aria-hidden="true"><div class="title-loadbar-fill"></div></div>
+          <button class="gsi-btn" id="login-btn">${G_LOGO}<span>Sign in with Google</span></button>
+          <div class="title-status" id="login-status"></div>
+          <div class="title-fine">Your pilot is saved to your Google account.<br/>${ver === 'web' ? 'web preview' : 'v' + esc(ver)} · Online game · © OpenStreetMap contributors</div>
+        </div>
+      </div>`;
+    loginEl = openLayer(html, { onClose: () => { loginEl = null; } });
+    hideBootSplash();
+    $('#login-btn', loginEl).onclick = () => beginSignIn();
+    if (statusText) setLoginStatus(statusText, true);
+  }
+  function setLoginStatus(text, busy, isError) {
+    if (!loginEl) return;
+    const st = $('#login-status', loginEl), btn = $('#login-btn', loginEl), bar = $('#login-loadbar', loginEl);
+    st.innerHTML = text ? `${busy ? '<span class="mini-spin"></span>' : ''}${esc(text)}` : '';
+    st.classList.toggle('err', !!isError);
+    btn.disabled = !!busy;
+    btn.classList.toggle('busy', !!busy);
+    if (bar) bar.classList.toggle('hidden', !busy);
+  }
+  function beginSignIn() {
+    if (signingIn) return;
+    signingIn = true;
+    setLoginStatus('Signing in…', true);
+    try { Cloud.signIn(); } catch (e) { signingIn = false; setLoginStatus('Sign-in is not available here', false, true); }
+  }
+  window.onNativeAuth = (userJson) => {
+    signingIn = false;
+    let u = null; try { u = typeof userJson === 'string' ? JSON.parse(userJson) : userJson; } catch (e) { }
+    if (!u || !u.uid) { setLoginStatus('Sign-in failed. Please try again.', false, true); return; }
+    onSignedIn(u);
+  };
+  window.onNativeAuthError = (code, msg) => {
+    signingIn = false;
+    if (code === 'cancelled') { setLoginStatus('Sign-in cancelled', false); return; }
+    setLoginStatus(code === 'unavailable' ? 'Google sign-in isn\'t available on this phone (needs Google Play services).' : 'Couldn\'t sign in. Check your connection and try again.', false, true);
+    console.warn('sign-in error', code, msg);
+  };
+  function onSignedIn(user) {
+    account = user;
+    if (!loginEl) showLogin();
+    setLoginStatus('Loading your pilot…', true);
+    cloudReady = false; reconciling = false;
+    clearTimeout(loadTimer);
+    loadTimer = setTimeout(() => window.onNativeCloudLoad('offline', null, 0, 'timeout'), 12000);
+    Cloud.load();
+  }
+  window.onNativeCloudLoad = (status, stateJson, cloudTs, msg) => {
+    if (!account) return;
+    if (cloudReady) { // reconcile after starting offline / with errors
+      if (!reconciling) return;
+      reconciling = false; lastLoadStatus = status;
+      if (status === 'ok' && stateJson && Number(cloudTs) > (save.updatedAt || 0) && !stack.length) {
+        const cloud = normalizeSave(JSON.parse(stateJson));
+        const curEp = currentResetEpoch();
+        if (epochOf(save) >= curEp && epochOf(cloud) < curEp) {
+          flushCloud('force');
+          setCloudStatus('synced');
+        } else if (epochOf(save) < curEp && epochOf(cloud) < curEp) {
+          save = applyResetIfNeeded(save);
+          save.ownerUid = account.uid; persistLocal(); updateHud(); drawHudPortrait();
+          flushCloud('force');
+          setCloudStatus('synced');
+        } else {
+          const prevCd = { spinCooldowns: save.spinCooldowns || {}, parkCooldowns: save.parkCooldowns || {}, gymCooldowns: save.gymCooldowns || {} };
+          save = cloud;
+          for (const ck of ['spinCooldowns', 'parkCooldowns', 'gymCooldowns']) {
+            for (const [id, ts] of Object.entries(prevCd[ck])) save[ck][id] = Math.max(Number(save[ck][id]) || 0, Number(ts) || 0);
+          }
+          save.ownerUid = account.uid; persistLocal(); updateHud(); drawHudPortrait(); if (mapReady) renderSpots();
+          setCloudStatus('synced');
+        }
+      } else if (status === 'ok' || status === 'none') flushCloud('force');
+      else setCloudStatus(status, msg);
+      return;
+    }
+    clearTimeout(loadTimer);
+    lastLoadStatus = status;
+    const mine = readLocal(userKey(account.uid));
+    const legacy = readLocal(LEGACY_KEY);
+    const legacyUsable = legacy && !legacy.ownerUid && hasProgress(legacy);
+    let chosen, push = false, migrated = false;
+    let cloud = null;
+    if (status === 'ok' && stateJson) {
+      try { cloud = normalizeSave(JSON.parse(stateJson)); } catch (e) { cloud = null; }
+    }
+    const localCand = mine || (legacyUsable ? legacy : null);
+    if (legacyUsable && !mine) migrated = true;
+    const curEp = currentResetEpoch();
+    const lOk = !!(localCand && epochOf(localCand) >= curEp);
+    const cOk = !!(cloud && epochOf(cloud) >= curEp);
+    const canPush = status === 'ok' || status === 'none';
+    if (lOk && !cOk) {
+      // Current-epoch local wins over a stale or missing cloud. Push when we can overwrite stale cloud.
+      chosen = localCand;
+      push = canPush;
+    } else if (cOk && !lOk) {
+      chosen = cloud;
+      chosen.updatedAt = Number(cloudTs) || chosen.updatedAt;
+    } else if (lOk && cOk) {
+      if (mine && (mine.updatedAt || 0) > Number(cloudTs || 0)) { chosen = mine; push = true; }
+      else { chosen = cloud; chosen.updatedAt = Number(cloudTs) || chosen.updatedAt; }
+      // t258u: achievements are never lost or paid twice across devices: keep the union of both copies' unlocks;
+      // if the phone already ran the achievements migration, a newer pre-achievements cloud copy does not backfill again.
+      if (mine && mine.achievements && chosen.achievements && chosen !== mine) {
+        const A = chosen.achievements, M = mine.achievements;
+        Object.keys(M.unlocked || {}).forEach(id => { if (!A.unlocked[id]) A.unlocked[id] = M.unlocked[id]; });
+        Object.keys(M.backfilled || {}).forEach(id => { if (!A.backfilled[id]) A.backfilled[id] = M.backfilled[id]; });
+        if (!M.needsBackfill) A.needsBackfill = false;
+      }
+    } else {
+      // Both stale or missing: everyone is wiped on first 1.0 launch, including offline.
+      chosen = applyResetIfNeeded(localCand || cloud || defaultSave());
+      push = canPush;
+    }
+    if (status !== 'ok' && status !== 'none') {
+      cloudBlockedUntil = status === 'offline' ? 0 : Date.now() + 60000;
+    }
+    chosen.ownerUid = account.uid;
+    if (!chosen.updatedAt) chosen.updatedAt = Date.now();
+    save = chosen;
+    applyTestHooks();
+    persistLocal();
+    if (migrated) { try { localStorage.removeItem(LEGACY_KEY); } catch (e) { } }
+    cloudReady = true;
+    setCloudStatus(status === 'ok' || status === 'none' ? 'synced' : status, msg);
+    if (push) flushCloud('force');
+    if (loginEl) closeTop();
+    drawHudPortrait();
+    startGame();
+  };
+  function signOutNow() {
+    const done = () => { try { Cloud.signOut(); } catch (e) { } account = null; location.reload(); };
+    flushCloud('force');
+    const t0 = Date.now();
+    (function wait() { if (cloudStatus !== 'pending' || Date.now() - t0 > 3000) done(); else setTimeout(wait, 150); })();
+  }
+  function applyTestHooks() {
+    if (params.get('lvl')) {
+      save.level = clamp(Number(params.get('lvl')), 1, 90);
+      save.lastRewardedLevel = save.level;
+    }
+    if (params.get('bag') === '1') { save.droneBag = { owned: true, cap: D.BAG_LADDER[0].cap }; syncBagGear(save); }
+    if (params.get('any') === '1') save.settings.anyDistance = true;
+    if (params.get('bux')) save.bux = Number(params.get('bux'));
+  }
+
+  // ------------------------------------------------------------------ v0.7 starter picker
+  const needsStarter = () => !save.starterPicked && !save.drones.some(d => d.starter && d.mon);
+  function pickStarter(num) {
+    const fresh = !hasProgress(save) && save.drones.length === 1 && save.drones[0].id === 'd-starter';
+    const d = makeMonDrone(num, { id: 'd-starter-' + pad3(num), origin: 'Starter', sex: rand() < 0.5 ? 'm' : 'f', ivs: [10, 10, 10], caughtAt: Date.now(), caughtPlace: 'Starter hangar' });
+    d.hp = 1e6; setDroneHp(d, 1e6);
+    save.drones = save.drones.filter(x => !(x && x.id === 'd-starter' && !x.mon));   // t353u: never keep the legacy Loop-75 placeholder
+    if (fresh || !save.drones.length) { save.drones = [d]; save.battleTeam = [d.id]; }
+    else {
+      save.drones.push(d);
+      if (!Array.isArray(save.battleTeam)) save.battleTeam = [];
+      save.battleTeam = save.battleTeam.filter(id => id !== 'd-starter');
+      if (!save.battleTeam.length) save.battleTeam.push(d.id);
+    }
+    save.activeDroneId = d.id; save.starterPicked = true;
+    markDex(num, true, false);
+    persist(); updateHud(); drawHudPortrait();
+    return d;
+  }
+  function openStarterPicker(onDone) {
+    const starters = MON.filter(m => m.starter);
+    let sel = null;
+    const card = m => `<button class="sp-card" data-pick="${m.num}">
+        ${monImg({ mon: m.num, sex: 'm', name: m.name }, 96)}
+        <div style="min-width:0;"><div class="sp-name">${esc(m.name)} <span class="type-chip t-${m.type}">${m.icon} ${m.type}</span></div>
+          <div class="sp-desc">${esc(m.desc)}</div>
+          <div class="sp-moves">${m.moves.map(x => `<span class="${x.sig ? 'sig' : ''}" title="${esc(x.text)}">${x.sig ? '★ ' : ''}${esc(x.name)}${x.pow ? ' · ' + x.pow : ''}</span>`).join('')}</div>
+          <div class="muted" style="font-size:9.5px;margin-top:3px;">Starter · evolutions coming later</div></div></button>`;
+    const html = `<div class="sp-wrap" id="starter-picker">
+        <div class="sp-title">Pick your starter whoop</div>
+        <div class="sp-sub">Your first micro FPV partner. Choose one.</div>
+        <div class="sp-cards">${starters.map(card).join('')}</div>
+        <button class="btn-primary sp-go" id="sp-go" disabled>Choose a starter</button>
+      </div>`;
+    const el = openLayer(html, { locked: true, bags: false });
+    el.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
+      sel = Number(b.dataset.pick);
+      el.querySelectorAll('[data-pick]').forEach(x => x.classList.toggle('sel', x === b));
+      const m = monByNum(sel); const go = $('#sp-go', el); go.disabled = false; go.textContent = `I choose ${m.name}!`;
+    });
+    $('#sp-go', el).onclick = () => {
+      if (!sel) return;
+      const d = pickStarter(sel);
+      closeTop();
+      toast(`${d.name} joined your party!`, 'good');
+      if (onDone) onDone(d);
+    };
+    return el;
+  }
+  function continueAfterWelcome() {
+    if (needsStarter()) {
+      const auto = Number(params.get('starter'));
+      if (auto >= 1 && auto <= 3) {
+        pickStarter(auto);
+        setTimeout(() => maybePromptBeaconGift(), 250);
+      } else {
+        openStarterPicker(() => {
+          if (!save.avatarSet) openCustomizer({ onboarding: true, onDone: () => maybePromptBeaconGift() });
+          else maybePromptBeaconGift();
+        });
+      }
+    } else if (!save.avatarSet && !params.get('shot') && !params.get('starter') && !params.get('fresh') && !params.get('seedlegacy') && !params.get('autologin')) {
+      setTimeout(() => { if (!save.avatarSet && !stack.length) promptAvatarSetup(); else maybePromptBeaconGift(); }, 450);
+    } else {
+      setTimeout(() => maybePromptBeaconGift(), 350);
+    }
+  }
+  function startGame() {
+    hideBootSplash();
+    gameStarted = true;
+    achSchedule();
+    try { startFriendsService(); } catch (e) { console.warn('friends start', e); }
+    setTimeout(() => { try { enableFriendsBanners(); } catch (e) { } }, 500);
+    if (window.WhoopSfx) window.WhoopSfx.init({ enabled: save.settings.sfx && params.get('nosfx') !== '1', volume: save.settings.sfxVol });
+    startRadio();
+    if (save && save.resetNoticePending) justWipedForLaunch = true;
+    const goWelcome = () => {
+      if (needsWelcome()) openWelcome(() => continueAfterWelcome());
+      else continueAfterWelcome();
+    };
+    const goNotes = () => {
+      if (shouldShowLaunchPatchNotes()) openPatchNotes({ onClose: goWelcome });
+      else goWelcome();
+    };
+    if (save && save.resetNoticePending) openResetNotice({ onClose: goNotes });
+    else goNotes();
+    $('#hud').classList.remove('hidden');
+    checkBeaconExpiry(); updateHud(); updateBeaconHud(); refreshBagBar(); syncEnv();
+    if (pos) onFirstFix(); else startLocation();
+    if (!NATIVE && !navigator.onLine) setBanner('Whoop Scout needs internet');
+    if (NATIVE && !window.Android.isOnline()) setBanner('Whoop Scout needs internet');
+  }
+  function boot() {
+    // item bag icon
+    $('#btn-itembag').innerHTML = `<svg width="26" height="26" viewBox="0 0 28 28" fill="none"><path d="M9 10V8a5 5 0 0 1 10 0v2" stroke="#1E293B" stroke-width="2.4" stroke-linecap="round"/><rect x="4.5" y="10" width="19" height="14" rx="5" fill="#F59E0B" stroke="#1E293B" stroke-width="2.2"/><path d="M4.5 14.5h19" stroke="#1E293B" stroke-width="2"/><rect x="11.5" y="13" width="5" height="4" rx="1.2" fill="#FEF3C7" stroke="#1E293B" stroke-width="1.6"/></svg>`;
+    updateDroneBagAppearance();
+    $('#btn-itembag').onclick = () => openItemBag(fight && !fight.over ? 'fight' : 'map');
+    $('#btn-dronebag').onclick = () => openDroneBag();
+    let ssOpenedAt = 0;
+    const setScreensaver = (on) => {
+      const ov = $('#screensaver');
+      if (!ov) return;
+      if (on) {
+        ssOpenedAt = Date.now();
+        ov.classList.remove('hidden');
+        bumpCoverGen();
+        if (NATIVE && window.Android.setScreensaver) window.Android.setScreensaver(true);
+      } else {
+        ov.classList.add('hidden');
+        if (NATIVE && window.Android.setScreensaver) window.Android.setScreensaver(false);
+        bumpCoverGen();
+      }
+    };
+    const ssBtn = $('#btn-screensaver');
+    if (ssBtn) ssBtn.onclick = () => setScreensaver(true);
+    const ssOv = $('#screensaver');
+    if (ssOv) {
+      ssOv.addEventListener('click', () => { if (Date.now() - ssOpenedAt > 180) setScreensaver(false); });
+      ssOv.addEventListener('dblclick', () => setScreensaver(false));
+    }
+    $('#btn-settings').onclick = () => openSettings();
+    $('#hud-compass').onclick = () => { if (map) map.easeTo({ bearing: 0, duration: 400 }); };
+    if (E) E.attachCanvas($('#weather-canvas'));
+    $('#hud-env').onclick = ev => { ev.stopPropagation(); envPopoverOpen = !envPopoverOpen; renderEnvPopover(); };
+    document.addEventListener('click', ev => { if (envPopoverOpen && !ev.target.closest('#env-popover') && !ev.target.closest('#hud-env')) closeEnvPopover(); });
+    $('#btn-pilot').onclick = () => openPilot();
+    const hb = $('#hud-beacon');
+    if (hb) hb.onclick = () => {
+      const rem = beaconRemainingMs();
+      if (rem > 0) toast(`Beacon active: ${formatBeaconTimer(rem)} left (3× local spawns)`, 'good', 'beacon-status');
+    };
+    drawHudPortrait();
+
+    window.addEventListener('online', () => setBanner(''));
+    window.addEventListener('offline', () => setBanner('Whoop Scout needs internet'));
+    // debug/test hooks for headless screenshots
+    requestAnimationFrame(tick);
+    // Sign-in is required. A remembered Firebase session skips straight to loading the pilot.
+    const u = params.get('shot') === 'login' ? null : Cloud.user();
+    if (u && u.uid) onSignedIn(u); else showLogin();
+    if (params.get('shot')) setTimeout(runShot, Number(params.get('shotdelay') || 4500));
+  }
+
+  // Screenshot scenarios (headless Chromium with mocked GPS)
+  window.__ws = { openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+    // v0.7 hooks
+    MON, monSrc, movesFor, makeMonDrone, pickStarter, openStarterPicker, needsStarter, startWildFight, shinyOdds, playShinyIntro, enemyTurn, applyMove, afterPlayerAction,
+    forceShiny: (on = true) => { forceShinyNext = !!on; return forceShinyNext; }, get shinyIntro() { return shinyIntroEl; }, get radio() { return window.WhoopRadio; }, get sfx() { return window.WhoopSfx; }, wildRewards, updateSpawnScales, isNaturalShiny, swapDroneIntoFight, spotVisibleSpawns, openDexEntry, renderSpawns,
+    // v0.9.2 hooks
+    awardWalkDistance, partsCount, addSpeciesParts, partsColorFor, bagTierFor, syncBagGear, normalizeSave, drawHudPortrait, gymLeaderFor, gymCooldownLeftMs, localDateKey, gymSlotOf, gymNaturalLeader, gymRespawnAt, bossGroupOf, canTearDownDrone, openDexUnlockReveal, renderSpots, get markers() { return markers; }, pruneTileCache, get tileCachePruneResult() { return tileCachePruneResult; },
+    // v0.9.3 hooks
+    teamDrones, isOnTeam, toggleTeamMember, canFight, circleOverlapArea, evalTimingOverlap, timingPatternForMove, timingPosAt, TIMING_CFG, openAttackTiming, openCustomizer, promptAvatarSetup,
+    isMetricUnits, fmtDist, fmtSpeedKmh, fmtTempC, fmtWeightG, fmtSizeMm, droneSpecs, WALK_MILESTONE_M, WALK_PART_MILE_M,
+    get displayPos() { return displayPos; }, get heroState() { return lastHeroState; }, get heroMode() { return '2d'; }, get orbitState() { return { smoothedRelDeg, yawRad: null, paused: false }; }, get pickLoserLine() { return pickLoserLine; }, isClothOwned, buildBossSquad, pickEnemyMove, vibrateShort, get vibrateCount() { return vibrateCount; }, get shownBearing() { return shownBearing; }, isSpawnDetected, activeDetectBearing, get smoothedSpeed() { return smoothedSpeed; }, get walkAnchor() { return walkAnchor; }, updateMapPerspective, rollSpinCount,
+    openBeaconGift, maybePromptBeaconGift, openWelcome, grantBeginnerBundle, needsWelcome, openPatchNotes, maybePromptPatchNotes, patchNotesPending, openResetNotice, currentResetEpoch, saveNeedsReset, applyResetIfNeeded, epochOf, RESET_BACKUP_KEY, get APP_VERSION() { return APP_VERSION; }, activateBeacon, beaconRemainingMs, isBeaconActive, checkBeaconExpiry, updateBeaconHud, formatBeaconTimer, rollParkBeaconDrop,
+    BEACON_DROP_RATE: D.BEACON_DROP_RATE, BEACON_DURATION_MS: D.BEACON_DURATION_MS,
+    get beaconAnchor() { return beaconAnchor; },
+    bagTierConfigFor, mapCapToNearestTier, openBagUpgrades, purchaseNextBagTier, nextBag,
+    openLevelRewardsPopup, closeLevelRewardsPopup, computePoiSpawns, computeBeaconSpawns, beaconWaveNow, BEACON_WAVE_MS, BEACON_WAVES_PER_CYCLE, get beaconBatches() { return beaconBatches; }, isDroneLocked, setDroneLocked, tearDownBlockReason, setGymSpinBtn,
+    openFriends, openFriendCharacter, friendLookOf, friendLookPayload, openAddFriend, startFriendsService, enableFriendsBanners, openIncomingOffer,
+    get friendsSnap() { return friendsSnap; },
+    get friendsApi() { return friendsApi; },
+    friendsPending, friendsPendingCount, friendsBtnSub, friendsListsLoaded, friendsIsLoading,
+    friendsInjectRequest: (opts) => friendsApi && friendsApi.injectRequest && friendsApi.injectRequest(opts),
+    friendsInjectTradeRequest: (opts) => friendsApi && friendsApi.injectTradeRequest && friendsApi.injectTradeRequest(opts),
+    friendsInjectCompletedResult: (opts) => friendsApi && friendsApi.injectCompletedResult && friendsApi.injectCompletedResult(opts),
+    applyCompletedTrade, confirmCompletedTrade, showTradeComplete, rememberOutgoingOffer,
+    get tradeCompleteQueue() { return tradeCompleteQueue.slice(); },
+    get tradeCompleteShowing() { return tradeCompleteShowing; },
+    openTradePicker, openTradeConfirm, isDronePendingTrade, pendingTradeDroneIds, noticeDeclinedTrades, toggleTeamMember, tradeLabel, tradeBlockReason, canTradeDrone, tradeBlockNote, isMythicDrone, tradingConfig,
+    simulatePeerAccept: (tradeId, drone) => friendsApi && friendsApi.simulatePeerAccept && friendsApi.simulatePeerAccept(tradeId, drone, (save && save.drones) || []),
+    STOP_LOOK, STOP_LOOK_DEFAULT };
+
+  // t342u: first-run Robot Lady welcome + Beginner Bundle (once). ?welcome=1 forces the screen for tests.
+  function beginnerBundleItems() {
+    return Object.assign({}, (D.BEGINNER_BUNDLE && D.BEGINNER_BUNDLE.items) || { lipo: 1, glue: 2, iron: 1, beacon: 1 });
+  }
+  function needsWelcome() {
+    if (!save) return false;
+    if (params.get('welcome') === '1') return true;
+    const suppressed = params.get('shot') || params.get('starter') || params.get('fresh') || params.get('seedlegacy') || params.get('autologin');
+    if (suppressed) return false;
+    return !save.welcomed && !save.beginnerBundleClaimed;
+  }
+  function grantBeginnerBundle() {
+    if (!save || save.beginnerBundleClaimed) return false;
+    const bag = D.BEGINNER_BAG || { cap: 20, name: 'Beginner Bag' };
+    save.droneBag = save.droneBag || { owned: false, cap: 0 };
+    if (!save.droneBag.owned) {
+      save.droneBag.owned = true;
+      save.droneBag.cap = bag.cap;
+    } else {
+      save.droneBag.cap = Math.max(Number(save.droneBag.cap) || 0, bag.cap);
+    }
+    save.bagPlus20T324 = true;
+    syncBagGear(save);
+    addItems(beginnerBundleItems());
+    save.beginnerBundleClaimed = true;
+    save.welcomed = true;
+    // They already received a Beacon in the bundle, so skip the follow-up Heads gift.
+    save.beaconGiftClaimed = true;
+    persist();
+    updateHud();
+    refreshBagBar();
+    if (typeof updateDroneBagAppearance === 'function') updateDroneBagAppearance();
+    return true;
+  }
+  function welcomeLootHtml() {
+    const bag = D.BEGINNER_BAG || { cap: 20, name: 'Beginner Bag', packColor: '#94A3B8', packAccent: '#E2E8F0', fx: 'solid' };
+    const items = beginnerBundleItems();
+    const rows = [
+      { icon: iconCanvas('dronebag', bag.packColor || '#94A3B8', bag.packAccent || '#E2E8F0', 34, bag.fx || ''), name: bag.name || 'Beginner Bag', qty: bag.cap + ' slots' }
+    ];
+    for (const [k, q] of Object.entries(items)) {
+      const it = D.ITEMS[k];
+      if (!it || !q) continue;
+      rows.push({ icon: itemIcon(k, 34), name: it.name, qty: '×' + q });
+    }
+    return rows.map(r => `<div class="wl-loot-row">${r.icon}<div class="grow"><div class="wl-loot-name">${esc(r.name)}</div></div><div class="wl-loot-qty">${esc(String(r.qty))}</div></div>`).join('');
+  }
+  function renderWelcomeReceipt(el, onDone) {
+    const host = el.querySelector('.gscreen') || el;
+    host.innerHTML = `<div class="wl-wrap" id="welcome-bundle">
+        <div class="wl-badge">Beginner Bundle</div>
+        <div class="wl-title">All yours!</div>
+        <div class="clerk-card rl-card"><img class="rl-portrait" src="img/npc/robot_lady_a_portrait.webp" alt="Robot Lady" draggable="false">
+          <div class="speech-bubble"><div class="wl-who">ROBOT LADY</div>
+          <div class="rl-line">"It's dangerous to go alone!! Taka taka take this!"</div></div></div>
+        <div class="wl-loot">${welcomeLootHtml()}</div>
+        <button class="btn-primary wl-claim" id="wl-continue">Let's go!</button>
+      </div>`;
+    hydrate(host);
+    const go = $('#wl-continue', el);
+    if (go) go.onclick = () => { closeTop(); if (onDone) onDone(); };
+  }
+  function openWelcome(onDone) {
+    const already = !!save.beginnerBundleClaimed;
+    const html = already
+      ? `<div class="wl-wrap" id="welcome-screen"></div>`
+      : `<div class="wl-wrap" id="welcome-screen">
+        <div class="wl-badge">New Pilot</div>
+        <div class="wl-title">Welcome to Whoop Scout</div>
+        <div class="wl-stage"><img class="wl-lady" src="img/npc/robot_lady_a.webp" alt="Robot Lady" draggable="false"></div>
+        <div class="clerk-card rl-card"><img class="rl-portrait" src="img/npc/robot_lady_a_portrait.webp" alt="Robot Lady" draggable="false">
+          <div class="speech-bubble"><div class="wl-who">ROBOT LADY</div>
+          <div class="rl-line">"Hey, pilot! Glad you showed up. Here's the short version:"</div></div></div>
+        <div class="wl-lines">
+          <div class="wl-line">Walk with your micro whoop and catch wild drones on the map.</div>
+          <div class="wl-line">Battle other pilots, spin Prop-Stops, and take on gym bosses.</div>
+          <div class="wl-line">Collect Parts as you walk, then evolve your favorite whoops.</div>
+        </div>
+        <button class="btn-primary wl-claim" id="wl-claim">🎁 Claim Beginner Bundle</button>
+      </div>`;
+    const el = openLayer(html, { locked: true, bags: false });
+    if (already) {
+      renderWelcomeReceipt(el, onDone);
+      return el;
+    }
+    const btn = $('#wl-claim', el);
+    if (btn) btn.onclick = () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      grantBeginnerBundle();
+      playSfx && playSfx('super');
+      renderWelcomeReceipt(el, onDone);
+    };
+    return el;
+  }
+  function openBeaconGift() {
+    const html = `<div class="bgift-wrap" id="beacon-gift-screen">
+      <div class="bgift-badge">Free Update Gift</div>
+      <div class="bgift-title">Heads brought you a Beacon!</div>
+      <div class="bgift-stage">
+        <div class="bgift-glow"></div>
+        <img class="bgift-heads" src="img/bosses/heads-beacon-gift.webp" alt="Heads offering a glowing Beacon" draggable="false" />
+      </div>
+      <div class="bgift-card">
+        <div class="bgift-point"><span>⚡</span><span><b>30-min boost:</b> Attracts <b>3× more drones</b> within and around your circle, following you as you move.</span></div>
+        <div class="bgift-point"><span>📡</span><span><b>Local to you:</b> Your buddy drone only boosts your own spawns — other players aren’t affected.</span></div>
+        <div class="bgift-point"><span>🏆</span><span><b>Rare field drops:</b> More Beacons can rarely drop from winning <b>Community Field</b> battles.</span></div>
+      </div>
+      <button class="bgift-claim" id="bgift-claim"><img src="img/items/beacon.webp" alt="" /><span>Claim Free Beacon (+1)</span></button>
+    </div>`;
+    const el = openLayer(html, { locked: true, bags: false });
+    $('#bgift-claim', el).onclick = () => {
+      if (save.beaconGiftClaimed) { closeTop(); return; }
+      save.beaconGiftClaimed = true;
+      awardItems({ beacon: 1 });
+      playSfx('super');
+      closeTop();
+      toast('Claimed +1 Beacon! Open your Item Bag to use it.', 'good', 'beacon-gift-claimed');
+    };
+    return el;
+  }
+  function patchNotesPending() {
+    const N = D.PATCH_NOTES;
+    return !!(N && save && save.lastSeenVersion !== APP_VERSION);
+  }
+  function shouldShowLaunchPatchNotes() {
+    if (!gameStarted || !save || !patchNotesPending()) return false;
+    // After the 1.0.0 wipe, the patch-notes popup is the main first-launch screen,
+    // even in autologin / starter smoke boots (unless ?shot= is on).
+    if (justWipedForLaunch) return params.get('shot') !== '1';
+    const suppressed = params.get('shot') || params.get('starter') || params.get('fresh') || params.get('seedlegacy') || params.get('autologin');
+    if (suppressed && params.get('patchnotes') !== '1') return false;
+    return true;
+  }
+  function openResetNotice(opts = {}) {
+    const html = `<div class="rn-wrap" id="reset-notice">
+      <div class="rn-card">
+        <div class="rn-badge">Whoop Scout 1.0</div>
+        <div class="rn-title">Welcome to Whoop Scout 1.0!</div>
+        <div class="rn-body">Your character has been reset for the new version.</div>
+        <button class="btn-primary" id="rn-ok">Continue</button>
+      </div>
+    </div>`;
+    const clear = () => { if (save && save.resetNoticePending) { save.resetNoticePending = false; persist(); } };
+    const el = openLayer(html, { bags: false, onClose: () => { clear(); if (opts.onClose) opts.onClose(); } });
+    const host = el && el.querySelector('.gscreen'); if (host) host.classList.add('pn-host');
+    const btn = el && $('#rn-ok', el);
+    if (btn) btn.onclick = () => { try { playSfx && playSfx('buy'); } catch (e) {} closeTop(); };
+    return el;
+  }
+  function openPatchNotes(opts = {}) {
+    const N = D.PATCH_NOTES; if (!N) return null;
+    const ver = /^\d/.test(APP_VERSION) ? APP_VERSION : N.version;
+    const html = `<div class="pn-wrap" id="patch-notes">
+      <div class="pn-card">
+        <div class="pn-head">
+          <div class="pn-badge">Update</div>
+          <div class="pn-title">What's New in ${esc(ver)}</div>
+          <div class="pn-sub">Here's what changed since your last visit</div>
+        </div>
+        <div class="pn-body" id="pn-body">
+          ${(() => {
+            // 1.0.1: players wiped on this launch (coming from 0.9.x) also get the full 1.0.0 notes underneath.
+            const older = (justWipedForLaunch && D.PATCH_NOTES_1_0_0 && D.PATCH_NOTES_1_0_0 !== N) ? D.PATCH_NOTES_1_0_0 : null;
+            return older ? N.sections.concat([{ icon: '🚀', title: `Also new in ${older.version}`, bullets: [] }], older.sections) : N.sections;
+          })().map(sec => `<div class="pn-sec"><div class="pn-sec-title"><span class="pn-ic">${sec.icon}</span>${esc(sec.title)}</div>
+            <ul class="pn-list">${(sec.bullets || []).map(b => `<li>${esc(b)}</li>`).join('')}</ul></div>`).join('')}
+        </div>
+        <button class="btn-primary pn-close" id="pn-close">Close</button>
+      </div>
+    </div>`;
+    const markSeen = () => { if (save && save.lastSeenVersion !== APP_VERSION) { save.lastSeenVersion = APP_VERSION; persist(); } };
+    const el = openLayer(html, { bags: false, onClose: () => { markSeen(); if (opts.onClose) opts.onClose(); } });
+    const host = el.querySelector('.gscreen'); if (host) host.classList.add('pn-host');
+    $('#pn-close', el).onclick = () => { playSfx && playSfx('buy'); closeTop(); };
+    markSeen();
+    return el;
+  }
+  function maybePromptPatchNotes(after) {
+    if (!gameStarted || !save || !patchNotesPending()) return false;
+    const suppressed = params.get('shot') || params.get('starter') || params.get('fresh') || params.get('seedlegacy') || params.get('autologin');
+    if (suppressed && params.get('patchnotes') !== '1') return false;
+    if (stack.length || (fight && !fight.over) || needsStarter()) return false;
+    openPatchNotes({ onClose: after });
+    return true;
+  }
+  function maybePromptBeaconGift() {
+    if (maybePromptPatchNotes(() => setTimeout(() => maybePromptBeaconGift(), 250))) return true;
+    if (!gameStarted || !save || save.beaconGiftClaimed) return false;
+    const suppressed = params.get('shot') || params.get('starter') || params.get('fresh') || params.get('seedlegacy') || params.get('autologin');
+    if (suppressed && params.get('beacongift') !== '1') return false;
+    if (stack.length || (fight && !fight.over) || needsStarter()) return false;
+    openBeaconGift();
+    return true;
+  }
+  function openIconLegend() {
+    const items = [
+      ['battle', 'Battle Ground', 'NPC pilots'],
+      ['gym', 'Gym', 'Leader bosses'],
+      ['shop', 'Clothing Store', 'Outfits & Drone Bag'],
+      ['merch', 'Infinity Loops Merch', 'Merch for $H'],
+      ['propstop', 'Prop-Stop', 'Spin for items']
+    ];
+    const html = `<div class="il-wrap"><div class="il-title">Map icons</div>
+      <div class="il-grid">${items.map(([k, n, sub]) => `<div class="il-card"><canvas data-draw="mappin" data-kind="${k}" width="200" height="250"></canvas><b>${esc(n)}</b><small>${esc(sub)}</small></div>`).join('')}</div>
+    </div>`;
+    openLayer(html, { bags: false });
+  }
+  function runShot() {
+    const shot = params.get('shot');
+    const nearest = kind => spots.filter(s => s.kind === kind).sort((a, b) => distM(pos, a) - distM(pos, b))[0];
+    if (shot === 'mapicons' || shot === 'iconlegend') {
+      const bear = ((map && map.getBearing) ? map.getBearing() : (heading || 0)) * Math.PI / 180;
+      const fwd = (m, a) => offsetLL(pos.lat, pos.lon, Math.sin(bear) * m + Math.cos(bear) * a, Math.cos(bear) * m - Math.sin(bear) * a);
+      const laid = [
+        { kind: 'battle', m: 38, a: -16, label: 'Battle Ground', tier: 2 },
+        { kind: 'gym', m: 44, a: 4, label: 'Skyline Gym', tier: 2, leader: D.LEADERS[0].id },
+        { kind: 'shop', m: 36, a: 22, label: 'Clothing Store' },
+        { kind: 'propstop', m: 24, a: -2, label: 'Prop-Stop' }
+      ].map(p => Object.assign({ id: 'shot-' + p.kind, gen: true }, p, fwd(p.m, p.a)));
+      spots = laid; spawns = []; if (mapReady) { renderSpots(); renderSpawns(); }
+      if (shot === 'iconlegend') openIconLegend();
+    }
+    else if (shot === 'shop') openShop(nearest('shop'));
+    else if (shot === 'propstop') { openPropStop(nearest('propstop')); setTimeout(() => propFling && propFling(1.4), 150); }
+    else if (shot === 'battleground') openBattleGround(nearest('battle'));
+    else if (shot === 'itembag') openItemBag('map');
+    else if (shot === 'beacongift') openBeaconGift();
+    else if (shot === 'propspin') { openPropStop(nearest('propstop')); setTimeout(() => propFling && propFling(2.2), 150); }
+    else if (shot === 'levelup') { gainXp(xpNeed(save.level) - save.xp); }
+    else if (shot === 'orbs') { awardItems({ props: 2, lipo: 1, glue: 1, iron: 1 }); }
+    else if (shot === 'pilot') openPilot();
+    else if (shot === 'wardrobe') { openPilot(); openWardrobe(); }
+    else if (shot === 'zoom') { const sp = spawns.slice().sort((a, b) => distM(pos, a) - distM(pos, b))[0]; enterTarget(sp.lat, sp.lon, () => startWildFight(sp)); }
+    else if (shot === 'dronebag') openDroneBag();
+    else if (shot === 'journal') openJournal();
+    else if (shot === 'settings') openSettings();
+    else if (shot === 'signing') beginSignIn();
+    else if (/^f4/.test(shot)) {
+      // v0.4 battle-screen shots
+      const sp = spawns.slice().sort((a, b) => distM(pos, a) - distM(pos, b))[0];
+      save.items.glue = Math.max(2, save.items.glue); save.items.vtx = Math.max(1, save.items.vtx); save.items.lipo = Math.max(2, save.items.lipo);
+      startWildFight(sp);
+      setDroneHp(fight.drone, Math.round(droneStats(fight.drone).maxHp * 0.62)); updateFightUi();
+      if (shot === 'f4menu') setTimeout(() => onCmd('fight'), 300);
+      if (shot === 'f4target') setTimeout(() => { onCmd('fight'); chooseMove('throttle'); }, 300);
+      if (shot === 'f4items') setTimeout(() => onCmd('items'), 300);
+      if (shot === 'f4float') setTimeout(() => { onCmd('items'); floatItem('glue'); }, 300);
+      if (shot === 'f4floatup') setTimeout(() => { onCmd('items'); floatItem('vtx'); }, 300);
+      if (shot === 'f4lunge') { fight.enemy.def = 0; setTimeout(() => { onCmd('fight'); chooseMove('throttle'); fight.move.acc = 1; doAttack(); }, 300); }
+      if (shot === 'f4elunge') { setTimeout(() => { fight.busy = true; enemyTurn(); }, 300); }
+      if (shot === 'f4after') { lastFight = { won: true, xp: 145, bux: 14, items: { glue: 1 } }; fight.over = true; closeTop(); fight = null; openAfterFight(); }
+      if (shot === 'f4repair') { lastFight = { won: true, xp: 145, bux: 14, items: { glue: 1 } }; fight.over = true; closeTop(); fight = null; openAfterFight(); setTimeout(() => $('#af-repair').click(), 200); }
+    }
+    else if (shot === 'fight' || shot === 'win' || shot === 'lose' || shot === 'winbubble') {
+      const sp = spawns.slice().sort((a, b) => distM(pos, a) - distM(pos, b))[0];
+      startWildFight(sp);
+      if (shot === 'fight') { setTimeout(() => { onCmd('fight'); chooseMove('throttle'); doAttack(); }, 300); }
+      if (shot === 'win' || shot === 'winbubble') { fight.enemy.hp = 1; fight.spawn.ivs = fight.spawn.ivs; setTimeout(() => { onCmd('fight'); chooseMove('throttle'); doAttack(); }, 200); setTimeout(() => { if (fight && !fight.over) { fight.enemy.hp = 0; winFight(); } if (shot === 'winbubble') setTimeout(() => { const b = document.getElementById('buy-btn'); if (b) b.click(); }, 300); }, 1800); }
+      if (shot === 'lose') { setDroneHp(fight.drone, 1); fight.enemy.dmg = 999; fight.forceEnemyMove = { name: 'Slam', short: 'Slam', pow: 90, acc: 1, fx: { acc: 1 } }; fight.busy = false; setTimeout(() => { fight.enemy.hp = 9999; afterPlayerAction(); }, 200); }
+    } else if (shot === 'boss') {
+      const s = nearest('gym') || nearest('battle'); openGym(s); setTimeout(() => document.getElementById('bg-boss').click(), 200);
+    }
+  }
+
+  boot();
+})();

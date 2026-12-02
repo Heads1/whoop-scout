@@ -1,0 +1,557 @@
+package com.heads.whoopscout;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.app.DownloadManager;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.hardware.GeomagneticField;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
+import android.util.Log;
+import android.widget.Toast;
+import android.view.Surface;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Whoop Scout demo shell: a full-screen WebView that serves the bundled game from
+ * https://appassets.whoopscout.local/ (so the page has a real https origin for fetch/CORS
+ * and localStorage), plus a small native bridge for GPS fixes and compass heading.
+ */
+public class MainActivity extends Activity implements SensorEventListener {
+
+    private static final String ASSET_HOST = "appassets.whoopscout.local";
+    private static final String START_URL = "https://" + ASSET_HOST + "/index.html";
+    private static final int REQ_LOCATION = 41;
+
+    private WebView web;
+    private LocationManager locationManager;
+    private SensorManager sensorManager;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private boolean locationRunning = false;
+    private boolean pageReady = false;
+    private AuthCloud cloud;
+    private FriendsCloud friends;
+    private UpdateChecker updater;
+    private boolean screensaverOn = false;
+
+    // Oldest Android System WebView (Chromium major) the bundled game is verified to run on (see tools/web/build_legacy.mjs).
+    private static final int MIN_WEBVIEW_MAJOR = 69;
+    private static int renderGoneCount = 0;
+
+    private final float[] rotationMatrix = new float[9];
+    private final float[] remapped = new float[9];
+    private final float[] orientation = new float[3];
+    private float smoothedHeading = Float.NaN;
+    private long lastHeadingPush = 0;
+    private float declination = 0f;
+
+    private static final Map<String, String> MIME = new HashMap<>();
+    static {
+        MIME.put("html", "text/html");
+        MIME.put("js", "application/javascript");
+        MIME.put("css", "text/css");
+        MIME.put("json", "application/json");
+        MIME.put("png", "image/png");
+        MIME.put("webp", "image/webp");   // v0.7 monster art
+        MIME.put("vrm", "application/octet-stream");
+        MIME.put("jpg", "image/jpeg");
+        MIME.put("mp3", "audio/mpeg");
+        MIME.put("svg", "image/svg+xml");
+        MIME.put("txt", "text/plain");
+    }
+
+    private final LocationListener locationListener = new LocationListener() {
+        @Override public void onLocationChanged(Location loc) { pushLocation(loc); }
+        @Override public void onStatusChanged(String p, int s, Bundle b) { }
+        @Override public void onProviderEnabled(String p) { js("window.onNativeProvider && window.onNativeProvider(true)"); }
+        @Override public void onProviderDisabled(String p) { js("window.onNativeProvider && window.onNativeProvider(false)"); }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+
+        web = new WebView(this);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.setHapticFeedbackEnabled(true);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        s.setSupportZoom(false);
+        // Identify the app to OpenFreeMap / Overpass per their usage policies.
+        s.setUserAgentString(s.getUserAgentString() + " WhoopScoutDemo/0.9.4 (com.heads.whoopscout; FPV GPS game demo)");
+
+        cloud = new AuthCloud(this, new AuthCloud.Js() { @Override public void run(String code) { js(code); } });
+        friends = new FriendsCloud(new AuthCloud.Js() { @Override public void run(String code) { js(code); } });
+        updater = new UpdateChecker();
+        web.addJavascriptInterface(new Bridge(), "Android");
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(ConsoleMessage m) {
+                android.util.Log.d("WhoopScout", m.message() + " @" + m.sourceId() + ":" + m.lineNumber());
+                return true;
+            }
+        });
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                if (!ASSET_HOST.equals(req.getUrl().getHost())) return null; // network as usual
+                String path = req.getUrl().getPath();
+                if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";
+                try {
+                    InputStream in = getAssets().open("www" + path);
+                    String ext = path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.US);
+                    String mime = MIME.containsKey(ext) ? MIME.get(ext) : "application/octet-stream";
+                    WebResourceResponse r = new WebResourceResponse(mime, "utf-8", in);
+                    Map<String, String> h = new HashMap<>();
+                    h.put("Access-Control-Allow-Origin", "*");
+                    h.put("Cache-Control", "no-cache");
+                    r.setResponseHeaders(h);
+                    return r;
+                } catch (Exception e) {
+                    return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, null);
+                }
+            }
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                return !ASSET_HOST.equals(req.getUrl().getHost());
+            }
+            // The WebView renderer died (out of memory on small tablets, or a driver crash): rebuild instead of dying.
+            @Override
+            @android.annotation.TargetApi(26)
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                Log.e("WhoopScout", "WebView render process gone, crashed=" + (detail != null && detail.didCrash()) + " count=" + renderGoneCount);
+                if (++renderGoneCount <= 2) main.post(new Runnable() { @Override public void run() { recreate(); } });
+                return true;
+            }
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pageReady = true;
+                js("window.onNativeReady && window.onNativeReady(" + hasLocationPermission() + ")");
+                if (hasLocationPermission()) startLocation();
+            }
+        });
+        Log.i("WhoopScout", "WebView: " + webViewVersionString() + " | Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ") | "
+                + Build.MANUFACTURER + " " + Build.MODEL);
+        setContentView(web);
+        web.loadUrl(START_URL);
+        main.postDelayed(new Runnable() { @Override public void run() { warnIfWebViewTooOld(); } }, 600);
+        if (updater != null) updater.maybeCheck(this);
+    }
+
+    // ---------------- WebView version guard ----------------
+    private String webViewVersionString() {
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                PackageInfo pi = WebView.getCurrentWebViewPackage();
+                if (pi != null) return pi.packageName + " " + pi.versionName;
+            }
+        } catch (Throwable ignored) { }
+        return "Chrome/" + webViewMajor() + " (package unknown)";
+    }
+    private int webViewMajor() {
+        try {
+            String ua = web != null ? web.getSettings().getUserAgentString() : null;
+            if (ua != null) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/(\\d+)").matcher(ua);
+                if (m.find()) return Integer.parseInt(m.group(1));
+            }
+        } catch (Throwable ignored) { }
+        return 0;
+    }
+    private void openWebViewUpdatePage() {
+        String pkg = "com.google.android.webview";
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                PackageInfo pi = WebView.getCurrentWebViewPackage();
+                if (pi != null && "com.android.chrome".equals(pi.packageName)) pkg = pi.packageName; // Chrome is the provider on some Android 7-9 builds
+            }
+        } catch (Throwable ignored) { }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception e) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            catch (Exception ignored) { }
+        }
+    }
+    /** Native heads-up for a WebView older than MIN_WEBVIEW_MAJOR. Shown once per WebView major; the in-page boot guard still covers real failures. */
+    private void warnIfWebViewTooOld() {
+        if (isFinishing()) return;
+        final int major = webViewMajor();
+        if (major <= 0 || major >= MIN_WEBVIEW_MAJOR) return;
+        final SharedPreferences sp = getSharedPreferences("whoop_webview", MODE_PRIVATE);
+        if (sp.getInt("warned_major", -1) == major) return;
+        new AlertDialog.Builder(this)
+            .setTitle("Update Android System WebView")
+            .setMessage("Your WebView (Chrome " + major + ") is too old to run Whoop Scout reliably. Update \"Android System WebView\" in the Play Store, then reopen the game.")
+            .setPositiveButton("Update", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) { openWebViewUpdatePage(); }
+            })
+            .setNegativeButton("Try anyway", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) { sp.edit().putInt("warned_major", major).apply(); }
+            })
+            .show();
+    }
+
+    // ---------------- JS bridge ----------------
+    public class Bridge {
+        @JavascriptInterface public String webViewVersion() { return webViewVersionString(); }
+        @JavascriptInterface public void openWebViewUpdate() {
+            main.post(new Runnable() { @Override public void run() { openWebViewUpdatePage(); } });
+        }
+        @JavascriptInterface public boolean isNative() { return true; }
+        @JavascriptInterface public void setScreensaver(final boolean on) {
+            main.post(new Runnable() {
+                @Override public void run() {
+                    screensaverOn = on;
+                    applyScreensaverBrightness(on);
+                }
+            });
+        }
+        @JavascriptInterface public boolean hasLocationPermission() { return MainActivity.this.hasLocationPermission(); }
+        @JavascriptInterface public void requestLocationPermission() {
+            main.post(new Runnable() { @Override public void run() { askLocation(); } });
+        }
+        @JavascriptInterface public void startLocation() {
+            main.post(new Runnable() { @Override public void run() { MainActivity.this.startLocation(); } });
+        }
+        @JavascriptInterface public boolean isOnline() {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            NetworkInfo ni = cm == null ? null : cm.getActiveNetworkInfo();
+            return ni != null && ni.isConnected();
+        }
+        @JavascriptInterface public String appVersion() {
+            try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+            catch (Exception e) { return "?"; }
+        }
+        /** Settings "Clean up storage": delete leftover update APKs in the app cache. Returns JSON. */
+        @JavascriptInterface public String cleanupStorage() {
+            if (updater == null) updater = new UpdateChecker();
+            return updater.cleanStorage(MainActivity.this);
+        }
+        /** Opens the system Downloads screen so the player can delete browser-saved APKs. */
+        @JavascriptInterface public void openDownloads() {
+            main.post(new Runnable() {
+                @Override public void run() {
+                    try {
+                        startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Exception e) {
+                        Toast.makeText(MainActivity.this,
+                            "Open your Files app and delete old Whoop Scout APKs in Downloads.",
+                            Toast.LENGTH_LONG).show();
+                    }
+                }
+            });
+        }
+        // ---- Google sign-in + Firestore cloud save (see AuthCloud) ----
+        @JavascriptInterface public String getAuthUser() { return cloud == null ? "" : cloud.currentUserJson(); }
+        @JavascriptInterface public void signIn() {
+            main.post(new Runnable() { @Override public void run() { cloud.signIn(); } });
+        }
+        @JavascriptInterface public void signOut() {
+            main.post(new Runnable() { @Override public void run() { cloud.signOut(); } });
+        }
+        @JavascriptInterface public void cloudLoad() {
+            main.post(new Runnable() { @Override public void run() { cloud.load(); } });
+        }
+        @JavascriptInterface public void cloudSave(final String stateJson, final double updatedAtMs) {
+            final String ver = appVersion();
+            main.post(new Runnable() { @Override public void run() { cloud.save(stateJson, (long) updatedAtMs, ver); } });
+        }
+        @JavascriptInterface public void friendsStart(final String profileJson) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.start(profileJson); } });
+        }
+        @JavascriptInterface public void friendsStop() {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.stop(); } });
+        }
+        @JavascriptInterface public void friendsSyncProfile(final String opId, final String patchJson) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.syncProfile(opId, patchJson); } });
+        }
+        @JavascriptInterface public void friendsGetProfile(final String opId, final String uid) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.getProfile(opId, uid); } });
+        }
+        @JavascriptInterface public void friendsClaimHandle(final String opId, final String handle) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.claimHandle(opId, handle); } });
+        }
+        @JavascriptInterface public void friendsSendRequest(final String opId, final String queryJson) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.sendRequest(opId, queryJson); } });
+        }
+        @JavascriptInterface public void friendsAccept(final String opId, final String requestId) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.accept(opId, requestId); } });
+        }
+        @JavascriptInterface public void friendsDecline(final String opId, final String requestId) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.decline(opId, requestId); } });
+        }
+        @JavascriptInterface public void friendsRemove(final String opId, final String uid) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.remove(opId, uid); } });
+        }
+        @JavascriptInterface public void friendsBlock(final String opId, final String uid) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.block(opId, uid); } });
+        }
+        @JavascriptInterface public void friendsOfferTrade(final String opId, final String json) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.offerTrade(opId, json); } });
+        }
+        @JavascriptInterface public void friendsReplyTrade(final String opId, final String json) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.replyTrade(opId, json); } });
+        }
+        @JavascriptInterface public void friendsAcceptTrade(final String opId, final String json) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.acceptTrade(opId, json); } });
+        }
+        @JavascriptInterface public void friendsSweepExpired(final String opId, final String ignored) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.sweepExpired(opId); } });
+        }
+        private Vibrator resolveVibrator() {
+            if (Build.VERSION.SDK_INT >= 31) {
+                VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (vm != null) {
+                    Vibrator v = vm.getDefaultVibrator();
+                    if (v != null) return v;
+                }
+            }
+            return (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+        }
+        @JavascriptInterface public boolean hasVibrator() {
+            try {
+                Vibrator v = resolveVibrator();
+                return v != null && v.hasVibrator();
+            } catch (Exception e) {
+                Log.w("WhoopScout", "hasVibrator check failed", e);
+                return false;
+            }
+        }
+        @JavascriptInterface public void vibrate(final double ms) {
+            final long dur = Math.max(85L, Math.min(400L, Math.round(ms)));
+            main.post(new Runnable() {
+                @Override public void run() {
+                    try {
+                        Vibrator v = resolveVibrator();
+                        if (v == null || !v.hasVibrator()) return;
+                        if (Build.VERSION.SDK_INT >= 26) {
+                            int amp = v.hasAmplitudeControl() ? 255 : VibrationEffect.DEFAULT_AMPLITUDE;
+                            v.vibrate(VibrationEffect.createOneShot(dur, amp));
+                        } else {
+                            v.vibrate(dur);
+                        }
+                    } catch (Exception e) {
+                        Log.w("WhoopScout", "vibrate failed", e);
+                    }
+                }
+            });
+        }
+        @JavascriptInterface public boolean isGpsEnabled() {
+            try { return locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER); }
+            catch (Exception e) { return false; }
+        }
+    }
+
+    private boolean hasLocationPermission() {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void askLocation() {
+        if (hasLocationPermission()) { startLocation(); js("window.onNativePermission && window.onNativePermission(true)"); return; }
+        if (Build.VERSION.SDK_INT >= 23) {
+            requestPermissions(new String[]{ Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }, REQ_LOCATION);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (code != REQ_LOCATION) return;
+        boolean ok = hasLocationPermission();
+        if (ok) startLocation();
+        js("window.onNativePermission && window.onNativePermission(" + ok + ")");
+    }
+
+    @SuppressWarnings("MissingPermission")
+    private void startLocation() {
+        if (locationRunning || !hasLocationPermission() || locationManager == null) return;
+        try {
+            Location best = null;
+            for (String p : new String[]{ LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER }) {
+                if (!locationManager.getAllProviders().contains(p)) continue;
+                Location l = locationManager.getLastKnownLocation(p);
+                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+                locationManager.requestLocationUpdates(p, 1000L, 1f, locationListener, Looper.getMainLooper());
+            }
+            locationRunning = true;
+            if (best != null) pushLocation(best);
+        } catch (SecurityException e) {
+            js("window.onNativePermission && window.onNativePermission(false)");
+        } catch (Exception e) {
+            android.util.Log.w("WhoopScout", "location start failed", e);
+        }
+    }
+
+    private void stopLocation() {
+        if (!locationRunning) return;
+        try { locationManager.removeUpdates(locationListener); } catch (Exception ignored) { }
+        locationRunning = false;
+    }
+
+    private void pushLocation(Location l) {
+        try {
+            GeomagneticField g = new GeomagneticField((float) l.getLatitude(), (float) l.getLongitude(),
+                (float) l.getAltitude(), System.currentTimeMillis());
+            declination = g.getDeclination();
+        } catch (Exception ignored) { }
+        String speed = l.hasSpeed() ? String.valueOf(l.getSpeed()) : "null";
+        String bearing = l.hasBearing() ? String.valueOf(l.getBearing()) : "null";
+        String acc = l.hasAccuracy() ? String.valueOf(l.getAccuracy()) : "null";
+        js(String.format(Locale.US, "window.onNativeLocation && window.onNativeLocation(%.7f,%.7f,%s,%s,%s,%d,'%s')",
+            l.getLatitude(), l.getLongitude(), acc, speed, bearing, l.getTime(), l.getProvider()));
+    }
+
+    // ---------------- compass ----------------
+    @Override
+    public void onSensorChanged(SensorEvent e) {
+        if (e.sensor.getType() != Sensor.TYPE_ROTATION_VECTOR) return;
+        SensorManager.getRotationMatrixFromVector(rotationMatrix, e.values);
+        int rot = getWindowManager().getDefaultDisplay().getRotation();
+        int ax = SensorManager.AXIS_X, ay = SensorManager.AXIS_Y;
+        if (rot == Surface.ROTATION_90) { ax = SensorManager.AXIS_Y; ay = SensorManager.AXIS_MINUS_X; }
+        else if (rot == Surface.ROTATION_270) { ax = SensorManager.AXIS_MINUS_Y; ay = SensorManager.AXIS_X; }
+        SensorManager.remapCoordinateSystem(rotationMatrix, ax, ay, remapped);
+        SensorManager.getOrientation(remapped, orientation);
+        float az = (float) Math.toDegrees(orientation[0]) + declination;
+        az = (az + 360f) % 360f;
+        if (Float.isNaN(smoothedHeading)) smoothedHeading = az;
+        float diff = ((az - smoothedHeading + 540f) % 360f) - 180f;
+        smoothedHeading = (smoothedHeading + diff * 0.15f + 360f) % 360f;
+        long now = System.currentTimeMillis();
+        if (now - lastHeadingPush > 100) {
+            lastHeadingPush = now;
+            js(String.format(Locale.US, "window.onNativeHeading && window.onNativeHeading(%.1f)", smoothedHeading));
+        }
+    }
+
+    @Override public void onAccuracyChanged(Sensor s, int a) { }
+
+    private void js(final String code) {
+        if (!pageReady || web == null) return;
+        main.post(new Runnable() { @Override public void run() { if (web != null) web.evaluateJavascript(code, null); } });
+    }
+
+    private void applyScreensaverBrightness(boolean on) {
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.screenBrightness = on ? 0.01f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        getWindow().setAttributes(lp);
+    }
+
+    // t488 perf: JS timers are paused while the app is in the background (after the save flush has run).
+    private boolean activityPaused = false;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        activityPaused = false;
+        if (web != null) { web.resumeTimers(); web.onResume(); }
+        if (friends != null) friends.resume();
+        Sensor rv = sensorManager == null ? null : sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+        if (rv != null) sensorManager.registerListener(this, rv, SensorManager.SENSOR_DELAY_UI);
+        if (pageReady && hasLocationPermission()) startLocation();
+        applyScreensaverBrightness(screensaverOn);
+        js("window.onNativeResume && window.onNativeResume()");
+        if (updater != null) updater.maybeCheck(this);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (cloud != null) cloud.onActivityResult(requestCode, data);
+        if (updater != null) updater.onActivityResult(this, requestCode);
+    }
+
+    @Override
+    protected void onPause() {
+        // Flush the cloud save (Firestore keeps it in its on-device cache if we're offline), then pause the page's JS
+        // timers once that flush has actually run (t488 perf). The flush hands the save to Firestore synchronously
+        // through the bridge, so it completes before the callback fires.
+        activityPaused = true;
+        if (web != null && pageReady) {
+            main.post(new Runnable() { @Override public void run() {
+                if (web == null) return;
+                web.evaluateJavascript("(window.onNativePause && window.onNativePause(), 'flushed')", new android.webkit.ValueCallback<String>() {
+                    @Override public void onReceiveValue(String v) { if (activityPaused && web != null) web.pauseTimers(); }
+                });
+            } });
+        } else if (web != null) {
+            web.pauseTimers();
+        }
+        if (friends != null) friends.pause();
+        // Foreground-only location: stop GPS and sensors whenever the game is not visible.
+        if (sensorManager != null) sensorManager.unregisterListener(this);
+        if (screensaverOn) applyScreensaverBrightness(false);
+        stopLocation();
+        if (web != null) web.onPause();
+        super.onPause();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web != null) {
+            web.evaluateJavascript("window.onNativeBack ? window.onNativeBack() : false", new android.webkit.ValueCallback<String>() {
+                @Override public void onReceiveValue(String handled) {
+                    if (!"true".equals(handled)) MainActivity.super.onBackPressed();
+                }
+            });
+        } else super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopLocation();
+        if (friends != null) friends.stop();
+        if (web != null) { web.destroy(); web = null; }
+        super.onDestroy();
+    }
+}

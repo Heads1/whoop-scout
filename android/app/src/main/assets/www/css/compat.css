@@ -1,0 +1,10 @@
+@supports not (aspect-ratio: 1) {
+  .dex-cell::before {
+    content: "";
+    width: 0;
+    padding-top: 100%;
+  }
+  .drone-tile {
+    min-height: 118px;
+  }
+}

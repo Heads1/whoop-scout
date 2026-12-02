@@ -1,0 +1,34 @@
+const http = require('http'), fs = require('fs'), path = require('path'), puppeteer = require('puppeteer-core');
+const ROOT = path.resolve(__dirname, '../../game-web'), DEX = path.resolve(__dirname, '../../dex');
+const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json', '.mp3': 'audio/mpeg' };
+const srv = http.createServer((q, s) => { const u = decodeURIComponent(q.url.split('?')[0]); const f = path.join(ROOT, u === '/' ? 'index.html' : u); if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { s.writeHead(404); s.end(); return; } s.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s); });
+const w = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const Q = `http://127.0.0.1:${srv.address().port}/index.html?mock=40.7812,-73.9665&nooverpass=1&noweather=1&noradio=1&hour=13&fresh=1&autologin=1&any=1&starter=1&bag=1&lvl=22&mockfriends=1`;
+  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const p = await b.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  await p.setViewport({ width: 412, height: 915 });
+  await p.goto(Q, { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => window.__ws && __ws.map && __ws.spots && __ws.spots.length > 0, { timeout: 40000 });
+  await p.evaluate(() => {
+    const s = __ws.save;
+    const mk = (id, mon, name, sp) => ({ id, mon, name, species: sp || name, sex: 'm', shiny: false, evolved: false, rarity: 'uncommon', ivs: [8, 9, 7], base: { hp: 100, dmg: 20, def: 14 }, hp: 100, origin: 'Test', caughtAt: Date.now() - 1000, caughtPlace: 'Hangar' });
+    s.drones.push(mk('t-fq', 20, 'Frankenquad'), mk('t-cv', 8, 'Carbon Viper 85'), mk('t-nick', 8, 'Vipey McViperface'), mk('t-sh', 9, 'Ace'), mk('t-gs', 40, 'Groundstation'), Object.assign(mk('t-ev', 8, 'Carbon Viper 125'), { evolved: true }), Object.assign(mk('t-evn', 8, 'Cobra Kai'), { evolved: true }), mk('t-mid', 10, 'Gimbal Drake'), mk('t-l2', 11, 'Static Phantom'), mk('t-l3', 12, 'Failsafe Banshee'));
+    s.droneBag.cap = 100;
+    const n = __ws.normalizeSave(JSON.parse(JSON.stringify(s))); s.drones = n.drones;
+    __ws.setDroneLocked(s.drones.find(d => d.id === 't-sh'), true);
+    __ws.save.settings.droneSort = 'az'; __ws.openDroneBag();
+  });
+  await w(1200);
+  await p.evaluate(() => document.querySelectorAll('.friends-banner, .ach-banner, .toast, #toasts > *').forEach(x => x.remove()));
+  const info = await p.evaluate(() => [...document.querySelectorAll('#db-grid .dt-name-tx')].map(n => ({ t: n.textContent, fs: n.style.fontSize || getComputedStyle(n).fontSize, over: n.scrollWidth > n.clientWidth })));
+  console.log(JSON.stringify(info)); console.log(JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('#db-grid .dt-name')].slice(0,3).map(n => { const t = n.querySelector('.dt-name-tx'); return { nw: n.clientWidth, cw: t.clientWidth, sw: t.scrollWidth, fs: getComputedStyle(t).fontSize, ff: getComputedStyle(t).fontFamily.slice(0,40) }; }))));
+  await p.screenshot({ path: path.join(DEX, 't505_bag_names.png') });
+  await p.evaluate(() => { __ws.closeAll(); const f = __ws.friendsSnap.friends.find(x => /Kathy/.test(x.name)); __ws.openTradePicker({ mode: 'offer', friend: f }); });
+  await w(1000);
+  await p.evaluate(() => document.querySelectorAll('.friends-banner, .ach-banner, .toast, #toasts > *').forEach(x => x.remove()));
+  await p.screenshot({ path: path.join(DEX, 't505_trade_picker_names.png') });
+  console.log('errs', errs);
+  await b.close(); srv.close();
+})();

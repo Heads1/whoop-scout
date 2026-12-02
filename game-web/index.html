@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Whoop Scout — 90 Percenters Demo</title>
+  <!-- Boot guard (ES5, must stay first): if a script throws while loading, a script fails to load, or the page lays out
+       empty, show a readable "update WebView" screen instead of a blank white one. Add ?bootguard=test to preview it. -->
+  <script>
+  (function () {
+    var W = window, D = document, st = { errors: [], shown: false, loaded: false };
+    W.__wsBoot = st;
+    function chromeMajor() { var m = /Chrome\/(\d+)/.exec(navigator.userAgent); return m ? parseInt(m[1], 10) : 0; }
+    function isMap(f) { return /maplibre/i.test(f || ''); } // map-lib trouble falls back to the spot list, not the guard
+    function wvInfo() {
+      var s = '';
+      try { if (W.Android && W.Android.webViewVersion) s = String(W.Android.webViewVersion()); } catch (e) {}
+      return s;
+    }
+    function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+    function show(reason) {
+      if (st.shown) return;
+      st.shown = true;
+      var v = chromeMajor();
+      var old = v > 0 && v < 90;
+      var head = old ? 'Your Android System WebView is out of date' : 'Whoop Scout couldn\u2019t start';
+      var body = old
+        ? 'Whoop Scout needs a newer Android System WebView. Update it in the Play Store, then reopen the game.'
+        : 'Something went wrong while starting the game. Updating Android System WebView in the Play Store often fixes this.';
+      var details = String(reason) + ' \u2022 WebView Chrome/' + (v || '?') + (wvInfo() ? ' \u2022 ' + wvInfo() : '') + ' \u2022 ' + navigator.userAgent;
+      function build() {
+        if (D.getElementById('boot-guard')) return;
+        var d = D.createElement('div');
+        d.id = 'boot-guard';
+        d.setAttribute('style', 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483647;background:#EAF6FF;color:#0F172A;font-family:sans-serif;text-align:center;overflow:auto;padding:28px 22px;box-sizing:border-box;');
+        d.innerHTML =
+          '<div style="max-width:420px;margin:8vh auto 0;">' +
+          '<div style="font-size:46px;">\uD83D\uDEE0\uFE0F</div>' +
+          '<div style="font-size:22px;font-weight:900;margin:10px 0 8px;">' + head + '</div>' +
+          '<div style="font-size:16px;line-height:1.4;color:#334155;">' + body + '</div>' +
+          '<button id="bg-update" style="margin-top:20px;width:100%;padding:14px;border:0;border-radius:14px;background:#16A34A;color:#fff;font-size:17px;font-weight:900;">Open Play Store \u2192 WebView</button>' +
+          '<button id="bg-retry" style="margin-top:10px;width:100%;padding:12px;border:2px solid #94A3B8;border-radius:14px;background:#fff;color:#334155;font-size:15px;font-weight:800;">Try again</button>' +
+          '<div style="margin-top:18px;font-size:11px;line-height:1.35;color:#64748B;word-break:break-word;">' + esc(details) + '</div>' +
+          '</div>';
+        D.body.appendChild(d);
+        D.getElementById('bg-update').onclick = function () {
+          try { if (W.Android && W.Android.openWebViewUpdate) { W.Android.openWebViewUpdate(); return; } } catch (e) {}
+          W.location.href = 'https://play.google.com/store/apps/details?id=com.google.android.webview';
+        };
+        D.getElementById('bg-retry').onclick = function () { W.location.reload(); };
+      }
+      if (D.body) build(); else D.addEventListener('DOMContentLoaded', build);
+    }
+    st.show = show;
+    W.addEventListener('error', function (e) {
+      var t = e.target;
+      if (t && t !== W && t.tagName) { // a <script>/<link> failed to load
+        var src = t.src || t.href || '';
+        if (t.tagName === 'SCRIPT' && !isMap(src)) show('Failed to load ' + src.split('/').pop());
+        return;
+      }
+      var f = e.filename || '';
+      var msg = (e.message || 'error') + ' @' + f.split('/').pop() + ':' + (e.lineno || 0);
+      st.errors.push(msg);
+      if (isMap(f)) return;
+      // Anything thrown before the page finished loading is an init failure; SyntaxErrors are always fatal.
+      if (D.readyState !== 'complete' || /SyntaxError/.test(e.message || '')) show(msg);
+    }, true);
+    W.addEventListener('unhandledrejection', function (e) {
+      var r = e && e.reason; st.errors.push('promise: ' + (r && r.message ? r.message : r));
+    });
+    function layoutCheck(final) {
+      var app = D.getElementById('app');
+      var h = app ? app.offsetHeight : 0;
+      if (h < 50) { show('Page laid out empty (#app height ' + h + ')'); return; }
+      if (!W.WS_DATA || !W.WhoopSprites) { show('Game scripts did not initialise'); return; }
+      if (final && !D.querySelector('.title-screen, .login-stage, #hud:not(.hidden), #layer > *')) show('Game UI never appeared');
+    }
+    W.addEventListener('load', function () {
+      st.loaded = true;
+      setTimeout(function () { layoutCheck(false); }, 1500);
+      setTimeout(function () { layoutCheck(true); }, 6000);
+    });
+    if (/[?&]bootguard=test/.test(W.location.search)) setTimeout(function () { show('Test: bootguard=test'); }, 300);
+  })();
+  </script>
+  <link rel="stylesheet" href="lib/maplibre-gl.css" />
+  <link rel="stylesheet" href="css/base.css" />
+  <link rel="stylesheet" href="css/game.css" />
+  <link rel="stylesheet" href="css/compat.css" />
+</head>
+<body>
+  <div id="app">
+    <div id="boot-splash" class="title-screen" aria-label="Loading Whoop Scout">
+      <div class="title-logo">
+        <div class="title-edition">90 PERCENTERS EDITION</div>
+        <div class="title-word">WHOOP<br/>SCOUT</div>
+        <div class="title-tag">Walk · Battle · Collect Micro FPV</div>
+      </div>
+      <div class="title-bottom">
+        <div class="title-loadbar" aria-hidden="true"><div class="title-loadbar-fill"></div></div>
+        <div class="title-status"><span class="mini-spin"></span>Loading…</div>
+      </div>
+    </div>
+    <div id="map"></div>
+    <div id="map-fallback" class="hidden"></div>
+    <div id="distance-fog" aria-hidden="true"></div>
+    <canvas id="hero" width="288" height="288"></canvas>
+    <canvas id="beacon-fx" class="hidden" width="440" height="440"></canvas>
+    <canvas id="weather-canvas"></canvas>
+
+    <div id="hud" class="hidden">
+      <button class="hud-compass" id="hud-compass" title="Compass">
+        <svg width="30" height="30" viewBox="0 0 30 30" id="compass-svg">
+          <circle cx="15" cy="15" r="13" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+          <g id="compass-needle">
+            <text x="15" y="7.5" text-anchor="middle" font-size="6.5" font-weight="900" fill="#EF4444">N</text>
+            <polygon points="15,8.5 18,15 15,14 12,15" fill="#EF4444"/>
+            <polygon points="15,22 18,15 15,16 12,15" fill="#94A3B8"/>
+          </g>
+        </svg>
+      </button>
+      <button class="hud-env-btn" id="hud-env" title="Time &amp; Weather" aria-label="Time and weather"></button>
+      <div id="env-popover" class="env-popover hidden"></div>
+      <button class="hud-portrait-btn" id="btn-pilot" title="Pilot"><canvas id="hud-portrait" width="150" height="150"></canvas></button>
+      <span class="hud-friends-dot" id="hud-friends-dot" hidden></span>
+      <div id="cloud-badge" class="cloud-badge hidden" title="Cloud save"></div>
+      <button id="hud-beacon" class="hud-beacon hidden" type="button" title="Beacon active">
+        <img class="hud-beacon-ic" src="img/items/beacon.webp" alt="Beacon" draggable="false" />
+        <span id="hud-beacon-time">30:00</span>
+      </button>
+      <div class="hud-level-pill" id="hud-level">
+        <div class="hud-name-row"><span id="hud-pilot-name">Pilot</span></div>
+        <div class="hud-lvl-row"><span id="hud-lvl-text">LV. 1</span><span class="hud-bux-tag" id="hud-bux">$H 0</span></div>
+        <div class="hud-xp-track"><div class="hud-xp-fill" id="hud-xp" style="width:0%"></div></div>
+      </div>
+      <button class="hud-settings-btn" id="btn-settings" title="Settings">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+      </button>
+      <div id="status-banner" class="status-banner hidden"></div>
+    </div>
+
+    <!-- Floating bag circles (shown on map, in fights and after fights) -->
+    <div class="floating-bag-bar hidden" id="bag-bar">
+      <button class="bag-circle-btn" id="btn-itembag" title="Item Bag"></button>
+      <button class="bag-circle-btn drone hidden" id="btn-dronebag" title="Drone Bag"><span class="bag-circle-tag" id="dronebag-count">0/45</span></button>
+      <button class="bag-circle-btn screensaver hidden" id="btn-screensaver" title="Screensaver">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#78716C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.2" fill="#FDE68A"/><path d="M12 2v2.4M12 19.6V22M4.93 4.93l1.7 1.7M17.37 17.37l1.7 1.7M2 12h2.4M19.6 12H22M4.93 19.07l1.7-1.7M17.37 6.63l1.7-1.7"/></svg>
+      </button>
+    </div>
+
+    <div id="layer"></div>
+    <div id="whiteout"></div>
+    <div id="orbs"></div>
+    <div id="flyer"></div>
+    <div id="levelup" class="hidden"></div>
+    <div id="toasts"></div>
+    <div id="ach-banners" aria-live="polite"></div>
+    <div id="screensaver" class="screensaver hidden" aria-label="Screensaver active">
+      <div class="ss-hint">Screensaver · GPS &amp; walking XP active<br/><small>Tap or double-tap to wake</small></div>
+    </div>
+  </div>
+
+  <script src="js/compat.js"></script>
+  <script src="lib/maplibre-gl.js"></script>
+  <script src="js/pilots.js"></script>
+  <script src="js/player.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/channel.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/monsters.js"></script>
+  <script src="js/evolutions.js"></script>
+  <script src="js/radio.js"></script>
+  <script src="js/sfx.js"></script>
+  <script src="js/env.js"></script>
+  <script src="js/friends.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

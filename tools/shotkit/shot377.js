@@ -1,0 +1,12 @@
+const http=require('http'),fs=require('fs'),path=require('path'),puppeteer=require('puppeteer-core');
+const ROOT=path.resolve(__dirname,'../../game-web'),DEX=path.resolve(__dirname,'../../dex');
+const MIME={'.html':'text/html','.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.mp3':'audio/mpeg','.json':'application/json','.jpg':'image/jpeg','.woff2':'font/woff2','.ttf':'font/ttf'};
+const srv=http.createServer((q,s)=>{const u=decodeURIComponent(q.url.split('?')[0]);const f=path.join(ROOT,u==='/'?'index.html':u);if(!f.startsWith(ROOT)||!fs.existsSync(f)||fs.statSync(f).isDirectory()){s.writeHead(404);s.end();return;}s.writeHead(200,{'Content-Type':MIME[path.extname(f)]||'application/octet-stream'});fs.createReadStream(f).pipe(s);});
+const w=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{await new Promise(r=>srv.listen(0,'127.0.0.1',r));const port=srv.address().port;
+const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:'new',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const p=await b.newPage();await p.setViewport({width:412,height:915});
+await p.goto(`http://127.0.0.1:${port}/index.html?mock=40.7812,-73.9665&nooverpass=1&noweather=1&noradio=1&hour=13&fresh=1&autologin=1&any=1&starter=1&bag=1&lvl=5`,{waitUntil:'domcontentloaded'});
+await p.waitForFunction(()=>window.__ws&&__ws.map&&__ws.spawns.length>0,{timeout:40000});await w(1500);await p.evaluate(()=>{__ws.forceRobotLady();});await w(2500);await p.evaluate(()=>{const r=__ws.robotLady;__ws.onLocation(r.lat-0.0016,r.lon,5,0,0,Date.now());});await w(3500);console.log(await p.evaluate(()=>{const e=document.querySelector('.robot-lady-marker');const r=__ws.robotLady;return e?[e.dataset.scale,JSON.stringify(r)]:'none'}));
+const n=await p.evaluate(()=>{const m=[...document.querySelectorAll('.whoop-marker.mon-marker')];return {n:m.length,scales:m.slice(0,6).map(x=>x.dataset.scale)}});console.log(JSON.stringify(n));
+await p.screenshot({path:path.join(DEX,'t377_robot_after.png')});await p.evaluate(()=>{document.querySelector('.rl-dist').style.transform='none';});await w(300);await p.screenshot({path:path.join(DEX,'t377_robot_before.png')});await b.close();srv.close();})();

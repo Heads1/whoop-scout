@@ -1,0 +1,539 @@
+// Whoop Scout demo — static game data (names, tables, prices).
+window.WS_DATA = {
+  WORLD_SEED: 'WORLD_SEED_V1',
+  CHANNEL: window.WS_CHANNEL || 'dev',
+  // Feature flags. ?feat_ach=0|1 overrides for tests.
+  // achievements: on for every channel as of v1.0 (evolutions + achievements + character wipe).
+  FEATURES: {
+    achievements: (function () {
+      var m = /[?&]feat_ach=([01])/.exec((window.location && window.location.search) || '');
+      if (m) return m[1] === '1';
+      return true;
+    })()
+  },
+  // Forced character reset. Bump this to wipe everyone again on a future update.
+  // ?resetepoch=N overrides for tests. Saves with a missing or lower resetEpoch are wiped once.
+  RESET_EPOCH: 1,
+  MAX_LEVEL: 90,
+  REACH_M: 60,                 // tap range for spots & wild whoops
+  WALK_MAX_MPS: 20 / 3.6,      // anti-farming cap for walking XP/Parts only
+  SPIN_COOLDOWN_MS: 8 * 60 * 1000,
+  PARK_COOLDOWN_MS: 10 * 60 * 1000,
+  GYM_COOLDOWN_MS: 2 * 3600 * 1000,
+  BEACON_DURATION_MS: 30 * 60 * 1000,
+  BEACON_DROP_RATE: 0.01875,   // t477u: -25% (was 0.025 = 2.5% per Community Field win)
+  BEACON_WAVE_MINUTES: 2,      // t477u: Beacon drones arrive in a small wave every 2 min (same 30-min total as before)
+  // t335u: drones that always spawn with a specific pilot (species num -> pilot name). Invertix #100 is always with Metal craft Fpv.
+  MON_PILOTS: { 100: 'Metal craft Fpv' },
+  // pt298u: regular wild pilots with a personal touch (same encounter system as every roster pilot).
+  //  - team: when he's the pilot at a Community Field duel, his duel drone is one of these species.
+  //  - drop: first win against him gives this cosmetic (shown with the normal win screen + toast).
+  PILOT_SIGNATURES: {
+    Windchill: { team: [33, 13, 60], drop: 'Windchill Cap',  // Galeforce (gale falcon), Yawti (snow beast), Voltpup (storm wolf)
+      lines: ["Brrr... that one stung worse than a January breeze!", "Shorts season never ends, bro. Neither does this rematch."] }
+  },
+  // Robot Lady: rare overworld NPC (0.5% per spawn generation, takes one wild-drone slot). XP = flat 5000
+  // (set Dec 1, 2026), plus these Rare items.
+  ROBOT_LADY: { chance: 0.005, xp: 5000, items: { props: 2, beacon: 1, iron: 1, vtx: 1 } },
+  // t342u: first-run Beginner Bundle. The 20-slot bag is tier 0 and is NOT on the paid BAG_LADDER
+  // (18 shop tiers, prices and unlock levels stay the same). Item ids: lipo, glue (E6000), iron, beacon.
+  BEGINNER_BAG: { tier: 0, level: 1, cap: 20, price: 0, name: "Beginner Bag", packColor: "#94A3B8", packAccent: "#E2E8F0", fx: "solid", tierLabel: "Beginner" },
+  BEGINNER_BUNDLE: { items: { lipo: 1, glue: 2, iron: 1, beacon: 1 } },
+  // CA-24 evolutions (player action on the drone detail screen; names/art in js/evolutions.js)
+  EVOLUTION: {
+    minLevel: 15,       // Pilot level needed (drones fly at pilot level)
+    parts: 100,         // t319u: 100 Parts of that species spent (was 5) (walk 1 mi with it active = 1 Part; teardown = 1 Part)
+    statMult: 1.3,      // evolved HP / DMG / DEF x1.30
+    movePowMult: 1.25,  // Special 2 unlocks as "<move> MAX": power x1.25 (cap maxPow), +5% accuracy, + type bonus
+    maxPow: 135,
+    wildHpMult: 1.4,    // t387u: wild evolved drones get +40% fight HP (fight only; a caught copy keeps normal stats)
+    wildMythicHpMult: 1.6, // t387u: wild Mythics get +60% fight HP (fight only)
+    wildOdds: 2000      // t318u: 1 in 2000 wild spawns (species with an evo) appear already evolved
+  },
+
+  // Exact 76-pilot community roster from window.WS_PILOTS (exact spelling/case/symbols).
+  PILOTS: (window.WS_PILOTS && window.WS_PILOTS.NAMES) ? window.WS_PILOTS.NAMES.slice() : [],
+
+  WIN_LINES: ['Nice flying. Want it?', 'Good race. Want it?', 'You got me. Want it?', 'Clean lines. Want it?'],
+  LOSER_LINES: ["Wow, I like it better broken, actually.","Ok, I guess you win...you gonna fix my drone....or","Totally meant to hit that gate with the battery strap.","My rates were off. Definitely the rates. Not me.","It was the wind. Inside this parking lot. Somehow.","Turtle mode was supposed to look cool, okay?","Joke's on you, I brought twelve spare props.","Pretty sure a pigeon stepped on my VTX signal.","That tree jumped right into my line, I swear.","3.2 volts per cell is basically full send, right?","Good thing my frame's zip-tied together with vibes.","Wait, that wasn't the practice pack?","I wasn't even running my good LiPos for that heat.","My goggles fogged up. Both screens. Mid-dive.","Props are overrated anyway—aerodynamics are a scam.","Hold on, let me blame my Blackbox logs real quick.","You only won because my motor bell decided to retire.","Yeah well, my crash had way better style points.","Honestly, that canopy needed a re-glue anyway.","Wait till I put fresh tri-blades on and lose faster.","Don't look at my antenna, it's supposed to bend like that.","Fine, take the W. I'm going back to the soldering iron."],
+  LOSE_LINES: ['Ha! Crashed!', 'Ha! Tree got you!', 'Ha! Prop strike!', 'Ha! Failsafe!'],
+
+  SPECIES: ['Neon Ripper 75', 'AirDuct 65', 'Carbon Viper', 'Mite', 'Grem',
+    'Orangie', 'Bumblebutt', 'Turbo Tick 65', 'Cinepuff', 'Gablin', 'Spark', 'Yawti'],
+
+  // Data-driven wild spawn table.
+  SPAWN_TABLE: [
+    { name: 'Neon Ripper 75', w: 1, spawnTimes: ['night', 'dusk'], timeBoost: 2.8 },
+    { name: 'AirDuct 65',     w: 1, spawnWeather: ['wind', 'cloudy'], weatherBoost: 2.6 },
+    { name: 'Carbon Viper', w: 1, spawnTimes: ['night'], timeBoost: 2.4 },
+    { name: 'Mite', w: 1 },
+    { name: 'Grem',w: 1, spawnTimes: ['dusk', 'night'], timeBoost: 2.2 },
+    { name: 'Orangie', w: 1, spawnTimes: ['dawn', 'day'], timeBoost: 2.2 },
+    { name: 'Bumblebutt',   w: 1, spawnTimes: ['day', 'dawn'], timeBoost: 2.5, spawnWeather: ['clear'], weatherBoost: 1.6 },
+    { name: 'Turbo Tick 65',  w: 1, spawnWeather: ['wind'], weatherBoost: 2.6 },
+    { name: 'Cinepuff',   w: 1, spawnWeather: ['fog', 'cloudy'], weatherBoost: 2.6 },
+    { name: 'Gablin',  w: 1, spawnWeather: ['drizzle', 'rain', 'heavy_rain'], weatherBoost: 2.6 },
+    { name: 'Spark',w: 1, spawnWeather: ['thunderstorm', 'rain', 'heavy_rain'], weatherBoost: 3.0 },
+    { name: 'Yawti',    w: 1, spawnWeather: ['snow', 'fog'], weatherBoost: 3.5 }
+  ],
+
+  WHOOP_COLORS: [
+    { duct: '#38BDF8', ductShade: '#0284C7', body: '#FF7A45', bodyHi: '#FFB38A', prop: '#4ADE80', eye: '#38BDF8' },
+    { duct: '#4ADE80', ductShade: '#15803D', body: '#0EA5E9', bodyHi: '#7DD3FC', prop: '#FACC15', eye: '#4ADE80' },
+    { duct: '#F472B6', ductShade: '#BE185D', body: '#8B5CF6', bodyHi: '#C4B5FD', prop: '#38BDF8', eye: '#F472B6' },
+    { duct: '#FACC15', ductShade: '#CA8A04', body: '#EF4444', bodyHi: '#FCA5A5', prop: '#38BDF8', eye: '#FACC15' },
+    { duct: '#FB923C', ductShade: '#C2410C', body: '#14B8A6', bodyHi: '#5EEAD4', prop: '#FACC15', eye: '#FB923C' },
+    { duct: '#A78BFA', ductShade: '#6D28D9', body: '#EC4899', bodyHi: '#F9A8D4', prop: '#4ADE80', eye: '#A78BFA' }
+  ],
+
+  RARITY: [
+    { id: 'common', label: 'Common', w: 55, m: 1.0, price: 40 },
+    { id: 'uncommon', label: 'Uncommon', w: 28, m: 1.1, price: 80 },
+    { id: 'rare', label: 'Rare', w: 12, m: 1.22, price: 150 },
+    { id: 'epic', label: 'Epic', w: 4, m: 1.35, price: 260 },
+    { id: 'mythic', label: '90%-Mythic', w: 1, m: 1.5, price: 450 }
+  ],
+
+  // v0.9.5 spawn & progression balance across the dex (#001-#098, + Mythics #099 Iso and #100 Invertix).
+  SPAWN_BALANCE: {
+    bucketMinutes: 10,          // 10-min respawn window (CA-23; was 18 in CA-17; per-window cell density unchanged)
+    cellZeroCutoff: 0.936,      // t324u: ~0.164 spawns/cell avg (~8.0 in 7x7 grid, clustered); was 0.946 (~0.138, ~6.8) = +19%
+    cellSingleCutoff: 0.957,    // 2.1% lone single, 2.9% patch of 3, 1.4% patch of 4 (was 1.8 / 2.4 / 1.2; was 0.964)
+    cellPatch3Cutoff: 0.986,    // (was 0.988). Per-spawn species/tier/mythic/evo odds unchanged; only how many cells roll a spawn
+    patchMinRadiusM: 28,
+    patchMaxRadiusM: 58,
+    supercellKeepRatio: 0.58,   // regional rotation per 10-min window
+    tiers: {
+      common:   { weight: 10.0, minLvl: 1 },
+      uncommon: { weight: 2.3,  minLvl: 4 },
+      rare:     { weight: 0.78, minLvl: 11 },
+      epic:     { weight: 0.68, minLvl: 15 },
+      mythic:   { weight: 0.04, minLvl: 20 }   // t333u: was 0.80; mythics now ~1 in 3000 wild drones (shiny is 1 in 4096)
+    },
+    starterMinLvl: 10,
+    starterFactor: 0.25,
+    parkBoost: 1.8,
+    poiBufferM: 28,
+    droneBufferM: 24,
+    poiMaxDistM: 76,
+    poiSpawnRolls: {
+      gym:      { max: 2, p1: 0.92, p2: 0.55 },
+      battle:   { max: 2, p1: 0.88, p2: 0.45 },
+      bando:    { max: 2, p1: 0.88, p2: 0.45 },
+      propstop: { max: 2, p1: 0.82, p2: 0.35 },
+      shop:     { max: 2, p1: 0.78, p2: 0.30 }
+    },
+    minLvlByNum: {
+      // #001-#050
+      17: 4, 24: 5, 32: 7, 36: 8, 41: 9, 46: 11, 47: 12,
+      5: 4, 6: 4, 8: 5, 19: 8, 20: 9, 22: 7, 27: 6, 28: 7, 37: 10, 42: 11, 44: 12, 48: 14,
+      11: 12, 13: 15, 14: 11, 16: 12, 21: 15, 23: 13, 33: 11, 35: 16, 38: 11, 43: 13, 49: 14,
+      9: 15, 12: 16, 18: 17, 25: 15, 29: 16, 30: 18, 34: 16, 39: 18, 40: 19, 45: 19, 50: 20,
+      15: 20,
+      // #051-#098
+      53: 1, 54: 2, 55: 3, 63: 3, 64: 4, 65: 5, 66: 6, 71: 2, 73: 4, 74: 7, 81: 5, 82: 8, 83: 9, 90: 6, 91: 10, 92: 11,
+      51: 4, 56: 5, 57: 6, 61: 5, 67: 7, 68: 9, 72: 8, 75: 10, 76: 11, 84: 8, 85: 12, 86: 13, 93: 11, 94: 14,
+      52: 11, 58: 12, 59: 13, 62: 12, 69: 14, 77: 13, 78: 15, 87: 14, 88: 16, 95: 14, 96: 15,
+      60: 18, 70: 19, 79: 17, 80: 20, 89: 18, 97: 17, 98: 19,
+      // #099 Iso + #100 Invertix (Mythics, b46/b47): same Lv.20 gate as Infinity. Iso: fog/overcast only; Invertix: night only
+      99: 20, 100: 20
+    },
+    onlyTimesByNum: [19],
+    parkBiomeByNum: [5, 13, 17, 27, 28, 31, 32, 34, 38, 39, 46, 47, 54, 57, 64, 67, 71, 73, 75, 76, 77, 82, 91, 94]
+  },
+
+  CLERK_LINES: [
+    "Fresh fits just dropped. Try a varsity jacket or pilot shades.",
+    "Boss gear stays exclusive — beat the Gym Leaders to unlock theirs.",
+    "Looking sharp on the sticks starts with the right hoodie.",
+    "First Drone Bag is forty-five slots. Hit level five, then talk to me.",
+    "Racks rotate every three hours — swing by later for new styles.",
+    "Buy what you like once and keep it forever in Customize Pilot."
+  ],
+
+  CLOTHES_DEFAULTS: [
+    'top:pullover_hoodie', 'bottom:jeans', 'shoe:sneakers',
+    'hat:none', 'hat:cap_fwd', 'pack:none', 'pack:default',
+    'eyewear:none', 'acc:fpvGoggles'
+  ],
+
+  CLOTHES_CATALOG: [
+    { key: 'top:tee',            slot: 'top',     id: 'tee',            cat: 'Top',       name: 'Crew Tee',       price: 65,  desc: 'Lightweight everyday crewneck tee.' },
+    { key: 'top:flannel',        slot: 'top',     id: 'flannel',        cat: 'Top',       name: 'Plaid Flannel',  price: 95,  desc: 'Soft brushed button-up field flannel.' },
+    { key: 'top:zip_hoodie',     slot: 'top',     id: 'zip_hoodie',     cat: 'Top',       name: 'Zip Hoodie',     price: 110, desc: 'Full-zip fleece hoodie for chilly sessions.' },
+    { key: 'top:jersey',         slot: 'top',     id: 'jersey',         cat: 'Top',       name: 'Flight Jersey',  price: 125, desc: 'Breathable race-day team jersey.' },
+    { key: 'top:windbreaker',    slot: 'top',     id: 'windbreaker',    cat: 'Top',       name: 'Windbreaker',    price: 145, desc: 'Weather-ready FPV flight shell.' },
+    { key: 'top:varsity',        slot: 'top',     id: 'varsity',        cat: 'Top',       name: 'Varsity Jacket', price: 175, desc: 'Classic contrast-sleeve pilot jacket.' },
+
+    { key: 'bottom:shorts',         slot: 'bottom', id: 'shorts',         cat: 'Bottom', name: 'Shorts',         price: 60,  desc: 'Breezy warm-weather park shorts.' },
+    { key: 'bottom:joggers',        slot: 'bottom', id: 'joggers',        cat: 'Bottom', name: 'Joggers',        price: 85,  desc: 'Tapered fleece track joggers.' },
+    { key: 'bottom:skirt_leggings', slot: 'bottom', id: 'skirt_leggings', cat: 'Bottom', name: 'Skirt Leggings', price: 95,  desc: 'Sporty layered skirt & leggings (Female).' },
+    { key: 'bottom:cargo',          slot: 'bottom', id: 'cargo',          cat: 'Bottom', name: 'Cargo Pants',    price: 105, desc: 'Multi-pocket bando pants for spare props.' },
+
+    { key: 'shoe:slipons',       slot: 'shoe',    id: 'slipons',        cat: 'Footwear',  name: 'Slip-Ons',       price: 60,  desc: 'Easy canvas slip-on kicks.' },
+    { key: 'shoe:hightops',      slot: 'shoe',    id: 'hightops',       cat: 'Footwear',  name: 'High-Tops',      price: 95,  desc: 'Padded street high-top sneakers.' },
+    { key: 'shoe:boots',         slot: 'shoe',    id: 'boots',          cat: 'Footwear',  name: 'Field Boots',    price: 130, desc: 'Rugged boots for wet grass & concrete.' },
+
+    { key: 'hat:cap_back',       slot: 'hat',     id: 'cap_back',       cat: 'Hat',       name: 'Backwards Cap',  price: 70,  desc: 'Reversed snapback built for goggle straps.' },
+    { key: 'hat:beanie',         slot: 'hat',     id: 'beanie',         cat: 'Hat',       name: 'Knit Beanie',    price: 80,  desc: 'Warm ribbed beanie for dawn rippers.' },
+    { key: 'hat:bush',           slot: 'hat',     id: 'bush',           cat: 'Hat',       name: 'Field Hat',      price: 115, desc: 'Wide-brim sun hat for sunny flying fields.' },
+
+    // t239u/t247u: Infinity Loops & 90%er merch: only sold at Infinity Loops Merch stores (merch: true)
+    { key: 'top:merch_stickerbomb', slot: 'top', id: 'merch_stickerbomb', cat: 'Merch', merch: true, name: 'Stickerbomb Hoodie',      price: 260, desc: 'Charcoal hoodie covered in stickers: Infinity Loops, whoops, props, goggles and stars.' },
+    { key: 'top:merch_il_tee',      slot: 'top', id: 'merch_il_tee',      cat: 'Merch', merch: true, name: 'Infinity Loops Tee',      price: 120, desc: 'Midnight tee with the Infinity Loops mark on the chest and a big back print.' },
+    { key: 'top:merch_90_hoodie',   slot: 'top', id: 'merch_90_hoodie',   cat: 'Merch', merch: true, name: '90%er Hoodie',            price: 220, desc: 'Black hoodie with the red 90%er mark and 90 PERCENTERS across the back.' },
+    { key: 'top:merch_90_tee',      slot: 'top', id: 'merch_90_tee',      cat: 'Merch', merch: true, name: '90%er Tee',               price: 110, desc: 'Red tee with the black 90%er mark front and back.' },
+    { key: 'hat:merch_il_snapback', slot: 'hat', id: 'merch_il_snapback', cat: 'Merch', merch: true, name: 'Infinity Loops Snapback', price: 110, desc: 'Black snapback with the Infinity Loops mark on the front.' },
+
+    { key: 'eyewear:round_glasses',  slot: 'eyewear', id: 'round_glasses',  cat: 'Eyewear', name: 'Round Glasses',  price: 75,  desc: 'Wire-frame round pilot glasses.' },
+    { key: 'eyewear:square_glasses', slot: 'eyewear', id: 'square_glasses', cat: 'Eyewear', name: 'Square Glasses', price: 80,  desc: 'Sharp rectangular bench glasses.' },
+    { key: 'eyewear:shades',         slot: 'eyewear', id: 'shades',         cat: 'Eyewear', name: 'Pilot Shades',   price: 120, desc: 'Tinted outdoor sun shades.' },
+
+    { key: 'acc:noseRing',       slot: 'acc',     id: 'noseRing',       cat: 'Gear',      name: 'Nose Ring',      price: 65,  desc: 'Minimalist metallic nose ring.' },
+    { key: 'acc:headphones',     slot: 'acc',     id: 'headphones',     cat: 'Gear',      name: 'Headphones',     price: 135, desc: 'Over-ear wireless studio headphones.' },
+    { key: 'acc:neckGoggles',    slot: 'acc',     id: 'neckGoggles',    cat: 'Gear',      name: 'Neck Goggles',   price: 150, desc: 'Spare FPV goggles slung around your neck.' }
+  ],
+
+  ITEMS: {
+    props: { name: 'Prop Set', icon: 'props', img: 'img/items/props.webp', p: '#22C55E', a: '#0EA5E9', rarity: 'rare', desc: 'Rare key: spend 1 set to start a Gym Leader boss fight.', price: 180 },
+    lipo:  { name: 'LiPo', icon: 'pack', img: 'img/items/lipo.webp', p: '#38BDF8', a: '#FF7A45', rarity: 'common', desc: '2× DMG & DEF for 3 turns. Expires when the fight ends.', price: 60 },
+    glue:  { name: 'E6000 Glue', icon: 'glue', img: 'img/items/glue.webp', p: '#F59E0B', a: '#F59E0B', rarity: 'uncommon', desc: 'Restore half of max HP. One-time use.', price: 45 },
+    iron:  { name: 'Soldering Iron', icon: 'iron', img: 'img/items/iron.webp', p: '#0EA5E9', a: '#F59E0B', rarity: 'rare', desc: 'Full heal to max HP, even from 0. One-time use.', price: 250 },
+    vtx:   { name: 'VTX Interruptor', icon: 'vtxint', img: 'img/items/vtx.webp', p: '#A21CAF', a: '#F5D0FE', rarity: 'rare', desc: 'Stun the enemy for 3 turns. Max 1 per fight.', price: 400 },
+    beacon:{ name: 'Beacon', icon: 'beacon', img: 'img/items/beacon.webp', p: '#4ADE80', a: '#22C55E', rarity: 'rare', desc: 'Attracts 3× more drones around you for 30 min. Follows as you move (local only).', price: 0 },
+    karen: { name: 'Karen', icon: 'karen', img: 'img/items/karen.webp', p: '#FACC15', a: '#111827', rarity: 'ultra', desc: 'Calls the police on the enemy drone: removes half its current HP. Max 1 per fight.', price: 0 }
+  },
+  // Achievements (t258u). stat = what is counted (see achStat() in game.js), goal = target. Distances are km.
+  // Rewards: XP + items, rarer items for harder ones. No drones, no Mythics.
+  ACHIEVEMENTS: [
+    { id: 'walk1',     name: 'Hop, Skip and a Jump',            stat: 'km',         goal: 1,   text: 'Walk 1 km (0.6 mi)',                     reward: { xp: 40,   items: { glue: 1, lipo: 1 } } },
+    { id: 'walk5',     name: "He's Going The Distance",         stat: 'km',         goal: 5,   text: 'Walk 5 km (3.1 mi)',                     reward: { xp: 100,  items: { glue: 2, lipo: 1 } } },
+    { id: 'walk25',    name: 'Walk, Forest! WALK!',             stat: 'km',         goal: 25,  text: 'Walk 25 km (15.5 mi)',                   reward: { xp: 250,  items: { iron: 1, glue: 2 } } },
+    { id: 'walk100',   name: "These Boots Are Made For Walkin'", stat: 'km',        goal: 100, text: 'Walk 100 km (62 mi)',                    reward: { xp: 600,  items: { beacon: 1, iron: 1 } } },
+    { id: 'walk250',   name: 'Sweaty Is My Middle Name',        stat: 'km',         goal: 250, text: 'Walk 250 km (155 mi)',                   reward: { xp: 1200, items: { karen: 1, beacon: 1 } } },
+    { id: 'hemmingson', name: 'That Guy is EVERYWHERE!',        stat: 'hemmingson', goal: 1,   text: 'Meet HemmingsonFPV in a battle',         reward: { xp: 75,   items: { vtx: 1 } } },
+    { id: 'blinker',   name: 'Blinker Time',                    stat: 'wildBeacons', goal: 1,  text: 'Find a Beacon in the wild (gifts don\'t count)', reward: { xp: 150, items: { iron: 1 } } },
+    { id: 'evolve',    name: 'All Grown Up',                    stat: 'evolves',    goal: 1,   text: 'Evolve a drone',                          reward: { xp: 300,  items: { beacon: 1, glue: 1 } } },
+    { id: 'catch1',    name: 'Shut Up and Take My $H',          stat: 'catches',    goal: 1,   text: 'Buy your first drone from a wild pilot',  reward: { xp: 40,   items: { glue: 2 } } },
+    { id: 'dex15',     name: 'Dex-terity',                      stat: 'dexOwned',   goal: 15,  text: 'Register 15 owned WhoopDex entries (evolved forms count)',      reward: { xp: 250,  items: { iron: 1, lipo: 2 } } },
+    { id: 'gym1',      name: 'Gym Rat',                         stat: 'bossWins',   goal: 1,   text: 'Beat a Gym Boss',                         reward: { xp: 150,  items: { props: 1, lipo: 1 } } },
+    { id: 'gym10',     name: 'Do You Even Lift, Bro?',          stat: 'bossWins',   goal: 10,  text: 'Beat 10 Gym Bosses',                      reward: { xp: 500,  items: { karen: 1, props: 1 } } },
+    { id: 'spin25',    name: 'Spin Doctor',                     stat: 'spins',      goal: 25,  text: 'Spin 25 Prop-Stops',                      reward: { xp: 120,  items: { lipo: 2, glue: 1 } } },
+    { id: 'bando10',   name: 'Bando Bandit',                    stat: 'bandoSearches', goal: 10, text: 'Search 10 Bandos',                      reward: { xp: 150,  items: { vtx: 1, glue: 1 } } },
+    { id: 'karen',     name: 'Let Me Speak To Your Manager',    stat: 'karenCalls', goal: 1,   text: 'Call Karen on a drone in battle',         reward: { xp: 100,  items: { iron: 1 } } },
+    { id: 'merch',     name: 'Dressed To Loop',                 stat: 'merchBuys',  goal: 1,   text: 'Buy something at an Infinity Loops Merch store', reward: { xp: 80, items: { lipo: 2 } } },
+    { id: 'field10',   name: 'Field Day',                       stat: 'parkWins',   goal: 10,  text: 'Win 10 Community Field battles',          reward: { xp: 200,  items: { iron: 1, lipo: 1 } } },
+    { id: 'wins50',    name: 'Winner Winner Whoop Dinner',      stat: 'wins',       goal: 50,  text: 'Win 50 battles',                          reward: { xp: 300,  items: { iron: 1, vtx: 1 } } },
+    { id: 'streak10',  name: 'Hot Props',                       stat: 'bestStreak', goal: 10,  text: 'Win 10 battles in a row',                 reward: { xp: 250,  items: { beacon: 1 } } },
+    { id: 'shiny',     name: 'Shiny Happy People',              stat: 'shinies',    goal: 1,   text: 'Own a shiny drone',                       reward: { xp: 200,  items: { iron: 1, vtx: 1 } } },
+    { id: 'lvl25',     name: 'Level Headed',                    stat: 'level',      goal: 25,  text: 'Reach Pilot Lv.25',                       reward: { xp: 400,  items: { karen: 1, props: 1 } } }
+  ],
+  // 1.0.0 notes, kept for reference. Players wiped on their first 1.0.x launch (coming from 0.9.x) see these
+  // after the 1.0.1 notes, so they still get the full 1.0 rundown.
+  PATCH_NOTES_1_0_0: {
+    version: '1.0.0',
+    sections: [
+      { icon: '🚀', title: 'Whoop Scout 1.0 is here!', bullets: [
+        'Thank you, 90 Percenters! This is the biggest update yet: evolutions, Mythics, Achievements, Friends, Trading, Infinity Loops Merch and a whole lot more.',
+        'This update starts you on a fresh character. Your previous save will not carry over, so Friends and Trading begin on a clean bag.',
+        'This should be the last time that happens. A reset like this won\'t be a common thing.',
+        'Everything below is new since the last update. Go fly!'
+      ] },
+      { icon: '✨', title: 'Evolutions', bullets: [
+        'Your whoops can evolve! Reach Pilot Lv.15 and collect 100 Parts of that drone. The Evolve button on its page fills up as you go and lights up at 100/100.',
+        'Evolved whoops get new art, a new name, +30% HP, damage and defense, and their locked Special turns into a powered-up MAX move.',
+        'Some evolved forms are ground crawlers and don\'t hover anymore. Gym aces show up evolved too.',
+        'Every evolved form has its own WhoopDex entry right after its base drone. The Dex now has 197 entries to fill!',
+        'Once in a very long while, a wild drone shows up already evolved. They hit hard and take a lot to knock down, but the best way to get a strong evolution is still to grow your own.',
+        'Evolved drones look a little bigger out on the map, so you can spot them.'
+      ] },
+      { icon: '❓', title: 'Mythic Sightings', bullets: [
+        'Three Mythics now roam the wild, and only Lv.20+ pilots will ever see them.',
+        'One shows up at golden hour. One haunts the fog and never skips leg day. One only comes out after dark and never flies right side up.',
+        'Mythics are very rare and tough to put down, and they look bigger on the map. Good luck out there.'
+      ] },
+      { icon: '🏆', title: 'Achievements', bullets: [
+        '21 Achievements to earn, from your first walk to beating 10 Gym Bosses, evolving a drone and finding a shiny.',
+        'Each one pays out XP and items. Open the Achievements screen to see your progress.'
+      ] },
+      { icon: '👥', title: 'Friends', bullets: [
+        'Add friends by code or name, accept requests, and get a popup plus an orange dot when someone wants to fly with you.'
+      ] },
+      { icon: '⇄', title: 'Trading', bullets: [
+        'Trade whoops with friends from anywhere — you do not have to be standing next to each other.',
+        'Offer one of your drones. Your friend picks one of theirs to send back and taps Accept, and the swap happens right away.',
+        'When a trade finishes, both of you get a Trade complete popup: your drone floats away, the new one arrives, and it shows what you gave and what you received.',
+        'You can also gift a whoop to a friend — nothing needed in return. They just hit Accept and it is theirs.',
+        'Shinies and Mythics can be traded or gifted. You cannot trade or gift your last remaining drone.',
+        'IVs, shiny status, evolved form and catch origin travel with the drone. Parts stay with you. Stats use the new owner\'s Pilot Level.',
+        'Trade and gift offers wait for 7 days. After that they disappear, and you can send a new one.'
+      ] },
+      { icon: '🤖', title: 'Robot Lady', bullets: [
+        'Rumor has it a mysterious Robot Lady sometimes appears on the map. If you find her, say hi. It\'s dangerous to go alone!'
+      ] },
+      { icon: '🎁', title: 'New Pilots', bullets: [
+        'New pilots now get a hello from Robot Lady and a Beginner Bundle: a 20-slot bag, a LiPo, 2 E6000, a Soldering Iron and a Beacon.',
+        'Every Drone Bag tier holds 20 more drones: the first shop bag is now 45 slots and the Rainbow Master Bag 300. Bags you already own grow automatically.'
+      ] },
+      { icon: '🔊', title: 'Battle Sounds', bullets: [
+        'Fights now have sound: a launch whoosh, a prop buzz that revs up when drones attack, hits, getting hurt, burns, Karen\'s siren, item pops and a motor wind-down when you lose.',
+        'When a drone goes down, its props now spin down and fade out.',
+        'Uses your existing Sound Effects switch and volume in Settings. The ▶ Test button plays a quick battle sample.'
+      ] },
+      { icon: '🗺️', title: 'Map', bullets: [
+        'Wild drones now refresh every 10 minutes instead of 18, so there is always something new nearby.',
+        'About 20% more wild drones out there than before, a bit smaller so they don\'t crowd the screen.',
+        'Distant Prop-Stops now glow bright blue so they are easy to spot through the fog. The Prop-Stop in Gyms and the spin screen match.',
+        'Bandos now restock at a random time, anywhere from 1 to 12 hours after you search them.',
+        'Robot Lady shrinks with distance like everyone else, so she is not huge when she is far away.',
+        'The Drone Bag, Item Bag and Screensaver buttons now share one calm look.'
+      ] },
+      { icon: '🎒', title: 'Items', bullets: [
+        'Brand-new art for the Prop Set, E6000 Glue, Soldering Iron, LiPo and VTX Interruptor.'
+      ] },
+      { icon: '♾️', title: 'Infinity Loops Merch', bullets: [
+        'Some Clothing Stores are now purple Infinity Loops Merch stores. Look for the purple shop with the loop logo on the map.',
+        'A different set of Clothing Stores become Infinity Loops Merch stores each day, so the purple shop gets around.',
+        'Spend $H on official-style merch: the Stickerbomb Hoodie, IL Tee, IL Snapback, 90%er Hoodie and 90%er Tee.'
+      ] },
+      { icon: '🧑‍✈️', title: 'Pilots', bullets: [
+        'Fresh looks for Mrs. Metal Craft, King.Kieck, Hozon Commander FPV, Shodown and Exiledscoob.',
+        'Sensynx has a brand-new look: a sleek teal cyber-lynx on an X-frame racer.',
+        'Keep an eye out for Windchill in the wild: shorts and flip flops in any weather. Beat him and he might toss you his Windchill Cap.'
+      ] },
+      { icon: '🛠️', title: 'Fixes', bullets: [
+        'Bando finds no longer stay listed after you leave and come back.',
+        'The Gym Boss Gear Unlocked card and the green buttons on win screens are easier to read.',
+        'Opening a drone from your Drone Bag no longer flickers.',
+        'The hoodie sleeve no longer lets the arm poke through from the side, and the nose ring now sits right.',
+        'Tapping Back to Drone Bag no longer opens another drone by accident.',
+        'Tap your buddy drone on the Character screen to pick a new buddy.',
+        'Gym bosses you haven\'t met yet show up as mystery silhouettes in the Gym Bosses list.',
+        'Gym Prop-Stops now use the Prop-Stop logo.',
+        'The Soldering Iron\'s "Full heal" text is no longer cut off in the Repair sheet.',
+        'The old Loop-75 starter is gone. Any that slipped into a bag gets cleaned up on load.',
+        'New loading screen and app icon.',
+        'Settings has a Storage card so you can clean up leftover update files.',
+        'The Buy button after a fight no longer shows a lock when you can already buy with the Beginner Bag.'
+      ] }
+    ]
+  },
+  // 1.0.1 notes, kept for reference (1.0.2a is live).
+  PATCH_NOTES_1_0_1: {
+    version: '1.0.1',
+    sections: [
+      { icon: '🛸', title: 'Drone Bag', bullets: [
+        'Every drone in your bag now shows its name at the top of its box, with the drone art just below.',
+        'New Lock button on each drone\'s page. A locked drone can\'t be traded, gifted or torn down, and shows a small lock next to its name.',
+        'Drones on your Battle Team can\'t be torn down, traded or gifted. Take them off the team first.',
+        'When you batch-select drones to tear down, the red Teardown button now stays pinned to the bottom-right corner while you scroll.'
+      ] },
+      { icon: '👥', title: 'Friends', bullets: [
+        'Your friends list now shows each friend\'s headshot in their current look, next to their name.',
+        'Tap a friend\'s name to see their Character screen: their outfit, latest level, buddy drone and badges.',
+        'Friend rows are simpler: just Trade and Remove.',
+        'Friend rows no longer show a level, which was often out of date.'
+      ] },
+      { icon: '🟢', title: 'Beacon', bullets: [
+        'Beacon drones now show up a few at a time every couple of minutes for the whole 30 minutes, instead of arriving in 3 big crowds. You get the same number of drones overall.',
+        'Beacons are a bit rarer: Community Field and Bando drop rates are down 25%.'
+      ] },
+      { icon: '🔋', title: 'LiPo', bullets: [
+        'LiPos drop a lot less often from Prop-Stops, Gym Prop-Stops, Bandos and Community Field wins (the LiPo drop weight is cut in half). Guaranteed rewards from level-ups and goals are unchanged.'
+      ] },
+      { icon: '🏟️', title: 'Gyms', bullets: [
+        'The Gym Prop-Stop Spin button turns grey and shows the Prop-Stop logo while it\'s cooling down.'
+      ] }
+    ]
+  },
+  // 1.0.2a: in-game patch notes (live in this build; shown once after updating, and from Settings).
+  PATCH_NOTES: {
+    version: '1.0.2a',
+    sections: [
+      { icon: '🤝', title: 'Hotfix: Trading', bullets: [
+        'Trades now need a second yes. When a friend replies to your offer with a whoop, you get a notification and a screen showing what you give and what you get. The swap only happens when you tap Accept.',
+        'Decline keeps both whoops where they are, and your friend is told. Both whoops show as Pending until it is settled.',
+        'Whoops in a pending trade can\'t be offered again, torn down, locked or added to your Battle Team.'
+      ] },
+      { icon: '🎒', title: 'Hotfix: Drone Bag', bullets: [
+        'A–Z sort now orders whoops with the same name by overall (max) health, highest first, even if they are crashed right now.'
+      ] },
+      { icon: '⚡', title: 'Performance', bullets: [
+        'Whoop Scout now uses less battery and memory: the map stops redrawing itself when nothing has changed, pauses behind menus and battles, draws fewer pixels on very high-resolution screens, and the Drone Bag loads pictures as you scroll. Gameplay is unchanged.'
+      ] },
+      { icon: '🎒', title: 'Drone Bag & Trading', bullets: [
+        'A–Z bag sort keeps drones with the same name together, healthiest first.',
+        'The trade and gift picker now uses the Drone Bag, with the same tiles, sorting and lock and team markers.',
+        'Soldering Iron and E6000 now only list drones that are hurt. If everyone is at full health, nothing is used.'
+      ] },
+      { icon: '🔤', title: 'Names', bullets: [
+        'Drone names in the Drone Bag are bigger and easier to read. Long names shrink to fit instead of being cut off.',
+        'Carbon Viper 85 is now just Carbon Viper, and it evolves into CarboCobra (was Carbon Viper 125). Your saved ones update on their own.'
+      ] },
+      { icon: '🤖', title: 'Robot Lady', bullets: [
+        'Robot Lady is rarer now, but she gives 5,000 XP.'
+      ] }
+    ]
+  },
+  // Kept for reference; the in-game screen reads PATCH_NOTES only.
+  PATCH_NOTES_0_9_6: {
+    version: '0.9.6',
+    sections: [
+      { icon: '🗺️', title: 'Map & Exploring', bullets: [
+        'Wild drones now show up in groups of 3 or 4, and a fresh batch appears every 18 minutes.',
+        'Your phone buzzes once when you walk up to a new group of drones.',
+        'More drones hang around Prop-Stops, Gyms, Community Fields and Stores, and they no longer sit on top of map icons.',
+        'All-new art for Clothing Stores, Gyms, Prop-Stops and Community Fields.',
+        'New map colors and softer fog in the distance, with no more white flashes or jumps when the camera moves.'
+      ] },
+      { icon: '🏚️', title: 'Bandos & Karen', bullets: [
+        'About a third of Community Fields are now Bandos. Tap Search to find 1 to 3 goodies, sometimes even a spare drone.',
+        'Each Bando restocks every 12 hours, and it shows a countdown once you have searched it.',
+        'New ultra-rare item: Karen! Use her in battle to call the police on the enemy drone and knock off half its current HP (once per fight). Only found in Bandos.'
+      ] },
+      { icon: '🏆', title: 'Gyms & Battles', bullets: [
+        'Gym bosses now rotate every 2 hours, and a boss you just beat never comes straight back.',
+        'After you beat a gym, a countdown shows when the next boss arrives, both at the gym and on the map.'
+      ] },
+      { icon: '🛍️', title: 'Stores & Style', bullets: [
+        'More stores to find, each with its own specialty and its own stock.',
+        'New icons for every piece of clothing, gear, hat and backpack, plus sharper glasses.',
+        'Fixed jeans cuffs and backpack views (no more floating arms).',
+        'The Drone Bag now has 18 upgrade tiers from level 5 to level 90, each with its own color.'
+      ] },
+      { icon: '🎁', title: 'Rewards', bullets: [
+        'Every level-up now gives you items, with rarer goodies every 5th level.'
+      ] },
+      { icon: '👤', title: 'Your Pilot', bullets: [
+        'The top bar now shows your pilot name, level and picture together in one panel.',
+        'You can now change your pilot name in Customize Pilot.',
+        'Every drone has a new name. Your catches and nicknames are kept.',
+        'A new character screen layout with a bigger picture. Gym Leaders now live in the Journal.'
+      ] }
+    ]
+  },
+  // b43 (t231u): Bando search loot. 1–3 finds per search; refreshes every 12h per Bando.
+  BANDO: {
+    refreshMs: 12 * 3600 * 1000,
+    countWeights: [{ n: 1, w: 45 }, { n: 2, w: 35 }, { n: 3, w: 20 }],
+    pool: [
+      { k: 'lipo',   w: 15 },  // common (t477u: was 30, halved)
+      { k: 'glue',   w: 28 },  // uncommon
+      { k: 'drone',  w: 14 },  // drone parts -> a random salvaged drone (or species parts if the bag is full)
+      { k: 'iron',   w: 8 },   // rare
+      { k: 'vtx',    w: 7 },   // rare
+      { k: 'props',  w: 6 },   // rare
+      { k: 'beacon', w: 2.49 }, // rare (t477u: was 4 of 98 = 4.08%; now 2.49 of 81.49 = 3.06%, i.e. -25% after the LiPo cut)
+      { k: 'karen',  w: 1 }    // ultra-rare
+    ]
+  },
+
+  DRONE_BAG_PRICE: 180,
+  BAG_LADDER: [ // 18 tiers (Lv.5..90): level -> capacity (t324u: every tier +20 slots, 45..300), escalating $H price, distinct color + finish
+    { tier: 1,  level: 5,  cap: 45,  price: 180,  name: "White Starter Bag",    packColor: "#F8FAFC", packAccent: "#94A3B8", fx: "solid",    tierLabel: "White" },
+    { tier: 2,  level: 10, cap: 55,  price: 300,  name: "Green Field Bag",      packColor: "#22C55E", packAccent: "#86EFAC", fx: "solid",    tierLabel: "Green" },
+    { tier: 3,  level: 15, cap: 70,  price: 460,  name: "Blue Sky Bag",         packColor: "#0EA5E9", packAccent: "#7DD3FC", fx: "solid",    tierLabel: "Blue" },
+    { tier: 4,  level: 20, cap: 85,  price: 650,  name: "Purple Pro Bag",       packColor: "#8B5CF6", packAccent: "#C4B5FD", fx: "solid",    tierLabel: "Purple" },
+    { tier: 5,  level: 25, cap: 100,  price: 880,  name: "Orange Blaze Bag",     packColor: "#F97316", packAccent: "#FDBA74", fx: "solid",    tierLabel: "Orange" },
+    { tier: 6,  level: 30, cap: 115,  price: 1150, name: "Red Crimson Bag",      packColor: "#EF4444", packAccent: "#FCA5A5", fx: "solid",    tierLabel: "Red" },
+    { tier: 7,  level: 35, cap: 130, price: 1450, name: "Gold Ace Bag",         packColor: "#F59E0B", packAccent: "#FEF08A", fx: "solid",    tierLabel: "Gold" },
+    { tier: 8,  level: 40, cap: 145, price: 1800, name: "Teal Carbon Bag",      packColor: "#14B8A6", packAccent: "#5EEAD4", fx: "solid",    tierLabel: "Teal" },
+    { tier: 9,  level: 45, cap: 160, price: 2200, name: "Indigo Night Bag",     packColor: "#4F46E5", packAccent: "#A5B4FC", fx: "solid",    tierLabel: "Indigo" },
+    { tier: 10, level: 50, cap: 175, price: 2650, name: "Magenta Pulse Bag",    packColor: "#EC4899", packAccent: "#F9A8D4", fx: "solid",    tierLabel: "Magenta" },
+    { tier: 11, level: 55, cap: 190, price: 3150, name: "Silver Metallic Bag",  packColor: "#CBD5E1", packAccent: "#F8FAFC", fx: "metallic", tierLabel: "Silver Metallic" },
+    { tier: 12, level: 60, cap: 205, price: 3700, name: "Titanium Gunmetal",    packColor: "#64748B", packAccent: "#E2E8F0", fx: "metallic", tierLabel: "Titanium Metallic" },
+    { tier: 13, level: 65, cap: 220, price: 4300, name: "Rose Gold Metallic",   packColor: "#E11D48", packAccent: "#FDE68A", fx: "metallic", tierLabel: "Rose Gold Metallic" },
+    { tier: 14, level: 70, cap: 235, price: 5000, name: "Neon Lime Bag",        packColor: "#84CC16", packAccent: "#D9F99D", fx: "neon",     tierLabel: "Neon Lime" },
+    { tier: 15, level: 75, cap: 250, price: 5800, name: "Neon Cyan Bag",        packColor: "#06B6D4", packAccent: "#67E8F9", fx: "neon",     tierLabel: "Neon Cyan" },
+    { tier: 16, level: 80, cap: 265, price: 6700, name: "Neon Violet Bag",      packColor: "#D946EF", packAccent: "#F5D0FE", fx: "neon",     tierLabel: "Neon Violet" },
+    { tier: 17, level: 85, cap: 280, price: 7700, name: "Prism Holo Bag",       packColor: "#38BDF8", packAccent: "#F472B6", fx: "prism",    tierLabel: "Holo Prism" },
+    { tier: 18, level: 90, cap: 300, price: 9000, name: "Rainbow Master Bag",   packColor: "#FACC15", packAccent: "#EC4899", fx: "rainbow",  tierLabel: "Rainbow Master" }
+  ],
+
+  levelRewardFor(lvl) {
+    const L = Math.max(2, Math.min(90, Math.floor(Number(lvl) || 2)));
+    const out = {};
+    out.glue = L >= 25 ? 3 : 2;
+    out.lipo = (L % 5 === 0) ? (L >= 10 ? 2 : 1) : (L >= 50 ? 2 : (L % 2 === 0 ? 1 : 2));
+    if (L % 5 === 0) {
+      const cycle = L % 20;
+      if (cycle === 5) {
+        out.beacon = 1;
+        if (L >= 25) out.props = 1;
+      } else if (cycle === 10) {
+        out.iron = 1;
+        out.props = 1;
+        if (L === 50 || L === 90) out.beacon = 1;
+      } else if (cycle === 15) {
+        out.beacon = 1;
+        out.vtx = 1;
+      } else {
+        out.iron = 1;
+        out.vtx = 1;
+        out.props = 1;
+      }
+    }
+    return out;
+  },
+
+  // 11 Celebrity FPV Gym Bosses. Big Gym Battles ONLY, 3-drone scaled squads + signature cosmetics.
+  // Optional `team` = fixed species nums [rare, epic, ace]. (pt298u: Windchill is a regular wild pilot, see PILOT_SIGNATURES.)
+  LEADERS: [
+    { id: 'heads',      name: 'Heads',           title: 'Infinity Loops Duo Lead', badge: 'Infinity Loop Badge', duoWith: 'og', duoName: 'Team Infinity Loops · Heads & OG', duoTitle: 'Team Infinity Loops Duo', line: 'Prepare for double powerloops! Heads & OG — Team Infinity Loops, taking the airspace!', cosmetic: '90% Frog Hoodie', bust: 'img/bosses/heads-bust.webp', full: 'img/bosses/heads-full.webp',
+      loserLines: [
+        "Heads & OG blasting off again... clean powerloop, pilot!",
+        "Looks like Team Infinity Loops got out-tuned today — fair play!"
+      ]
+    },
+    { id: 'og',         name: 'OG',              title: 'Infinity Loops Wizard',   badge: 'Arcane Whoop Badge',  duoWith: 'heads', duoName: 'Team Infinity Loops · Heads & OG', duoTitle: 'Team Infinity Loops Duo', line: 'To unite the whoops in arcane loops — Heads & OG, Team Infinity Loops, make it double!', cosmetic: 'OG Wizard Hoodie', bust: 'img/bosses/og-bust.webp', full: 'img/bosses/og-full.webp',
+      loserLines: [
+        "Our arcane loop just fizzled — Team Infinity Loops blasting off again!",
+        "Heads, check the PIDs! Well flown — take the Team Infinity Loops badge!"
+      ]
+    },
+    { id: 'bardwell',   name: 'Joshua Bardwell', title: 'FPV Know-It-All',      badge: 'Know-It-All Badge',   line: "You're going to learn something today... mostly why my goat outflies you.", cosmetic: 'Professor Specs', bust: 'img/bosses/bardwell-bust.webp', full: 'img/bosses/bardwell-full.webp' },
+    { id: 'steele',     name: 'Mr Steele',       title: 'Alien Freestyle Ace',  badge: 'KISS Flow Badge',     line: 'Keep those sticks smooth. No dead-catting through this bando!', cosmetic: 'Carbon Freestyle Jacket', bust: 'img/bosses/steele-bust.webp', full: 'img/bosses/steele-full.webp' },
+    { id: 'ledrib',     name: 'Le Drib',         title: 'Rotor Riot Flow Boss', badge: 'Guyliner Flow Badge', line: 'Sharp eyeliner, crisp rates, clean gaps — ready to send it?', cosmetic: 'Vlogger Beanie', bust: 'img/bosses/ledrib-bust.webp', full: 'img/bosses/ledrib-full.webp' },
+    { id: 'fpvvegan',   name: 'FPV Vegan',       title: 'Urban Gap Specialist', badge: 'Concrete Gap Badge',  line: 'City concrete, zero hesitation — thread that stairwell gap!', cosmetic: 'Guerrilla Backpack', bust: 'img/bosses/fpvvegan-bust.webp', full: 'img/bosses/fpvvegan-full.webp' },
+    { id: 'slackers',   name: 'Slackers',        title: 'Bando Street Ace',     badge: 'Rail-Gap Badge',      line: 'Drop in smooth, tap the rail, and keep those props spinning!', cosmetic: 'Skate-Spot Shades', bust: 'img/bosses/slackers-bust.webp', full: 'img/bosses/slackers-full.webp' },
+    { id: 'dronecamps', name: 'Drone Camps RC',  title: 'Field Review Boss',    badge: 'Bench-Test Badge',    line: 'Time for a full flight test! Hope you brought spare props and zero excuses.', cosmetic: 'Field Vest', bust: 'img/bosses/dronecamps-bust.webp', full: 'img/bosses/dronecamps-full.webp',
+      loserLines: [
+        "Okay, okay, you beat my squad... want to buy one of my NFTs instead?",
+        "Forget the podium — I'm minting that crash as a 1-of-1 FPV NFT right now!",
+        "Alright, you got me, bro... just promise you'll check out my super-rare whoop NFT drop!"
+      ]
+    },
+    { id: 'nickburns',  name: 'Nick Burns',      title: 'Tiny Whoop King',      badge: '1S Micro Badge',      line: "1S or 2S, let's put your micro through a real backyard bench test!", cosmetic: 'Backyard Flannel', bust: 'img/bosses/nickburns-bust.webp', full: 'img/bosses/nickburns-full.webp' },
+    { id: 'uavfutures', name: 'UAVFutures',      title: 'Aussie Budget Legend', badge: 'Mate-Rate Badge',     line: "G'day mate! Time to see if your rig rips like a proper budget banger — fair dinkum, let's send it!", cosmetic: 'Sunny Field Hat', bust: 'img/bosses/uavfutures-bust.webp', full: 'img/bosses/uavfutures-full.webp',
+      loserLines: [
+        "Strewth mate, you smoked me fair dinkum! Bloody beauty of a flight!",
+        "Crikey, my whoop binned it straight into the scrub! Good on ya, legend!",
+        "Too fast, mate — that line was unreal, no dramas, take the badge!"
+      ]
+    },
+    { id: 'botgrinder', name: 'Botgrinder',      title: 'Bando King',           badge: 'Bot-Skull Badge',     line: 'Concrete pillars, bent standoffs, full throttle — welcome to the bando!', cosmetic: 'Gold Challenge Hoodie', bust: 'img/bosses/botgrinder-bust.webp', full: 'img/bosses/botgrinder-full.webp' },
+  ],
+
+  COSMETICS: {
+    '90% Frog Hoodie':         { leaderId: 'heads',      slot: 'top',     style: 'frog_hoodie',    color: '#22C55E', accent: '#16A34A', desc: "Heads's signature green 90% frog hoodie." },
+    'OG Wizard Hoodie':        { leaderId: 'og',         slot: 'top',     style: 'wizard_hoodie',  color: '#991B1B', accent: '#D97706', desc: "OG's crimson-and-gold wizard hoodie." },
+    'Professor Specs':         { leaderId: 'bardwell',   slot: 'eyewear', style: 'round_specs',    color: '#1E293B', accent: '#0284C7', desc: "Joshua Bardwell's studio-tested bench specs." },
+    'Carbon Freestyle Jacket': { leaderId: 'steele',     slot: 'top',     style: 'carbon_jacket',  color: '#0F172A', accent: '#0EA5E9', desc: "Mr Steele's matte-black carbon freestyle jacket." },
+    'Vlogger Beanie':          { leaderId: 'ledrib',     slot: 'hat',     style: 'beanie',         color: '#7C3AED', accent: '#2DD4BF', desc: "Le Drib's signature vlogger knit beanie." },
+    'Guerrilla Backpack':      { leaderId: 'fpvvegan',   slot: 'pack',    style: 'guerrilla_pack', color: '#10B981', accent: '#8B5CF6', desc: "FPV Vegan's urban gap-hunting backpack." },
+    'Skate-Spot Shades':       { leaderId: 'slackers',   slot: 'eyewear', style: 'shades',         color: '#0F172A', accent: '#EF4444', desc: "Slackers's street-bando sunglasses." },
+    'Field Vest':              { leaderId: 'dronecamps', slot: 'top',     style: 'field_vest',     color: '#65A30D', accent: '#D97706', desc: "Drone Camps RC's utility review field vest." },
+    'Backyard Flannel':        { leaderId: 'nickburns',  slot: 'top',     style: 'flannel',        color: '#0D9488', accent: '#0F172A', desc: "Nick Burns's backyard whoop-testing flannel." },
+    'Sunny Field Hat':         { leaderId: 'uavfutures', slot: 'hat',     style: 'bushhat',        color: '#4D7C0F', accent: '#FEF3C7', desc: "UAVFutures's Aussie sunny field hat." },
+    'Gold Challenge Hoodie':   { leaderId: 'botgrinder', slot: 'top',     style: 'gold_hoodie',    color: '#F59E0B', accent: '#581C87', desc: "Botgrinder's gold-trimmed bando champion hoodie." },
+    'Windchill Cap':           { pilot: 'Windchill',     slot: 'hat',     style: 'cap',            color: '#93C5FD', accent: '#FFFFFF', desc: "Windchill's icy-blue cap with a white snowflake." }
+  },
+
+  // t344u friends (unique name + friend code; no friend cap)
+  FRIENDS: { handleMinLen: 3, codePrefix: 'WS-', bannerMs: 3200 },
+
+  // Trade rules. blockShiny / blockMythic are kept as config switches and default to
+  // false: Heads wants shinies and Mythics tradable. The only rule that blocks a trade
+  // today is last-drone (you must keep at least one whoop).
+  TRADING: { blockShiny: false, blockMythic: false, blockLastDrone: true, serverless: true, expireDays: 7 }
+};

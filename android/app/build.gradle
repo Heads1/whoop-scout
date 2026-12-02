@@ -1,0 +1,75 @@
+plugins {
+    id 'com.android.application'
+    id 'com.google.gms.google-services'
+}
+
+def ksProps = new Properties()
+def ksFile = rootProject.file('keystore/keystore.properties')
+if (ksFile.exists()) ksFile.withInputStream { ksProps.load(it) }
+
+def whoopChannel = (project.findProperty('whoopChannel') ?: 'live').toString().trim().toLowerCase()
+def isTestChannel = (whoopChannel == 'test')
+def updateRepo = isTestChannel ? 'Heads1/whoop-scout-test' : 'Heads1/whoop-scout'
+def updateAsset = isTestChannel ? 'WhoopScout-test.apk' : 'WhoopScout.apk'
+
+android {
+    namespace 'com.heads.whoopscout'
+    compileSdk 34
+    buildFeatures {
+        buildConfig true
+    }
+    defaultConfig {
+        applicationId 'com.heads.whoopscout'
+        // MapLibre GL JS needs WebGL in an updatable Chromium WebView; API 24 (Android 7) is a safe floor.
+        minSdk 24
+        targetSdk 34
+        versionCode 68
+        versionName '1.0.2a'
+        buildConfigField 'String', 'WHOOP_CHANNEL', "\"${whoopChannel}\""
+        buildConfigField 'String', 'UPDATE_REPO', "\"${updateRepo}\""
+        buildConfigField 'String', 'UPDATE_ASSET', "\"${updateAsset}\""
+        buildConfigField 'boolean', 'UPDATE_ENABLED', 'true'
+    }
+    signingConfigs {
+        release {
+            if (ksFile.exists()) {
+                storeFile rootProject.file('keystore/' + ksProps['storeFile'])
+                storePassword ksProps['storePassword']
+                keyAlias ksProps['keyAlias']
+                keyPassword ksProps['keyPassword']
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+    buildTypes {
+        release {
+            // R8 off for the demo: sign-in/Firestore can't be device-tested from the build box, so avoid
+            // any shrinker surprises. (proguard-rules.pro is ready for when we turn it on.)
+            minifyEnabled false
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lint { checkReleaseBuilds false; abortOnError false }
+    androidResources { noCompress += ['png'] }
+}
+
+dependencies {
+    // Firebase (Auth + Firestore) via the BoM; versions chosen to build with compileSdk 34 / AGP 8.5.
+    implementation platform('com.google.firebase:firebase-bom:33.5.1')
+    implementation 'com.google.firebase:firebase-auth'
+    implementation 'com.google.firebase:firebase-firestore'
+    implementation 'com.google.firebase:firebase-functions'
+    // Native Google sign-in: Credential Manager + Sign in with Google, with play-services-auth as fallback.
+    implementation 'androidx.credentials:credentials:1.3.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.3.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+    implementation 'com.google.android.gms:play-services-auth:21.2.0'
+}
