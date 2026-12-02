@@ -25,18 +25,24 @@ old = """  PATCH_NOTES: {
     sections: [
       { icon: '🤝', title: 'Hotfix: Trading', bullets: ["""
 new = """  PATCH_NOTES: {
-    version: '1.0.3-test-stick',
+    version: '1.0.3-test-xmas',
     sections: [
-      { icon: '🎮', title: 'Test build: Stick Time', bullets: [
-        'This is a test build for trying Stick Time. It is not the public live release.',
-        'New rare item Stick Time: use it from your Item Bag for a 30-minute 2× XP boost. Using another while it is active adds 30 more minutes.',
-        'While it is on, a blue timer sits under the Beacon timer (same size, icon and countdown only).'
+      { icon: '🎄', title: 'Test build: Xmas update', bullets: [
+        'This is a test build for trying the Xmas update. It is not the public live release.',
+        'Stick Time: use it from your Item Bag for a 30-minute 2× XP boost. Using another while it is active adds 30 more minutes.',
+        'GoodBang GiftCard: use it to order a drone that arrives 24 hours later (uncommon to epic, shiny possible). Some arrive in perfect shape; others need a repair first.',
+        'New Big Gym Boss: The Mist. Look for him at Community Gyms. Beat him for the Phantom Fog Badge and the Mist Carbon Jacket.',
+        'New encounter pilots: MetalCraft Jr. and Kiwi (and his dog Maverick) can show up on wild drones and at Community Fields.',
+        'JakeFPV now wears glasses.',
+        'Every wild win now gives 1 Drone Part of that drone, shown at the top of the win screen whether or not you buy it.',
+        'Snowmen holding gifts have appeared on the map. Walk up and tap one to crumble it for $H, items, Drone Parts, and sometimes a GoodBang GiftCard.',
+        'It is snowing out on the map for this event.'
       ] },
       { icon: '🤝', title: 'Hotfix: Trading', bullets: ["""
 if old not in s:
     raise SystemExit('PATCH_NOTES block not found in staged data.js')
 p.write_text(s.replace(old, new, 1))
-print('staged patch notes: Test build: Stick Time')
+print('staged patch notes: Test build: Xmas update')
 PY
 
 node "$LIVE_TOOLS/web/build_legacy.mjs" "$WWW"
@@ -51,7 +57,7 @@ cp "$ROOT/android/firebase/google-services.json" "$ROOT/android/app/google-servi
 cd "$ROOT/android"
 gradle --no-daemon assembleRelease 2>&1 | tee /tmp/stick-apk-build.log | tail -30
 test -f app/build/outputs/apk/release/app-release.apk
-VER=$(grep versionName app/build.gradle | sed -E "s/.*'(.*)'.*/\\1/")
+VER=$(grep versionName app/build.gradle | head -1 | sed -E "s/.*'(.*)'.*/\\1/")
 mkdir -p "$ROOT/apk"
 cp app/build/outputs/apk/release/app-release.apk "$ROOT/apk/WhoopScout-$VER.apk"
 ls -la "$ROOT/apk/WhoopScout-$VER.apk"
