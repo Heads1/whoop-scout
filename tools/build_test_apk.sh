@@ -25,10 +25,12 @@ old = """  PATCH_NOTES: {
     sections: [
       { icon: '🤝', title: 'Hotfix: Trading', bullets: ["""
 new = """  PATCH_NOTES: {
-    version: '1.0.3-test-xmas',
+    version: '1.0.3-test-xmas2',
     sections: [
-      { icon: '🎄', title: 'Test build: Xmas update', bullets: [
+      { icon: '🎄', title: 'Test build: Xmas update 2', bullets: [
         'This is a test build for trying the Xmas update. It is not the public live release.',
+        'Snowmen on the map are smaller now (about half the size) and there are fewer of them (about half as many). They grow and shrink when you pinch-zoom the map, like other map spots.',
+        'GoodBang GiftCards show up a little more often: about 8% from snowmen, a bit more often from Bandos, and about 1% from Community Field wins.',
         'Stick Time: use it from your Item Bag for a 30-minute 2× XP boost. Using another while it is active adds 30 more minutes.',
         'GoodBang GiftCard: use it to order a drone that arrives 24 hours later (uncommon to epic, shiny possible). Some arrive in perfect shape; others need a repair first.',
         'New Big Gym Boss: The Mist. Look for him at Community Gyms. Beat him for the Phantom Fog Badge and the Mist Carbon Jacket.',
@@ -42,7 +44,7 @@ new = """  PATCH_NOTES: {
 if old not in s:
     raise SystemExit('PATCH_NOTES block not found in staged data.js')
 p.write_text(s.replace(old, new, 1))
-print('staged patch notes: Test build: Xmas update')
+print('staged patch notes: Test build: Xmas update 2')
 PY
 
 node "$LIVE_TOOLS/web/build_legacy.mjs" "$WWW"
