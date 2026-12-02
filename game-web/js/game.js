@@ -466,11 +466,12 @@
     return {
       schemaVersion: 1, playerId: uuid(), createdAt: Date.now(), updatedAt: 0, ownerUid: null,
       level: 1, xp: 0, bux: 300,
-      items: { props: 1, lipo: 2, glue: 2, iron: 0, vtx: 0, beacon: 0, karen: 0 },
+      items: { props: 1, lipo: 2, glue: 2, iron: 0, vtx: 0, beacon: 0, stick: 0, karen: 0 },
       bandoSearched: {},
       lastSeenVersion: APP_VERSION, // brand-new players don't get patch notes for the version they installed
       resetEpoch: 0, resetAtMs: 0, resetNoticePending: false, resetIgnoreTrades: false,
       beaconUntil: 0,
+      stickTimeUntil: 0,
       beaconGiftClaimed: false,
       drones: [starterDrone()], activeDroneId: 'd-starter',
       battleTeam: ['d-starter'],
@@ -507,11 +508,12 @@
     if (!Number.isFinite(s.walkPartM) || s.walkPartM < 0) s.walkPartM = 0;
     if (!s.parts || typeof s.parts !== 'object') s.parts = {};
     if (!s.shopBought || typeof s.shopBought !== 'object') s.shopBought = {};
-    s.items = Object.assign({ props: 0, lipo: 0, glue: 0, iron: 0, vtx: 0, beacon: 0, karen: 0 }, s.items || {});
+    s.items = Object.assign({ props: 0, lipo: 0, glue: 0, iron: 0, vtx: 0, beacon: 0, stick: 0, karen: 0 }, s.items || {});
     if (!s.bandoSearched || typeof s.bandoSearched !== 'object') s.bandoSearched = {}; // b43: { [bandoId]: windowId }
     // 0.9.6: saves from before patch notes existed came from an older build, so they see the notes once
     if (!obj || typeof obj.lastSeenVersion !== 'string') s.lastSeenVersion = obj ? '0.9.5' : APP_VERSION;
     s.beaconUntil = (Number.isFinite(Number(s.beaconUntil)) && Number(s.beaconUntil) > 0) ? Number(s.beaconUntil) : 0;
+    s.stickTimeUntil = (Number.isFinite(Number(s.stickTimeUntil)) && Number(s.stickTimeUntil) > 0) ? Number(s.stickTimeUntil) : 0;
     s.beaconGiftClaimed = !!s.beaconGiftClaimed;
     s.journal = Object.assign(defaultSave().journal, s.journal || {});
     if (!s.journal.pilotsMet || typeof s.journal.pilotsMet !== 'object') s.journal.pilotsMet = {};
@@ -1094,7 +1096,13 @@
   }
   const activeDrone = () => save.drones.find(d => d.id === save.activeDroneId) || save.drones[0];
   function setDroneHp(d, hp) { d.hp = clamp(Math.round(hp), 0, droneStats(d).maxHp); }
-  function gainXp(n) {
+  // Stick Time: 2x XP while save.stickTimeUntil is in the future. Every XP gain goes through gainXp, which applies it.
+  // Callers that show the amount to the player call boostXp() first and pass { raw: true } so it is not doubled twice.
+  function stickTimeRemainingMs(now = Date.now()) { return Math.max(0, (Number(save && save.stickTimeUntil) || 0) - now); }
+  function isStickTimeActive(now = Date.now()) { return stickTimeRemainingMs(now) > 0; }
+  function boostXp(n, now = Date.now()) { return isStickTimeActive(now) ? Math.round(n * (Number(D.STICK_TIME_XP_MULT) || 2)) : n; }
+  function gainXp(n, opts) {
+    if (!(opts && opts.raw)) n = boostXp(n);
     const from = save.level;
     const oldMaxById = new Map();
     if (Array.isArray(save.drones)) {
@@ -1225,6 +1233,7 @@
     const ssBtn = $('#btn-screensaver');
     if (ssBtn) ssBtn.classList.toggle('hidden', !save.settings.screensaver);
     if (typeof updateBeaconHud === 'function') updateBeaconHud();
+    if (typeof updateStickHud === 'function') updateStickHud();
   }
 
   // ------------------------------------------------------------------ canvases
@@ -1501,8 +1510,8 @@
     let steps = 0;
     while (save.walkXpM >= WALK_MILESTONE_M) { save.walkXpM -= WALK_MILESTONE_M; steps++; }
     if (steps > 0) {
-      const bonus = steps * WALK_MILESTONE_XP;
-      gainXp(bonus);
+      const bonus = boostXp(steps * WALK_MILESTONE_XP);
+      gainXp(bonus, { raw: true });
       updateHud();
       const distLabel = isMetricUnits() ? (steps >= 2 ? `${(steps * 0.5).toFixed(1)} km` : `${steps * WALK_MILESTONE_M} m`) : fmtDist(steps * WALK_MILESTONE_M, { preferMiles: true, smallMiDec: 2 });
       toast(`🥾 Walked ${distLabel} · +${bonus} XP`, 'good');
@@ -2008,6 +2017,7 @@
       }
     }
     checkBeaconExpiry(now);
+    checkStickTimeExpiry(now);
     drawBeaconFx(t, now, overworldHidden);
   }
 
@@ -2772,6 +2782,75 @@
     toast('Beacon active for 30:00! 3× local spawns', 'good', 'beacon-active');
     return true;
   }
+  // ---- Stick Time (2x XP). Boost end time lives in save.stickTimeUntil so it survives restarts.
+  let lastStickHudSec = -1, lastStickSolo = null;
+  function updateStickHud(now = Date.now()) {
+    const pill = $('#hud-stick'), tm = $('#hud-stick-time');
+    if (!pill || !tm) return;
+    const rem = stickTimeRemainingMs(now);
+    if (rem <= 0) {
+      pill.classList.add('hidden');
+      lastStickHudSec = -1;
+      return;
+    }
+    const sec = Math.ceil(rem / 1000);
+    pill.classList.remove('hidden');
+    const solo = !isBeaconActive(now);              // directly under the Beacon timer; takes the Beacon's spot when none is running
+    if (solo !== lastStickSolo) { lastStickSolo = solo; pill.classList.toggle('solo', solo); }
+    if (sec !== lastStickHudSec) {
+      lastStickHudSec = sec;
+      tm.textContent = formatBeaconTimer(rem);
+    }
+  }
+  function checkStickTimeExpiry(now = Date.now()) {
+    if (!save || !(Number(save.stickTimeUntil) > 0)) return false;
+    if (now < Number(save.stickTimeUntil)) {
+      updateStickHud(now);
+      return false;
+    }
+    save.stickTimeUntil = 0;
+    persist();
+    updateStickHud(now);
+    refreshItemBags();
+    if (!params.get('shot')) toast('Stick Time ran out', 'warn', 'stick-expired');
+    return true;
+  }
+  function activateStickTime(now = Date.now()) {
+    if (!save.items || (save.items.stick || 0) <= 0) return false;
+    save.items.stick = Math.max(0, (save.items.stick || 0) - 1);
+    const dur = D.STICK_TIME_DURATION_MS || (30 * 60 * 1000);
+    const base = Math.max(now, Number(save.stickTimeUntil) || 0);   // a second one while active stacks: +30 min on the clock
+    save.stickTimeUntil = base + dur;
+    persist();
+    updateStickHud(now);
+    refreshItemBags();
+    playSfx('super');
+    toast(`Stick Time! 2× XP for ${formatBeaconTimer(save.stickTimeUntil - now)}`, 'good', 'stick-active');
+    return true;
+  }
+  function openStickTimeDialog() {
+    const it = D.ITEMS.stick, qty = Number((save.items && save.items.stick) || 0);
+    const rem = stickTimeRemainingMs();
+    const dur = D.STICK_TIME_DURATION_MS || (30 * 60 * 1000);
+    const status = rem > 0
+      ? `Active now: ${formatBeaconTimer(rem)} left. Using another adds 30:00 (total ${formatBeaconTimer(rem + dur)}).`
+      : 'Not active. Lasts 30:00 once you use it.';
+    const html = `<div class="stick-dlg">
+      <div class="stick-dlg-ic">${itemIcon('stick', 96)}</div>
+      <div class="stick-dlg-rar">rare · ×${qty} in bag</div>
+      <div class="big-title stick-dlg-title">Stick Time</div>
+      <div class="stick-dlg-desc">${esc(it.desc)}</div>
+      <div class="stick-dlg-line">⭐ Doubles XP from fights, walking, achievements and Robot Lady.</div>
+      <div class="stick-dlg-status" id="stick-dlg-status">${esc(status)}</div>
+      <div class="stick-dlg-btns"><button class="btn-ghost" data-close>Cancel</button><button class="btn-primary" id="stick-dlg-use">${rem > 0 ? 'Use & add 30 min' : 'Use Stick Time'}</button></div>
+    </div>`;
+    const el = openLayer(html, { sheet: true });
+    el.dataset.stickDlg = '1';
+    wireClose(el);
+    hydrate(el);
+    $('#stick-dlg-use', el).onclick = () => { if (activateStickTime()) { closeLayerEl(el); const top = stack[stack.length - 1]; if (top && top.el && top.el.dataset && top.el.dataset.itemBag === '1') closeTop(); } };
+    return el;
+  }
   let beaconBatches = [];                     // t332u: stored beacon drone batches {bucket, center, entries}
   const BEACON_BATCH_REUSE_M = 70;
   const beaconTrail = [];
@@ -3392,6 +3471,7 @@
       for (const s of spots) { if (s.kind !== 'bando') continue; const m = markers.get(s.id); if (m) syncMarkerCooldownVisual(m.getElement(), s); }
     }
     if (gameStarted && save && Number(save.beaconUntil) > 0) checkBeaconExpiry();
+    if (gameStarted && save && Number(save.stickTimeUntil) > 0) checkStickTimeExpiry();
   }, 1000);
 
   // ------------------------------------------------------------------ interaction gate
@@ -3471,7 +3551,7 @@
   }
   function openRobotLady(rl) {
     const C = D.ROBOT_LADY || {};
-    const xp = robotLadyXp();
+    const xp = boostXp(robotLadyXp());   // shown and awarded with Stick Time applied
     let claimed = false;
     const claim = () => {
       if (claimed) return; claimed = true;
@@ -3482,7 +3562,7 @@
       persist();
       playSfx('levelup');
       awardItems(Object.assign({}, C.items || { props: 2, beacon: 1, iron: 1, vtx: 1 }));
-      gainXp(xp);
+      gainXp(xp, { raw: true });
     };
     const html = `<div class="screen-pad rl-dialog" style="gap:10px;">
         <div class="clerk-card rl-card"><img class="rl-portrait" src="img/npc/robot_lady_${rl.look}_portrait.webp" alt="Robot Lady" draggable="false">
@@ -4531,6 +4611,10 @@
     const rate = Number(D.BEACON_DROP_RATE) || 0.025;
     return rngFn() < rate ? 'beacon' : null;
   }
+  function rollParkStickDrop(rngFn = rand) {
+    const rate = Number(D.STICK_TIME_DROP_RATE) || 0.01;
+    return rngFn() < rate ? 'stick' : null;
+  }
   function winFight() {
     const f = fight; if (!f || f.over) return;
     f.over = true;
@@ -4552,7 +4636,7 @@
       bux = 60 * f.tier + randInt(10, 40);
       // t477u: LiPo drop halved (was 22% x 42% = 9.24% per win -> 4.62%); E6000 stays 22% x 58% = 12.76%.
       { const dr = rand(); if (dr < 0.1276) drop = 'glue'; else if (dr < 0.1276 + 0.0462) drop = 'lipo'; }
-      rareDrop = rollParkBeaconDrop();
+      rareDrop = rollParkBeaconDrop() || rollParkStickDrop();
       if (rareDrop === 'beacon') save.journal.wildBeacons = (save.journal.wildBeacons || 0) + 1;
       save.parkCooldowns[f.spot.id] = Date.now() + D.PARK_COOLDOWN_MS;
       save.journal.parkWins++;
@@ -4582,7 +4666,8 @@
       setTimeout(() => toast(`${f.pilot} tossed you his ${sigP.drop}! Wear it from Customize.`, 'good'), 900);
     }
     save.bux += bux;
-    gainXp(xp);
+    xp = boostXp(xp);
+    gainXp(xp, { raw: true });
     const itemsWon = {};
     if (drop) itemsWon[drop] = 1;
     if (rareDrop) itemsWon[rareDrop] = 1;
@@ -4662,6 +4747,7 @@
       <div class="screen-pad" style="gap:12px;">
         <div class="outcome-stage win-stage-big">${scene}</div>
         ${r.rareDrop === 'beacon' ? `<div class="rare-drop-banner"><img src="img/items/beacon.webp" alt="Beacon" /><div><div class="rare-drop-kicker">✨ Extremely Rare Community Field Drop!</div><div class="rare-drop-title">+1 Beacon found!</div><div class="rare-drop-sub">Added to your Item Bag · 30 min 3× local spawns</div></div></div>` : ''}
+        ${r.rareDrop === 'stick' ? `<div class="rare-drop-banner stick"><img src="img/items/stick_time.webp" alt="Stick Time" /><div><div class="rare-drop-kicker">✨ Extremely Rare Community Field Drop!</div><div class="rare-drop-title">+1 Stick Time found!</div><div class="rare-drop-sub">Added to your Item Bag · 30 min 2× XP</div></div></div>` : ''}
         ${isBoss && rewardLeader && rewardLeader.cosmetic ? `<div class="boss-cosmetic-banner" style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;border:2px solid #F59E0B;background:linear-gradient(135deg,#FEF3C7,#E0F2FE);box-shadow:0 4px 12px rgba(245,158,11,0.16);">${cosmeticIconHtml(rewardLeader.cosmetic, 42)}<div><div class="rare-drop-kicker">★ GYM BOSS GEAR UNLOCKED</div><div class="rare-drop-title">${esc(rewardLeader.cosmetic)}</div><div class="rare-drop-sub">${esc(rewardLeader.badge)} · Ready in your Pilot Wardrobe</div></div></div>` : ''}
         <div class="rival-quote-pill">${bustCanvas}<div class="grow"><div style="font-size:10px;font-weight:900;color:#0369A1;text-transform:uppercase;">${esc(who)}</div>
           <div style="font-size:15px;font-weight:900;color:#1E293B;">“${esc(line)}”</div></div>
@@ -4760,7 +4846,7 @@
     const keys = []; for (const [k, q] of Object.entries(r.items || {})) for (let i = 0; i < q; i++) keys.push(k);
     const loot = `${r.xp ? `<div class="af-loot xp"><b>+${fmt(r.xp)}</b><small>XP</small></div>` : ''}
       <div class="af-loot bux ${r.bux ? '' : 'none'}"><b>${r.bux ? '+' + fmt(r.bux) : '0'}</b><small>$H</small></div>
-      ${keys.map(k => `<div class="af-loot item${k === 'beacon' ? ' rare-drop' : ''}">${itemIcon(k, 40)}</div>`).join('')}`;
+      ${keys.map(k => `<div class="af-loot item${k === 'beacon' ? ' rare-drop' : k === 'stick' ? ' rare-drop stick' : ''}">${itemIcon(k, 40)}</div>`).join('')}`;
     const html = `<div class="af-wrap">
       <div class="af-title ${r.won ? 'won' : 'lost'}">${r.won ? 'Victory!' : 'Crashed'}</div>
       <div class="af-loot-row">${loot}</div>
@@ -5660,6 +5746,7 @@
     const inFight = ctx === 'fight' && !!(fight && !fight.over);
     if (inFight) {
       if (k === 'beacon') return { usable: false, reason: 'Use Beacon on the overworld map, not during a fight.' };
+      if (k === 'stick') return { usable: false, reason: 'Use Stick Time on the overworld map, not during a fight.' };
       if (k === 'props') return { usable: false, reason: 'Spend Prop Sets at a Community Gym.' };
       const blk = itemBlockReason(k);
       if (k === 'karen' && blk === '1 per fight') return { usable: false, reason: 'Karen already called the police this fight.' };
@@ -5688,6 +5775,7 @@
         reason: anyGymInReach ? 'Nearby Community Gym is on cooldown.' : 'Move near an open Community Gym to spend 1 Prop Set.'
       };
     }
+    if (k === 'stick') return { usable: true, reason: null };   // stacks: using one while active adds 30 min
     if (k === 'beacon') {
       const rem = beaconRemainingMs();
       if (rem > 0) return { usable: false, reason: `Beacon is already active (${formatBeaconTimer(rem)} left).` };
@@ -5717,7 +5805,7 @@
       const curCtx = liveCtx();
       const inFight = curCtx === 'fight';
       const sub = $('#ib-sub', el);
-      if (sub) sub.textContent = inFight ? 'In a fight: use ITEMS button to throw or heal' : 'Tap Beacon to activate, Glue/Iron to repair, or Props at a Gym';
+      if (sub) sub.textContent = inFight ? 'In a fight: use ITEMS button to throw or heal' : 'Tap Beacon or Stick Time to activate, Glue/Iron to repair, or Props at a Gym';
       const grid = $('#ib-grid', el);
       if (!grid) return;
       const gridHtml = Object.entries(D.ITEMS).map(([k, it]) => {
@@ -5754,6 +5842,7 @@
           return;
         }
         if (k === 'beacon') { if (activateBeacon()) closeTop(); }
+        else if (k === 'stick') openStickTimeDialog();
         else if (k === 'glue' || k === 'iron') { closeTop(); pickDroneToRepair(k); }
         else if (k === 'props' && st.gym) { closeTop(); openGym(st.gym); }
         else hint.textContent = `${it.name} is used during a fight (🎒 Items).`;
@@ -9093,7 +9182,7 @@
     if (save && save.resetNoticePending) openResetNotice({ onClose: goNotes });
     else goNotes();
     $('#hud').classList.remove('hidden');
-    checkBeaconExpiry(); updateHud(); updateBeaconHud(); refreshBagBar(); syncEnv();
+    checkBeaconExpiry(); checkStickTimeExpiry(); updateHud(); updateBeaconHud(); updateStickHud(); refreshBagBar(); syncEnv();
     if (pos) onFirstFix(); else startLocation();
     if (!NATIVE && !navigator.onLine) setBanner('Whoop Scout needs internet');
     if (NATIVE && !window.Android.isOnline()) setBanner('Whoop Scout needs internet');
@@ -9137,6 +9226,11 @@
       const rem = beaconRemainingMs();
       if (rem > 0) toast(`Beacon active: ${formatBeaconTimer(rem)} left (3× local spawns)`, 'good', 'beacon-status');
     };
+    const hs = $('#hud-stick');
+    if (hs) hs.onclick = () => {
+      const rem = stickTimeRemainingMs();
+      if (rem > 0) toast(`Stick Time active: ${formatBeaconTimer(rem)} left (2× XP)`, 'good', 'stick-status');
+    };
     drawHudPortrait();
 
     window.addEventListener('online', () => setBanner(''));
@@ -9160,7 +9254,7 @@
     teamDrones, isOnTeam, toggleTeamMember, canFight, circleOverlapArea, evalTimingOverlap, timingPatternForMove, timingPosAt, TIMING_CFG, openAttackTiming, openCustomizer, promptAvatarSetup,
     isMetricUnits, fmtDist, fmtSpeedKmh, fmtTempC, fmtWeightG, fmtSizeMm, droneSpecs, WALK_MILESTONE_M, WALK_PART_MILE_M,
     get displayPos() { return displayPos; }, get heroState() { return lastHeroState; }, get heroMode() { return '2d'; }, get orbitState() { return { smoothedRelDeg, yawRad: null, paused: false }; }, get pickLoserLine() { return pickLoserLine; }, isClothOwned, buildBossSquad, pickEnemyMove, vibrateShort, get vibrateCount() { return vibrateCount; }, get shownBearing() { return shownBearing; }, isSpawnDetected, activeDetectBearing, get smoothedSpeed() { return smoothedSpeed; }, get walkAnchor() { return walkAnchor; }, updateMapPerspective, rollSpinCount,
-    openBeaconGift, maybePromptBeaconGift, openWelcome, grantBeginnerBundle, needsWelcome, openPatchNotes, maybePromptPatchNotes, patchNotesPending, openResetNotice, currentResetEpoch, saveNeedsReset, applyResetIfNeeded, epochOf, RESET_BACKUP_KEY, get APP_VERSION() { return APP_VERSION; }, activateBeacon, beaconRemainingMs, isBeaconActive, checkBeaconExpiry, updateBeaconHud, formatBeaconTimer, rollParkBeaconDrop,
+    openBeaconGift, maybePromptBeaconGift, openWelcome, grantBeginnerBundle, needsWelcome, openPatchNotes, maybePromptPatchNotes, patchNotesPending, openResetNotice, currentResetEpoch, saveNeedsReset, applyResetIfNeeded, epochOf, RESET_BACKUP_KEY, get APP_VERSION() { return APP_VERSION; }, activateStickTime, stickTimeRemainingMs, isStickTimeActive, checkStickTimeExpiry, updateStickHud, boostXp, openStickTimeDialog, rollParkStickDrop, activateBeacon, beaconRemainingMs, isBeaconActive, checkBeaconExpiry, updateBeaconHud, formatBeaconTimer, rollParkBeaconDrop,
     BEACON_DROP_RATE: D.BEACON_DROP_RATE, BEACON_DURATION_MS: D.BEACON_DURATION_MS,
     get beaconAnchor() { return beaconAnchor; },
     bagTierConfigFor, mapCapToNearestTier, openBagUpgrades, purchaseNextBagTier, nextBag,
@@ -9408,7 +9502,7 @@
     else if (shot === 'itembag') openItemBag('map');
     else if (shot === 'beacongift') openBeaconGift();
     else if (shot === 'propspin') { openPropStop(nearest('propstop')); setTimeout(() => propFling && propFling(2.2), 150); }
-    else if (shot === 'levelup') { gainXp(xpNeed(save.level) - save.xp); }
+    else if (shot === 'levelup') { gainXp(xpNeed(save.level) - save.xp, { raw: true }); }
     else if (shot === 'orbs') { awardItems({ props: 2, lipo: 1, glue: 1, iron: 1 }); }
     else if (shot === 'pilot') openPilot();
     else if (shot === 'wardrobe') { openPilot(); openWardrobe(); }

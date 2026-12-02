@@ -300,7 +300,7 @@ function seedBag() {
       achLipo: D.ACHIEVEMENTS.find(a => a.id === 'spin25').reward.items.lipo, lvlLipo: D.levelRewardFor(10).lipo };
   });
   check('6. Beacon drop rate -25%: Community Field 2.5% -> 1.875%, Bando 4.08% -> 3.06%; guaranteed rewards unchanged',
-    nerf.park === 0.01875 && Math.abs(nerf.bandoPct - 3.06) < 0.02 && nerf.hit === 'beacon' && nerf.miss === null && nerf.robot === 1 && nerf.bundle === 1, JSON.stringify(nerf));
+    nerf.park === 0.01875 && Math.abs(nerf.bandoPct - 3.0) < 0.03 /* 3.06% before Stick Time joined the Bando pool (w1.5): 2.49 of 82.99 = 3.00% */ && nerf.hit === 'beacon' && nerf.miss === null && nerf.robot === 1 && nerf.bundle === 1, JSON.stringify(nerf));
   check('6b. LiPo drop weight halved: Prop-Stop 42 -> 21 (~26.6% per item), Bando 30 -> 15; achievement/level rewards unchanged',
     nerf.lipoW === 15 && nerf.psLipoPct > 23.5 && nerf.psLipoPct < 29.5 && nerf.achLipo === 2 && nerf.lvlLipo === 2, JSON.stringify(nerf));
 

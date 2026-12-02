@@ -1546,6 +1546,25 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 #hud .hud-portrait-btn:active { transform: scale(.96); }
 .cloud-badge { top: calc(56px + env(safe-area-inset-top)); right: 11px; z-index: 22; }
 .hud-beacon { top: calc(84px + env(safe-area-inset-top)); right: 12px; }
+/* Stick Time (2x XP) timer: same pill as the Beacon one, blue, directly under it (takes the Beacon's spot when no Beacon is running) */
+.hud-stick { top: calc(114px + env(safe-area-inset-top)); right: 12px; border-color: #60A5FA; color: #EFF6FF; box-shadow: 0 3px 12px rgba(59, 130, 246, 0.42), 0 2px 6px rgba(15, 23, 42, 0.25); background: rgba(15, 30, 66, 0.88); }
+.hud-stick.solo { top: calc(84px + env(safe-area-inset-top)); }
+.hud-stick .hud-beacon-ic { filter: drop-shadow(0 0 4px rgba(96, 165, 250, .95)); }
+.hud-stick-x { font-size: 9px; font-weight: 900; color: #93C5FD; letter-spacing: .3px; margin-left: 1px; }
+.hud-stick.hidden { display: none; }
+.rare-drop-banner.stick { background: linear-gradient(135deg, #0B1B4D, #1E3A8A); border-color: #60A5FA; }
+.rare-drop-banner.stick img { filter: drop-shadow(0 0 8px rgba(96, 165, 250, .9)); }
+.rare-drop-banner.stick .rare-drop-kicker { color: #93C5FD; }
+.rare-drop-banner.stick .rare-drop-sub { color: #BFDBFE; }
+.af-loot.item.rare-drop.stick { border-color: #60A5FA; background: linear-gradient(180deg, #DBEAFE, #BFDBFE); box-shadow: 0 0 14px rgba(59,130,246,.42); }
+.stick-dlg { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 6px 4px; text-align: center; }
+.stick-dlg-ic { width: 112px; height: 112px; display: flex; align-items: center; justify-content: center; border-radius: 24px; background: radial-gradient(circle at 50% 40%, #DBEAFE, #BFDBFE); border: 2px solid #60A5FA; box-shadow: 0 0 18px rgba(59,130,246,.35); }
+.stick-dlg-rar { font-size: 10px; font-weight: 900; letter-spacing: .6px; text-transform: uppercase; color: #2563EB; }
+.stick-dlg-title { font-size: 22px; }
+.stick-dlg-desc { font-size: 13px; font-weight: 700; color: #334155; max-width: 300px; }
+.stick-dlg-line { font-size: 11.5px; font-weight: 700; color: #475569; }
+.stick-dlg-status { font-size: 12px; font-weight: 900; color: #1D4ED8; background: #EFF6FF; border: 1.5px solid #BFDBFE; border-radius: 12px; padding: 6px 10px; }
+.stick-dlg-btns { display: flex; gap: 10px; width: 100%; margin-top: 8px; } .stick-dlg-btns > * { flex: 1; }
 
 /* b43 Bando screen */
 .bando-screen { position: absolute; inset: 0; overflow: hidden; display: flex; flex-direction: column; color: #F8FAFC; background: #1F2937; }
