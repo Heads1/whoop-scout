@@ -1,2 +1,7 @@
-tools/shotkit/node_modules
+android/.gradle
+android/app/build/
+android/app/google-services.json
+android/keystore/*.jks
+apk/*.apk
 dex/*.png
+tools/shotkit/node_modules
