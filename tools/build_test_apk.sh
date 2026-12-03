@@ -30,7 +30,7 @@ new = """  PATCH_NOTES: {
       { icon: '🎄', title: 'Test build: Xmas update 4 (+ save protection)', bullets: [
         'This is a test build for trying the Xmas update, plus the save-protection fix. It is not the public live release.',
         'Your progress is now protected from being replaced by an older copy. If your phone and the cloud ever disagree, the copy with MORE progress is kept, not just the newest one.',
-        'If Whoop Scout can\'t reach the cloud when you open it, it keeps trying and never starts you over as a new pilot.',
+        "If Whoop Scout can't reach the cloud when you open it, it keeps trying and never starts you over as a new pilot.",
         'Your phone now keeps 3 rotating backups of your save. A damaged save is restored from a backup or your cloud save instead of resetting.',
         'If your phone runs out of storage, the game now tells you instead of failing quietly.',
         'Tapping a snowman no longer opens a popup. After he crumbles, the rewards ($H, items, Drone Parts, and a GiftCard if you got one) show as the normal item bubbles on the left side of the screen, like Prop-Stop pickups.',
