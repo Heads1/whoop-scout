@@ -302,7 +302,12 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
         @JavascriptInterface public void cloudSave(final String stateJson, final double updatedAtMs) {
             final String ver = appVersion();
-            main.post(new Runnable() { @Override public void run() { cloud.save(stateJson, (long) updatedAtMs, ver); } });
+            main.post(new Runnable() { @Override public void run() { cloud.save(stateJson, (long) updatedAtMs, ver, false); } });
+        }
+        /** Same as cloudSave, with the explicit-reset flag (the Settings reset is the only caller that passes true). */
+        @JavascriptInterface public void cloudSaveGuarded(final String stateJson, final double updatedAtMs, final boolean allowReset) {
+            final String ver = appVersion();
+            main.post(new Runnable() { @Override public void run() { cloud.save(stateJson, (long) updatedAtMs, ver, allowReset); } });
         }
         @JavascriptInterface public void friendsStart(final String profileJson) {
             main.post(new Runnable() { @Override public void run() { if (friends != null) friends.start(profileJson); } });

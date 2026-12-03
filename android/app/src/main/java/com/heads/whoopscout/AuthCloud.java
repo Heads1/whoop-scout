@@ -209,6 +209,12 @@ public class AuthCloud {
         if (ref == null) { js.run("window.onNativeCloudLoad && window.onNativeCloudLoad('error',null,0,'not signed in')"); return; }
         ref.get()
             .addOnSuccessListener(mainExec, (DocumentSnapshot snap) -> {
+                // A copy served from the phone's own cache is not proof of what the server holds (another phone may have
+                // moved on). Report it as "can't reach the cloud" so the game keeps retrying instead of trusting it.
+                if (snap != null && snap.getMetadata().isFromCache()) {
+                    js.run("window.onNativeCloudLoad && window.onNativeCloudLoad('offline',null,0,'cached copy only')");
+                    return;
+                }
                 if (snap == null || !snap.exists()) {
                     js.run("window.onNativeCloudLoad && window.onNativeCloudLoad('none',null,0,null)");
                     return;
@@ -230,7 +236,10 @@ public class AuthCloud {
             });
     }
 
-    void save(String stateJson, long updatedAtMs, String appVersion) {
+    void save(String stateJson, long updatedAtMs, String appVersion) { save(stateJson, updatedAtMs, appVersion, false); }
+
+    /** allowReset is true only for the explicit Settings reset; every other write is refused if the cloud copy has more progress. */
+    void save(String stateJson, long updatedAtMs, String appVersion, final boolean allowReset) {
         DocumentReference ref = doc();
         if (ref == null) return;
         final long seq = ++saveSeq;
@@ -245,20 +254,16 @@ public class AuthCloud {
                 if (snap != null && snap.exists()) {
                     Object st = snap.get("state");
                     if (st instanceof Map) {
-                        try {
-                            JSONObject serverState = (JSONObject) toJson(st);
-                            long serverEpoch = resetEpochOf(serverState);
-                            long localEpoch = resetEpochOf(localState);
-                            if (localEpoch > serverEpoch) {
-                                toWrite = localState; // push the wiped character; do not merge old-epoch drones
-                            } else if (serverEpoch > localEpoch) {
-                                toWrite = serverState; // do not overwrite a newer-epoch cloud with a stale local
-                            } else {
-                                long serverRev = serverState.optLong("tradeRevision", 0);
-                                long localRev = localState.optLong("tradeRevision", 0);
-                                if (serverRev > localRev) toWrite = mergeNewerTradeState(localState, serverState);
+                        JSONObject serverState = null;
+                        try { serverState = (JSONObject) toJson(st); } catch (Exception ignored) { }
+                        if (serverState != null) {
+                            try {
+                                toWrite = guardedState(localState, serverState, allowReset);
+                            } catch (Exception ex) {
+                                toWrite = localState; // merge helper failed: keep the previous behaviour (write the phone copy)
                             }
-                        } catch (Exception ignored) { }
+                            if (toWrite == null) return false; // the cloud has more progress: refuse, tell the game to reload it
+                        }
                     }
                 }
                 Map<String, Object> d = new HashMap<>();
@@ -273,7 +278,10 @@ public class AuthCloud {
                 d.put("updatedAt", FieldValue.serverTimestamp());
                 tx.set(ref, d);
                 return true;
-            }).addOnSuccessListener(mainExec, v -> { if (seq == saveSeq) js.run("window.onNativeCloudStatus && window.onNativeCloudStatus('synced',null)"); })
+            }).addOnSuccessListener(mainExec, v -> {
+                  if (Boolean.FALSE.equals(v)) { js.run("window.onNativeCloudStatus && window.onNativeCloudStatus('stale','cloud has more progress')"); return; }
+                  if (seq == saveSeq) js.run("window.onNativeCloudStatus && window.onNativeCloudStatus('synced',null)");
+              })
               .addOnFailureListener(mainExec, e -> {
                   Log.w(TAG, "save failed", e);
                   js.run("window.onNativeCloudStatus && window.onNativeCloudStatus(" + q(statusFor(e)) + "," + q(String.valueOf(e.getMessage())) + ")");
@@ -281,6 +289,45 @@ public class AuthCloud {
         } catch (Exception e) {
             js.run("window.onNativeCloudStatus && window.onNativeCloudStatus('error'," + q(String.valueOf(e.getMessage())) + ")");
         }
+    }
+
+    // ---------------------------------------------------------------- save guard (hotfix 1.0.2b)
+    // Progress score: lifetime XP plus fight/spin/catch/park-win/evolve counts, all numbers that never go down.
+    // Must match progressScore() in game-web/js/game.js (both are compared against the same kind of copy).
+    private static final int MAX_LEVEL = 90;
+    private static long xpNeed(int level) {
+        return Math.round(100 + 55 * level + 12.5 * level * level + 0.10 * level * level * level);
+    }
+    private static long nonNeg(double v) { return (Double.isNaN(v) || v <= 0) ? 0L : (long) Math.floor(v); }
+    static long progressScore(JSONObject st) {
+        if (st == null) return 0L;
+        double lv = st.optDouble("level", 1);
+        int level = (int) Math.max(1, Math.min(MAX_LEVEL, Math.floor(Double.isNaN(lv) ? 1 : lv)));
+        long total = 0;
+        for (int l = 1; l < level; l++) total += xpNeed(l);
+        if (level < MAX_LEVEL) total += nonNeg(st.optDouble("xp", 0));
+        JSONObject j = st.optJSONObject("journal");
+        if (j != null) {
+            total += 25 * (nonNeg(j.optDouble("fights", 0)) + nonNeg(j.optDouble("spins", 0)) + nonNeg(j.optDouble("catches", 0))
+                + nonNeg(j.optDouble("parkWins", 0)) + nonNeg(j.optDouble("evolves", 0)));
+        }
+        return total;
+    }
+
+    /** Decides what a save may write over the existing cloud state. Returns the state to write, or null to REFUSE the write.
+     *  allowReset (explicit Settings reset only) skips every check. A newer reset epoch always wins over an older one. Within the same
+     *  epoch a copy with LESS progress than the cloud is refused; trades that landed on the cloud are kept (see mergeNewerTradeState). */
+    static JSONObject guardedState(JSONObject local, JSONObject server, boolean allowReset) throws Exception {
+        if (allowReset) return local;
+        long serverEpoch = resetEpochOf(server);
+        long localEpoch = resetEpochOf(local);
+        if (localEpoch > serverEpoch) return local;     // push the wiped character; do not merge old-epoch drones
+        if (serverEpoch > localEpoch) return server;    // do not overwrite a newer-epoch cloud with a stale local
+        if (progressScore(local) < progressScore(server)) return null;
+        long serverRev = server.optLong("tradeRevision", 0);
+        long localRev = local.optLong("tradeRevision", 0);
+        if (serverRev > localRev) return mergeNewerTradeState(local, server);
+        return local;
     }
 
     /** Missing resetEpoch is treated as 0 (pre-1.0 saves). */
