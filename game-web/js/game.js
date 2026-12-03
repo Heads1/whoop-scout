@@ -1374,12 +1374,13 @@
     if (!box) return;
     const text = String(msg == null ? '' : msg);
     const k = key || text;
+    const pinned = typeof k === 'string' && k.indexOf('save-') === 0;
     let el = [...box.querySelectorAll('.toast')].find(t => t.dataset.toastKey === k || t.textContent === text);
     if (el) {
       if (toastTimers.has(el)) clearTimeout(toastTimers.get(el));
     } else {
       while (box.querySelectorAll('.toast').length >= 3) {
-        const oldest = box.querySelector('.toast');
+        const oldest = [...box.querySelectorAll('.toast')].find(t => String(t.dataset.toastKey || '').indexOf('save-') !== 0);
         if (!oldest) break;
         if (toastTimers.has(oldest)) clearTimeout(toastTimers.get(oldest));
         oldest.remove();
@@ -1390,7 +1391,7 @@
     el.dataset.toastKey = k;
     el.className = 'toast' + (kind ? ' ' + kind : '');
     el.textContent = text;
-    toastTimers.set(el, setTimeout(() => { el.remove(); toastTimers.delete(el); }, 2600));
+    toastTimers.set(el, setTimeout(() => { el.remove(); toastTimers.delete(el); }, pinned ? 8000 : 2600));
   }
   function droneBagSvg(tierCfg) {
     const pCol = (tierCfg && tierCfg.packColor) || '#8B5CF6';
@@ -9688,6 +9689,12 @@
     applyTestHooks();
     persistLocal();
     if (cand && cand.migrated) { try { localStorage.removeItem(LEGACY_KEY); } catch (e) { } }
+    try {
+      if (cand && cand.recovered && cand.damaged) toast('Your save file on this phone was damaged. Restored it from a backup.', 'good', 'save-recovered');
+      else if (cand && cand.damaged && o.fromCloud) toast('Your save file on this phone was damaged. Loaded your cloud save instead.', 'good', 'save-recovered');
+      else if (cand && cand.damaged) toast('Your save file on this phone was damaged and no backup was found. A copy was kept for rescue.', 'warn', 'save-recovered');
+    } catch (e) { }
+    noteCloudAhead(o.loser);
     gameBooted = true;
     cloudReady = !!o.cloudReady;
     if (cloudReady) { cloudRetryN = 0; clearTimeout(cloudRetryTimer); setCloudStatus('synced', o.msg); }
@@ -9696,12 +9703,6 @@
     if (loginEl) closeTop();
     drawHudPortrait();
     startGame();
-    try {
-      if (cand && cand.recovered && cand.damaged) toast('Your save file on this phone was damaged. Restored it from a backup.', 'good', 'save-recovered');
-      else if (cand && cand.damaged && o.fromCloud) toast('Your save file on this phone was damaged. Loaded your cloud save instead.', 'good', 'save-recovered');
-      else if (cand && cand.damaged) toast('Your save file on this phone was damaged and no backup was found. A copy was kept for rescue.', 'warn', 'save-recovered');
-    } catch (e) { }
-    noteCloudAhead(o.loser);
   }
   // The game is already running on the phone copy and a real cloud answer has now arrived (or the cloud asked us to re-check).
   function reconcileCloud(status, cloud, cloudTs, msg, real) {
