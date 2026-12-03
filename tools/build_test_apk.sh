@@ -27,8 +27,12 @@ old = """  PATCH_NOTES: {
 new = """  PATCH_NOTES: {
     version: '1.0.3-test',
     sections: [
-      { icon: '🎄', title: 'Test build: Xmas update 3', bullets: [
-        'This is a test build for trying the Xmas update. It is not the public live release.',
+      { icon: '🎄', title: 'Test build: Xmas update 4 (+ save protection)', bullets: [
+        'This is a test build for trying the Xmas update, plus the save-protection fix. It is not the public live release.',
+        'Your progress is now protected from being replaced by an older copy. If your phone and the cloud ever disagree, the copy with MORE progress is kept, not just the newest one.',
+        'If Whoop Scout can\'t reach the cloud when you open it, it keeps trying and never starts you over as a new pilot.',
+        'Your phone now keeps 3 rotating backups of your save. A damaged save is restored from a backup or your cloud save instead of resetting.',
+        'If your phone runs out of storage, the game now tells you instead of failing quietly.',
         'Tapping a snowman no longer opens a popup. After he crumbles, the rewards ($H, items, Drone Parts, and a GiftCard if you got one) show as the normal item bubbles on the left side of the screen, like Prop-Stop pickups.',
         'Snowmen on the map are smaller now (about half the size) and there are fewer of them (about half as many). They grow and shrink when you pinch-zoom the map, like other map spots.',
         'GoodBang GiftCards show up a little more often: about 8% from snowmen, a bit more often from Bandos, and about 1% from Community Field wins.',
@@ -45,7 +49,7 @@ new = """  PATCH_NOTES: {
 if old not in s:
     raise SystemExit('PATCH_NOTES block not found in staged data.js')
 p.write_text(s.replace(old, new, 1))
-print('staged patch notes: Test build: Xmas update 3')
+print('staged patch notes: Test build: Xmas update 4 (+ save protection)')
 PY
 
 node "$LIVE_TOOLS/web/build_legacy.mjs" "$WWW"
