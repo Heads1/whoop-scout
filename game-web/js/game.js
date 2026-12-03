@@ -339,6 +339,13 @@
   const LEGACY_KEY = 'whoopscout.save.v1';
   const RESET_BACKUP_KEY = 'ws_backup_pre_v1';
   const userKey = uid => 'whoopscout.save.v1.' + uid;
+  // Save guard (hotfix 1.0.2b): 3 rotating last-good local backups, a conflict copy, and a kept copy of any unreadable save.
+  const BAK_SLOTS = 3, BAK_EVERY_MS = 10 * 60 * 1000;
+  const bakKey = (uid, i) => 'ws_bak_' + uid + '_' + i;
+  const conflictKey = uid => 'ws_conflict_' + uid;
+  const corruptKey = uid => 'ws_corrupt_' + uid;
+  const preResetKey = uid => 'ws_prereset_' + uid;
+  const DEVICE_KEY = 'ws_device_id';
   function uuid() { return 'p-' + Date.now().toString(36) + '-' + Math.floor(rand() * 1e9).toString(36); }
   function starterDrone() {
     return { id: 'd-starter', name: 'Loop-75 Custom', species: 'Loop-75 Custom', rarity: 'uncommon',
@@ -483,6 +490,7 @@
   function defaultSaveRaw() {
     return {
       schemaVersion: 1, playerId: uuid(), createdAt: Date.now(), updatedAt: 0, ownerUid: null,
+      rev: 0, progress: 0, lastDevice: '',   // hotfix 1.0.2b: save revision, progress score and last writing phone (diagnostics + conflict checks)
       level: 1, xp: 0, bux: 300,
       items: { props: 1, lipo: 2, glue: 2, iron: 0, vtx: 0, beacon: 0, stick: 0, giftcard: 0, karen: 0 },
       bandoSearched: {},
@@ -955,15 +963,130 @@
     localStorage.setItem(LEGACY_KEY, JSON.stringify(L));
   }
 
+  // ------------------------------------------------------------------ save guard (hotfix 1.0.2b)
+  // Progress score: only counters that never go down (lifetime XP + fight/spin/catch/park-win/evolve counts).
+  // Spendable things ($H, items, drone count) are left out on purpose: spending or trading must not look like "less progress".
+  // AuthCloud.java computes the exact same number from the cloud copy; keep the two in step.
+  function cumXp(level, xp) {
+    const L = clamp(Math.floor(Number(level) || 1), 1, D.MAX_LEVEL);
+    let t = 0;
+    for (let l = 1; l < L; l++) t += xpNeed(l);
+    return t + (L >= D.MAX_LEVEL ? 0 : Math.max(0, Math.floor(Number(xp) || 0)));
+  }
+  function progressScore(s) {
+    if (!s || typeof s !== 'object') return 0;
+    const j = s.journal || {};
+    const n = v => { v = Number(v); return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0; };
+    return cumXp(s.level, s.xp) + 25 * (n(j.fights) + n(j.spins) + n(j.catches) + n(j.parkWins) + n(j.evolves));
+  }
+  function deviceId() {
+    try {
+      let d = localStorage.getItem(DEVICE_KEY);
+      if (!d) { d = 'dv-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36); localStorage.setItem(DEVICE_KEY, d); }
+      return d;
+    } catch (e) { return ''; }
+  }
+  function isPlausibleSave(o) { return !!o && typeof o === 'object' && !Array.isArray(o) && Number.isFinite(Number(o.level)) && Number(o.level) >= 1; }
+  // Like readLocal, but tells "nothing there" apart from "there but unreadable" so a damaged save is never mistaken for a new player.
+  function readLocalDetailed(key) {
+    let raw = null;
+    try { raw = localStorage.getItem(key); } catch (e) { return { state: 'unreadable', save: null, raw: null }; }
+    if (raw == null || raw === '') return { state: 'missing', save: null, raw: null };
+    try {
+      const o = JSON.parse(raw);
+      if (!isPlausibleSave(o)) throw new Error('not a save');
+      return { state: 'ok', save: normalizeSave(o), raw };
+    } catch (e) { return { state: 'corrupt', save: null, raw }; }
+  }
+  // Frees space by dropping rebuildable caches (map tiles, weather, radio list). Never touches saves, backups or ws_* keys.
+  function freeStorage() {
+    try {
+      const drop = [];
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && !/^(whoopscout\.save|whoopscout\.mock|ws_)/.test(k)) drop.push(k); }
+      for (const k of drop) localStorage.removeItem(k);
+      return drop.length;
+    } catch (e) { return 0; }
+  }
+  function safeSet(k, v) {
+    try { localStorage.setItem(k, v); return true; } catch (e) { }
+    freeStorage();
+    try { localStorage.setItem(k, v); return true; } catch (e) { return false; }
+  }
+  const bakScoreOf = raw => { const m = raw && String(raw).match(/^\{"t":\d+,"s":(\d+)/); return m ? Number(m[1]) : 0; };
+  function readBackups(uid) {
+    const out = [];
+    for (let i = 0; i < BAK_SLOTS; i++) {
+      let raw = null;
+      try { raw = localStorage.getItem(bakKey(uid, i)); } catch (e) { }
+      if (!raw) continue;
+      try {
+        const w = JSON.parse(raw);
+        if (!w || !isPlausibleSave(w.save)) continue;
+        const sv = normalizeSave(w.save);
+        out.push({ slot: i, t: Number(w.t) || 0, score: progressScore(sv), save: sv });
+      } catch (e) { }
+    }
+    out.sort((a, b) => b.t - a.t);
+    return out;
+  }
+  // Rotating last-good copies: slot 0 newest, 2 oldest. A save with LESS progress than the best backup is never rotated in.
+  function rotateBackup(uid, json, score) {
+    try {
+      const cur = [];
+      for (let i = 0; i < BAK_SLOTS; i++) { let r = null; try { r = localStorage.getItem(bakKey(uid, i)); } catch (e) { } cur.push(r); }
+      if (score < Math.max(0, ...cur.map(bakScoreOf))) return false;
+      const wrapped = '{"t":' + Date.now() + ',"s":' + score + ',"save":' + json + '}';
+      const next = [wrapped].concat(cur.slice(0, BAK_SLOTS - 1));
+      for (let i = BAK_SLOTS - 1; i >= 0; i--) {   // oldest slot first: if a write fails, the newer copies are still intact
+        if (!next[i]) continue;
+        if (!safeSet(bakKey(uid, i), next[i])) return false;
+      }
+      return true;
+    } catch (e) { return false; }
+  }
+  function clearBackups(uid) { for (let i = 0; i < BAK_SLOTS; i++) { try { localStorage.removeItem(bakKey(uid, i)); } catch (e) { } } }
+  function saveConflictCopy(loser, why) {
+    try { if (loser && account) safeSet(conflictKey(account.uid), JSON.stringify({ t: Date.now(), why, score: progressScore(loser), save: loser })); } catch (e) { }
+  }
+  // Best local copy to start from: the main save, else the best rotating backup (never a brand-new pilot), else the old pre-0.3 save.
+  function pickLocalCandidate(uid) {
+    const curEp = currentResetEpoch();
+    const prim = readLocalDetailed(userKey(uid));
+    let local = prim.save, source = local ? 'local' : '', migrated = false, recovered = false;
+    const damaged = prim.state === 'corrupt' || prim.state === 'unreadable';
+    if (damaged && prim.raw) safeSet(corruptKey(uid), prim.raw);   // keep the unreadable text for rescue
+    const baks = readBackups(uid).filter(b => epochOf(b.save) >= curEp);
+    baks.sort((a, b) => b.score - a.score || b.t - a.t);
+    const best = baks[0];
+    if (best && (!local || (!local.resetIntentAt && best.score > progressScore(local)))) { local = best.save; source = 'backup'; recovered = true; }
+    if (!local) {
+      const legacy = readLocal(LEGACY_KEY);
+      if (legacy && !legacy.ownerUid && hasProgress(legacy)) { local = legacy; source = 'legacy'; migrated = true; }
+    }
+    return { local, source, damaged, recovered, migrated };
+  }
   let account = null;        // { uid, name, email, photo } once signed in
   let save = defaultSave();
+  let saveLoaded = false;    // true only once the real save was chosen; nothing is written to the phone or cloud before that
+  let lastBackupAt = 0, localSaveErrAt = 0, localSaveFailing = false;
   let justWipedForLaunch = false;
   let friendsApi = null, friendsSnap = { status: 'unavailable', profile: null, friends: [], requests: [], message: '' };
   let friendsUnsub = null, friendsBannersReady = false, friendsBannerShowing = false, friendsBannerQueue = [];
   let lastFriendsSyncKey = '';
+  function reportLocalSaveFailure() {
+    localSaveFailing = true;
+    const now = Date.now();
+    if (now - localSaveErrAt < 60000) return;
+    localSaveErrAt = now;
+    try { toast('Phone storage is full, so this phone can\'t keep your progress. Free up some space. The cloud save still updates when online.', 'warn', 'save-storage'); } catch (e) { }
+  }
   function persistLocal() {
-    if (!account) return;
-    try { localStorage.setItem(userKey(account.uid), JSON.stringify(save)); } catch (e) { /* storage full */ }
+    if (!account || !saveLoaded) return;
+    let json;
+    try { json = JSON.stringify(save); } catch (e) { return; }
+    if (!safeSet(userKey(account.uid), json)) { reportLocalSaveFailure(); return; }
+    localSaveFailing = false;
+    if (Date.now() - lastBackupAt >= BAK_EVERY_MS) { lastBackupAt = Date.now(); rotateBackup(account.uid, json, progressScore(save)); }
   }
   function persist() {
     // prune old cleared spawns (> 1 day)
@@ -971,6 +1094,9 @@
     for (const k in save.cleared) if (save.cleared[k] < cutoff) delete save.cleared[k];
     syncBagGear(save);
     save.updatedAt = Date.now();
+    save.rev = (Number(save.rev) || 0) + 1;
+    save.progress = progressScore(save);
+    save.lastDevice = deviceId();
     persistLocal();
     achSchedule();
     updateHud();
@@ -987,14 +1113,22 @@
         signIn() { window.Android.signIn(); },
         signOut() { window.Android.signOut(); },
         load() { window.Android.cloudLoad(); },
-        save(json, ts) { window.Android.cloudSave(json, ts); }
+        // allowReset=true only for the explicit Settings reset: it is the one write allowed to replace a save that has more progress.
+        save(json, ts, allowReset) {
+          if (typeof window.Android.cloudSaveGuarded === 'function') window.Android.cloudSaveGuarded(json, ts, !!allowReset);
+          else window.Android.cloudSave(json, ts);
+        }
       };
     }
-    // Mock auth bridge (browser only): ?mockcloud=ok|denied|offline|error, ?mockauth=cancel
-    const mode = params.get('mockcloud') || 'ok';
+    // Mock auth bridge (browser only): ?mockcloud=ok|denied|offline|error|hang, ?mockauth=cancel
+    // localStorage 'ws_mockmode' overrides the mode at runtime so a test can flip it mid-session.
+    const modeParam = params.get('mockcloud') || 'ok';
+    const mode0 = (modeParam === '1' || modeParam === 'true') ? 'ok' : modeParam;
+    const curMode = () => { try { return localStorage.getItem('ws_mockmode') || mode0; } catch (e) { return mode0; } };
     const USER = { uid: 'mock-uid-123', name: 'Test Pilot', email: 'test.pilot@example.com', photo: '' };
     const docKey = 'whoopscout.mockcloud.players.' + USER.uid, signedKey = 'whoopscout.mockauth';
     if (params.get('autologin') === '1') localStorage.setItem(signedKey, '1');
+    const epochOfState = st => { const n = Number(st && st.resetEpoch); return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; };
     return {
       kind: 'mock',
       user() { return localStorage.getItem(signedKey) ? USER : null; },
@@ -1008,17 +1142,38 @@
       signOut() { localStorage.removeItem(signedKey); },
       load() {
         setTimeout(() => {
+          const mode = curMode();
+          if (mode === 'hang') return;    // never answers (like a stalled connection)
           if (mode !== 'ok') { window.onNativeCloudLoad(mode, null, 0, 'mock ' + mode); return; }
           const raw = localStorage.getItem(docKey);
           if (!raw) { window.onNativeCloudLoad('none', null, 0, null); return; }
           const d = JSON.parse(raw); window.onNativeCloudLoad('ok', JSON.stringify(d.state), d.updatedAtMs, null);
         }, 300);
       },
-      save(json, ts) {
+      // Mirrors AuthCloud.save(): the server copy is read first and a stale or emptier client write is refused.
+      save(json, ts, allowReset) {
         setTimeout(() => {
-          if (mode === 'offline') return; // never acknowledged while offline (like Firestore's pending write)
+          const mode = curMode();
+          if (mode === 'offline' || mode === 'hang') return; // never acknowledged while offline (like Firestore's pending write)
           if (mode !== 'ok') { window.onNativeCloudStatus(mode, 'mock ' + mode); return; }
-          localStorage.setItem(docKey, JSON.stringify({ state: JSON.parse(json), updatedAtMs: ts, writes: (JSON.parse(localStorage.getItem(docKey) || '{}').writes || 0) + 1 }));
+          const local = JSON.parse(json);
+          let toWrite = local;
+          const prevRaw = localStorage.getItem(docKey);
+          if (prevRaw) {
+            const server = (JSON.parse(prevRaw) || {}).state;
+            if (server && typeof server === 'object' && !allowReset) {
+              const se = epochOfState(server), le = epochOfState(local);
+              if (le > se) toWrite = local;
+              else if (se > le) toWrite = server;
+              else if (progressScore(local) < progressScore(server)) { window.onNativeCloudStatus('stale', 'cloud has more progress'); return; }
+              else if ((Number(server.tradeRevision) || 0) > (Number(local.tradeRevision) || 0)) {
+                toWrite = JSON.parse(json);
+                for (const k of ['drones', 'tradeRevision', 'activeDroneId', 'battleTeam']) if (k in server) toWrite[k] = server[k];
+                toWrite.friends = Object.assign({}, local.friends || {}, server.friends && server.friends.appliedTradeIds ? { appliedTradeIds: server.friends.appliedTradeIds } : {});
+              }
+            }
+          }
+          localStorage.setItem(docKey, JSON.stringify({ state: toWrite, updatedAtMs: ts, writes: (JSON.parse(prevRaw || '{}').writes || 0) + 1 }));
           window.onNativeCloudStatus('synced', null);
         }, 200);
       }
@@ -1026,23 +1181,56 @@
   })();
 
   // ---- sync state
+  // cloudReady = "a real cloud answer has been seen and uploads are allowed". It stays false while the cloud is unreachable
+  // or being reconciled, so a phone copy can never be pushed up blind.
   let cloudStatus = 'idle', cloudMsg = '', cloudReady = false, cloudTimer = null, lastSentJson = '', cloudBlockedUntil = 0, lastSyncedAt = 0, lastLoadStatus = '';
+  let gameBooted = false, cloudKnown = null, cloudRetryTimer = null, cloudRetryN = 0, reconcileDeferTimer = null, lastSendAllowReset = false, lastSendScore = 0;
   const CLOUD_DEBOUNCE_MS = 5000;
+  const CLOUD_RETRY_BASE_MS = Number(params.get('retryms')) || 4000;
   function scheduleCloud() {
     if (!account || !cloudReady) return;
     clearTimeout(cloudTimer);
     cloudTimer = setTimeout(() => flushCloud('debounce'), CLOUD_DEBOUNCE_MS);
   }
+  // Keep asking the cloud (4 s, 8 s, 16 s ... up to a minute) until a real answer arrives.
+  function scheduleCloudRetry(immediate) {
+    clearTimeout(cloudRetryTimer);
+    if (!account || cloudReady) return;
+    const delay = immediate ? 0 : Math.min(60000, CLOUD_RETRY_BASE_MS * Math.pow(2, Math.min(cloudRetryN++, 4)));
+    cloudRetryTimer = setTimeout(() => {
+      if (!account || cloudReady) return;
+      try { Cloud.load(); } catch (e) { }
+      scheduleCloudRetry();
+    }, delay);
+  }
+  // The cloud copy may be ahead (another phone, or a stale upload was refused): stop uploading and compare again.
+  function startReconcile() {
+    if (!account || !gameBooted || !cloudReady) return;
+    cloudReady = false; clearTimeout(cloudTimer); cloudTimer = null;
+    cloudRetryN = 0;
+    setCloudStatus('pending');
+    scheduleCloudRetry(true);
+  }
+  // The reset-intent flag is a phone-only note ("this blank save is deliberate"); it is never uploaded, so another phone cannot inherit it.
+  function cloudJson() {
+    if (!save.resetIntentAt) return JSON.stringify(save);
+    const c = Object.assign({}, save); delete c.resetIntentAt;
+    return JSON.stringify(c);
+  }
   function flushCloud(reason) {
     clearTimeout(cloudTimer); cloudTimer = null;
-    if (!account || !cloudReady) return false;
-    const json = JSON.stringify(save);
+    if (!account || !cloudReady || !saveLoaded) return false;
+    // Never upload a save with less progress than the cloud copy we last saw (only an explicit reset may).
+    if (cloudKnown && !save.resetIntentAt && epochOf(save) <= cloudKnown.epoch && progressScore(save) < cloudKnown.score) { startReconcile(); return false; }
+    const json = cloudJson();
     if (json === lastSentJson && (cloudStatus === 'synced' || cloudStatus === 'pending') && reason !== 'force') return false;
     if (reason === 'debounce' && Date.now() < cloudBlockedUntil) { cloudTimer = setTimeout(() => flushCloud('debounce'), cloudBlockedUntil - Date.now()); return false; }
     lastSentJson = json;
+    lastSendAllowReset = !!save.resetIntentAt;
+    lastSendScore = progressScore(save);
     const online = NATIVE ? window.Android.isOnline() : navigator.onLine;
     if (cloudStatus !== 'denied' && cloudStatus !== 'error') setCloudStatus(online ? 'pending' : 'offline');
-    try { Cloud.save(json, save.updatedAt || Date.now()); } catch (e) { setCloudStatus('error', String(e)); }
+    try { Cloud.save(json, save.updatedAt || Date.now(), lastSendAllowReset); } catch (e) { setCloudStatus('error', String(e)); }
     return true;
   }
   function setCloudStatus(st, msg) {
@@ -1058,12 +1246,13 @@
     if (line) line.innerHTML = cloudStatusHtml();
   }
   function cloudStatusText() {
-    return ({
+    const base = ({
       synced: 'Cloud save up to date', pending: 'Saving to cloud…', idle: 'Cloud save',
       offline: 'Offline: progress saved on this phone, will sync later',
       denied: 'Cloud save is blocked (Firestore rules): progress saved on this phone',
       error: 'Cloud save unavailable: progress saved on this phone'
     })[cloudStatus] || cloudStatus;
+    return base + (localSaveFailing ? ' · Phone storage is full' : '');
   }
   function cloudStatusHtml() {
     const dot = { synced: '#22C55E', pending: '#94A3B8', offline: '#94A3B8', denied: '#F59E0B', error: '#F59E0B', idle: '#94A3B8' }[cloudStatus] || '#94A3B8';
@@ -1071,13 +1260,24 @@
     return `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${dot};margin-right:6px;"></span>${esc(cloudStatusText())}${when}`;
   }
   window.onNativeCloudStatus = (st, msg) => {
+    if (st === 'stale') { startReconcile(); return; }   // the cloud has more progress than this phone: load it instead
     if (st === 'denied' || st === 'error') cloudBlockedUntil = Date.now() + 60000; else cloudBlockedUntil = 0;
-    if (st === 'synced' && JSON.stringify(save) !== lastSentJson) { scheduleCloud(); }
+    if (st === 'synced') {
+      const ep = epochOf(save), prev = cloudKnown && cloudKnown.epoch === ep ? cloudKnown.score : 0;
+      cloudKnown = { epoch: Math.max(ep, cloudKnown ? cloudKnown.epoch : 0), score: Math.max(prev, lastSendScore) };
+      if (lastSendAllowReset && save.resetIntentAt) { delete save.resetIntentAt; lastSendAllowReset = false; persistLocal(); }
+    }
+    if (st === 'synced' && cloudJson() !== lastSentJson) { scheduleCloud(); }
     setCloudStatus(st, msg);
   };
   window.onNativePause = () => { flushCloud('pause'); if (window.WhoopRadio) window.WhoopRadio.nativePause(); };
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushCloud('pause'); if (typeof syncEnv === 'function') syncEnv(); if (document.visibilityState === 'visible' && typeof checkGiftOrders === 'function') checkGiftOrders(); });
-  window.addEventListener('online', () => { if (account && cloudReady && lastLoadStatus !== 'ok' && lastLoadStatus !== 'none') { reconciling = true; Cloud.load(); } else if (account && cloudReady) flushCloud('force'); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushCloud('pause');
+    else if (account && gameBooted && !cloudReady) scheduleCloudRetry(true);
+    if (typeof syncEnv === 'function') syncEnv();
+    if (document.visibilityState === 'visible' && typeof checkGiftOrders === 'function') checkGiftOrders();
+  });
+  window.addEventListener('online', () => { if (!account) return; if (!cloudReady) scheduleCloudRetry(true); else flushCloud('force'); });
   let reconciling = false;
 
   // ------------------------------------------------------------------ progression
@@ -9333,7 +9533,12 @@
       cancelLabel: 'Cancel',
       danger: true,
       onConfirm: () => {
-        const keepOwner = save.ownerUid; save = defaultSave(); save.ownerUid = keepOwner; persist(); flushCloud('force');
+        // The one deliberate overwrite: keep a copy of the old pilot first, mark the blank save as an intended reset (so it may
+        // replace the cloud copy and survives a reload even if the upload is still in flight), and drop the rotating backups
+        // so the old pilot is not quietly restored.
+        const keepOwner = save.ownerUid;
+        try { if (account) { safeSet(preResetKey(account.uid), JSON.stringify({ t: Date.now(), save })); clearBackups(account.uid); } } catch (e) { }
+        save = defaultSave(); save.ownerUid = keepOwner; save.resetIntentAt = Date.now(); persist(); flushCloud('force');
         setTimeout(() => location.reload(), 900);
       }
     });
@@ -9394,98 +9599,133 @@
     console.warn('sign-in error', code, msg);
   };
   function onSignedIn(user) {
+    if (gameBooted && account && account.uid === user.uid) return;   // already running on this account
     account = user;
     if (!loginEl) showLogin();
     setLoginStatus('Loading your pilot…', true);
-    cloudReady = false; reconciling = false;
+    cloudReady = false; reconciling = false; cloudRetryN = 0;
     clearTimeout(loadTimer);
-    loadTimer = setTimeout(() => window.onNativeCloudLoad('offline', null, 0, 'timeout'), 12000);
+    loadTimer = setTimeout(() => window.onNativeCloudLoad('offline', null, 0, 'timeout'), Number(params.get('loadtimeout')) || 12000);
     Cloud.load();
+  }
+  // Which copy wins when both phone and cloud exist. Same reset epoch: MORE PROGRESS wins, never just the newer timestamp
+  // (a restamped old phone save used to beat a newer cloud save). Only an explicit reset (resetIntentAt) may replace a bigger save.
+  function decideSave(local, cloud, cloudTs) {
+    const curEp = currentResetEpoch();
+    const lOk = !!(local && epochOf(local) >= curEp), cOk = !!(cloud && epochOf(cloud) >= curEp);
+    if (lOk && !cOk) return { chosen: local, push: true, why: 'local' };
+    if (cOk && !lOk) return { chosen: cloud, push: false, why: 'cloud', loser: null };
+    if (lOk && cOk) {
+      if (local.resetIntentAt && Number(local.resetIntentAt) > Number(cloudTs || 0)) return { chosen: local, push: true, why: 'reset' };
+      const ls = progressScore(local), cs = progressScore(cloud);
+      if (cs > ls) { carryOver(cloud, local); return { chosen: cloud, push: false, why: 'cloud-ahead', loser: local }; }
+      if (ls > cs) return { chosen: local, push: true, why: 'local-ahead' };
+      if ((local.updatedAt || 0) > Number(cloudTs || 0)) return { chosen: local, push: true, why: 'tie-local' };
+      carryOver(cloud, local);
+      return { chosen: cloud, push: false, why: 'tie-cloud', loser: null };
+    }
+    // Neither is on the current reset epoch (the old 1.0 wipe path). A brand-new pilot only appears here when the cloud
+    // answered "no save exists" (status none) and there is no local copy; callers never get here on a timeout or error.
+    return { chosen: applyResetIfNeeded(local || cloud || defaultSave()), push: true, why: 'wipe' };
+  }
+  // Things the other copy knows that must not be lost when the cloud copy is adopted: achievement unlocks and cooldown timers.
+  function carryOver(chosen, other) {
+    if (!other || chosen === other) return;
+    if (other.achievements && chosen.achievements) {
+      const A = chosen.achievements, M = other.achievements;
+      A.unlocked = A.unlocked || {}; A.backfilled = A.backfilled || {};
+      Object.keys(M.unlocked || {}).forEach(id => { if (!A.unlocked[id]) A.unlocked[id] = M.unlocked[id]; });
+      Object.keys(M.backfilled || {}).forEach(id => { if (!A.backfilled[id]) A.backfilled[id] = M.backfilled[id]; });
+      if (!M.needsBackfill) A.needsBackfill = false;
+    }
+    for (const ck of ['spinCooldowns', 'parkCooldowns', 'gymCooldowns']) {
+      chosen[ck] = chosen[ck] || {};
+      for (const [id, ts] of Object.entries(other[ck] || {})) chosen[ck][id] = Math.max(Number(chosen[ck][id]) || 0, Number(ts) || 0);
+    }
+  }
+  function noteCloudAhead(loser) {
+    if (loser && progressScore(loser) > 0) { try { toast('Loaded your newer cloud save. The older copy on this phone was kept as a backup.', 'good', 'save-cloud-ahead'); } catch (e) { } }
   }
   window.onNativeCloudLoad = (status, stateJson, cloudTs, msg) => {
     if (!account) return;
-    if (cloudReady) { // reconcile after starting offline / with errors
-      if (!reconciling) return;
-      reconciling = false; lastLoadStatus = status;
-      if (status === 'ok' && stateJson && Number(cloudTs) > (save.updatedAt || 0) && !stack.length) {
-        const cloud = normalizeSave(JSON.parse(stateJson));
-        const curEp = currentResetEpoch();
-        if (epochOf(save) >= curEp && epochOf(cloud) < curEp) {
-          flushCloud('force');
-          setCloudStatus('synced');
-        } else if (epochOf(save) < curEp && epochOf(cloud) < curEp) {
-          save = applyResetIfNeeded(save);
-          save.ownerUid = account.uid; persistLocal(); updateHud(); drawHudPortrait();
-          flushCloud('force');
-          setCloudStatus('synced');
-        } else {
-          const prevCd = { spinCooldowns: save.spinCooldowns || {}, parkCooldowns: save.parkCooldowns || {}, gymCooldowns: save.gymCooldowns || {} };
-          save = cloud;
-          for (const ck of ['spinCooldowns', 'parkCooldowns', 'gymCooldowns']) {
-            for (const [id, ts] of Object.entries(prevCd[ck])) save[ck][id] = Math.max(Number(save[ck][id]) || 0, Number(ts) || 0);
-          }
-          save.ownerUid = account.uid; persistLocal(); updateHud(); drawHudPortrait(); if (mapReady) renderSpots();
-          setCloudStatus('synced');
-        }
-      } else if (status === 'ok' || status === 'none') flushCloud('force');
-      else setCloudStatus(status, msg);
+    let cloud = null;
+    if (status === 'ok') {
+      // A cloud doc we cannot read is an error, never "no save": it must not trigger a new pilot or an overwrite.
+      try { const raw = stateJson ? JSON.parse(stateJson) : null; if (raw && typeof raw === 'object') delete raw.resetIntentAt; if (isPlausibleSave(raw)) cloud = normalizeSave(raw); } catch (e) { cloud = null; }
+      if (!cloud) { status = 'error'; msg = 'Cloud save could not be read'; }
+    }
+    const real = status === 'ok' || status === 'none';   // only these two mean the cloud actually answered
+    if (!gameBooted) { bootFromCloud(status, cloud, cloudTs, msg, real); return; }
+    if (cloudReady) return;                              // nothing is waiting for a cloud answer
+    reconcileCloud(status, cloud, cloudTs, msg, real);
+  };
+  function bootFromCloud(status, cloud, cloudTs, msg, real) {
+    const cand = pickLocalCandidate(account.uid);
+    lastLoadStatus = status;
+    if (!real) {
+      if (!cand.local) {
+        // Never invent a pilot while the cloud copy might exist. Keep trying; the pilot is safe in the cloud.
+        setLoginStatus(status === 'denied' ? 'Signing in to your cloud save… retrying' : 'Can\'t reach your cloud save yet. Retrying… (your progress is safe)', true);
+        scheduleCloudRetry();
+        return;
+      }
+      clearTimeout(loadTimer);
+      finishBoot(cand.local, { cand, status, msg, cloudReady: false });   // play on the last-good phone copy; uploads stay off
       return;
     }
     clearTimeout(loadTimer);
-    lastLoadStatus = status;
-    const mine = readLocal(userKey(account.uid));
-    const legacy = readLocal(LEGACY_KEY);
-    const legacyUsable = legacy && !legacy.ownerUid && hasProgress(legacy);
-    let chosen, push = false, migrated = false;
-    let cloud = null;
-    if (status === 'ok' && stateJson) {
-      try { cloud = normalizeSave(JSON.parse(stateJson)); } catch (e) { cloud = null; }
-    }
-    const localCand = mine || (legacyUsable ? legacy : null);
-    if (legacyUsable && !mine) migrated = true;
-    const curEp = currentResetEpoch();
-    const lOk = !!(localCand && epochOf(localCand) >= curEp);
-    const cOk = !!(cloud && epochOf(cloud) >= curEp);
-    const canPush = status === 'ok' || status === 'none';
-    if (lOk && !cOk) {
-      // Current-epoch local wins over a stale or missing cloud. Push when we can overwrite stale cloud.
-      chosen = localCand;
-      push = canPush;
-    } else if (cOk && !lOk) {
-      chosen = cloud;
-      chosen.updatedAt = Number(cloudTs) || chosen.updatedAt;
-    } else if (lOk && cOk) {
-      if (mine && (mine.updatedAt || 0) > Number(cloudTs || 0)) { chosen = mine; push = true; }
-      else { chosen = cloud; chosen.updatedAt = Number(cloudTs) || chosen.updatedAt; }
-      // t258u: achievements are never lost or paid twice across devices: keep the union of both copies' unlocks;
-      // if the phone already ran the achievements migration, a newer pre-achievements cloud copy does not backfill again.
-      if (mine && mine.achievements && chosen.achievements && chosen !== mine) {
-        const A = chosen.achievements, M = mine.achievements;
-        Object.keys(M.unlocked || {}).forEach(id => { if (!A.unlocked[id]) A.unlocked[id] = M.unlocked[id]; });
-        Object.keys(M.backfilled || {}).forEach(id => { if (!A.backfilled[id]) A.backfilled[id] = M.backfilled[id]; });
-        if (!M.needsBackfill) A.needsBackfill = false;
-      }
-    } else {
-      // Both stale or missing: everyone is wiped on first 1.0 launch, including offline.
-      chosen = applyResetIfNeeded(localCand || cloud || defaultSave());
-      push = canPush;
-    }
-    if (status !== 'ok' && status !== 'none') {
-      cloudBlockedUntil = status === 'offline' ? 0 : Date.now() + 60000;
-    }
+    cloudKnown = cloud ? { score: progressScore(cloud), epoch: epochOf(cloud) } : null;
+    const d = decideSave(cand.local, cloud, cloudTs);
+    if (d.chosen === cloud) cloud.updatedAt = Number(cloudTs) || cloud.updatedAt;
+    finishBoot(d.chosen, { cand, status, msg, cloudReady: true, push: d.push, loser: d.loser, why: d.why, fromCloud: d.chosen === cloud });
+  }
+  function finishBoot(chosen, o) {
+    const cand = o.cand;
     chosen.ownerUid = account.uid;
     if (!chosen.updatedAt) chosen.updatedAt = Date.now();
-    save = chosen;
+    if (o.loser) saveConflictCopy(o.loser, o.why);
+    save = chosen; saveLoaded = true; lastBackupAt = 0;
     applyTestHooks();
     persistLocal();
-    if (migrated) { try { localStorage.removeItem(LEGACY_KEY); } catch (e) { } }
-    cloudReady = true;
-    setCloudStatus(status === 'ok' || status === 'none' ? 'synced' : status, msg);
-    if (push) flushCloud('force');
+    if (cand && cand.migrated) { try { localStorage.removeItem(LEGACY_KEY); } catch (e) { } }
+    gameBooted = true;
+    cloudReady = !!o.cloudReady;
+    if (cloudReady) { cloudRetryN = 0; clearTimeout(cloudRetryTimer); setCloudStatus('synced', o.msg); }
+    else { setCloudStatus(o.status === 'offline' ? 'offline' : (o.status === 'denied' ? 'denied' : 'error'), o.msg); scheduleCloudRetry(); }
+    if (o.push) flushCloud('force');
     if (loginEl) closeTop();
     drawHudPortrait();
     startGame();
-  };
+    try {
+      if (cand && cand.recovered && cand.damaged) toast('Your save file on this phone was damaged. Restored it from a backup.', 'good', 'save-recovered');
+      else if (cand && cand.damaged && o.fromCloud) toast('Your save file on this phone was damaged. Loaded your cloud save instead.', 'good', 'save-recovered');
+      else if (cand && cand.damaged) toast('Your save file on this phone was damaged and no backup was found. A copy was kept for rescue.', 'warn', 'save-recovered');
+    } catch (e) { }
+    noteCloudAhead(o.loser);
+  }
+  // The game is already running on the phone copy and a real cloud answer has now arrived (or the cloud asked us to re-check).
+  function reconcileCloud(status, cloud, cloudTs, msg, real) {
+    lastLoadStatus = status;
+    if (!real) { setCloudStatus(status === 'denied' ? 'denied' : status === 'offline' ? 'offline' : 'error', msg); scheduleCloudRetry(); return; }
+    if (stack.length || (fight && !fight.over)) {   // do not swap the save under an open screen or a fight
+      clearTimeout(reconcileDeferTimer);
+      reconcileDeferTimer = setTimeout(() => { if (account && !cloudReady) reconcileCloud(status, cloud, cloudTs, msg, real); }, 2500);
+      return;
+    }
+    cloudKnown = cloud ? { score: progressScore(cloud), epoch: epochOf(cloud) } : null;
+    const prev = save;
+    const d = decideSave(prev, cloud, cloudTs);
+    cloudReady = true; cloudRetryN = 0; clearTimeout(cloudRetryTimer); lastLoadStatus = status;
+    if (d.chosen !== prev) {
+      if (d.loser) saveConflictCopy(d.loser, d.why);
+      if (d.chosen === cloud) d.chosen.updatedAt = Number(cloudTs) || d.chosen.updatedAt;
+      d.chosen.ownerUid = account.uid;
+      save = d.chosen; persistLocal(); updateHud(); drawHudPortrait(); if (mapReady) renderSpots();
+      noteCloudAhead(d.loser);
+    }
+    setCloudStatus('synced');
+    if (d.push) flushCloud('force');
+  }
   function signOutNow() {
     const done = () => { try { Cloud.signOut(); } catch (e) { } account = null; location.reload(); };
     flushCloud('force');
@@ -9945,5 +10185,11 @@
     }
   }
 
+  Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({
+    progressScore, readBackups: () => readBackups(account ? account.uid : 'mock-uid-123'), isPlausibleSave, decideSave,
+    get cloudReady() { return cloudReady; }, get gameBooted() { return gameBooted; }, get saveLoaded() { return saveLoaded; },
+    get cloudKnown() { return cloudKnown; }, get cloudStatus() { return cloudStatus; }, get localSaveFailing() { return localSaveFailing; },
+    flushCloud, persistLocal, freeStorage, rotateBackup, bakKey, conflictKey, corruptKey, preResetKey, BAK_EVERY_MS
+  }));
   boot();
 })();
