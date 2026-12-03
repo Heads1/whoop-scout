@@ -1073,10 +1073,11 @@
   let friendsApi = null, friendsSnap = { status: 'unavailable', profile: null, friends: [], requests: [], message: '' };
   let friendsUnsub = null, friendsBannersReady = false, friendsBannerShowing = false, friendsBannerQueue = [];
   let lastFriendsSyncKey = '';
-  function reportLocalSaveFailure() {
+  function reportLocalSaveFailure(force) {
     localSaveFailing = true;
     const now = Date.now();
-    if (now - localSaveErrAt < 60000) return;
+    if (!force && now - localSaveErrAt < 60000) return;
+    if (!$('#toasts')) return;   // try again once the HUD is up
     localSaveErrAt = now;
     try { toast('Phone storage is full, so this phone can\'t keep your progress. Free up some space. The cloud save still updates when online.', 'warn', 'save-storage'); } catch (e) { }
   }
@@ -9703,6 +9704,7 @@
     if (loginEl) closeTop();
     drawHudPortrait();
     startGame();
+    if (localSaveFailing) reportLocalSaveFailure(true);
   }
   // The game is already running on the phone copy and a real cloud answer has now arrived (or the cloud asked us to re-check).
   function reconcileCloud(status, cloud, cloudTs, msg, real) {
