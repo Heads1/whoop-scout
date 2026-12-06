@@ -633,8 +633,13 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 .cosmetic-btn:disabled { opacity: .45; cursor: default; }
 
 /* ===================== v0.9.1 updates ===================== */
-/* Drone Bag animated circle sort bar */
-.db-sort-bar { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-height: 40px; }
+/* Drone Bag animated circle sort bar.
+   The tray shrinks to the leftover width next to the Sort pill and scrolls
+   sideways on narrow phones so every chip (including Evolved) stays reachable. */
+.db-sort-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
+  min-height: 40px; min-width: 0; width: 100%;
+}
 .db-sort-btn {
   display: inline-flex; align-items: center; gap: 5px; height: 36px; padding: 0 12px;
   border-radius: 999px; border: 2px solid #C4B5FD; background: #F5F3FF; color: #5B21B6;
@@ -646,9 +651,20 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 .db-sort-tray {
   display: flex; align-items: center; gap: 7px; overflow: hidden;
   max-width: 0; opacity: 0; pointer-events: none;
+  flex: 1 1 auto; min-width: 0;
   transition: max-width .26s cubic-bezier(.22,1,.36,1), opacity .2s ease;
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none; /* Firefox */
 }
-.db-sort-tray.open { max-width: 300px; opacity: 1; pointer-events: auto; }
+.db-sort-tray::-webkit-scrollbar { display: none; }
+.db-sort-tray.open {
+  /* 420px is enough for all current chips; min-width:0 lets it shrink to the
+     leftover space so overflow-x can scroll instead of clipping the last chip. */
+  max-width: 420px; opacity: 1; pointer-events: auto;
+  overflow-x: auto; overflow-y: hidden;
+}
 .db-sort-opt {
   width: 36px; height: 36px; border-radius: 50%; border: 2px solid #CBD5E1; background: #FFF;
   color: #334155; font-size: 11px; font-weight: 1000; display: inline-flex; align-items: center;

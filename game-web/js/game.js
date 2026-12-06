@@ -7273,9 +7273,33 @@
       const meta = DRONE_SORT_MODES.find(m => m.id === mode) || DRONE_SORT_MODES[0];
       const btn = $('#db-sort-btn', el), tray = $('#db-sort-tray', el);
       if (btn) { btn.textContent = `⇅ Sort · ${meta.short}`; btn.classList.toggle('open', trayOpen); btn.setAttribute('aria-expanded', String(trayOpen)); }
-      if (tray) tray.classList.toggle('open', trayOpen);
+      if (tray) {
+        tray.classList.toggle('open', trayOpen);
+        if (trayOpen) {
+          const active = tray.querySelector('.db-sort-opt.active') || tray.querySelector('.db-sort-opt[data-sort="evolved"]');
+          if (active) requestAnimationFrame(() => active.scrollIntoView({ inline: 'nearest', block: 'nearest' }));
+        }
+      }
       el.querySelectorAll('.db-sort-opt').forEach(o => o.classList.toggle('active', o.dataset.sort === mode));
     };
+    // Keep horizontal swipes on the chip tray from being stolen by the bag's vertical scroller.
+    const sortTray = $('#db-sort-tray', el);
+    if (sortTray && !sortTray._panBound) {
+      sortTray._panBound = true;
+      let startX = 0, startY = 0, horiz = null;
+      sortTray.addEventListener('touchstart', ev => {
+        const t = ev.touches[0];
+        if (!t) return;
+        startX = t.clientX; startY = t.clientY; horiz = null;
+      }, { passive: true });
+      sortTray.addEventListener('touchmove', ev => {
+        if (!sortTray.classList.contains('open') || ev.touches.length !== 1) return;
+        const t = ev.touches[0];
+        const dx = t.clientX - startX, dy = t.clientY - startY;
+        if (horiz == null && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) horiz = Math.abs(dx) >= Math.abs(dy);
+        if (horiz) ev.stopPropagation();
+      }, { passive: true });
+    }
     const renderTeamBar = () => {
       const bar = $('#db-team-bar', el);
       if (!bar) return;

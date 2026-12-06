@@ -296,7 +296,7 @@ const check = (name, ok, detail = '') => { results.push([name, !!ok, detail]); c
     return { opts, order, saved, label };
   });
   check('9. Drone Bag sort includes Rarity pop-out circle & sorts rarest first (mythic > epic > rare > common)',
-    sortRes.opts.includes('rarity') && sortRes.opts.includes('hp') && sortRes.opts.length === 5 &&
+    sortRes.opts.includes('rarity') && sortRes.opts.includes('hp') && sortRes.opts.includes('evolved') && sortRes.opts.length === 6 &&
     JSON.stringify(sortRes.order) === '["d-s15","d-s2","d-s11","d-s1"]' &&
     sortRes.saved === 'rarity' && /Rarity/.test(sortRes.label),
     JSON.stringify(sortRes));
