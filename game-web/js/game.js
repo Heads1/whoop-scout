@@ -5586,21 +5586,16 @@
     const lvlOk = ok.filter(m => monMinLvl(m) <= L);
     return lvlOk.length ? lvlOk : ok.filter(m => m.rarity === 'common');
   }
-  // Drone parts find: a random salvaged whoop (crashed, repair before flying). Full/no bag -> that species' Parts.
+  // Drone parts find (fix #8): 2-4 Parts of a random species. Old saves may still list 'drone' finds, which render below.
   function grantBandoDrone(s, r) {
     const pool = bandoDronePool();
     const m = pool[Math.floor(r() * pool.length)] || MON.find(x => !x.starter);
-    const sex = r() < 0.5 ? 'f' : 'm';
-    const iv = [Math.floor(r() * 12), Math.floor(r() * 12), Math.floor(r() * 12)];
-    if (save.droneBag && save.droneBag.owned && bagCount() < save.droneBag.cap) {
-      const d = makeMonDrone(m.num, { id: `d-bando-${String(s.id).replace(/[^a-z0-9-]/gi, '')}-${Date.now().toString(36)}`, sex, ivs: iv, hp: 0, origin: 'Bando', caughtAt: Date.now(), caughtPlace: 'Bando' });
-      save.drones.push(d);
-      const isNew = markDex(m.num, true, false);
-      return { type: 'drone', num: m.num, name: m.name, sex, isNew, droneId: d.id };
-    }
-    addSpeciesParts(m.num, 1);
+    // Fix #8 (Xmas update): Bandos never hand out whole drones any more, only Drone Parts of a random species
+    // (2-4 Parts, enough to matter). This also removes the old duplicate-drone-id problem.
+    const n = 2 + Math.floor(r() * 3);
+    addSpeciesParts(m.num, n);
     markDex(m.num, false, false);
-    return { type: 'parts', num: m.num, name: m.name };
+    return { type: 'parts', num: m.num, name: m.name, n };
   }
   function searchBando(s, now = Date.now()) {
     if (bandoSearchedNow(s, now)) return null;
@@ -5632,7 +5627,7 @@
     const sp = monByNum(f.num);
     const img = sp ? `<img src="${monSrc(f.num, f.sex || 'm', false)}" alt="" style="width:44px;height:44px;object-fit:contain">` : partsIcon(f.num, 44);
     if (f.type === 'drone') return `<div class="bando-find r-drone">${img}<b>${esc(f.name)}</b><small>salvaged drone</small></div>`;
-    return `<div class="bando-find r-parts">${partsIcon(f.num, 44)}<b>${esc(f.name)} Parts</b><small>bag full</small></div>`;
+    return `<div class="bando-find r-parts">${partsIcon(f.num, 44)}<b>${f.n ? '×' + f.n + ' ' : ''}${esc(f.name)} Parts</b><small>drone parts</small></div>`;
   }
   function openBando(s) {
     let tick = null;

@@ -467,7 +467,7 @@ window.WS_DATA = {
     pool: [
       { k: 'lipo',   w: 15 },  // common (t477u: was 30, halved)
       { k: 'glue',   w: 28 },  // uncommon
-      { k: 'drone',  w: 14 },  // drone parts -> a random salvaged drone (or species parts if the bag is full)
+      { k: 'drone',  w: 14 },  // fix #8: 2-4 Drone Parts of a random species (never a whole drone)
       { k: 'iron',   w: 8 },   // rare
       { k: 'vtx',    w: 7 },   // rare
       { k: 'props',  w: 6 },   // rare
