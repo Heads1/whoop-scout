@@ -1,0 +1,240 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Existing cloud save: each signed-in player can read and write only their own save.
+    match /players/{uid} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['state', 'schemaVersion', 'level', 'xp', 'bux',
+             'displayName', 'appVersion', 'updatedAtMs', 'updatedAt'])
+        && request.resource.data.state is map
+        && request.resource.data.updatedAtMs is int;
+    }
+
+    function signedIn() { return request.auth != null; }
+    function isMe(uid) { return signedIn() && request.auth.uid == uid; }
+    function validHandleKey(k) {
+      return k is string && k.size() >= 3 && k.size() <= 16;
+    }
+    function areFriends(a, b) {
+      return exists(/databases/$(database)/documents/friends/$(a)/list/$(b))
+        && exists(/databases/$(database)/documents/friends/$(b)/list/$(a));
+    }
+
+    // Public profile (no email). Signed-in players may read any profile.
+    // A player may write only their own profile, and only the public fields.
+    match /profiles/{uid} {
+      allow read: if signedIn();
+      allow create, update: if isMe(uid)
+        && request.resource.data.keys().hasOnly(['uid', 'displayName', 'handle', 'handleKey',
+             'friendCode', 'level', 'lastSeenAtMs', 'photo', 'updatedAtMs', 'look'])
+        && (!('look' in request.resource.data) || request.resource.data.look is map)
+        && request.resource.data.uid == uid
+        && request.resource.data.level is int
+        && request.resource.data.lastSeenAtMs is int;
+      allow delete: if isMe(uid);
+    }
+
+    // Unique claimed pilot names (lowercase key). First writer wins; only the owner can release.
+    match /handles/{key} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && validHandleKey(key)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.handle is string;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+      allow update: if false;
+    }
+
+    // Unique friend codes (uppercase, e.g. WS-7K4M2Q). First writer wins.
+    match /friendCodes/{code} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+      allow update: if false;
+    }
+
+    // Incoming/outgoing requests. type is 'friend' or 'trade' so trade can slot in later.
+    match /requests/{id} {
+      allow read: if signedIn()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.fromUid != request.resource.data.toUid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.type in ['friend', 'trade']
+        && request.resource.data.toUid is string;
+      // The recipient may accept or decline. The sender may cancel a pending request.
+      allow update: if signedIn()
+        && resource.data.status == 'pending'
+        && request.resource.data.fromUid == resource.data.fromUid
+        && request.resource.data.toUid == resource.data.toUid
+        && request.resource.data.type == resource.data.type
+        && (
+          (resource.data.toUid == request.auth.uid && request.resource.data.status in ['accepted', 'declined'])
+          || (resource.data.fromUid == request.auth.uid && request.resource.data.status == 'cancelled')
+        );
+      allow delete: if signedIn()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+    }
+
+    match /friends/{uid}/list/{otherUid} {
+      allow read: if isMe(uid) || isMe(otherUid);
+      // Created in pairs (A lists B and B lists A) by the accepting client or a Cloud Function.
+      allow create: if signedIn()
+        && (isMe(uid) || isMe(otherUid))
+        && request.resource.data.uid == otherUid;
+      allow delete: if isMe(uid) || isMe(otherUid);
+      allow update: if isMe(uid);
+    }
+
+    match /blocks/{uid}/list/{otherUid} {
+      allow read, create, delete: if isMe(uid);
+      allow update: if false;
+    }
+
+    // Spark-plan serverless trades (no Cloud Function required).
+    // expireDays = 7, kept in sync with D.TRADING.expireDays.
+    function tradeDoc(id) {
+      return /databases/$(database)/documents/trades/$(id);
+    }
+    function resultDoc(uid, tradeId) {
+      return /databases/$(database)/documents/tradeResults/$(uid)/items/$(tradeId);
+    }
+    function isParticipant(t) {
+      return request.auth.uid == t.fromUid || request.auth.uid == t.toUid;
+    }
+    // request.time vs createdAt; 7 days, same as D.TRADING.expireDays.
+    function tradeStillOpen(t) {
+      return t.createdAt is timestamp
+        && request.time < t.createdAt + duration.value(7, 'd');
+    }
+    function resultMirrors(uid, tradeId) {
+      let t = getAfter(tradeDoc(tradeId)).data;
+      let r = request.resource.data;
+      return t.gift == true
+        ? (
+            (uid == t.fromUid && r.give == t.fromDrone.id && !('receive' in r))
+            || (uid == t.toUid && r.receive == t.fromDrone && !('give' in r))
+          )
+        : (
+            (uid == t.fromUid && r.give == t.fromDrone.id && r.receive == t.toDrone)
+            || (uid == t.toUid && r.give == t.toDrone.id && r.receive == t.fromDrone)
+          );
+    }
+    // 1.0.3: a trade is a 3-step handshake so nobody gets swapped without saying yes.
+    //   open       the offerer (A) made an offer to B
+    //   countered  B replied with the drone B would send (toDrone). Nothing swaps yet.
+    //   done       ONLY A can move countered -> done (A's accept). Gifts still finish open -> done.
+    // fromUid / toUid / fromDrone / gift never change after creation.
+    function tradeFrozen(t, n) {
+      return n.fromUid == t.fromUid && n.toUid == t.toUid
+        && n.fromDrone == t.fromDrone
+        && n.get('gift', false) == t.get('gift', false);
+    }
+    function isGiftTrade(t) { return t.get('gift', false) == true; }
+
+    // Open offers. Create for an accepted friend.
+    match /trades/{id} {
+      allow read: if signedIn() && isParticipant(resource.data);
+      allow create: if signedIn()
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid is string
+        && request.resource.data.fromUid != request.resource.data.toUid
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt is timestamp
+        && request.time < request.resource.data.createdAt + duration.value(7, 'd')
+        && areFriends(request.auth.uid, request.resource.data.toUid);
+      allow update: if signedIn() && isParticipant(resource.data) && (
+        // A cancels their own offer, before or after B replied.
+        ((resource.data.status == 'open' || resource.data.status == 'countered')
+          && request.resource.data.status == 'cancelled'
+          && resource.data.fromUid == request.auth.uid)
+        ||
+        // B declines the offer, or withdraws their reply.
+        (resource.data.status == 'open'
+          && request.resource.data.status == 'declined'
+          && resource.data.toUid == request.auth.uid)
+        ||
+        (resource.data.status == 'countered'
+          && request.resource.data.status == 'cancelled'
+          && resource.data.toUid == request.auth.uid)
+        ||
+        // A declines B's reply.
+        (resource.data.status == 'countered'
+          && request.resource.data.status == 'declined'
+          && resource.data.fromUid == request.auth.uid)
+        ||
+        // B replies to a (non-gift) offer. Only B, only status + toDrone change.
+        (resource.data.status == 'open'
+          && !isGiftTrade(resource.data)
+          && request.resource.data.status == 'countered'
+          && resource.data.toUid == request.auth.uid
+          && tradeStillOpen(resource.data)
+          && areFriends(resource.data.fromUid, resource.data.toUid)
+          && request.resource.data.toDrone is map
+          && request.resource.data.toDrone.id is string
+          && tradeFrozen(resource.data, request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'toDrone', 'updatedAtMs', 'counteredAtMs']))
+        ||
+        // A confirms B's reply: the swap. Only A, only status flips, toDrone is exactly what B sent.
+        (resource.data.status == 'countered'
+          && !isGiftTrade(resource.data)
+          && request.resource.data.status == 'done'
+          && resource.data.fromUid == request.auth.uid
+          && tradeStillOpen(resource.data)
+          && areFriends(resource.data.fromUid, resource.data.toUid)
+          && tradeFrozen(resource.data, request.resource.data)
+          && request.resource.data.toDrone == resource.data.toDrone
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAtMs'])
+          && existsAfter(resultDoc(resource.data.fromUid, id))
+          && existsAfter(resultDoc(resource.data.toUid, id)))
+        ||
+        // Gifts only: the receiver (or sender) completes open -> done. A real trade can NOT skip the confirm step.
+        (resource.data.status == 'open'
+          && isGiftTrade(resource.data)
+          && request.resource.data.status == 'done'
+          && tradeStillOpen(resource.data)
+          && areFriends(resource.data.fromUid, resource.data.toUid)
+          && tradeFrozen(resource.data, request.resource.data)
+          && existsAfter(resultDoc(resource.data.fromUid, id))
+          && existsAfter(resultDoc(resource.data.toUid, id)))
+      );
+      // Participants may delete an expired open/countered offer (client cleanup on load).
+      allow delete: if signedIn()
+        && isParticipant(resource.data)
+        && (resource.data.status == 'open' || resource.data.status == 'countered')
+        && !tradeStillOpen(resource.data);
+    }
+
+    // Per-player results. You can only read your own. Create-only in the same
+    // batch that flips the trade open -> done. Docs mirror the offers (or a gift).
+    match /tradeResults/{uid}/items/{tradeId} {
+      allow read: if isMe(uid);
+      allow create: if signedIn()
+        && exists(tradeDoc(tradeId))
+        && isParticipant(get(tradeDoc(tradeId)).data)
+        && (uid == get(tradeDoc(tradeId)).data.fromUid || uid == get(tradeDoc(tradeId)).data.toUid)
+        && getAfter(tradeDoc(tradeId)).data.status == 'done'
+        && (
+          (get(tradeDoc(tradeId)).data.status == 'open' && get(tradeDoc(tradeId)).data.get('gift', false) == true)
+          || (get(tradeDoc(tradeId)).data.status == 'countered' && get(tradeDoc(tradeId)).data.get('gift', false) != true
+              && request.auth.uid == get(tradeDoc(tradeId)).data.fromUid)
+        )
+        && tradeStillOpen(get(tradeDoc(tradeId)).data)
+        && areFriends(get(tradeDoc(tradeId)).data.fromUid, get(tradeDoc(tradeId)).data.toUid)
+        && existsAfter(resultDoc(getAfter(tradeDoc(tradeId)).data.fromUid, tradeId))
+        && existsAfter(resultDoc(getAfter(tradeDoc(tradeId)).data.toUid, tradeId))
+        && resultMirrors(uid, tradeId);
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
