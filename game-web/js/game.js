@@ -2690,8 +2690,8 @@
   // Fix E: the "always have an Infinity Loops Merch nearby" pick used to depend on which tiles were loaded around you,
   // so the same store flipped between a Clothing Store and Merch as you walked away and came back. Now it only looks at
   // the store's own map tile (always loaded whole): a tile with no daily Merch turns its first store into Merch on some
-  // days (1 in 6 tiles per day). A store's look then depends only on its id, its tile and the local date.
-  const MERCH_TILE_EXTRA = 6;
+  // days (1 in 12 tiles per day). A store's look then depends only on its id, its tile and the local date.
+  const MERCH_TILE_EXTRA = 12;   // ~1 in 12 merch-less tiles get one extra per day, so overall stays close to ~1 in 4 (measured 0.26 -> ~0.32)
   function ensureNearbyMerch(list) {
     if (!list || !list.length) return list;
     const byTile = new Map();
@@ -2704,7 +2704,7 @@
     const day = storeDayId();
     for (const [k, grp] of byTile) {
       if (grp.some(s => s.kind === 'merch')) continue;
-      if (hash32(k + '|il-merch-tile|' + day) % MERCH_TILE_EXTRA !== 0) continue;
+      if ((hash32(k + '|il-merch-tile|' + day) >>> 8) % MERCH_TILE_EXTRA !== 0) continue;
       grp.sort((a, b) => (hash32(String(a.id) + '|il-merch-pick|' + day) - hash32(String(b.id) + '|il-merch-pick|' + day)) || String(a.id).localeCompare(String(b.id)));
       const pick = grp[0];
       pick.shopLabel = pick.label;

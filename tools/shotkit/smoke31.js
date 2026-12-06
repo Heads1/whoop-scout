@@ -80,9 +80,12 @@ const DEX = path.resolve(__dirname, '../../dex');
   const m1 = await p.evaluate(() => {
     const shops = __ws.spots.filter(s => s.kind === 'shop' || s.kind === 'merch');
     const merch = shops.filter(s => s.kind === 'merch');
-    return { shops: shops.length, merch: merch.length, ids: merch.map(s => s.id).slice(0, 3), labels: [...new Set(merch.map(s => s.label))] };
+    // Xmas fix E: the merch pick is per map tile now, so measure the share over a 7x7-tile area (~5 km), not just the ~5 stores in view.
+    const t0 = __ws.spotTileOf(__ws.spots[0].lat, __ws.spots[0].lon); let wide = [];
+    for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) wide = wide.concat(__ws.ensureNearbyMerch(__ws.generatedTileSpots(t0.tx + dx, t0.ty + dy).filter(s => s.kind === 'shop' || s.kind === 'merch').map(__ws.applyDailyMerch)));
+    return { shops: shops.length, merch: merch.length, wideShops: wide.length, wideMerch: wide.filter(s => s.kind === 'merch').length, ids: merch.map(s => s.id).slice(0, 3), labels: [...new Set(merch.map(s => s.label))] };
   });
-  check('7. ~1 in 4 clothing stores are Infinity Loops Merch stores', m1.shops >= 4 && m1.merch >= 1 && m1.merch / m1.shops > 0.08 && m1.merch / m1.shops < 0.5 && m1.labels.length === 1 && m1.labels[0] === 'Infinity Loops Merch', JSON.stringify(m1));
+  check('7. ~1 in 4 clothing stores are Infinity Loops Merch stores', m1.shops >= 4 && m1.merch >= 1 && m1.wideShops >= 20 && m1.wideMerch / m1.wideShops > 0.15 && m1.wideMerch / m1.wideShops < 0.42 && m1.labels.length === 1 && m1.labels[0] === 'Infinity Loops Merch', JSON.stringify(m1));
   await p.reload({ waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => window.__ws && __ws.map && __ws.spots.length > 0, { timeout: 30000 }); await w(1500);
   const m2 = await p.evaluate(ids => ids.every(id => (__ws.spots.find(s => s.id === id) || {}).kind === 'merch'), m1.ids);
