@@ -2839,7 +2839,9 @@
         const el = document.createElement('div');
         el.className = 'spot-marker kind-' + s.kind;
         el.style.width = w + 'px'; el.style.height = h + 'px';
-        el.innerHTML = `<div class="sm-dist"><canvas data-draw="mappin" data-kind="${s.kind}" width="${w * 2}" height="${h * 2}" style="width:${w}px;height:${h}px"></canvas>${s.kind === 'gym' ? '<div class="gym-cd-pill hidden"></div>' : ''}</div>`;
+        // Xmas update M: a few twinkling light dots over shops / merch / gyms during the event (CSS opacity only).
+        const twinkle = (xmasOn() && (s.kind === 'shop' || s.kind === 'merch' || s.kind === 'gym')) ? '<span class="xmas-twinkle" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' : '';
+        el.innerHTML = `<div class="sm-dist"><canvas data-draw="mappin" data-kind="${s.kind}" width="${w * 2}" height="${h * 2}" style="width:${w}px;height:${h}px"></canvas>${twinkle}${s.kind === 'gym' ? '<div class="gym-cd-pill hidden"></div>' : ''}</div>`;
         el.dataset.cooling = spotCooling(s) ? '1' : '0';
         const pinCv = el.querySelector('canvas');
         if (pinCv && S.drawMapPin) S.drawMapPin(pinCv, s.kind, { cooling: spotCooling(s) });

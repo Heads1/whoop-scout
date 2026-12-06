@@ -1369,7 +1369,30 @@ window.WhoopSprites.drawHeroFront = function (ctx, cx, cy, size, gear = {}, avat
       S.drawMapPin(cv, kind, { cooling });
     }
   }
+  // Xmas update M: while XMAS_EVENT is on (html.ws-xmas, set by data.js), shops, merch stores and Big Gyms use
+  // img/locations/<kind>_xmas.webp. If that file is missing (or still loading) the normal pin is drawn.
+  const PIN_XMAS_KINDS = ['shop', 'merch', 'gym'];
+  const PIN_ART_XMAS = {};
+  function xmasPinsOn() {
+    try { return typeof document !== 'undefined' && document.documentElement.classList.contains('ws-xmas'); } catch (e) { return false; }
+  }
+  function getXmasPinImage(kind) {
+    if (!PIN_XMAS_KINDS.includes(kind) || !xmasPinsOn() || typeof Image === 'undefined') return null;
+    let rec = PIN_ART_XMAS[kind];
+    if (!rec) {
+      const im = new Image();
+      rec = PIN_ART_XMAS[kind] = { im, failed: false };
+      im.decoding = 'async';
+      im.onload = () => repaintPinCanvases(kind);
+      im.onerror = () => { rec.failed = true; };
+      im.src = 'img/locations/' + kind + '_xmas.webp';
+    }
+    return (!rec.failed && rec.im.complete && rec.im.naturalWidth > 0) ? rec.im : null;
+  }
+  S.xmasPinState = () => { const o = {}; for (const k of PIN_XMAS_KINDS) { const r = PIN_ART_XMAS[k]; o[k] = !r ? 'unused' : r.failed ? 'missing' : (r.im.complete && r.im.naturalWidth > 0) ? 'xmas' : 'loading'; } return o; };
   function getPinImage(kind) {
+    const xm = getXmasPinImage(kind);
+    if (xm) return xm;
     if (!PIN_KINDS.includes(kind) || typeof Image === 'undefined') return null;
     if (!PIN_ART[kind]) {
       const im = new Image();

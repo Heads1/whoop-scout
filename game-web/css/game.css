@@ -2206,3 +2206,14 @@ html.ws-xmas .title-screen { background-image: url('../img/splash_xmas.webp'); }
 .gb-orders-drop[open] .gb-orders-caret { transform: rotate(180deg); }
 .gb-orders-drop[open] > summary { margin-bottom: 6px; }
 .gb-orders-drop > .gb-order + .gb-order { margin-top: 6px; }
+/* Xmas update M: cheap twinkle over shop / merch / gym pins (opacity-only animation, compositor friendly) */
+.spot-marker .sm-dist { position: relative; }
+.xmas-twinkle { position: absolute; left: 0; right: 0; top: 4px; height: 40%; pointer-events: none; }
+.xmas-twinkle i { position: absolute; width: 5px; height: 5px; border-radius: 50%; opacity: .2; animation: wsTwinkle 1.8s ease-in-out infinite; }
+.xmas-twinkle i:nth-child(1) { left: 14%; top: 10%; background: #F87171; box-shadow: 0 0 5px #F87171; animation-delay: 0s; }
+.xmas-twinkle i:nth-child(2) { left: 38%; top: 0;   background: #FACC15; box-shadow: 0 0 5px #FACC15; animation-delay: .45s; }
+.xmas-twinkle i:nth-child(3) { left: 62%; top: 6%;  background: #4ADE80; box-shadow: 0 0 5px #4ADE80; animation-delay: .9s; }
+.xmas-twinkle i:nth-child(4) { left: 84%; top: 14%; background: #60A5FA; box-shadow: 0 0 5px #60A5FA; animation-delay: 1.35s; }
+@keyframes wsTwinkle { 0%, 100% { opacity: .15; } 50% { opacity: 1; } }
+.spot-marker.cooldown .xmas-twinkle { display: none; }
+@media (prefers-reduced-motion: reduce) { .xmas-twinkle i { animation: none; opacity: .8; } }
