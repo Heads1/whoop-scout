@@ -145,8 +145,8 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     for (let i = 0; i < N; i++) { const r = __ws.snowmanReward({ id: 'snow-mix-' + i }); if (r.bux > 0) c.bux++; minB = Math.min(minB, r.bux); maxB = Math.max(maxB, r.bux); if (Object.keys(r.items).filter(k => k !== 'giftcard').length) c.items++; if (r.parts) c.parts++; if (r.items.giftcard) c.gift++; Object.keys(r.items).forEach(k => c.kinds[k] = (c.kinds[k] || 0) + 1); }
     return { bux: c.bux / N, items: c.items / N, parts: c.parts / N, gift: c.gift / N, minB, maxB, kinds: c.kinds };
   });
-  check('5. Reward mix (4000 snowmen): always $H (40-140), always 1-2 items, Drone Parts ~60%, GoodBang GiftCard ~8%',
-    mix.bux === 1 && mix.minB >= 40 && mix.maxB <= 140 && mix.items === 1 && Math.abs(mix.parts - 0.6) < 0.04 && Math.abs(mix.gift - 0.08) < 0.015 && mix.kinds.giftcard > 0, JSON.stringify(mix));
+  check('5. Reward mix (4000 snowmen): always $H (40-140), always 1-2 items, Drone Parts ~60%, GoodBang GiftCard ~10%',
+    mix.bux === 1 && mix.minB >= 40 && mix.maxB <= 140 && mix.items === 1 && Math.abs(mix.parts - 0.6) < 0.04 && Math.abs(mix.gift - 0.10) < 0.015 && mix.kinds.giftcard > 0, JSON.stringify(mix));
 
   // 6. a GiftCard snowman pays the card (works in snowman-only mode too)
   const gc = await p.evaluate(async () => {

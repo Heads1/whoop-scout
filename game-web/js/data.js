@@ -72,7 +72,7 @@ window.WS_DATA = {
         { k: 'beacon', w: 4 }, { k: 'stick', w: 4 }, { k: 'sciencewall', w: 1.5 }   // Science Wall: rare
       ],
       partsChance: 0.6, parts: [2, 5],   // Drone Parts of a random common-rare species
-      giftcardChance: 0.08               // GoodBang GiftCard (always possible from snowmen, whatever GIFTCARD_SOURCE is)
+      giftcardChance: 0.10               // GoodBang GiftCard (always possible from snowmen, whatever GIFTCARD_SOURCE is); was 0.08, bumped slightly to 10%
     }
   },
   WILD_WIN_PARTS: 1,           // Xmas update: Drone Parts of the beaten species on every wild win (0 = off)
