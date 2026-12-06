@@ -2217,3 +2217,55 @@ html.ws-xmas .title-screen { background-image: url('../img/splash_xmas.webp'); }
 @keyframes wsTwinkle { 0%, 100% { opacity: .15; } 50% { opacity: 1; } }
 .spot-marker.cooldown .xmas-twinkle { display: none; }
 @media (prefers-reduced-motion: reduce) { .xmas-twinkle i { animation: none; opacity: .8; } }
+/* Xmas update C: Night mode. One inversion filter on the UI containers turns every screen, popup, dialog, card, toast,
+   bag, shop, dex, settings and fight/win screen dark, including the inline colours set in game.js. Pictures (img,
+   canvas, CSS art backgrounds, art SVG icons) get the same filter again, which cancels it, so art is untouched.
+   The map, the hero, weather and full-screen animations are left out. */
+html.ws-night #layer, html.ws-night #hud, html.ws-night #bag-bar, html.ws-night #toasts, html.ws-night #ach-banners,
+html.ws-night .ws-modal-backdrop, html.ws-night .lu-rewards-overlay, html.ws-night .gb-arrive-wrap,
+html.ws-night .dex-reveal-wrap, html.ws-night .radio-toast, html.ws-night #env-popover {
+  filter: invert(1) hue-rotate(180deg);
+}
+html.ws-night #hud #env-popover { filter: none; }   /* already inside #hud */
+html.ws-night #layer img, html.ws-night #layer canvas, html.ws-night #layer video, html.ws-night #layer .ic-svg,
+html.ws-night #layer .bando-bg, html.ws-night #layer .title-screen,
+html.ws-night #hud img, html.ws-night #hud canvas, html.ws-night #bag-bar img, html.ws-night #bag-bar canvas,
+html.ws-night #toasts img, html.ws-night #toasts canvas, html.ws-night #ach-banners .ic-svg,
+html.ws-night .ws-modal-backdrop img, html.ws-night .ws-modal-backdrop canvas,
+html.ws-night .lu-rewards-overlay img, html.ws-night .lu-rewards-overlay canvas,
+html.ws-night .gb-arrive-wrap img, html.ws-night .gb-arrive-wrap canvas,
+html.ws-night .dex-reveal-wrap img, html.ws-night .dex-reveal-wrap canvas {
+  filter: invert(1) hue-rotate(180deg);
+}
+/* the title / sign-in screen is art: cancel inside it (its text sits on the art) */
+html.ws-night #layer .title-screen img, html.ws-night #layer .title-screen canvas { filter: none; }
+/* pictures that already carry their own filter keep it after the cancel */
+html.ws-night .spot-marker canvas { filter: drop-shadow(0 3px 4px rgba(15,23,42,.28)); }
+
+/* Night mode: pictures that have their own filter (shadows, silhouettes, crashed grey) keep it, then cancel the inversion. Generated from the rules above. */
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .prop-drop canvas { filter: drop-shadow(0 3px 4px rgba(0,0,0,.25)) invert(1) hue-rotate(180deg); }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .mon-img { filter: drop-shadow(0 3px 4px rgba(15,23,42,.25)) invert(1) hue-rotate(180deg); }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .mon-img.sad { filter: grayscale(.85) brightness(.85) drop-shadow(0 3px 4px rgba(15,23,42,.25)) invert(1) hue-rotate(180deg); }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .down .mon-img { filter: grayscale(1) brightness(.7) invert(1) hue-rotate(180deg); }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .dex-cell.seen .mon-img { filter: brightness(0) invert(1) hue-rotate(180deg); }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .dex-detail-hero.spotted .mon-img { filter: brightness(0) invert(1) hue-rotate(180deg); }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .drone-tile.crashed .mon-img,
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .drone-tile.crashed canvas { filter: grayscale(0.45) invert(1) hue-rotate(180deg); }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .rare-drop-banner img { filter: drop-shadow(0 0 8px rgba(74, 222, 128, .9)) invert(1) hue-rotate(180deg); }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .rare-drop-banner.stick img { filter: drop-shadow(0 0 8px rgba(96, 165, 250, .9)) invert(1) hue-rotate(180deg); }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .merch-banner img { filter: drop-shadow(0 2px 6px rgba(0,0,0,.45)) drop-shadow(0 0 10px rgba(165,180,252,.4)) invert(1) hue-rotate(180deg); }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .mon-img.evo-sil { filter: brightness(0) opacity(.55) invert(1) hue-rotate(180deg); }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .evo-img.sil { filter: brightness(0) drop-shadow(0 0 10px rgba(255,255,255,.9)) invert(1) hue-rotate(180deg); }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) #app.stops-look-C .swipe-disc:not(.cooling) .ps-prop img,
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) #app.stops-look-C .gym-mini-disc:not(.cooling) .gym-ps-logo { filter: hue-rotate(72deg) saturate(1.45) brightness(1.08) drop-shadow(0 0 8px rgba(14, 165, 233, .7)) invert(1) hue-rotate(180deg); }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .rare-drop-banner.giftcard img { filter: drop-shadow(0 0 8px rgba(251,146,60,.9)) invert(1) hue-rotate(180deg); }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .gb-arrive-mon img,
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .gb-arrive-mon canvas { filter: drop-shadow(0 14px 22px rgba(15,23,42,.4)) invert(1) hue-rotate(180deg); }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .gb-arrive-wrap.shiny .gb-arrive-mon img { filter: drop-shadow(0 0 16px rgba(253,224,71,.95)) drop-shadow(0 14px 22px rgba(15,23,42,.4)) invert(1) hue-rotate(180deg); }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .rare-drop-banner.sciencewall img { filter: drop-shadow(0 0 8px rgba(56, 189, 248, .9)) invert(1) hue-rotate(180deg); }
+/* Night mode C: the IL merch shop is already dark, so pre-invert its own colours (night mode flips them back to the same dark purple). */
+html.ws-night .gscreen.merch-shop { background: linear-gradient(180deg, #DFDCFF 0%, #C7C4FF 38%, #ECBDFF 100%); }
+html.ws-night .gscreen.merch-shop .shop-meta { color: #2F1B45; }
+html.ws-night .gscreen.merch-shop .btn-ghost { background: rgba(0,0,0,.12); color: #0B0915; border-color: rgba(0,0,0,.3); }
+html.ws-night #layer .merch-banner { filter: invert(1) hue-rotate(180deg); }
+html.ws-night #layer .merch-banner img { filter: drop-shadow(0 2px 6px rgba(0,0,0,.45)) drop-shadow(0 0 10px rgba(165,180,252,.4)); }
