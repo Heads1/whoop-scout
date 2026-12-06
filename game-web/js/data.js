@@ -447,13 +447,23 @@ window.WS_DATA = {
     ]
   },
 
-  // 1.0.3a: in-game patch notes (live in this build; shown once after updating, and from Settings).
-  PATCH_NOTES: {
+  // 1.0.3a kept for reference; the in-game screen reads PATCH_NOTES only.
+  PATCH_NOTES_1_0_3A: {
     version: '1.0.3a',
     sections: [
       { icon: '🎄', title: "What's New", bullets: [
         'Winter clothes now show their festive designs when you wear them.',
         'Swipe the sort buttons in the Drone Bag to find the Evolved sort.'
+      ] }
+    ]
+  },
+
+  // 1.0.3b-test-zoom1: in-game patch notes (this test build; shown once after updating, and from Settings).
+  PATCH_NOTES: {
+    version: '1.0.3b-test-zoom1',
+    sections: [
+      { icon: '🔍', title: "What's New", bullets: [
+        'Double-tap, hold and slide to zoom the overworld in and out.'
       ] }
     ]
   },
