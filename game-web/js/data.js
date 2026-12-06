@@ -40,8 +40,8 @@ window.WS_DATA = {
     rarityWeights: { uncommon: 50, rare: 36, epic: 14 },
     maxOpenOrders: 10,          // Xmas update G: an 11th order is refused and the card is kept
     // Xmas update G: during XMAS_EVENT, GiftCard drones roll shiny 2x as often, and the 3 Xmas-variant species
-    // (#048 Peep, #083 Teepug-u, #034 Rahlie) show up a bit more and roll shiny 4x as often. Their shinies are flagged
-    // xmasVariant: true for the Xmas shiny art (art wiring comes later). Teepug-u is common, so it is added to the pool.
+    // (#048 Peep, #083 Teepug-u, #034 Rahlie) show up a bit more and roll shiny 4x as often. Those three arrive as
+    // Xmas variants (base + shiny art; same art for both sexes). Teepug-u is common, so it is added to the pool.
     xmas: { shinyMult: 2, variantSpecies: [48, 83, 34], variantWeight: 3, variantShinyMult: 4 },
     fullHpChance: 0.5,          // share of deliveries that arrive at full HP; the rest arrive crashed (HP 0, repair before flying)
     shinyOdds: null,            // null = use the game's normal shiny odds (1 in 4096, 1 in 2048 on a 10+ win streak)
@@ -50,9 +50,17 @@ window.WS_DATA = {
   // Xmas / December event switch. ON for the test branch. For the real event, also set GIFTCARD_SOURCE to 'snowman'.
   //  - snowmen: tappable map loot spots (img/npc/snowman_gift.webp). Tap in range: crumble animation, reward, gone until respawn.
   //  - weather: the game's existing snow weather plays as the event weather (unless a demo weather is picked in Settings).
+  //  - window: local calendar, inclusive. Live release: set ignoreWindow to false so the event is December-only
+  //    unless Firebase config/xmasEvent.enabled forces it on or off (Android.xmasEventFlag).
+  //  - variants: #048 Peep, #083 Teepug-u, #034 Rahlie spawn as Xmas forms while the event is on. A caught
+  //    Xmas drone keeps its art after the event. Same art for male and female (no -f/-fs files).
   XMAS_EVENT: {
     enabled: true,
+    ignoreWindow: true,         // test branch: on year-round. Live: false (December window + Firebase).
+    windowStart: [12, 1],
+    windowEnd: [12, 31],
     weather: 'snow',            // null = keep live weather
+    variants: { species: [48, 83, 34], wildRate: 1, weightBoost: 2 },
     snowmen: {
       countWeights: [{ n: 1, w: 50 }, { n: 2, w: 50 }],  // per ~670 m map tile (halved: was 2-4 / ~24 nearby; now 1-2 / ~14)
       respawnMs: 6 * 3600 * 1000, // a new set of snowmen is built every 6 h (per-tile stagger); collected ones stay gone until then
@@ -420,30 +428,16 @@ window.WS_DATA = {
   },
   // 1.0.2a: in-game patch notes (live in this build; shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.0.2a',
+    version: '1.0.3-test-xmas5',
     sections: [
-      { icon: '🤝', title: 'Hotfix: Trading', bullets: [
-        'Trades now need a second yes. When a friend replies to your offer with a whoop, you get a notification and a screen showing what you give and what you get. The swap only happens when you tap Accept.',
-        'Decline keeps both whoops where they are, and your friend is told. Both whoops show as Pending until it is settled.',
-        'Whoops in a pending trade can\'t be offered again, torn down, locked or added to your Battle Team.'
-      ] },
-      { icon: '🎒', title: 'Hotfix: Drone Bag', bullets: [
-        'A–Z sort now orders whoops with the same name by overall (max) health, highest first, even if they are crashed right now.'
-      ] },
-      { icon: '⚡', title: 'Performance', bullets: [
-        'Whoop Scout now uses less battery and memory: the map stops redrawing itself when nothing has changed, pauses behind menus and battles, draws fewer pixels on very high-resolution screens, and the Drone Bag loads pictures as you scroll. Gameplay is unchanged.'
-      ] },
-      { icon: '🎒', title: 'Drone Bag & Trading', bullets: [
-        'A–Z bag sort keeps drones with the same name together, healthiest first.',
-        'The trade and gift picker now uses the Drone Bag, with the same tiles, sorting and lock and team markers.',
-        'Soldering Iron and E6000 now only list drones that are hurt. If everyone is at full health, nothing is used.'
-      ] },
-      { icon: '🔤', title: 'Names', bullets: [
-        'Drone names in the Drone Bag are bigger and easier to read. Long names shrink to fit instead of being cut off.',
-        'Carbon Viper 85 is now just Carbon Viper, and it evolves into CarboCobra (was Carbon Viper 125). Your saved ones update on their own.'
-      ] },
-      { icon: '🤖', title: 'Robot Lady', bullets: [
-        'Robot Lady is rarer now, but she gives 5,000 XP.'
+      { icon: '🎄', title: 'Christmas Update', bullets: [
+        'Peep, Teepug-u and Rahlie have Christmas looks — including shinies.',
+        'Buff Santa is a new Big Gym Boss. Beat him for the Xmas Santa Hat.',
+        'Send a daily present to your friends.',
+        'Winter clothes are in stores for the holidays: a Snowflake Hoodie, an Xmas Tree Tee, and a Snowflake Beanie.',
+        'Shops, merch stores and gyms have Xmas lights, and there is a new snowy loading screen.',
+        'Night mode is in Settings if you want a darker look.',
+        'New Science Wall item, new achievements, an Evolved sort in the Drone Bag, and a festive map pin.'
       ] }
     ]
   },
@@ -551,7 +545,7 @@ window.WS_DATA = {
     return out;
   },
 
-  // 12 Celebrity FPV Gym Bosses (The Mist added for the Xmas update). Big Gym Battles ONLY, 3-drone scaled squads + signature cosmetics.
+  // 13 Celebrity FPV Gym Bosses in the live roster (The Mist + Buff Santa). Big Gym Battles ONLY, 3-drone scaled squads + signature cosmetics.
   // Optional `team` = fixed species nums [rare, epic, ace]. (pt298u: Windchill is a regular wild pilot, see PILOT_SIGNATURES.)
   LEADERS: [
     { id: 'heads',      name: 'Heads',           title: 'Infinity Loops Duo Lead', badge: 'Infinity Loop Badge', duoWith: 'og', duoName: 'Team Infinity Loops · Heads & OG', duoTitle: 'Team Infinity Loops Duo', line: 'Prepare for double powerloops! Heads & OG — Team Infinity Loops, taking the airspace!', cosmetic: '90% Frog Hoodie', bust: 'img/bosses/heads-bust.webp', full: 'img/bosses/heads-full.webp',
@@ -597,6 +591,19 @@ window.WS_DATA = {
         "I'll drift back in when you least expect it. Until then — well flown."
       ]
     },
+    // Xmas update H: Buff Santa (Option 2 art: sleeveless tunic, radio, goggles around the neck).
+    // bust/full: img/bosses/santa-bust.webp (288x288) + santa-full.webp (300x400). Reward: Xmas Santa Hat.
+    { id: 'santa', name: 'Buff Santa', title: 'North Pole Flight Boss', badge: 'Sleigh Badge',
+      line: "Ho ho ho! Been a good little pilot this year? Let's see if you can stay off the naughty list!",
+      cosmetic: 'Xmas Santa Hat', theme: 'santa', teamBuff: 1.2, teamXmas: [48, 34],
+      team: [13, 48, 34],   // Yawti (icy yeti), Xmas Peep, Xmas Rahlie ace (evolved)
+      bust: 'img/bosses/santa-bust.webp', full: 'img/bosses/santa-full.webp',
+      loserLines: [
+        "Ho ho ho! You've been very good this year — take this hat, you've earned it!",
+        "The sleigh can wait! Well flown, my boy — a rare gift from Santa himself!",
+        "Merry Christmas! Even my reindeer are impressed. Ho ho ho!"
+      ]
+    },
   ],
 
   COSMETICS: {
@@ -612,7 +619,8 @@ window.WS_DATA = {
     'Sunny Field Hat':         { leaderId: 'uavfutures', slot: 'hat',     style: 'bushhat',        color: '#4D7C0F', accent: '#FEF3C7', desc: "UAVFutures's Aussie sunny field hat." },
     'Gold Challenge Hoodie':   { leaderId: 'botgrinder', slot: 'top',     style: 'gold_hoodie',    color: '#F59E0B', accent: '#581C87', desc: "Botgrinder's gold-trimmed bando champion hoodie." },
     'Mist Carbon Jacket':      { leaderId: 'themist',    slot: 'top',     style: 'carbon_jacket',  color: '#1C1726', accent: '#A855F7', desc: "The Mist's smoke-black carbon jacket with phantom-purple trim." },
-    'Windchill Cap':           { pilot: 'Windchill',     slot: 'hat',     style: 'cap',            color: '#93C5FD', accent: '#FFFFFF', desc: "Windchill's icy-blue cap with a white snowflake." }
+    'Windchill Cap':           { pilot: 'Windchill',     slot: 'hat',     style: 'cap',            color: '#93C5FD', accent: '#FFFFFF', desc: "Windchill's icy-blue cap with a white snowflake." },
+    'Xmas Santa Hat':          { leaderId: 'santa',      slot: 'hat',     style: 'santa_hat',      color: '#B91C1C', accent: '#F8FAFC', desc: "Buff Santa's classic Xmas Santa Hat. Only awarded by beating him." }
   },
 
   // t344u friends (unique name + friend code; no friend cap)
@@ -623,11 +631,38 @@ window.WS_DATA = {
   // today is last-drone (you must keep at least one whoop).
   TRADING: { blockShiny: false, blockMythic: false, blockLastDrone: true, serverless: true, expireDays: 7 }
 };
-// Xmas update: the event loading screen (css: html.ws-xmas .title-screen). ?xmas=0 / ?xmas=1 override, like xmasOn().
-(function () {
+// Xmas update: event loading screen (css: html.ws-xmas .title-screen) + shared on/off helper.
+// ?xmas=0 / ?xmas=1 always wins. Firebase remote "1"/"0" (Android.xmasEventFlag) is next. Then the
+// December window, or XMAS_EVENT.enabled when ignoreWindow is true (test branch).
+window.wsXmasInWindow = function (now) {
+  var ev = window.WS_DATA && WS_DATA.XMAS_EVENT;
+  if (!ev) return false;
+  var d = now instanceof Date ? now : new Date(now || Date.now());
+  var sm = (ev.windowStart && ev.windowStart[0]) || 12, sd = (ev.windowStart && ev.windowStart[1]) || 1;
+  var em = (ev.windowEnd && ev.windowEnd[0]) || 12, ed = (ev.windowEnd && ev.windowEnd[1]) || 31;
+  var start = new Date(d.getFullYear(), sm - 1, sd).getTime();
+  var end = new Date(d.getFullYear(), em - 1, ed, 23, 59, 59, 999).getTime();
+  if (end < start) { // wraps New Year
+    return d.getTime() >= start || d.getTime() <= end;
+  }
+  return d.getTime() >= start && d.getTime() <= end;
+};
+window.wsXmasEventOn = function (opts) {
+  opts = opts || {};
   try {
     var q = /[?&]xmas=([01])/.exec(location.search);
-    var on = q ? q[1] === '1' : !!(window.WS_DATA && WS_DATA.XMAS_EVENT && WS_DATA.XMAS_EVENT.enabled);
-    if (on) document.documentElement.classList.add('ws-xmas');
+    if (q) return q[1] === '1';
+    var remote = opts.remote;
+    if (remote === '1' || remote === true) return true;
+    if (remote === '0' || remote === false) return false;
+    var ev = window.WS_DATA && WS_DATA.XMAS_EVENT;
+    if (!ev || ev.enabled === false) return false;
+    if (ev.ignoreWindow) return true;
+    return window.wsXmasInWindow(opts.now || Date.now());
+  } catch (e) { return false; }
+};
+(function () {
+  try {
+    if (window.wsXmasEventOn()) document.documentElement.classList.add('ws-xmas');
   } catch (e) { /* ignore */ }
 })();

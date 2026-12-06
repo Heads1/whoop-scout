@@ -2269,3 +2269,15 @@ html.ws-night .gscreen.merch-shop .shop-meta { color: #2F1B45; }
 html.ws-night .gscreen.merch-shop .btn-ghost { background: rgba(0,0,0,.12); color: #0B0915; border-color: rgba(0,0,0,.3); }
 html.ws-night #layer .merch-banner { filter: invert(1) hue-rotate(180deg); }
 html.ws-night #layer .merch-banner img { filter: drop-shadow(0 2px 6px rgba(0,0,0,.45)) drop-shadow(0 0 10px rgba(165,180,252,.4)); }
+
+/* Xmas variant badge (dex, fight, bag) */
+.xmas-pill { display:inline-block; font-size:9px; font-weight:900; letter-spacing:.4px; padding:1px 6px; border-radius:999px; background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; margin-left:4px; vertical-align:middle; }
+.dex-cell { position: relative; }
+.dex-cell .dex-x { position:absolute; right:3px; top:3px; font-size:11px; line-height:1; z-index:1; }
+.dex-cell .dex-s { z-index:1; }
+.dex-cell .dex-s + .dex-x { right:3px; top:15px; }
+
+/* Buff Santa fight arena: red / green / snow (only used when he is in the live roster). */
+.f2.boss.santa .f2-field { background: linear-gradient(180deg, #7F1D1D 0%, #14532D 42%, #F8FAFC 70%, #E2E8F0 100%); }
+.f2.boss.santa .f2-hills { filter: brightness(1.15) saturate(.6); }
+.f2.boss.santa .f2-quote { background: rgba(185, 28, 28, .88); color: #FFF7ED; }

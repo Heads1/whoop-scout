@@ -266,6 +266,9 @@ public class MainActivity extends Activity implements SensorEventListener {
             return ni != null && ni.isConnected();
         }
         // Fix #17: server clock offset (server time - phone time, ms) from an HTTPS Date header, or "" when unknown.
+        @JavascriptInterface public String xmasEventFlag() {
+            return cloud == null ? "" : cloud.xmasEventFlag();
+        }
         @JavascriptInterface public String serverTimeOffsetMs() {
             return serverOffsetKnown ? String.valueOf(serverOffsetMs) : "";
         }

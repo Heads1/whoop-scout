@@ -110,10 +110,10 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     __ws.openGym(g); await new Promise(r => setTimeout(r, 400)); __ws.closeAll();
     __ws.markLeaderMet('botgrinder');
     __ws.openLeaders(); await new Promise(r => setTimeout(r, 900));
-    return { total: WS_DATA.LEADERS.length, unmet0, txt0, fil, migMet: Object.keys(mig.leadersMet), gymLeader: g.leader, metNow: __ws.leaderMet(g.leader), unmet1: document.querySelectorAll('.leader-unmet').length, wcMet: __ws.leaderMet('botgrinder') };
+    return { total: __ws.liveLeaders().length, unmet0, txt0, fil, migMet: Object.keys(mig.leadersMet), gymLeader: g.leader, metNow: __ws.leaderMet(g.leader), unmet1: document.querySelectorAll('.leader-unmet').length, wcMet: __ws.leaderMet('botgrinder') };
   });
   await p.screenshot({ path: path.join(DEX, 't286_gym_leader_silhouettes.png') });
-  check('5a. Fresh save: all 11 leaders shown as black silhouette with "?" (no name/title text)', lead.unmet0 === lead.total && !/[A-Za-z]{3}/.test(lead.txt0) && /brightness\(0\)/.test(lead.fil), JSON.stringify(lead));
+  check('5a. Fresh save: all live leaders shown as black silhouette with "?" (no name/title text)', lead.unmet0 === lead.total && !/[A-Za-z]{3}/.test(lead.txt0) && /brightness\(0\)/.test(lead.fil), JSON.stringify(lead));
   check('5b. Migration: badges + already-fought gym groups count as met', ['steele', 'heads', 'og'].every(x => lead.migMet.includes(x)), JSON.stringify(lead.migMet));
   check('5c. Encountering a leader at a gym reveals them in the list', lead.metNow && lead.wcMet && lead.unmet1 <= lead.total - 1, JSON.stringify({ gym: lead.gymLeader, unmet1: lead.unmet1 }));
 

@@ -138,9 +138,8 @@
     { id: 'merch_il_snapback', label: 'Infinity Loops Snapback', tintable: false, cosmetic: null, merch: true },
     // Xmas update I (TODO art: img/player/hat_beanie_snowflake.webp + front34/back/back34 versions)
     { id: 'beanie_snowflake',  label: 'Snowflake Beanie',   tintable: false, cosmetic: null, xmas: true, layer: 'beanie', fixedColor: '#5B1210' },
-    // Xmas update H: boss-only cosmetic (never sold). Art so far: front34/hat_santa_hat.webp only (pre-coloured, not tintable).
-    // TODO art: img/player/hat_santa_hat.webp (front), side/, back34/, back/ versions. Missing angles just draw no hat.
-    // TODO: no Anime Santa Big Gym Boss exists yet, so nothing awards this until that boss is added (LEADERS cosmetic: 'Xmas Santa Hat').
+    // Xmas update H: boss-only cosmetic (never sold, awarded by Buff Santa). Pre-coloured, not tintable.
+    // Layers: img/player/hat_santa_hat.webp (front) + front34/side/back34/back, same layout as the beanie.
     { id: 'santa_hat',         label: 'Xmas Santa Hat',     tintable: false, cosmetic: 'Xmas Santa Hat', xmas: true, bossOnly: true }   // bossOnly: hidden in the wardrobe until won
   ];
 

@@ -36,6 +36,7 @@ import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.FirebaseFirestoreException;
 import com.google.firebase.firestore.FirebaseFirestoreSettings;
+import com.google.firebase.firestore.ListenerRegistration;
 import com.google.firebase.firestore.PersistentCacheSettings;
 
 import org.json.JSONArray;
@@ -67,6 +68,8 @@ public class AuthCloud {
     private final Executor mainExec = new Executor() { @Override public void execute(Runnable r) { main.post(r); } };
     private FirebaseAuth auth;
     private FirebaseFirestore db;
+    private ListenerRegistration xmasReg;
+    private String xmasFlag = "";
     private CredentialManager credentialManager;
     private long saveSeq = 0;
 
@@ -84,7 +87,23 @@ public class AuthCloud {
             Log.e(TAG, "Firebase init failed", e);
         }
         credentialManager = CredentialManager.create(a);
+        startXmasFlagListener();
     }
+
+    // Public Firestore doc config/xmasEvent.enabled: "1" / "0" / "" (unset or unread). Console-only writes.
+    private void startXmasFlagListener() {
+        if (db == null) return;
+        try {
+            if (xmasReg != null) xmasReg.remove();
+            xmasReg = db.collection("config").document("xmasEvent").addSnapshotListener(mainExec, (snap, err) -> {
+                if (err != null) { Log.w(TAG, "xmasEvent flag: " + err.getMessage()); return; }
+                if (snap == null || !snap.exists() || !snap.contains("enabled")) { xmasFlag = ""; return; }
+                Boolean v = snap.getBoolean("enabled");
+                xmasFlag = (v == null) ? "" : (v ? "1" : "0");
+            });
+        } catch (Exception e) { Log.w(TAG, "xmasEvent listener failed", e); }
+    }
+    String xmasEventFlag() { return xmasFlag == null ? "" : xmasFlag; }
 
     private String webClientId() {
         return act.getString(R.string.default_web_client_id);

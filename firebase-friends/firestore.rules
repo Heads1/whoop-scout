@@ -310,6 +310,13 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.toUid == request.auth.uid;
     }
 
+    // Xmas event remote toggle. Public read (no auth). Writes only from the Firebase console (admin SDK).
+    // Field: enabled (bool). Missing doc or missing field = "not set" (the app then uses the December window).
+    match /config/{id} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

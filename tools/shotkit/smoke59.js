@@ -157,7 +157,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   check('G1. An 11th GiftCard order is refused with a clear message and the card is kept (max 10 open orders)',
     g.max === 10 && /already have 10/.test(g.why || '') && g.res === null && g.qty === 1 && g.n === 10, JSON.stringify({ why: g.why, qty: g.qty, n: g.n }));
   check('G2. Xmas event: rarity 50/36/14, variant species (#048/#083/#034) show up, shinies boosted and Xmas shinies flagged',
-    g.weights.uncommon === 50 && g.weights.rare === 36 && g.weights.epic === 14 && g.var_ > 0 && g.sh > 0 && g.flag === g.varSh, JSON.stringify(g));
+    g.weights.uncommon === 50 && g.weights.rare === 36 && g.weights.epic === 14 && g.var_ > 0 && g.sh > 0 && g.flag === g.var_  /* every Xmas-species roll is an Xmas variant (base and shiny) */, JSON.stringify(g));
   await p.evaluate(() => { __ws.openItemBag('map'); }); await w(900);
   const dd = await p.evaluate(() => { const d = document.querySelector('#ib-orders details'); return { has: !!d, open: d && d.open, head: d && d.querySelector('summary').innerText }; });
   await p.evaluate(() => { const sm = document.querySelector('#ib-orders summary'); sm.click(); }); await w(1400);

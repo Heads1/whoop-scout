@@ -112,7 +112,7 @@ All of these sit behind data.js config. Smokes 56 (extended), 57 and 58 added. S
 - [x] E Clothing stores no longer flip to Infinity Loops Merch; stock changes only at local midnight (extra Merch on 1 in 12 Merch-less tiles a day; overall ~1 in 3 stores, was ~1 in 4).
 - [x] F One friend request per pair; asking someone who already asked you makes you friends.
 - [x] G GiftCard: max 10 open orders (card kept), collapsed orders dropdown with count, Rare/Epic 50/36/14 (was 55/33/12), Xmas shiny 2x, Xmas variants #048/#083/#034 weight 3 and 4x shiny (flagged for later art).
-- [ ] H Santa Hat cosmetic is in (final icon + front-3/4 art, boss-only, hidden until won, never sold). BLOCKED: no Anime Santa Big Gym Boss exists yet, so nothing awards it.
+- [x] H Buff Santa (Option 2 art: sleeveless tunic, radio, neck goggles) is the 13th Big Gym Boss. Buffed icy/Xmas squad (Yawti, Xmas Peep, Xmas Rahlie ace), Sleigh Badge, Xmas Santa Hat reward (never sold), red/green/snow arena, Santa-voice lines. Santa Hat has all 5 player-layer angles.
 - [x] I Winter clothing (Snowflake Hoodie, Xmas Tree Tee, Snowflake Beanie) in clothing-store stock during the event.
 - [x] J Achievement "Science Waller" for 5,000 teardowns (counting starts with this update).
 - [x] K "Evolved" sort.
@@ -120,9 +120,14 @@ All of these sit behind data.js config. Smokes 56 (extended), 57 and 58 added. S
 - [x] M Shops, merch and Big Gyms use <kind>_xmas.webp pins during the event (normal pin if missing) plus a light twinkle.
 - [x] Xmas loading screen (option 2) shows while XMAS_EVENT is on.
 ### Art still needed (TODO, game falls back safely)
-- img/items/science_wall.webp (placeholder TODO_science_wall_placeholder.webp in use)
+- [x] img/items/science_wall.webp (final art copied)
 - img/player/top_m_ and top_f_ hoodie_snowflake.webp / tee_xmastree.webp, img/player/hat_beanie_snowflake.webp (+ front34/side/back34/back) — worn as fixed-colour base hoodie/tee/beanie until then
-- img/player/hat_santa_hat.webp (front), side/, back34/, back/ Santa Hat angles (only front34 exists; missing angles draw no hat)
-- img/locations/shop_xmas.webp, merch_xmas.webp, gym_xmas.webp
-- Xmas-variant drone art (not wired)
-### Smokes added: 59 (D/E/B/J/L/G/I/M/#17), 60 (C/A/F/K/H/#16/XP)
+- [x] img/player/hat_santa_hat.webp (front) + front34/side/back34/back (final art copied)
+- [x] img/locations/shop_xmas.webp, merch_xmas.webp, gym_xmas.webp (final art copied)
+- [x] Xmas-variant drone art wired: img/{mon,evo}/{048,083,034}-xm.webp and -xs.webp (same art for both sexes; no -f/-fs). Wild spawns during XMAS_EVENT, Dex 🎄 badge, stays Xmas after the event.
+- [x] img/bosses/santa-bust.webp (288×288) and santa-full.webp (300×400) — Buff Santa Option 2, live in the gym roster.
+### Smokes added: 59 (D/E/B/J/L/G/I/M/#17), 60 (C/A/F/K/H/#16/XP), 61 (Xmas variants + window/Firebase + Santa pending)
+### December window + Firebase toggle
+- XMAS_EVENT.windowStart/windowEnd: 1–31 Dec (local date). Test branch has ignoreWindow: true (event on year-round). Live: set ignoreWindow to false.
+- Firebase: public doc `config/xmasEvent` with boolean `enabled`. Android.xmasEventFlag() returns "1"/"0"/"" (unset). Forces the event on or off; when unset, the window (or ignoreWindow) applies. Rules: public read, no client writes (console only). Not deployed.
+- `?xmas=0` / `?xmas=1` still override everything (tests).

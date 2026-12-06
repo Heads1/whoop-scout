@@ -167,9 +167,21 @@
   const monByNum = n => MON.find(m => m.num === Number(n)) || null;
   const pad3 = n => String(n).padStart(3, '0');
   // CA-24 evolutions: evolved forms use img/evo/NNN-{m,f,s}.webp (shiny female uses -fs).
+  // Xmas variants (#048/#083/#034) use img/{mon,evo}/NNN-xm.webp and NNN-xs.webp (same art for both sexes; no -f/-fs).
   const EVO = window.WS_EVOLUTIONS || {};
   const evoOf = num => EVO[Number(num)] || null;
-  const monSrc = (num, sex, shiny, evolved) => `img/${evolved && evoOf(num) ? 'evo' : 'mon'}/${pad3(num)}-${shiny ? (sex === 'f' ? 'fs' : 's') : sex === 'f' ? 'f' : 'm'}.webp`;
+  const xmasSpecies = () => {
+    const ev = D.XMAS_EVENT && D.XMAS_EVENT.variants;
+    const g = D.GIFTCARD && D.GIFTCARD.xmas;
+    return (ev && ev.species) || (g && g.variantSpecies) || [48, 83, 34];
+  };
+  const isXmasSpecies = num => xmasSpecies().includes(Number(num));
+  const monSrc = (num, sex, shiny, evolved, xmas) => {
+    const folder = evolved && evoOf(num) ? 'evo' : 'mon';
+    if (xmas && isXmasSpecies(num)) return `img/${folder}/${pad3(num)}-${shiny ? 'xs' : 'xm'}.webp`;
+    return `img/${folder}/${pad3(num)}-${shiny ? (sex === 'f' ? 'fs' : 's') : sex === 'f' ? 'f' : 'm'}.webp`;
+  };
+  const monSrcOf = (d, ev) => monSrc(d.mon, d.sex, d.shiny, ev != null ? ev : d.evolved, !!(d && d.xmasVariant));
   const monOf = d => (d && d.mon ? monByNum(d.mon) : null);
   // grounded evolved forms carry their motors: no hover bob anywhere (battle, bag, buddy)
   const isGrounded = d => !!(d && d.evolved && evoOf(d.mon) && evoOf(d.mon).grounded);
@@ -187,12 +199,13 @@
   const dexNoStr = (num, evolved) => pad3(dexNoOf(num, evolved));
   const dexNameOf = e => (e.evo ? evoOf(e.num).name : (monByNum(e.num) || {}).name || '');
   function monImg(d, size, o = {}) {
-    return `<img class="mon-img${o.back ? ' back' : ''}${o.sad ? ' sad' : ''}${groundCls(d)}${d.evolved && evoOf(d.mon) ? ' evolved' : ''}${o.cls ? ' ' + o.cls : ''}" src="${monSrc(d.mon, d.sex, d.shiny, d.evolved)}"${o.lazy ? ' loading="lazy" decoding="async"' : ''} alt="${esc(d.name || '')}" draggable="false" style="width:${size}px;height:${size}px">`;
+    return `<img class="mon-img${o.back ? ' back' : ''}${o.sad ? ' sad' : ''}${groundCls(d)}${d.evolved && evoOf(d.mon) ? ' evolved' : ''}${o.cls ? ' ' + o.cls : ''}" src="${monSrc(d.mon, d.sex, d.shiny, d.evolved, d.xmasVariant)}"${o.lazy ? ' loading="lazy" decoding="async"' : ''} alt="${esc(d.name || '')}" draggable="false" style="width:${size}px;height:${size}px">`;
   }
   // Monster art when the drone is one of the 25 species; legacy procedural whoop otherwise (pre-0.7 saves).
   function droneArt(d, size, sad = false, spin = false, lazy = false) { if (!d) return ''; return d.mon ? monImg(d, size, { sad, lazy }) : whoopCanvas(d.colors, size, sad, d.traits, spin); }
   const sexGlyph = d => (d && d.mon ? `<span class="sexg ${d.sex === 'f' ? 'f' : 'm'}">${d.sex === 'f' ? '♀' : '♂'}</span>` : '');
   const shinyPill = (d, cls = '') => (d && d.shiny ? `<span class="shiny-pill ${cls}">✦ SHINY</span>` : '');
+  const xmasPill = (d, cls = '') => (d && d.xmasVariant ? `<span class="xmas-pill ${cls}">🎄 XMAS</span>` : '');
   const monKf = sp => ({ hp: sp.stats.hp / 86, dmg: sp.stats.dmg / 19, def: sp.stats.def / 15 });
   const baseFromIvs = (iv, rm, k) => ({ hp: Math.round((90 + iv[0]) * rm * k.hp), dmg: Math.round((19 + iv[1] * 0.4) * rm * k.dmg), def: Math.round((12 + iv[2] * 0.3) * rm * k.def) });
   function makeMonDrone(num, o = {}) {
@@ -207,6 +220,7 @@
       rarity: o.rarity || sp.rarity, base, hp: o.hp == null ? base.hp : o.hp, origin: o.origin || 'Wild', ivs: iv,
       caughtAt: o.caughtAt || Date.now(), caughtPlace: o.caughtPlace || '' };
     if (sp.starter) d.starter = true;
+    if (o.xmasVariant && isXmasSpecies(sp.num)) d.xmasVariant = true;
     return d;
   }
   function markDex(num, owned, shiny) {
@@ -223,6 +237,15 @@
     }
     return changed;
   }
+  function markDexXmas(num, owned, evolved) {
+    if (!num || !isXmasSpecies(num)) return false;
+    const bag = evolved ? (save.dexEvoXmas = save.dexEvoXmas || {}) : (save.dexXmas = save.dexXmas || {});
+    const next = owned ? 2 : 1, prev = Number(bag[num]) || 0;
+    if (next <= prev) return false;
+    bag[num] = next;
+    return true;
+  }
+  const dexXmasOf = key => { const e = DEX_BY_KEY[key]; if (!e) return 0; const t = e.evo ? save.dexEvoXmas : save.dexXmas; return Number(t && t[e.num]) || 0; };
   // t316u: evolved-form Dex entries. 0 unknown · 1 seen (met one in battle) · 2 owned (evolved one / own one)
   function markDexEvo(num, owned, shiny) {
     if (!num || !evoOf(num)) return false;
@@ -242,6 +265,7 @@
   function noteEnemySeen(e) {   // an enemy sent out against you counts as "seen" (evolved boss aces -> their evo entry)
     if (!e || !e.mon) return;
     if (e.evolved && evoOf(e.mon)) markDexEvo(e.mon, false, false); else markDex(e.mon, false, false);
+    if (e.xmasVariant) markDexXmas(e.mon, false, !!(e.evolved && evoOf(e.mon)));
   }
   // Moves: 4 per species (MONSTERS.md); legacy drones keep the two classic moves.
   const LEGACY_MOVES = [
@@ -494,7 +518,7 @@
       const ivs = Array.isArray(o.drone.ivs) && o.drone.ivs.length === 3 ? o.drone.ivs.map(v => clamp(Math.round(Number(v) || 0), 0, 11)) : [8, 8, 8];
       const rarity = ['uncommon', 'rare', 'epic'].includes(o.drone.rarity) ? o.drone.rarity : monByNum(mon).rarity;
       seen.add(id);
-      out.push({ id, orderedAt: Number.isFinite(orderedAt) && orderedAt > 0 ? orderedAt : readyAt - ((D.GIFTCARD && D.GIFTCARD.delayMs) || 86400000), readyAt, drone: { mon, sex: o.drone.sex === 'f' ? 'f' : 'm', shiny: !!o.drone.shiny, ivs, rarity, fullHp: !!o.drone.fullHp, ...(o.drone.xmasVariant && o.drone.shiny ? { xmasVariant: true } : {}) } });
+      out.push({ id, orderedAt: Number.isFinite(orderedAt) && orderedAt > 0 ? orderedAt : readyAt - ((D.GIFTCARD && D.GIFTCARD.delayMs) || 86400000), readyAt, drone: { mon, sex: o.drone.sex === 'f' ? 'f' : 'm', shiny: !!o.drone.shiny, ivs, rarity, fullHp: !!o.drone.fullHp, ...(o.drone.xmasVariant ? { xmasVariant: true } : {}) } });
       if (out.length >= 50) break;
     }
     return out;
@@ -520,7 +544,7 @@
       badges: {}, cosmetics: [], ownedClothes: [],
       recentPilots: [], cleared: {}, spinCooldowns: {}, parkCooldowns: {}, gymCooldowns: {}, gymLastBeaten: {},
       lastMove: {},            // v0.7: remembered move index per drone id
-      starterPicked: false, dex: {}, dexShiny: {}, dexEvo: {}, dexEvoShiny: {}, leadersMet: {}, walkXpM: 0, walkPartM: 0, parts: {}, bagMigratedV092: true, bagMigratedV095B35: true, bagPlus20T324: true, lastRewardedLevel: 1, shopBought: {}, welcomed: false, beginnerBundleClaimed: false,
+      starterPicked: false, dex: {}, dexShiny: {}, dexEvo: {}, dexEvoShiny: {}, dexXmas: {}, dexEvoXmas: {}, leadersMet: {}, walkXpM: 0, walkPartM: 0, parts: {}, bagMigratedV092: true, bagMigratedV095B35: true, bagPlus20T324: true, lastRewardedLevel: 1, shopBought: {}, welcomed: false, beginnerBundleClaimed: false,
       friends: { code: '', handle: '', handleClaimed: false, seenRequestIds: [], appliedTradeIds: [], confirmedTradeIds: [], outgoingOffers: {} },
       tradeRevision: 0,
       settings: { anyDistance: false, weatherFx: true, demoTime: 'auto', demoWeather: 'auto', radio: true, radioVol: 0.5, sfx: true, sfxVol: 0.7, screensaver: false, droneSort: 'recent', units: 'freedom' },
@@ -622,6 +646,8 @@
     if (!s.lastMove || typeof s.lastMove !== 'object') s.lastMove = {};
     if (!s.dex || typeof s.dex !== 'object') s.dex = {};
     if (!s.dexShiny || typeof s.dexShiny !== 'object') s.dexShiny = {};
+    if (!s.dexXmas || typeof s.dexXmas !== 'object') s.dexXmas = {};
+    if (!s.dexEvoXmas || typeof s.dexEvoXmas !== 'object') s.dexEvoXmas = {};
     if (!s.dexEvo || typeof s.dexEvo !== 'object') s.dexEvo = {};   // CA-24: species the player has evolved (no backfill)
     if (!s.dexEvoShiny || typeof s.dexEvoShiny !== 'object') s.dexEvoShiny = {};
     // t316u: dexEvo becomes the evolved forms' own Dex entries (1 seen / 2 owned). Before, any value meant "you evolved
@@ -683,6 +709,10 @@
         if (d && d.mon) {
           s.dex[d.mon] = 2;
           if (d.shiny) s.dexShiny[d.mon] = 1;
+          if (d.xmasVariant && isXmasSpecies(d.mon)) {
+            if (d.evolved && evoOf(d.mon)) { s.dexEvoXmas[d.mon] = 2; s.dexXmas[d.mon] = Math.max(Number(s.dexXmas[d.mon]) || 0, 1); }
+            else s.dexXmas[d.mon] = 2;
+          }
         }
       }
     }
@@ -2764,10 +2794,13 @@
   const GYM_SLOT_MS = 2 * 3600 * 1000;
   const gymSlotOf = (t = Date.now()) => Math.floor(t / GYM_SLOT_MS);
   function bossGroupOf(l) { return l ? (l.duoWith ? [l.id, l.duoWith].sort().join('+') : l.id) : ''; }
-  function gymEvenLeader(id, slot) { return D.LEADERS[hash32(id + '|leader2h|' + slot) % D.LEADERS.length]; }
+  // pendingArt bosses (Buff Santa until his art lands) stay out of the rotation and the badge count.
+  const liveLeaders = () => (D.LEADERS || []).filter(l => !l.pendingArt);
+  function gymEvenLeader(id, slot) { const L = liveLeaders(); return L[hash32(id + '|leader2h|' + slot) % L.length]; }
   function gymPickExcluding(id, slot, groups) {
-    const pool = D.LEADERS.filter(l => !groups.includes(bossGroupOf(l)));
-    const list = pool.length ? pool : D.LEADERS;
+    const all = liveLeaders();
+    const pool = all.filter(l => !groups.includes(bossGroupOf(l)));
+    const list = pool.length ? pool : all;
     return list[hash32(id + '|leader2h-odd|' + slot) % list.length];
   }
   function gymNaturalLeader(id, slot) {
@@ -3048,11 +3081,19 @@
     return E.computeState({ pos, demoTime: dt, demoWeather: dw, fxEnabled: fx, eventWeather: xmasEventWeather() });
   }
   // Xmas event switch (data.js XMAS_EVENT). ?xmas=0 / ?xmas=1 override it for tests.
+  // Then a Firebase flag (Android.xmasEventFlag / __xmasRemote), then the December window (or ignoreWindow on the test branch).
+  function xmasRemoteFlag() {
+    try {
+      if (typeof window.__xmasRemote === 'string' && window.__xmasRemote !== '') return window.__xmasRemote;
+      if (NATIVE && window.Android && typeof Android.xmasEventFlag === 'function') return String(Android.xmasEventFlag() || '');
+    } catch (e) {}
+    return '';
+  }
+  function setXmasRemote(v) { window.__xmasRemote = v == null ? '' : String(v); try { document.documentElement.classList.toggle('ws-xmas', xmasOn()); } catch (e) {} return xmasOn(); }
   function xmasOn() {
-    const q = params.get('xmas');
-    if (q === '0') return false;
-    if (q === '1') return true;
-    return !!(D.XMAS_EVENT && D.XMAS_EVENT.enabled);
+    const remote = xmasRemoteFlag();
+    const now = (typeof trustedNow === 'function') ? trustedNow() : Date.now();
+    return window.wsXmasEventOn ? window.wsXmasEventOn({ remote, now }) : !!(D.XMAS_EVENT && D.XMAS_EVENT.enabled);
   }
   function xmasEventWeather() { return (xmasOn() && params.get('xmasweather') !== '0' && D.XMAS_EVENT && D.XMAS_EVENT.weather) || null; }
   function closeEnvPopover() {
@@ -3163,6 +3204,10 @@
     }
     if (m.starter) w *= (sb.starterFactor || e.starterFactor || 0.25);
     else if (e.starterFactor) w *= e.starterFactor;
+    if (xmasOn() && isXmasSpecies(m.num)) {
+      const boost = (D.XMAS_EVENT && D.XMAS_EVENT.variants && D.XMAS_EVENT.variants.weightBoost) || 2;
+      w *= boost;
+    }
     return w;
   }
   function monSpawnWeight(m, ctx, lvl) {
@@ -3395,7 +3440,7 @@
     const ivs = [Math.floor(rng() * 12), Math.floor(rng() * 12), Math.floor(rng() * 12)];
     const fhp = D.GIFTCARD && D.GIFTCARD.fullHpChance != null ? Number(D.GIFTCARD.fullHpChance) : 0.5;
     const out = { mon: m.num, sex, shiny, ivs, rarity: m.rarity, fullHp: rng() < fhp };
-    if (shiny && isVariant) out.xmasVariant = true;
+    if (isVariant) out.xmasVariant = true;
     return out;
   }
   const giftMaxOrders = () => Number(D.GIFTCARD && D.GIFTCARD.maxOpenOrders) || 10;
@@ -3428,11 +3473,12 @@
     save.giftOrders = save.giftOrders.filter(x => x.id !== o.id);
     const dd = o.drone;
     const d = makeMonDrone(dd.mon, { id: `d-${o.id}`, rarity: dd.rarity, sex: dd.sex, shiny: dd.shiny, ivs: dd.ivs, hp: dd.fullHp ? null : 0, origin: 'GoodBang', caughtAt: now, caughtPlace: 'GoodBang (from China)' });
-    if (dd.xmasVariant && d.shiny) d.xmasVariant = true;   // Xmas update G: Xmas shiny (art wiring later)
+    if (dd.xmasVariant) d.xmasVariant = true;
     if (dd.fullHp) setDroneHp(d, droneStats(d).maxHp);   // arrived in perfect shape
     save.drones.push(d);
     const isNew = dexStateOf(dexKey(d.mon, false)) < 2;
     markDex(d.mon, true, d.shiny);
+    if (d.xmasVariant) markDexXmas(d.mon, true, false);
     save.journal.giftDrones = (save.journal.giftDrones || 0) + 1;
     persist();
     giftFullNoticed = false;
@@ -3481,7 +3527,7 @@
       </div>
       <div class="gb-arrive-banner" id="gb-banner">
         ${d.shiny ? '<div class="gb-arrive-shiny">✦ SHINY! ✦</div>' : ''}
-        <div class="gb-arrive-name">${esc(d.name)}${sexGlyph(d)}${shinyPill(d)}${isNew ? '<span class="new-dex-badge">NEW</span>' : ''}</div>
+        <div class="gb-arrive-name">${esc(d.name)}${sexGlyph(d)}${shinyPill(d)}${xmasPill(d)}${isNew ? '<span class="new-dex-badge">NEW</span>' : ''}</div>
         <div class="gb-arrive-sub"><span class="rarity-pill rarity-${esc(d.rarity)}">${esc(rar.label)}</span>${sp ? ` ${esc(sp.icon + ' ' + sp.type)}` : ''}</div>
         <div class="gb-arrive-hp ${d.hp > 0 ? 'ok' : 'hurt'}">${d.hp > 0 ? '📦✨ Arrived in perfect shape! Full HP' : '📦💥 Took a beating in shipping. Repair before flying'}</div>
         <div class="gb-arrive-note">Added to your Drone Bag</div>
@@ -3915,6 +3961,11 @@
     // battle and every pilot agree. No evo for Infinity/Iso/Invertix. ?evospawn=1 forces every eligible wild spawn evolved.
     // t339u: wild evolved forms usually have poor stats (about 9 in 10 roll every IV 0-4), so walking a drone and evolving it
     // from the Drone Bag (guaranteed 12-15 IVs, see evolveDrone) is the better way to get a strong evolution.
+    // Xmas variants: while the event is on, wild Peep / Teepug-u / Rahlie spawn as Xmas forms (rate from config, default all of them).
+    if (xmasOn()) {
+      const rate = (D.XMAS_EVENT && D.XMAS_EVENT.variants && D.XMAS_EVENT.variants.wildRate != null) ? Number(D.XMAS_EVENT.variants.wildRate) : 1;
+      for (const sp of out) if (sp && isXmasSpecies(sp.mon) && (rate >= 1 || hash32(`${D.WORLD_SEED}|${sp.key}|xmas`) / 0xFFFFFFFF < rate)) sp.xmasVariant = true;
+    }
     for (const sp of out) if (sp && sp.mon && sp.evolved == null) {
       sp.evolved = wildEvoRoll(sp);
       if (sp.evolved && Array.isArray(sp.ivs) && hash32(`${D.WORLD_SEED}|${sp.key}|evoiv`) % 10 !== 0) {
@@ -3981,7 +4032,7 @@
       keep.add(id);
       // v0.8: shinies are NEVER shown on the overworld; show normal Male art until engaged.
       const overworldSex = sp.sex;
-      const wantSrc = monSrc(sp.mon, overworldSex, false, sp.evolved);
+      const wantSrc = monSrc(sp.mon, overworldSex, false, sp.evolved, sp.xmasVariant);
       if (markers.has(id)) {
         const im = markers.get(id).getElement().querySelector('.wm-img');
         if (im && im.getAttribute('src') !== wantSrc) im.src = wantSrc;
@@ -4139,6 +4190,7 @@
       if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
       if (pt.x >= 0 && pt.x <= W && pt.y >= 55 && pt.y <= H - 8) {
         if (sp.evolved && evoOf(sp.mon) ? markDexEvo(sp.mon, false, false) : markDex(sp.mon, false, false)) changed = true;
+        if (sp.xmasVariant && markDexXmas(sp.mon, false, !!(sp.evolved && evoOf(sp.mon)))) changed = true;
       }
     }
     if (changed) persist();
@@ -4328,6 +4380,7 @@
     const k = monKf(m);
     const e = enemyStats(lvl, rm, { hp: k.hp * (mult ? mult.hp : 1), dmg: k.dmg * (mult ? mult.dmg : 1), def: k.def * (mult ? mult.def : 1) });
     const en = Object.assign({ name: o.name || m.name, lvl, rarity: o.rarity || m.rarity, mon: m.num, sex: o.sex || 'm', shiny: !!o.shiny, type: m.type }, e, { hp: e.maxHp });
+    if (o.xmasVariant && isXmasSpecies(m.num)) en.xmasVariant = true;
     if (o.evolved && evoOf(m.num)) {   // CA-24: spawns flagged evolved:true use the evolved form (+stats unless the caller already scaled them)
       en.evolved = true;
       if (!o.name) en.name = evoOf(m.num).name;
@@ -4343,7 +4396,7 @@
     const rm = rarityById(sp.rarity).m;
     const m = monByNum(sp.mon) || MON[0];
     if (sp.shiny == null) sp.shiny = shinyRoll(sp);
-    const enemy = monEnemy(m, lvl, rm, null, { rarity: sp.rarity, sex: sp.sex, shiny: sp.shiny, evolved: !!sp.evolved });
+    const enemy = monEnemy(m, lvl, rm, null, { rarity: sp.rarity, sex: sp.sex, shiny: sp.shiny, evolved: !!sp.evolved, xmasVariant: !!sp.xmasVariant });
     // t387u: wild mythics and wild evolved forms are tankier in the fight (extra HP only; damage, defense and caught stats unchanged).
     const toughK = (sp.evolved ? ((D.EVOLUTION && D.EVOLUTION.wildHpMult) || 1.4) : 1) * (sp.rarity === 'mythic' ? ((D.EVOLUTION && D.EVOLUTION.wildMythicHpMult) || 1.6) : 1);
     if (toughK !== 1) { enemy.maxHp = Math.round(enemy.maxHp * toughK); enemy.hp = enemy.maxHp; }
@@ -4354,7 +4407,7 @@
   function playEncounterIntro(e, done) {
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const el = document.createElement('div'); el.id = 'encounter-intro';
-    el.innerHTML = `<div class="si-stage"><img class="si-mon mon-img" src="${monSrc(e.mon, e.sex, false, e.evolved)}" alt=""></div>
+    el.innerHTML = `<div class="si-stage"><img class="si-mon mon-img" src="${monSrc(e.mon, e.sex, false, e.evolved, e.xmasVariant)}" alt=""></div>
       <div class="si-text">A wild ${esc(e.name)} appeared!</div>`;
     document.body.appendChild(el);
     const stage = $('.si-stage', el);
@@ -4385,10 +4438,10 @@
   function playShinyIntro(e, done) {
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const el = document.createElement('div'); el.id = 'shiny-intro';
-    el.innerHTML = `<div class="si-vig"></div><div class="si-gold"></div><div class="si-gold-ring"></div><div class="si-stage"><img class="si-mon mon-img" src="${monSrc(e.mon, e.sex, false, e.evolved)}" alt=""></div>
+    el.innerHTML = `<div class="si-vig"></div><div class="si-gold"></div><div class="si-gold-ring"></div><div class="si-stage"><img class="si-mon mon-img" src="${monSrc(e.mon, e.sex, false, e.evolved, e.xmasVariant)}" alt=""></div>
       <canvas class="si-fx"></canvas><div class="si-white"></div><span class="shiny-pill si-pill">✦ SHINY!</span><div class="si-text">A wild ✦ shiny ${esc(e.name)} swooped in!</div>`;
     document.body.appendChild(el); shinyIntroEl = el;
-    const shinySrc = monSrc(e.mon, e.sex, true, e.evolved); if (S.monImage) S.monImage(shinySrc);
+    const shinySrc = monSrc(e.mon, e.sex, true, e.evolved, e.xmasVariant); if (S.monImage) S.monImage(shinySrc);
     const stage = $('.si-stage', el), mon = $('.si-mon', el), white = $('.si-white', el), gold = $('.si-gold', el), goldRing = $('.si-gold-ring', el), vig = $('.si-vig', el), pill = $('.si-pill', el), text = $('.si-text', el), cvs = $('.si-fx', el);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const W = window.innerWidth, H = window.innerHeight; cvs.width = W * dpr; cvs.height = H * dpr;
@@ -4534,7 +4587,8 @@
     const pipsHtml = (f.enemyTeam && f.enemyTeam.length > 1)
       ? `<span class="f2-epips" id="f2-epips">${f.enemyTeam.map((tm, idx) => `<span class="f2-epip ${idx < (f.enemyIdx || 0) ? 'ko' : idx === (f.enemyIdx || 0) ? 'cur' : ''}"></span>`).join('')}</span>`
       : '';
-    return `<div class="f2 ${sky}" id="f2">
+    const theme = (isBoss && leader && leader.theme) ? ' ' + leader.theme : '';
+    return `<div class="f2 ${sky}${theme}" id="f2">
       <div class="f2-field" id="f2-field">
         <div class="f2-hills"></div>
         ${rivalFull}
@@ -4543,7 +4597,7 @@
           <div class="grow">
             <div class="row" style="justify-content:space-between;gap:4px;"><span class="f2-name">${esc(bossTitle)}${pipsHtml}</span>
               <span class="rarity-pill rarity-${rar.id === 'mythic' ? 'mythic' : rar.id}" id="f2-erarity" style="font-size:9px;">${isBoss ? `Boss ${((f.enemyIdx || 0) + 1)}/${(f.enemyTeam ? f.enemyTeam.length : 1)}` : rar.label} · Lv.${e.lvl}</span></div>
-            <div class="f2-sub"><span id="f2-esub">${esc(e.name)}${sexGlyph(e)}${shinyPill(e)}${e.mon && dexStateOf(dexKey(e.mon, e.evolved)) < 2 ? '<span class="new-dex-badge" id="f2-new-badge">NEW</span>' : ''}</span><span id="f2-ehp-txt"></span></div>
+            <div class="f2-sub"><span id="f2-esub">${esc(e.name)}${sexGlyph(e)}${shinyPill(e)}${xmasPill(e)}${e.mon && dexStateOf(dexKey(e.mon, e.evolved)) < 2 ? '<span class="new-dex-badge" id="f2-new-badge">NEW</span>' : ''}</span><span id="f2-ehp-txt"></span></div>
             <div class="hp-track"><div class="hp-fill-rival" id="f2-ehp"></div></div>
           </div>
         </div>
@@ -5403,7 +5457,7 @@
     closeTop();
     showWin({ xp, bux, drop, rareDrop, tough, lvlGap, part: partWon });
   }
-  const sceneWhoop = e => (e.mon ? { img: monSrc(e.mon, e.sex, e.shiny, e.evolved), grounded: isGrounded(e) } : withTraits(e.colors, e.traits));
+  const sceneWhoop = e => (e.mon ? { img: monSrc(e.mon, e.sex, e.shiny, e.evolved, e.xmasVariant), grounded: isGrounded(e) } : withTraits(e.colors, e.traits));
   function rewardChips(r) {
     return `<div class="compact-rewards">
       <span class="reward-icon-chip">⭐ +${fmt(r.xp)} XP</span>
@@ -5511,7 +5565,8 @@
     const cPlace = nearPlace ? nearPlace.label : (f.spawn ? `${f.spawn.lat.toFixed(3)}°, ${f.spawn.lon.toFixed(3)}°` : 'Wild field');
     const isNewDex = !!(e.mon && dexStateOf(dexKey(e.mon, e.evolved)) < 2);
     save.journal.catches = (save.journal.catches || 0) + 1;
-    save.drones.push(makeMonDrone(e.mon, { id: 'd-' + f.spawn.key.replace(/:/g, '-'), rarity: e.rarity, sex: e.sex, shiny: e.shiny, ivs: iv, hp: 0, origin: f.pilot, caughtAt: Date.now(), caughtPlace: cPlace }));
+    save.drones.push(makeMonDrone(e.mon, { id: 'd-' + f.spawn.key.replace(/:/g, '-'), rarity: e.rarity, sex: e.sex, shiny: e.shiny, ivs: iv, hp: 0, origin: f.pilot, caughtAt: Date.now(), caughtPlace: cPlace, xmasVariant: !!(e.xmasVariant || (f.spawn && f.spawn.xmasVariant)) }));
+    if (e.xmasVariant || (f.spawn && f.spawn.xmasVariant)) markDexXmas(e.mon, true, !!(e.evolved && evoOf(e.mon)));
     if (e.evolved && evoOf(e.mon)) { const nd = save.drones[save.drones.length - 1]; nd.evolved = true; nd.name = evoOf(e.mon).name; markDexEvo(e.mon, true, e.shiny); }
     else markDex(e.mon, true, e.shiny);
     persist();
@@ -5740,7 +5795,7 @@
   function bandoFindHtml(f) {
     if (f.type === 'item') { const it = D.ITEMS[f.k]; return `<div class="bando-find r-${it.rarity}">${itemIcon(f.k, 44)}<b>${esc(it.name)}</b><small>${it.rarity === 'ultra' ? 'ultra rare' : esc(it.rarity)}</small></div>`; }
     const sp = monByNum(f.num);
-    const img = sp ? `<img src="${monSrc(f.num, f.sex || 'm', false)}" alt="" style="width:44px;height:44px;object-fit:contain">` : partsIcon(f.num, 44);
+    const img = sp ? `<img src="${monSrc(f.num, f.sex || 'm', false, false, f.xmasVariant)}" alt="" style="width:44px;height:44px;object-fit:contain">` : partsIcon(f.num, 44);
     if (f.type === 'drone') return `<div class="bando-find r-drone">${img}<b>${esc(f.name)}</b><small>salvaged drone</small></div>`;
     return `<div class="bando-find r-parts">${partsIcon(f.num, 44)}<b>${f.n ? '×' + f.n + ' ' : ''}${esc(f.name)} Parts</b><small>drone parts</small></div>`;
   }
@@ -5842,18 +5897,21 @@
       const fixed = leader.team.map(n => MON.find(x => x.num === n));
       if (fixed.every(Boolean)) { m0 = fixed[0]; m1 = fixed[1]; m2 = fixed[2]; }
     }
+    const buff = Number(leader.teamBuff) || 1;
     const specs = [
-      { m: m0, lvl: clamp(baseLvl - 1, 1, D.MAX_LEVEL), mult: { hp: 1.55, dmg: 1.15, def: 1.15 }, rarity: 'rare', evolved: false },
-      { m: m1, lvl: baseLvl, mult: { hp: 1.80, dmg: 1.22, def: 1.20 }, rarity: 'epic', evolved: false },
-      { m: m2, lvl: clamp(baseLvl + 2, 1, D.MAX_LEVEL), mult: { hp: 2.20, dmg: 1.32, def: 1.28 }, rarity: 'epic', evolved: true }
+      { m: m0, lvl: clamp(baseLvl - 1, 1, D.MAX_LEVEL), mult: { hp: 1.55 * buff, dmg: 1.15 * buff, def: 1.15 * buff }, rarity: 'rare', evolved: false },
+      { m: m1, lvl: baseLvl, mult: { hp: 1.80 * buff, dmg: 1.22 * buff, def: 1.20 * buff }, rarity: 'epic', evolved: false },
+      { m: m2, lvl: clamp(baseLvl + 2, 1, D.MAX_LEVEL), mult: { hp: 2.20 * buff, dmg: 1.32 * buff, def: 1.28 * buff }, rarity: 'epic', evolved: true }
     ];
+    const xmasNums = new Set(leader.teamXmas || []);
     return specs.map((sp, i) => {
       const sex = hash32(leader.id + 'sex' + i) % 2 ? 'f' : 'm';
       const evoName = sp.evolved && evoOf(sp.m.num) ? evoOf(sp.m.num).name : sp.m.name;
       const en = monEnemy(sp.m, sp.lvl, 1.15 + 0.05 * ((s && s.tier) || 1), sp.mult, {
         name: `${leader.name}'s ${evoName}`,
         rarity: sp.rarity,
-        sex, evolved: sp.evolved, evoBoost: false
+        sex, evolved: sp.evolved, evoBoost: false,
+        xmasVariant: xmasNums.has(sp.m.num) && isXmasSpecies(sp.m.num)
       });
       en.speciesName = evoName;
       en.evolved = sp.evolved;
@@ -5861,8 +5919,8 @@
       return en;
     });
   }
-  function openGym(s) {
-    const leader = gymLeaderFor(s);
+  function openGym(s, opts = {}) {
+    const leader = (opts && opts.leaderId && D.LEADERS.find(l => l.id === opts.leaderId)) || gymLeaderFor(s);
     const partner = duoPartnerOf(leader);
     s.leader = leader.id;
     markLeaderMet(leader); if (partner) markLeaderMet(partner);
@@ -5875,8 +5933,8 @@
     const respawning = bossCoolMs() > 0; // CA-17: defeated gym shows the respawn silhouette + countdown
     const bossSquad = buildBossSquad(leader, s);
     const bossAce = bossSquad[bossSquad.length - 1];
-    const bossMonUrl = monSrc(bossAce.mon, bossAce.sex, false, bossAce.evolved);
-    if (S.monImage) bossSquad.forEach(b => S.monImage(monSrc(b.mon, b.sex, false, b.evolved)));
+    const bossMonUrl = monSrc(bossAce.mon, bossAce.sex, false, bossAce.evolved, bossAce.xmasVariant);
+    if (S.monImage) bossSquad.forEach(b => S.monImage(monSrc(b.mon, b.sex, false, b.evolved, b.xmasVariant)));
     const spinKey = s.id + ':spin';
     const cooling = () => (save.spinCooldowns[spinKey] || 0) > Date.now();
     const leftMin = () => Math.ceil(Math.max(0, (save.spinCooldowns[spinKey] || 0) - Date.now()) / 60000);
@@ -6794,6 +6852,7 @@
     const newMax = droneStats(d).maxHp;
     d.hp = Math.min(newMax, Math.round((Number(d.hp) || 0) * newMax / Math.max(1, oldMax)));
     markDexEvo(d.mon, true, d.shiny);              // t316u: the evolved form's own Dex entry is now owned
+    if (d.xmasVariant) markDexXmas(d.mon, true, true);
     noteEvolution(); achSchedule();
     persist(); refreshDroneViews();
     playEvolution(before, d, () => { if (after) after(); });
@@ -6804,11 +6863,11 @@
   function playEvolution(from, to, done) {
     const freeze = params.get('evofreeze');
     const el = document.createElement('div'); el.id = 'evo-anim'; el.className = 'evo-anim st-start';
-    el.innerHTML = `<div class="evo-stage"><div class="evo-glow"></div><img class="evo-img" src="${monSrc(from.mon, from.sex, from.shiny, false)}" alt="">
+    el.innerHTML = `<div class="evo-stage"><div class="evo-glow"></div><img class="evo-img" src="${monSrc(from.mon, from.sex, from.shiny, false, from.xmasVariant)}" alt="">
       <div class="evo-ball"></div></div><div class="evo-text">What? ${esc(from.name)} is evolving!</div>`;
     document.body.appendChild(el);
     const img = $('.evo-img', el), txt = $('.evo-text', el);
-    const newSrc = monSrc(to.mon, to.sex, to.shiny, true);
+    const newSrc = monSrc(to.mon, to.sex, to.shiny, true, to.xmasVariant);
     const pre = new Image(); pre.src = newSrc;
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const T = reduced ? { shake: 300, cover: 300, hold: 200, fade: 400, fill: 400, end: 900 } : { shake: 1800, cover: 650, hold: 450, fade: 1500, fill: 1100, end: 1600 };
@@ -7979,6 +8038,7 @@
     d.shiny = !!d.shiny;
     d.evolved = !!d.evolved && !!evoOf(sp.num);
     if (!d.evolved) delete d.evolved;
+    if (d.xmasVariant && isXmasSpecies(sp.num)) d.xmasVariant = true; else delete d.xmasVariant;
     if (!D.RARITY.some(r => r.id === d.rarity)) d.rarity = sp.rarity;
     const iv = Array.isArray(d.ivs) ? d.ivs : [];
     d.ivs = [0, 1, 2].map(i => Math.round(num(iv[i], 0, 15, 8)));
@@ -8042,6 +8102,7 @@
       if (incoming.mon) {
         markDex(incoming.mon, true, incoming.shiny);
         if (incoming.evolved) markDexEvo(incoming.mon, true, incoming.shiny);
+        if (incoming.xmasVariant) markDexXmas(incoming.mon, true, !!incoming.evolved);
       }
     }
     if (result.tradeRevision) save.tradeRevision = Math.max(Number(save.tradeRevision) || 0, Number(result.tradeRevision) || 0);
@@ -8858,7 +8919,7 @@
     const lvlSpan = `<span class="fc-level${knownLvl ? '' : ' hidden'}" id="fc-level">${knownLvl ? `Level ${knownLvl}` : ''}</span> `;
     const subBits = ['Friend'];
     if (handle) subBits.push(esc(handle));
-    if (lk) subBits.push(`${lk.badges}/${D.LEADERS.length} badges`);
+    if (lk) subBits.push(`${lk.badges}/${liveLeaders().length} badges`);
     const stage = lk
       ? `<div class="pilot-stage friend-stage" id="friend-stage">
           ${lk.buddy ? `<div class="pilot-buddy friend-buddy">${droneArt(lk.buddy, 56)}<span class="pilot-buddy-lbl">${esc(lk.buddy.name)}</span></div>` : ''}
@@ -9184,7 +9245,7 @@
       const crashed = droneStats(ad).hp <= 0;
       return `${droneArt(ad, 56, crashed)}<span class="pilot-buddy-lbl">${esc(ad.name)}</span>`;
     };
-    const html = `${header('🧢', pilotDisplayName(), `Pilot · Lv.${save.level}/90 · <span class="bux-text">$H ${fmt(save.bux)}</span>`, `<span class="soft-chip bux">${Object.keys(save.badges).length}/${D.LEADERS.length} badges</span>`, 'linear-gradient(135deg,#0EA5E9,#22C55E)')}
+    const html = `${header('🧢', pilotDisplayName(), `Pilot · Lv.${save.level}/90 · <span class="bux-text">$H ${fmt(save.bux)}</span>`, `<span class="soft-chip bux">${Object.keys(save.badges).length}/${liveLeaders().length} badges</span>`, 'linear-gradient(135deg,#0EA5E9,#22C55E)')}
       <div class="screen-pad" style="gap:10px;">
         <div class="pilot-stage" id="pilot-stage">
           <div class="pilot-buddy${isGrounded(activeDrone()) ? ' grounded' : ''}" id="pilot-buddy">${renderBuddyHtml()}</div>
@@ -9197,7 +9258,7 @@
           ${btn('pl-outfit', '👕', 'Customize', 'Look & Wardrobe')}
           ${btn('pl-friends', ICON_FRIENDS, 'Friends', friendsBtnSub(), `<span class="friends-dot" id="pl-friends-dot"${friendsPendingCount() ? '' : ' hidden'}></span>`)}
           ${btn('pl-journal', '📖', 'Journal', `${save.journal.fights} fights`)}
-          ${btn('pl-leaders', ICON_ARM_CURL, 'Gym Leaders', `${Object.keys(save.badges).length}/${D.LEADERS.length} badges`)}
+          ${btn('pl-leaders', ICON_ARM_CURL, 'Gym Leaders', `${Object.keys(save.badges).length}/${liveLeaders().length} badges`)}
           ${achOn() ? btn('pl-ach', ICON_TROPHY, 'Achievements', `${achUnlockedCount()}/${D.ACHIEVEMENTS.length} unlocked`) : (save.droneBag.owned ? btn('pl-bag', '\u{1F6F8}', 'Drone Bag', `${bagCount()}/${save.droneBag.cap}`) : '')}
         </div>
         <button class="btn-ghost" data-close>Back to Map</button>
@@ -9581,19 +9642,24 @@
   }
 
   // ------------------------------------------------------------------ journal / leaders / settings
+  function dexXmasWrap(num, evolved, shiny, size) {
+    return `<div class="dex-xmas-wrap" style="position:relative;text-align:center;padding:4px 8px;">${monImg({ mon: num, sex: 'm', shiny: !!shiny, evolved: !!evolved, name: '', xmasVariant: true }, size)}<div class="xmas-pill" style="position:static;display:inline-block;margin-top:2px;">🎄 ${shiny ? 'XMAS SHINY' : 'XMAS'}</div></div>`;
+  }
   function dexCard() {
     const owned = DEX_LIST.filter(e => dexStateOf(e.key) >= 2).length, seen = DEX_LIST.filter(e => dexStateOf(e.key) >= 1).length;
     const shinies = DEX_LIST.filter(e => dexStateOf(e.key) >= 2 && dexShinyOf(e.key)).length;
+    const xmasN = DEX_LIST.filter(e => dexXmasOf(e.key) >= 2).length;
     const cells = DEX_LIST.map(e => {
       const st = dexStateOf(e.key), cls = (st >= 2 ? 'owned' : st === 1 ? 'seen' : 'unseen') + (e.evo ? ' evo' : '');
       const nm = dexNameOf(e), no = pad3(e.dexNo);
+      const hasX = dexXmasOf(e.key) >= 1;
       const title = st >= 2 ? nm : st === 1 ? `#${no} · Spotted` : `#${no} · Unknown`;
       const body = st === 0
         ? `<span class="dex-q">?</span>`
-        : monImg({ mon: e.num, sex: 'm', shiny: false, evolved: e.evo, name: st >= 2 ? nm : '' }, 48);
-      return `<button type="button" class="dex-cell ${cls}" data-dex="${e.key}" title="${esc(title)}"><span class="dex-n">${no}</span>${st >= 2 && dexShinyOf(e.key) ? '<span class="dex-s">✦</span>' : ''}${body}</button>`;
+        : monImg({ mon: e.num, sex: 'm', shiny: false, evolved: e.evo, name: st >= 2 ? nm : '', xmasVariant: hasX }, 48);
+      return `<button type="button" class="dex-cell ${cls}" data-dex="${e.key}" title="${esc(title)}"><span class="dex-n">${no}</span>${st >= 2 && dexShinyOf(e.key) ? '<span class="dex-s">✦</span>' : ''}${dexXmasOf(e.key) >= 2 ? '<span class="dex-x">🎄</span>' : ''}${body}</button>`;
     }).join('');
-    return `<div class="card" id="whoopdex"><div class="card-title-row"><span class="card-title">WhoopDex</span><span class="muted">${owned}/${DEX_LIST.length} owned · ${seen} spotted · ✦ ${shinies}</span></div><div class="dex-grid">${cells}</div></div>`;
+    return `<div class="card" id="whoopdex"><div class="card-title-row"><span class="card-title">WhoopDex</span><span class="muted">${owned}/${DEX_LIST.length} owned · ${seen} spotted · ✦ ${shinies}${xmasN ? ' · 🎄 ' + xmasN : ''}</span></div><div class="dex-grid">${cells}</div></div>`;
   }
   function dexEvoRow(m) {
     const ev = evoOf(m.num), E = D.EVOLUTION || {};
@@ -9613,16 +9679,20 @@
     if (st === 0) return `<div class="dex-detail-hero unknown"><div class="dex-detail-q">?</div>
           <div style="font-size:16px;font-weight:1000;color:#334155;">#${no} · Unknown</div>
           <div class="muted" style="text-align:center;">An evolved form. Evolve your own (Pilot Lv.${E.minLevel || 15}+ and ${E.parts || 100} Parts) to reveal it.</div></div>`;
-    if (st === 1) return `<div class="dex-detail-hero spotted">${monImg(Object.assign({}, evoD, { name: '' }), 128)}
+    if (st === 1) return `<div class="dex-detail-hero spotted">${monImg(Object.assign({}, evoD, { name: '', xmasVariant: dexXmasOf('e' + m.num) >= 1 }), 128)}
           <div style="font-size:16px;font-weight:1000;color:#334155;">#${no} · Spotted</div>
           <div class="muted" style="text-align:center;">You met one in battle. Evolve your own to unlock its name, lore &amp; moves.</div></div>`;
     const rar = rarityById(m.rarity), mult = Math.round(((E.statMult || 1.3) - 1) * 100);
     const phys = droneSpecs({ mon: m.num, rarity: m.rarity, species: ev.name, name: ev.name, evolved: true });
     const mvs = movesFor({ mon: m.num, evolved: true });
+    const ownedXmas = dexXmasOf('e' + m.num) >= 2;
+    const seenXmas = dexXmasOf('e' + m.num) >= 1;
     return `<div class="dex-detail-hero owned">
-            <div style="display:flex;align-items:center;justify-content:center;gap:14px;">
+            <div style="display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;">
               ${monImg(evoD, 124)}
               ${shiny ? `<div class="dex-shiny-wrap" style="position:relative;text-align:center;padding:4px 8px;">${monImg(Object.assign({}, evoD, { shiny: true }), 96)}<div class="shiny-pill" style="position:static;display:inline-block;margin-top:2px;">✦ SHINY</div></div>` : ''}
+              ${ownedXmas ? dexXmasWrap(m.num, true, false, 96) : ''}
+              ${ownedXmas && shiny ? dexXmasWrap(m.num, true, true, 96) : ''}
             </div>
             <div style="font-size:19px;font-weight:1000;color:#0F172A;">#${no} ${esc(ev.name)}</div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;">
@@ -9664,6 +9734,8 @@
       };
       const st = dexStateOf(curKey);
       const hasShiny = st >= 2 && dexShinyOf(curKey);
+      const hasXmas = dexXmasOf(curKey) >= 1;
+      const ownedXmas = dexXmasOf(curKey) >= 2;
       const no = pad3(ent.dexNo), entName = dexNameOf(ent);
       let body;
       if (ent.evo) body = dexEvoBody(m, st, hasShiny);
@@ -9672,21 +9744,24 @@
           <div style="font-size:16px;font-weight:1000;color:#334155;">#${no} · Unknown</div>
           <div class="muted" style="text-align:center;">Spot this whoop on the overworld map to reveal its silhouette.</div></div>`;
       } else if (st === 1) {
-        body = `<div class="dex-detail-hero spotted">${monImg({ mon: m.num, sex: 'm', shiny: false, name: '' }, 128)}
+        body = `<div class="dex-detail-hero spotted">${monImg({ mon: m.num, sex: 'm', shiny: false, name: '', xmasVariant: hasXmas }, 128)}
           <div style="font-size:16px;font-weight:1000;color:#334155;">#${no} · Spotted</div>
           <div class="muted" style="text-align:center;">Defeat and buy this whoop from a pilot after a battle to unlock its name, lore &amp; moves.</div></div>`;
       } else {
         const rar = rarityById(m.rarity);
         const phys = droneSpecs({ mon: m.num, rarity: m.rarity, species: m.name, name: m.name });
         body = `<div class="dex-detail-hero owned">
-            <div style="display:flex;align-items:center;justify-content:center;gap:14px;">
+            <div style="display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;">
               ${monImg({ mon: m.num, sex: 'm', shiny: false, name: m.name }, 124)}
               ${hasShiny ? `<div class="dex-shiny-wrap" style="position:relative;text-align:center;padding:4px 8px;">${monImg({ mon: m.num, sex: 'm', shiny: true, name: m.name }, 96)}<div class="shiny-pill" style="position:static;display:inline-block;margin-top:2px;">✦ SHINY</div></div>` : ''}
+              ${ownedXmas ? dexXmasWrap(m.num, false, false, 96) : ''}
+              ${ownedXmas && hasShiny ? dexXmasWrap(m.num, false, true, 96) : ''}
             </div>
             <div style="font-size:19px;font-weight:1000;color:#0F172A;">#${no} ${esc(m.name)}</div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;">
               <span class="type-chip t-${m.type}">${m.icon} ${m.type}</span>
               <span class="rarity-pill rarity-${rar.id}">${rar.label}</span>
+              ${ownedXmas ? '<span class="xmas-pill">🎄 XMAS variant</span>' : ''}
             </div>
             <div style="font-size:12.5px;font-weight:700;color:#334155;text-align:center;line-height:1.4;margin-top:2px;">${esc(m.desc)}</div>
             ${dexEvoRow(m)}
@@ -9743,7 +9818,7 @@
         <div class="kpi-2col"><div class="kpi-box" style="text-align:left;padding:9px 12px;"><div class="kpi-lbl">RAREST OPPONENT</div>
             <div style="font-size:13px;font-weight:900;color:#B45309;">${j.rarest ? '★ ' + esc(j.rarest.name) : '—'}</div><div class="muted" style="font-size:10.5px;">${j.rarest ? rarityById(j.rarest.rarity).label + ' · ' + esc(j.rarest.pilot) : 'Win a wild fight'}</div></div>
           <div class="kpi-box" style="text-align:left;padding:9px 12px;"><div class="kpi-lbl">BATTLE RECORD</div>
-            <div style="font-size:13px;font-weight:900;color:#7C3AED;">${j.parkWins} park · ${j.bossWins} boss</div><div class="muted" style="font-size:10.5px;">${Object.keys(save.badges).length} / ${D.LEADERS.length} badges</div></div></div>
+            <div style="font-size:13px;font-weight:900;color:#7C3AED;">${j.parkWins} park · ${j.bossWins} boss</div><div class="muted" style="font-size:10.5px;">${Object.keys(save.badges).length} / ${liveLeaders().length} badges</div></div></div>
         ${dexCard()}
         <div class="card"><div class="card-title-row"><span class="card-title">${esc(pilotDisplayName())} · Pilot Card</span><span class="muted">Lv.${save.level}/90 · <span class="bux-text">$H ${fmt(save.bux)}</span></span></div>
           <div class="muted">XP ${save.xp} / ${xpNeed(save.level)} to next level · Cosmetics: ${save.cosmetics.length ? save.cosmetics.map(esc).join(', ') : 'none yet'}</div>
@@ -9773,7 +9848,7 @@
   }
   const leaderMet = L => !!(save.badges[L.id] || (save.leadersMet && save.leadersMet[L.id]));
   function openLeaders() {
-    const cards = D.LEADERS.map(L => {
+    const cards = liveLeaders().map(L => {
       const won = !!save.badges[L.id];
       if (!leaderMet(L)) return `<div class="card row leader-unmet" style="padding:8px 9px;gap:8px;"><span class="leader-sil-wrap"><canvas class="leader-sil" data-draw="leader" data-id="${L.id}" width="88" height="88" style="width:44px;height:44px;border-radius:50%;border:1.5px solid #CBD5E1;flex-shrink:0"></canvas><b class="leader-sil-q">?</b></span>
         <div class="grow"><div style="font-size:16px;font-weight:1000;color:#334155;">?</div><div class="muted" style="font-size:9.5px;">?</div>
@@ -9782,7 +9857,7 @@
         <div class="grow"><div style="font-size:12px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(L.name)}</div><div class="muted" style="font-size:9.5px;">${esc(L.title)}</div>
         <span style="font-size:9px;font-weight:900;padding:1px 6px;border-radius:999px;${won ? 'color:#15803D;background:#DCFCE7' : 'color:#64748B;background:#F1F5F9'}">${won ? '★' : '🔒'} ${esc(L.badge.replace(' Badge', ''))}</span></div></div>`;
     }).join('');
-    const html = `${header('🏆', 'FPV Gym Bosses', 'Find them at Community Gyms', `<span class="soft-chip bux">${Object.keys(save.badges).length} / ${D.LEADERS.length}</span>`, 'linear-gradient(135deg,#F59E0B,#EF4444)')}
+    const html = `${header('🏆', 'FPV Gym Bosses', 'Find them at Community Gyms', `<span class="soft-chip bux">${Object.keys(save.badges).length} / ${liveLeaders().length}</span>`, 'linear-gradient(135deg,#F59E0B,#EF4444)')}
       <div class="screen-pad" style="gap:8px;"><div class="card" style="padding:8px 12px;background:#FFFBEB;border-color:#FDE68A;font-size:12px;font-weight:800;color:#92400E;">🌀 A boss fight costs <b>1 Prop Set</b>. You have ${save.items.props}.</div>
         <div class="badge-grid">${cards}</div>
         <div class="muted" style="text-align:center;font-size:9.5px;">Gym Leaders rotate every 2 hours across community gyms · beat each to unlock their outfit!</div>
@@ -10295,7 +10370,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { monSrc, monSrcOf, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
     // v0.7 hooks
     MON, monSrc, movesFor, makeMonDrone, pickStarter, openStarterPicker, needsStarter, startWildFight, shinyOdds, playShinyIntro, enemyTurn, applyMove, afterPlayerAction,
     forceShiny: (on = true) => { forceShinyNext = !!on; return forceShinyNext; }, get shinyIntro() { return shinyIntroEl; }, get radio() { return window.WhoopRadio; }, get sfx() { return window.WhoopSfx; }, wildRewards, updateSpawnScales, isNaturalShiny, swapDroneIntoFight, spotVisibleSpawns, openDexEntry, renderSpawns,
