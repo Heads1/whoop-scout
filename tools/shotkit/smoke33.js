@@ -46,7 +46,7 @@ const DEX = path.resolve(__dirname, '../../dex');
     const r = await new Promise(res => { __ws.closeAll(); setTimeout(res, 200); });
     return { rows, locked, unlocked: Object.keys(__ws.save.achievements.unlocked).length };
   });
-  check('2. Fresh save: Achievements screen lists all 21, all locked, nothing unlocked', c2.rows === 21 && c2.locked === 21 && c2.unlocked === 0, JSON.stringify(c2));
+  check('2. Fresh save: Achievements screen lists all 23 (incl. Xmas Major Award + Science Waller), all locked, nothing unlocked', c2.rows === 23 && c2.locked === 23 && c2.unlocked === 0, JSON.stringify(c2));
   // 3-5. unlock + payout + banner
   const u = await p.evaluate(async () => {
     const s = __ws.save; const xp0 = s.xp, lvl0 = s.level, glue0 = s.items.glue, lipo0 = s.items.lipo;

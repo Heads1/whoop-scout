@@ -278,7 +278,11 @@ window.WS_DATA = {
     { id: 'wins50',    name: 'Winner Winner Whoop Dinner',      stat: 'wins',       goal: 50,  text: 'Win 50 battles',                          reward: { xp: 300,  items: { iron: 1, vtx: 1 } } },
     { id: 'streak10',  name: 'Hot Props',                       stat: 'bestStreak', goal: 10,  text: 'Win 10 battles in a row',                 reward: { xp: 250,  items: { beacon: 1 } } },
     { id: 'shiny',     name: 'Shiny Happy People',              stat: 'shinies',    goal: 1,   text: 'Own a shiny drone',                       reward: { xp: 200,  items: { iron: 1, vtx: 1 } } },
-    { id: 'lvl25',     name: 'Level Headed',                    stat: 'level',      goal: 25,  text: 'Reach Pilot Lv.25',                       reward: { xp: 400,  items: { karen: 1, props: 1 } } }
+    { id: 'lvl25',     name: 'Level Headed',                    stat: 'level',      goal: 25,  text: 'Reach Pilot Lv.25',                       reward: { xp: 400,  items: { karen: 1, props: 1 } } },
+    // Xmas update B: first Robot Lady reward (counts journal.robotLady, so pilots who already met her get it on update)
+    { id: 'majoraward', name: "It's a major award!",            stat: 'robotLady',  goal: 1,   text: 'Take a reward from the Robot Lady',       reward: { xp: 250,  items: { lipo: 1, glue: 1 } } },
+    // Xmas update J: teardowns counted from this update on (journal.teardowns; no older counter existed)
+    { id: 'sciencewaller', name: 'Science Waller',              stat: 'teardowns',  goal: 5000, text: 'Tear down 5,000 drones',                 reward: { xp: 2500, items: { karen: 1, beacon: 1, iron: 2 } } }
   ],
   // 1.0.0 notes, kept for reference. Players wiped on their first 1.0.x launch (coming from 0.9.x) see these
   // after the 1.0.1 notes, so they still get the full 1.0 rundown.
