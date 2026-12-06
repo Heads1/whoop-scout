@@ -458,12 +458,13 @@ window.WS_DATA = {
     ]
   },
 
-  // 1.0.3b-test-zoom2: in-game patch notes (this test build; shown once after updating, and from Settings).
+  // 1.0.3b-test-zoom3: in-game patch notes (this test build; shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.0.3b-test-zoom2',
+    version: '1.0.3b-test-zoom3',
     sections: [
       { icon: '🔍', title: "What's New", bullets: [
-        'Double-tap, hold and slide to zoom the overworld in and out.'
+        'Double-tap, hold and slide to zoom the overworld in and out.',
+        'Things in front of you stay visible when you zoom all the way in.'
       ] }
     ]
   },
