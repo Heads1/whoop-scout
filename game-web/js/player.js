@@ -105,10 +105,9 @@
     { id: 'merch_il_tee',      label: 'Infinity Loops Tee', tintable: false, hoodColor: '#1E1B4B', cosmetic: null, merch: true },
     { id: 'merch_90_hoodie',   label: '90%er Hoodie',       tintable: false, hoodColor: '#18181B', cosmetic: null, merch: true },
     { id: 'merch_90_tee',      label: '90%er Tee',          tintable: false, hoodColor: '#DC2626', cosmetic: null, merch: true },
-    // Xmas update I: winter store tops. Until their own body art exists (TODO: top_m_<id>.webp / top_f_<id>.webp in
-    // img/player/), they wear the base garment layer (`layer`) in a fixed colour matching the store icon.
-    { id: 'hoodie_snowflake',  label: 'Snowflake Hoodie',   tintable: false, hoodColor: '#2A4B8B', cosmetic: null, xmas: true, layer: 'pullover_hoodie', fixedColor: '#2A4B8B' },
-    { id: 'tee_xmastree',      label: 'Xmas Tree Tee',      tintable: false, hoodColor: '#C20C01', cosmetic: null, xmas: true, layer: 'tee', fixedColor: '#C20C01' }
+    // Xmas update I: winter store tops. Pre-coloured body art in img/player/ (top_{m,f}_<id>.webp + angle folders).
+    { id: 'hoodie_snowflake',  label: 'Snowflake Hoodie',   tintable: false, hoodColor: '#2A4B8B', cosmetic: null, xmas: true },
+    { id: 'tee_xmastree',      label: 'Xmas Tree Tee',      tintable: false, hoodColor: '#C20C01', cosmetic: null, xmas: true }
   ];
 
   const BOTTOMS = [
@@ -136,8 +135,8 @@
     { id: 'camo_hat',      label: 'Sunny Field Hat',  tintable: false, cosmetic: 'Sunny Field Hat' },
     { id: 'windchill_cap', label: 'Windchill Cap',    tintable: false, cosmetic: 'Windchill Cap' },
     { id: 'merch_il_snapback', label: 'Infinity Loops Snapback', tintable: false, cosmetic: null, merch: true },
-    // Xmas update I (TODO art: img/player/hat_beanie_snowflake.webp + front34/back/back34 versions)
-    { id: 'beanie_snowflake',  label: 'Snowflake Beanie',   tintable: false, cosmetic: null, xmas: true, layer: 'beanie', fixedColor: '#5B1210' },
+    // Xmas update I: pre-coloured hat_beanie_snowflake.webp (front + front34/side/back34/back).
+    { id: 'beanie_snowflake',  label: 'Snowflake Beanie',   tintable: false, cosmetic: null, xmas: true },
     // Xmas update H: boss-only cosmetic (never sold, awarded by Buff Santa). Pre-coloured, not tintable.
     // Layers: img/player/hat_santa_hat.webp (front) + front34/side/back34/back, same layout as the beanie.
     { id: 'santa_hat',         label: 'Xmas Santa Hat',     tintable: false, cosmetic: 'Xmas Santa Hat', xmas: true, bossOnly: true }   // bossOnly: hidden in the wardrobe until won
