@@ -15,13 +15,13 @@ cp -r "$ROOT/game-web/img" "$WWW/"
 printf "// Written by tools/web/stage_www.sh. Do not edit.\nwindow.WS_CHANNEL = '%s';\n" "$CHANNEL" > "$WWW/js/channel.js"
 echo "web channel: $CHANNEL"
 
-# In-app patch notes come from game-web/js/data.js (1.0.3b-test-zoom1 What's New).
+# In-app patch notes come from game-web/js/data.js (1.0.3b-test-zoom2 What's New).
 # Confirm the staged copy has that version so we never ship the old notes by mistake.
-if ! grep -q "version: '1.0.3b-test-zoom1'" "$WWW/js/data.js" || ! grep -q 'zoom the overworld' "$WWW/js/data.js"; then
-  echo 'staged data.js is missing the 1.0.3b-test-zoom1 patch notes' >&2
+if ! grep -q "version: '1.0.3b-test-zoom2'" "$WWW/js/data.js" || ! grep -q 'zoom the overworld' "$WWW/js/data.js"; then
+  echo 'staged data.js is missing the 1.0.3b-test-zoom2 patch notes' >&2
   exit 1
 fi
-echo 'staged patch notes: 1.0.3b-test-zoom1'
+echo 'staged patch notes: 1.0.3b-test-zoom2'
 
 node "$LIVE_TOOLS/web/build_legacy.mjs" "$WWW"
 
