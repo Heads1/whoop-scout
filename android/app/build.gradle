@@ -23,8 +23,8 @@ android {
         // MapLibre GL JS needs WebGL in an updatable Chromium WebView; API 24 (Android 7) is a safe floor.
         minSdk 24
         targetSdk 34
-        versionCode 76
-        versionName '1.0.3-test-xmas5'
+        versionCode 77
+        versionName '1.0.3-test-xmas6'
         buildConfigField 'String', 'WHOOP_CHANNEL', "\"${whoopChannel}\""
         buildConfigField 'String', 'UPDATE_REPO', "\"${updateRepo}\""
         buildConfigField 'String', 'UPDATE_ASSET', "\"${updateAsset}\""

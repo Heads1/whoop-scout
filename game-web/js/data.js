@@ -428,7 +428,7 @@ window.WS_DATA = {
   },
   // 1.0.2a: in-game patch notes (live in this build; shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.0.3-test-xmas5',
+    version: '1.0.3-test-xmas6',
     sections: [
       { icon: '🎄', title: 'Christmas Update', bullets: [
         'Peep, Teepug-u and Rahlie have Christmas looks — including shinies.',
