@@ -942,6 +942,26 @@
     s.resetAtMs = Number(s.resetAtMs) > 0 ? Number(s.resetAtMs) : 0;
     s.resetNoticePending = !!(obj && obj.resetNoticePending);
     s.resetIgnoreTrades = !!(obj && obj.resetIgnoreTrades);
+    // One-time repair for the evolved-HP level-up clamp. Fingerprint: an evolved drone's stored
+    // HP is exactly the unevolved max, which is below its real max. Those were full (or close)
+    // and got clipped; top them off. A drone already below the unevolved max was genuinely
+    // damaged and is left alone. Formula is inlined so this can run before statScale exists.
+    if (!s.evolvedHpLevelFix) {
+      const lvl = Math.max(1, Number(s.level) || 1);
+      const k = 1 + 0.09 * (lvl - 1);
+      const evoK = (D.EVOLUTION && D.EVOLUTION.statMult) || 1.3;
+      if (Array.isArray(s.drones)) {
+        for (const d of s.drones) {
+          if (!d || !d.base || !d.evolved || !evoOf(d.mon)) continue;
+          const baseHp = Number(d.base.hp);
+          if (!(baseHp > 0)) continue;
+          const unevolvedMax = Math.max(1, Math.round(baseHp * k));
+          const evolvedMax = Math.max(1, Math.round(baseHp * k * evoK));
+          if (evolvedMax > unevolvedMax && Math.round(Number(d.hp) || 0) === unevolvedMax) d.hp = evolvedMax;
+        }
+      }
+      s.evolvedHpLevelFix = true;
+    }
     return s;
   }
 
@@ -1382,9 +1402,13 @@
   }
   const statScale = L => 1 + 0.09 * (L - 1);
   const evoMult = d => (d && d.evolved && evoOf(d.mon) ? ((D.EVOLUTION && D.EVOLUTION.statMult) || 1.3) : 1);
+  function droneMaxHpAt(d, level) {
+    if (!d || !d.base) return 1;
+    return Math.max(1, Math.round(d.base.hp * statScale(level) * evoMult(d)));
+  }
   function droneStats(d) {
     const k = statScale(save.level) * evoMult(d);
-    const maxHp = Math.round(d.base.hp * k);
+    const maxHp = droneMaxHpAt(d, save.level);
     return { maxHp, hp: clamp(Math.round(d.hp), 0, maxHp), dmg: Math.round(d.base.dmg * k), def: Math.round(d.base.def * k) };
   }
   const activeDrone = () => save.drones.find(d => d.id === save.activeDroneId) || save.drones[0];
@@ -1430,9 +1454,8 @@
     const from = save.level;
     const oldMaxById = new Map();
     if (Array.isArray(save.drones)) {
-      const kOld = statScale(from);
       for (const d of save.drones) {
-        if (d && d.base) oldMaxById.set(d.id, Math.round(d.base.hp * kOld));
+        if (d && d.base) oldMaxById.set(d.id, droneMaxHpAt(d, from));
       }
     }
     save.xp += n;
@@ -1444,14 +1467,16 @@
     // XP save fix (Dec 3): every XP grant saves right away. Before, gainXp never saved, so a reward that saved first
     // and added XP after (Robot Lady's 5,000 XP) was lost if the phone died before the next save.
     if (save.level === from) { try { persist(); } catch (e) { /* ignore */ } return; }
+    // Keep each drone's HP percentage when max HP changes with the pilot level. Include the
+    // evolution bonus in both maxes: the old math used only statScale, then clamped to the
+    // unevolved max, so every evolved drone dropped below full on a level-up.
     if (Array.isArray(save.drones)) {
-      const kNew = statScale(save.level);
       for (const d of save.drones) {
         if (!d || !d.base) continue;
-        const oldMax = oldMaxById.has(d.id) ? oldMaxById.get(d.id) : Math.round(d.base.hp * statScale(from));
-        const newMax = Math.round(d.base.hp * kNew);
+        const oldMax = oldMaxById.has(d.id) ? oldMaxById.get(d.id) : droneMaxHpAt(d, from);
+        const newMax = droneMaxHpAt(d, save.level);
         if (d.hp > 0) {
-          d.hp = clamp(Math.round(d.hp) + Math.max(0, newMax - oldMax), 1, newMax);
+          d.hp = clamp(Math.round((Math.round(d.hp) / Math.max(1, oldMax)) * newMax), 1, newMax);
         } else {
           d.hp = 0;
         }
@@ -7268,6 +7293,35 @@
         allBtn.textContent = allPicked ? 'Clear' : 'Select All';
       }
     };
+    // Keep the bag scroller where it was across rebuilds (background refreshDroneViews,
+    // entering/leaving select mode, sort changes). Toggling a tile must not jump the list.
+    let bagScrollRaf = 0;
+    const bagPad = () => $('.screen-pad', el);
+    const withBagScroll = fn => {
+      const pad = bagPad();
+      const y = pad ? pad.scrollTop : 0;
+      if (bagScrollRaf) { cancelAnimationFrame(bagScrollRaf); bagScrollRaf = 0; }
+      try { fn(); } finally {
+        if (pad) pad.scrollTop = y;
+        bagScrollRaf = requestAnimationFrame(() => { bagScrollRaf = 0; if (pad) pad.scrollTop = y; });
+      }
+    };
+    const paintTileSelect = (tile, isSel) => {
+      if (!tile) return;
+      tile.classList.toggle('selected', !!isSel);
+      const check = tile.querySelector('.dt-check');
+      if (check && !tile.classList.contains('unselectable')) check.textContent = isSel ? '✓' : '';
+    };
+    const syncTileSelections = () => {
+      const grid = $('#db-grid', el);
+      if (grid) {
+        grid.querySelectorAll('[data-tile]').forEach(tile => {
+          const d = save.drones.find(x => x.id === tile.dataset.tile);
+          paintTileSelect(tile, selectMode && canTearDownDrone(d) && selected.has(tile.dataset.tile));
+        });
+      }
+      syncSelectBar();
+    };
     const syncSortUi = () => {
       const mode = curSort();
       const meta = DRONE_SORT_MODES.find(m => m.id === mode) || DRONE_SORT_MODES[0];
@@ -7277,7 +7331,12 @@
         tray.classList.toggle('open', trayOpen);
         if (trayOpen) {
           const active = tray.querySelector('.db-sort-opt.active') || tray.querySelector('.db-sort-opt[data-sort="evolved"]');
-          if (active) requestAnimationFrame(() => active.scrollIntoView({ inline: 'nearest', block: 'nearest' }));
+          // Only move the chip tray sideways. scrollIntoView can yank the bag's vertical scroller.
+          if (active) requestAnimationFrame(() => {
+            const tRect = tray.getBoundingClientRect(), cRect = active.getBoundingClientRect(), pad = 8;
+            if (cRect.left < tRect.left + pad) tray.scrollLeft += cRect.left - tRect.left - pad;
+            else if (cRect.right > tRect.right - pad) tray.scrollLeft += cRect.right - tRect.right + pad;
+          });
         }
       }
       el.querySelectorAll('.db-sort-opt').forEach(o => o.classList.toggle('active', o.dataset.sort === mode));
@@ -7340,6 +7399,7 @@
       });
     };
     const renderTiles = () => {
+      withBagScroll(() => {
       // t496: heal items (glue / iron) only list drones that are below full health
       const sourcePool = bSwap ? teamDrones() : (repairKey ? save.drones.filter(isHurtDrone) : save.drones);
       const sortMode = (curSort() === 'evolved' && (bSwap || repairKey)) ? 'hp' : curSort();   // never hide team/repair picks
@@ -7429,7 +7489,8 @@
           if (selectMode) {
             if (!canTearDownDrone(d)) { toast(tearDownBlockReason(d) || 'That drone cannot be torn down', 'warn'); return; }
             if (selected.has(d.id)) selected.delete(d.id); else selected.add(d.id);
-            renderTiles();
+            paintTileSelect(b, selected.has(d.id));
+            syncSelectBar();
             return;
           }
           if (teamEditMode) {
@@ -7457,6 +7518,7 @@
         };
       });
       syncSortUi();
+      });
     };
     el._refresh = renderTiles;
     $('#db-sel-cancel', el).onclick = () => { selectMode = false; selected.clear(); renderTiles(); };
@@ -7465,7 +7527,7 @@
       const allPicked = eligible.length > 0 && eligible.every(d => selected.has(d.id));
       selected.clear();
       if (!allPicked) eligible.forEach(d => selected.add(d.id));
-      renderTiles();
+      syncTileSelections();
     };
     $('#db-sel-tear', el).onclick = () => {
       let targets = save.drones.filter(d => selected.has(d.id) && canTearDownDrone(d));
