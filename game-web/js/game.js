@@ -9447,7 +9447,7 @@
               `<button type="button" class="cust-item ${a.shoe === sh.id ? 'on' : ''}" data-set="shoe" data-v="${sh.id}"><img class="cust-thumb" src="${clothingIconUrl('shoe', sh.id)}" alt="${esc(sh.label)}"><span class="cust-item-lbl">${esc(sh.label)}</span></button>`).join('')}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more shoes at Clothing Stores!</div></div>`;
         } else if (clothCat === 'hat') {
           const curHat = P.HATS.find(h => h.id === a.hat);
-          const hats = P.HATS.filter(h => h.cosmetic || isClothOwned('hat', h.id));
+          const hats = P.HATS.filter(h => (h.cosmetic && (!h.bossOnly || save.cosmetics.includes(h.cosmetic))) || isClothOwned('hat', h.id));
           if (curHat && curHat.tintable) out += `<div class="card"><div class="card-title">Hat Color</div>${swatchRow('hatColor', P.CLOTHING_COLORS.hat)}</div>`;
           out += `<div class="card"><div class="card-title">Hats &amp; Boss Headwear</div><div class="cust-grid">${hats.map(h => {
             const locked = h.cosmetic && !save.cosmetics.includes(h.cosmetic);

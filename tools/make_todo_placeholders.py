@@ -34,5 +34,4 @@ if __name__ == '__main__':
     os.makedirs(ROOT, exist_ok=True)
     brick_wall(os.path.join(ROOT, 'TODO_science_wall_placeholder.webp'))
     os.makedirs(os.path.join(ROOT, 'clothing'), exist_ok=True)
-    tag(os.path.join(ROOT, 'clothing', 'TODO_santa_hat_placeholder.webp'), 'Santa Hat', (185, 28, 28))
     print('ok')
