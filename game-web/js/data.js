@@ -426,8 +426,8 @@ window.WS_DATA = {
       ] }
     ]
   },
-  // 1.0.2a: in-game patch notes (live in this build; shown once after updating, and from Settings).
-  PATCH_NOTES: {
+  // 1.0.3 kept for reference; the in-game screen reads PATCH_NOTES only.
+  PATCH_NOTES_1_0_3: {
     version: '1.0.3',
     sections: [
       { icon: '🎄', title: 'Christmas Update', bullets: [
@@ -443,6 +443,17 @@ window.WS_DATA = {
         'The Mist is a new Big Gym Boss. Beat him for the Mist Carbon Jacket.',
         'Two new pilots to run into: MetalCraft Jr. and Kiwi (and his dog, Maverick). JakeFPV now has glasses.',
         'Night mode is in Settings, plus a Science Wall item, new achievements, an Evolved sort in the Drone Bag, and a Drone Part from every wild win.'
+      ] }
+    ]
+  },
+
+  // 1.0.3a: in-game patch notes (live in this build; shown once after updating, and from Settings).
+  PATCH_NOTES: {
+    version: '1.0.3a',
+    sections: [
+      { icon: '🎄', title: "What's New", bullets: [
+        'Winter clothes now show their festive designs when you wear them.',
+        'Swipe the sort buttons in the Drone Bag to find the Evolved sort.'
       ] }
     ]
   },
