@@ -9872,10 +9872,6 @@
     R_.init({ enabled: save.settings.radio && params.get('noradio') !== '1', volume: save.settings.radioVol, toast: params.get('noradiotoast') !== '1' });
   }
   let radioStarted = false;
-  // Fix #16: tester-only tools (any-distance) show on dev builds, with ?any=1, or after the 7-tap unlock in Settings.
-  function devToolsOn() {
-    return window.WS_CHANNEL === 'dev' || params.get('any') === '1' || !!(save && save.settings && save.settings.devTools);
-  }
   function openSettings() {
     const ver = NATIVE ? window.Android.appVersion() : 'web';
     const tg = (id, on) => `<button class="toggle ${on ? 'on' : ''}" id="${id}"></button>`;
@@ -9907,7 +9903,7 @@
         <div class="card" id="st-map-card"><div class="card-title">Map &amp; Gameplay</div>
           <div class="row" style="margin-top:8px;"><div class="grow"><div style="font-size:13px;font-weight:900;">Screensaver button</div><div class="muted">Adds a sun button on the map to black out the screen while keeping GPS &amp; walking XP active</div></div>${tg('st-screensaver', save.settings.screensaver)}</div>
           <div class="row" style="margin-top:12px;" id="st-night-row"><div class="grow"><div style="font-size:13px;font-weight:900;">🌙 Night mode</div><div class="muted">Dark screens, popups and menus. Art and the map stay the same. Saved on this phone.</div></div>${tg('st-night', nightModeOn())}</div>
-          ${devToolsOn() ? `<div class="row" style="margin-top:12px;" id="st-any-row"><div class="grow"><div style="font-size:13px;font-weight:900;">Tap anything at any distance</div><div class="muted" id="st-any-desc">Couch testing: ignore the ${fmtDist(D.REACH_M)} range</div></div>${tg('st-any', save.settings.anyDistance)}</div>` : ''}
+          <div class="row" style="margin-top:12px;" id="st-any-row"><div class="grow"><div style="font-size:13px;font-weight:900;">Tap anything at any distance</div><div class="muted" id="st-any-desc">Couch testing: ignore the ${fmtDist(D.REACH_M)} range</div></div>${tg('st-any', save.settings.anyDistance)}</div>
           <div class="muted" style="margin-top:10px;line-height:1.4;">Map: drag with one finger (or twist two fingers) to rotate · pinch to zoom · tap the compass for north-up.</div></div>
         <div class="card"><div class="card-title">Safety</div><div class="muted" style="line-height:1.4;margin-top:4px;">Never play while driving — play only on foot or as a passenger. Watch where you walk; public places only.</div></div>
         <div class="card"><div class="card-title">Credits &amp; map data</div><div class="muted" style="line-height:1.5;margin-top:4px;">
@@ -9944,20 +9940,6 @@
     const nightBtn = $('#st-night', el);
     if (nightBtn) nightBtn.onclick = e => { const on = !nightModeOn(); setNightMode(on); e.currentTarget.classList.toggle('on', on); };
     if (anyBtn) anyBtn.onclick = e => { save.settings.anyDistance = !save.settings.anyDistance; e.target.classList.toggle('on', save.settings.anyDistance); persist(); };
-    // Fix #16: the couch-testing toggle is hidden on player builds. Tap the Settings title line 7 times to show/hide it.
-    let devTaps = 0, devTapTimer = null;
-    const subEl = el.querySelector('.sub-subtitle');
-    if (subEl) subEl.addEventListener('click', () => {
-      devTaps++; clearTimeout(devTapTimer); devTapTimer = setTimeout(() => { devTaps = 0; }, 1500);
-      if (devTaps >= 7) {
-        devTaps = 0;
-        save.settings.devTools = !save.settings.devTools;
-        if (!devToolsOn()) save.settings.anyDistance = false;
-        persist();
-        toast(save.settings.devTools ? 'Tester tools on' : 'Tester tools off');
-        closeTop(); openSettings();
-      }
-    });
     $('#st-screensaver', el).onclick = e => { save.settings.screensaver = !save.settings.screensaver; e.target.classList.toggle('on', save.settings.screensaver); persist(); updateHud(); };
     const paintRadio = () => {
       const r = window.WhoopRadio ? window.WhoopRadio.state() : null, now = $('#st-radio-now', el);
@@ -10217,7 +10199,6 @@
     }
     if (params.get('bag') === '1') { save.droneBag = { owned: true, cap: D.BAG_LADDER[0].cap }; syncBagGear(save); }
     if (params.get('any') === '1') save.settings.anyDistance = true;
-    else if (save.settings.anyDistance && !devToolsOn()) save.settings.anyDistance = false;   // fix #16: no hidden any-distance on player builds
     if (params.get('bux')) save.bux = Number(params.get('bux'));
   }
 

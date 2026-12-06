@@ -1,6 +1,6 @@
 // Smoke test 60: Xmas weekend update, part 3. C Night mode (toggle, saved on the phone, default off, art untouched) with
 // before/after screenshots dex/nightmode_<screen>_{off,on}.png; A daily friend presents; F duplicate friend requests;
-// K Evolved sort; #16 hidden any-distance; XP save fix.
+// K Evolved sort; #16 any-distance stays in Settings for everyone and the saved value is kept; XP save fix.
 const http = require('http'), fs = require('fs'), path = require('path'), puppeteer = require('puppeteer-core');
 const ROOT = path.resolve(__dirname, '../../game-web');
 const DEX = path.resolve(__dirname, '../../dex');
@@ -97,11 +97,25 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   const xp = await p.evaluate(() => { const before = JSON.parse(localStorage.getItem('whoopscout.save.v1.mock-uid-123')).xp; __ws.gainXp(7); const after = JSON.parse(localStorage.getItem('whoopscout.save.v1.mock-uid-123')); return { before, after: after.xp, lvl: after.level, mem: __ws.save.xp }; });
   check('XP. gainXp saves right away (phone copy has the new XP)', xp.after === xp.mem && xp.after !== xp.before, JSON.stringify(xp));
 
-  // ---------------------------------------------------------------- #16 any-distance hidden on player builds
+  // ---------------------------------------------------------------- #16 any-distance stays in Settings for everyone; saved value is kept
   await p.evaluateOnNewDocument(() => { window.WS_CHANNEL = 'prod'; });   // player build channel
+  // Earlier boots used ?any=1, so the save already has anyDistance=true. Reload without ?any=1 and it must stay on.
   await boot('&autologin=1');
-  const t16 = await p.evaluate(async () => { __ws.openSettings(); await new Promise(r => setTimeout(r, 600)); const r = { row: !!document.getElementById('st-any-row'), any: !!__ws.save.settings.anyDistance }; __ws.closeAll(); return r; });
-  check('#16. Without tester tools the any-distance row is hidden and the setting is off', !t16.row && !t16.any, JSON.stringify(t16));
+  const t16 = await p.evaluate(async () => {
+    __ws.openSettings();
+    await new Promise(r => setTimeout(r, 600));
+    const btn = document.getElementById('st-any');
+    const r = {
+      row: !!document.getElementById('st-any-row'),
+      desc: !!(document.getElementById('st-any-desc')),
+      any: !!__ws.save.settings.anyDistance,
+      on: !!(btn && btn.classList.contains('on')),
+      channel: window.WS_CHANNEL
+    };
+    __ws.closeAll();
+    return r;
+  });
+  check('#16. Tap anything at any distance is in Settings on a player build, and the saved on-value is kept after a reload without ?any=1', t16.row && t16.desc && t16.any && t16.on, JSON.stringify(t16));
 
   // ---------------------------------------------------------------- K. Evolved sort
   await p.close(); p = await ctx.newPage(); await p.setViewport({ width: 412, height: 915 });
