@@ -1287,7 +1287,8 @@
   const BATTLE_TEAM_MAX = 3;
   function teamDrones() {
     const ids = Array.isArray(save.battleTeam) ? save.battleTeam : [];
-    return ids.map(id => save.drones.find(d => d && d.id === id)).filter(Boolean).slice(0, BATTLE_TEAM_MAX);
+    // Fix #14: a drone waiting in a trade never flies in a fight.
+    return ids.map(id => save.drones.find(d => d && d.id === id)).filter(d => d && !isDronePendingTrade(d)).slice(0, BATTLE_TEAM_MAX);
   }
   function isOnTeam(id) { return Array.isArray(save.battleTeam) && save.battleTeam.includes(id); }
   function removeFromTeam(id) { if (Array.isArray(save.battleTeam)) save.battleTeam = save.battleTeam.filter(x => x !== id); }
@@ -6483,6 +6484,7 @@
     if (typeof refreshItemBags === 'function') refreshItemBags();
   }
   function applyRepair(d, key) {
+    if (isDronePendingTrade(d)) { toast('In a pending trade. Cancel it first.', 'warn'); return false; }   // fix #14
     if (!save.items[key]) { toast(`No ${D.ITEMS[key].name} left`, 'warn'); return false; }
     const st = droneStats(d);
     if (st.hp >= st.maxHp) { toast(`${d.name} is already at full HP`); return false; }
@@ -6581,6 +6583,7 @@
     const need = E.parts || 100, minLvl = E.minLevel || 15, have = partsCount(d.mon);
     const out = { name: ev.name, baseName: sp.name, parts: need, have, ok: false, why: '' };
     if (d.evolved) return Object.assign(out, { why: 'Already evolved' });
+    if (isDronePendingTrade(d)) return Object.assign(out, { why: 'In a pending trade. Cancel it first.' });   // fix #14
     if (fight) return Object.assign(out, { why: 'Finish your battle first' });
     if (save.level < minLvl) return Object.assign(out, { why: `Unlocks at Pilot Lv.${minLvl} · walk with it or tear down extras to collect Parts` });
     if (have < need) return Object.assign(out, { why: `Walk with it or tear down extras` });
@@ -6838,6 +6841,7 @@
       if (repBtn) repBtn.onclick = () => openRepair(curD, false);
       const flyBtn = $('#dd-fly', el);
       if (flyBtn) flyBtn.onclick = () => {
+        if (isDronePendingTrade(curD)) { toast('In a pending trade. Cancel it first.', 'warn'); return; }   // fix #14
         save.activeDroneId = curD.id; persist(); refreshDroneViews();
         toast(`${curD.name} is now your active whoop!`, 'good');
         closeTop();
@@ -6854,7 +6858,10 @@
           cancelLabel: 'Cancel',
           danger: true,
           onConfirm: () => {
+            const why = tearDownBlockReason(curD);   // fix #5/#14: re-check at confirm time (a trade may have started meanwhile)
+            if (why || !save.drones.includes(curD)) { toast(why || 'That whoop is no longer in your bag.', 'warn'); return; }
             save.drones = save.drones.filter(x => x !== curD);
+            save.journal.teardowns = (save.journal.teardowns || 0) + 1;
             removeFromTeam(curD.id);
             if (curD.mon) {
               const total = addSpeciesParts(curD.mon, 1);
@@ -7168,6 +7175,7 @@
           }
           if (pickBuddy) {
             if (d.id === save.activeDroneId) { toast(`${d.name} is already your buddy`); closeTop(); return; }
+            if (isDronePendingTrade(d)) { toast('In a pending trade. Cancel it first.', 'warn'); return; }   // fix #14
             save.activeDroneId = d.id; persist(); refreshDroneViews();
             toast(`${d.name} is now your buddy!`, 'good');
             closeTop();
@@ -7196,9 +7204,9 @@
       renderTiles();
     };
     $('#db-sel-tear', el).onclick = () => {
-      const targets = save.drones.filter(d => selected.has(d.id) && canTearDownDrone(d));
+      let targets = save.drones.filter(d => selected.has(d.id) && canTearDownDrone(d));
       if (!targets.length) return;
-      const n = targets.length;
+      let n = targets.length;
       openConfirmModal({
         title: `Teardown ${n} ${n === 1 ? 'drone' : 'drones'} for Parts?`,
         message: `Each drone gives 1 Parts box of its species. Torn-down drones are gone for good.`,
@@ -7206,6 +7214,10 @@
         cancelLabel: 'Cancel',
         danger: true,
         onConfirm: () => {
+          targets = targets.filter(d => save.drones.includes(d) && canTearDownDrone(d));   // fix #5/#14: re-check at confirm time
+          if (!targets.length) { toast('Nothing left to tear down.', 'warn'); return; }
+          n = targets.length;
+          save.journal.teardowns = (save.journal.teardowns || 0) + n;
           const rmIds = new Set(targets.map(d => d.id));
           save.drones = save.drones.filter(d => !rmIds.has(d.id));
           for (const id of rmIds) removeFromTeam(id);
@@ -7650,6 +7662,16 @@
       const o = r && r.status === 'pending' && r.payload && r.payload.counter && r.payload.offered;
       if (o && o.id && !isTradeExpired(r)) ids.add(o.id);
     });
+    // Fix #5: until the Friends lists have loaded (offline, slow start), the drones we offered or replied with stay
+    // protected from our own memory of the offer, so they can't be torn down/traded away while the trade can still finish.
+    if (!friendsListsLoaded() && save && save.friends && save.friends.outgoingOffers) {
+      const applied = new Set(save.friends.appliedTradeIds || []);
+      for (const [tid, o] of Object.entries(save.friends.outgoingOffers)) {
+        if (!o || !o.drone || !o.drone.id || applied.has(tid)) continue;
+        if (o.at && Date.now() - o.at > tradeExpireMs()) continue;
+        ids.add(o.drone.id);
+      }
+    }
     return ids;
   }
   function isDronePendingTrade(d) { return !!(d && d.id && pendingTradeDroneIds().has(d.id)); }
@@ -7960,6 +7982,8 @@
 
   async function submitOffer(friend, mine, gift) {
     if (!friendsApi || !friendsApi.offerTrade) { toast('Trading is not available right now', 'warn'); return; }
+    const live = mine && (save.drones || []).find(d => d && d.id === mine.id);   // fix #5
+    if (!live || tradeBlockReason(live)) { toast((live && tradeBlockNote(live)) || 'That whoop is no longer in your bag.', 'warn'); return; }
     const r = await friendsApi.offerTrade(friend.uid, cloneDrone(mine), (save.drones || []).slice(), { gift: !!gift });
     if (r && r.ok) {
       if (r.tradeId) rememberOutgoingOffer(r.tradeId, friend, mine, gift);
@@ -7987,8 +8011,11 @@
         confirmLabel: 'Send reply',
         onConfirm: async () => {
           if (!friendsApi || !friendsApi.replyTrade) { toast('Trading is not available right now', 'warn'); return; }
+          const liveR = mine && (save.drones || []).find(d => d && d.id === mine.id);   // fix #5
+          if (!liveR || tradeBlockReason(liveR)) { toast((liveR && tradeBlockNote(liveR)) || 'That whoop is no longer in your bag.', 'warn'); return; }
           const r = await friendsApi.replyTrade(request.id, cloneDrone(mine), (save.drones || []).slice());
           if (r && r.ok) {
+            if (r.tradeId) rememberOutgoingOffer(r.tradeId, { uid: request.fromUid, name: friendName }, mine, false);   // fix #5
             toast(`Reply sent. Waiting for ${friendName} to confirm.`, 'good');
             try { closeTop(); } catch (e) { /* ignore */ }
             applyFriendsSnapshot();
@@ -8369,7 +8396,9 @@
     if (!giveD || !reply) { acceptBtn.disabled = true; }
     acceptBtn.onclick = async () => {
       if (acceptBtn.disabled) return;
-      if (!mine) { toast('That whoop is no longer in your bag, so this trade can\'t go through. Decline it.', 'warn'); return; }
+      // Fix #5: look again right now. The whoop may have left the bag since this screen opened.
+      const stillMine = offered && (save.drones || []).find(d => d && d.id === offered.id);
+      if (!mine || !stillMine) { toast('That whoop is no longer in your bag, so this trade can\'t go through. Decline it.', 'warn'); return; }
       if (isTradeExpired(req)) { toast('That offer is more than 7 days old, so it expired.', 'warn'); return; }
       if (!friendsApi || !friendsApi.acceptTrade) { toast('Trading is not available right now', 'warn'); return; }
       acceptBtn.disabled = true; declineBtn.disabled = true;
