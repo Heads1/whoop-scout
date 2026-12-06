@@ -2198,3 +2198,11 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 .rare-drop-banner.sciencewall .rare-drop-sub { color: #BAE6FD; }
 /* Xmas update: event loading screen (art-src/xmas/loading_xmas_opt2_720x1560.jpg), on while XMAS_EVENT is on */
 html.ws-xmas .title-screen { background-image: url('../img/splash_xmas.webp'); }
+/* Xmas update G: GoodBang orders dropdown in the Item Bag */
+.gb-orders-drop { display: flex; flex-direction: column; gap: 6px; }
+.gb-orders-drop > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; padding: 6px 8px; border-radius: 10px; background: #FFF7ED; border: 1.5px solid #FDBA74; }
+.gb-orders-drop > summary::-webkit-details-marker { display: none; }
+.gb-orders-drop .gb-orders-caret { transition: transform .15s ease; }
+.gb-orders-drop[open] .gb-orders-caret { transform: rotate(180deg); }
+.gb-orders-drop[open] > summary { margin-bottom: 6px; }
+.gb-orders-drop > .gb-order + .gb-order { margin-top: 6px; }

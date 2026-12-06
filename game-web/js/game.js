@@ -482,7 +482,7 @@
       const ivs = Array.isArray(o.drone.ivs) && o.drone.ivs.length === 3 ? o.drone.ivs.map(v => clamp(Math.round(Number(v) || 0), 0, 11)) : [8, 8, 8];
       const rarity = ['uncommon', 'rare', 'epic'].includes(o.drone.rarity) ? o.drone.rarity : monByNum(mon).rarity;
       seen.add(id);
-      out.push({ id, orderedAt: Number.isFinite(orderedAt) && orderedAt > 0 ? orderedAt : readyAt - ((D.GIFTCARD && D.GIFTCARD.delayMs) || 86400000), readyAt, drone: { mon, sex: o.drone.sex === 'f' ? 'f' : 'm', shiny: !!o.drone.shiny, ivs, rarity, fullHp: !!o.drone.fullHp } });
+      out.push({ id, orderedAt: Number.isFinite(orderedAt) && orderedAt > 0 ? orderedAt : readyAt - ((D.GIFTCARD && D.GIFTCARD.delayMs) || 86400000), readyAt, drone: { mon, sex: o.drone.sex === 'f' ? 'f' : 'm', shiny: !!o.drone.shiny, ivs, rarity, fullHp: !!o.drone.fullHp, ...(o.drone.xmasVariant && o.drone.shiny ? { xmasVariant: true } : {}) } });
       if (out.length >= 50) break;
     }
     return out;
@@ -3360,18 +3360,28 @@
     return rngFn() < rate ? 'giftcard' : null;
   }
   // Rolls the mystery drone for one order. rarity first (weights from data.js), then a species of that rarity.
-  function giftRollDrone(rng = rand) {
-    const W = (D.GIFTCARD && D.GIFTCARD.rarityWeights) || { uncommon: 55, rare: 33, epic: 12 };
+  function giftRollDrone(rng = rand, xmasOverride) {
+    const W = (D.GIFTCARD && D.GIFTCARD.rarityWeights) || { uncommon: 50, rare: 36, epic: 14 };
     const tier = pickWeighted(['uncommon', 'rare', 'epic'].map(id => ({ k: id, w: Number(W[id]) || 0 })).filter(x => x.w > 0), rng).k;
-    const pool = MON.filter(m => !m.starter && m.rarity === tier);
-    const m = pool[Math.floor(rng() * pool.length)] || pool[0];
-    const odds = Number(D.GIFTCARD && D.GIFTCARD.shinyOdds) || shinyOdds();
+    const X = (D.GIFTCARD && D.GIFTCARD.xmas) || null;
+    const xm = !!X && (xmasOverride != null ? !!xmasOverride : xmasOn());
+    const variants = xm ? (X.variantSpecies || []) : [];
+    // Xmas: the variant species join their tier (a common one joins the uncommon tier) with extra weight.
+    const pool = MON.filter(m => !m.starter && (m.rarity === tier || (tier === 'uncommon' && m.rarity === 'common' && variants.includes(m.num))))
+      .map(m => ({ k: m, w: variants.includes(m.num) ? (Number(X.variantWeight) || 1) : 1 }));
+    const m = (pool.length ? pickWeighted(pool, rng).k : null) || MON.find(x => !x.starter && x.rarity === tier);
+    const isVariant = variants.includes(m.num);
+    const baseOdds = Number(D.GIFTCARD && D.GIFTCARD.shinyOdds) || shinyOdds();
+    const odds = xm ? baseOdds / (isVariant ? (Number(X.variantShinyMult) || 1) : (Number(X.shinyMult) || 1)) : baseOdds;
     const shiny = rng() * odds < 1;
     const sex = rng() < 0.5 ? 'f' : 'm';
     const ivs = [Math.floor(rng() * 12), Math.floor(rng() * 12), Math.floor(rng() * 12)];
     const fhp = D.GIFTCARD && D.GIFTCARD.fullHpChance != null ? Number(D.GIFTCARD.fullHpChance) : 0.5;
-    return { mon: m.num, sex, shiny, ivs, rarity: m.rarity, fullHp: rng() < fhp };
+    const out = { mon: m.num, sex, shiny, ivs, rarity: m.rarity, fullHp: rng() < fhp };
+    if (shiny && isVariant) out.xmasVariant = true;
+    return out;
   }
+  const giftMaxOrders = () => Number(D.GIFTCARD && D.GIFTCARD.maxOpenOrders) || 10;
   const formatHMS = ms => {
     const t = Math.max(0, Math.ceil(ms / 1000));
     return `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
@@ -3380,6 +3390,7 @@
   function giftCardBlockReason() {
     if (!save.droneBag || !save.droneBag.owned) return 'You need a Drone Bag (Lv.5) to receive the package.';
     if (fight && !fight.over) return 'Use GoodBang GiftCard on the overworld map, not during a fight.';
+    if ((save.giftOrders || []).length >= giftMaxOrders()) return `You already have ${giftMaxOrders()} GoodBang orders on the way. Wait for one to arrive first (your card is safe).`;
     return null;
   }
   function orderGiftCard(now = trustedNow(), rng = rand) {
@@ -3400,6 +3411,7 @@
     save.giftOrders = save.giftOrders.filter(x => x.id !== o.id);
     const dd = o.drone;
     const d = makeMonDrone(dd.mon, { id: `d-${o.id}`, rarity: dd.rarity, sex: dd.sex, shiny: dd.shiny, ivs: dd.ivs, hp: dd.fullHp ? null : 0, origin: 'GoodBang', caughtAt: now, caughtPlace: 'GoodBang (from China)' });
+    if (dd.xmasVariant && d.shiny) d.xmasVariant = true;   // Xmas update G: Xmas shiny (art wiring later)
     if (dd.fullHp) setDroneHp(d, droneStats(d).maxHp);   // arrived in perfect shape
     save.drones.push(d);
     const isNew = dexStateOf(dexKey(d.mon, false)) < 2;
@@ -3489,8 +3501,10 @@
         <div class="gb-order-info"><div class="gb-order-title">GoodBang order${list.length > 1 ? ` #${i + 1}` : ''} · mystery drone</div><div class="gb-order-sub">${sub}</div>
         <div class="gb-order-bar"><i style="width:${pct}%"></i></div></div><span class="gb-order-plane">✈️</span></div>`;
     }).join('');
-    return `<div class="gb-orders-head">📦 GoodBang orders (${list.length})</div>${rows}`;
+    // Xmas update G: a collapsible dropdown (closed by default) with the count in the header.
+    return `<details class="gb-orders-drop"${giftOrdersOpen ? ' open' : ''}><summary class="gb-orders-head" id="gb-orders-head">📦 GoodBang orders (${list.length}/${giftMaxOrders()})<span class="gb-orders-caret">▾</span></summary>${rows}</details>`;
   }
+  let giftOrdersOpen = false;
   function openGiftCardDialog() {
     const it = D.ITEMS.giftcard, qty = Number((save.items && save.items.giftcard) || 0);
     const pending = (save.giftOrders || []).length;
@@ -3500,7 +3514,7 @@
       <div class="big-title stick-dlg-title">GoodBang GiftCard</div>
       <div class="stick-dlg-desc">${esc(it.desc)}</div>
       <div class="stick-dlg-line">✈️ Ordered from China through GoodBang. Takes 24 hours, even if the app is closed.</div>
-      <div class="stick-dlg-line">🎲 Uncommon to Epic drone, with the normal chance of a ✦ shiny.</div>
+      <div class="stick-dlg-line">🎲 Uncommon to Epic drone${xmasOn() ? ', with a boosted ✦ shiny chance for the Xmas event' : ', with the normal chance of a ✦ shiny'}. Up to ${giftMaxOrders()} orders at a time.</div>
       <div class="stick-dlg-status gb-dlg-status" id="gb-dlg-status">${pending ? `${pending} order${pending > 1 ? 's' : ''} on the way. Each card is its own order.` : 'No orders yet. The drone is a surprise.'}</div>
       <div class="stick-dlg-btns"><button class="btn-ghost" data-close>Cancel</button><button class="btn-primary" id="gb-dlg-use">Order a drone</button></div>
     </div>`;
@@ -6513,6 +6527,7 @@
       const sub = $('#ib-sub', el);
       if (sub) sub.textContent = inFight ? 'In a fight: use ITEMS button to throw or heal' : 'Tap Beacon, Stick Time or GiftCard to use, Glue/Iron to repair, or Props at a Gym';
       const ordersBox = $('#ib-orders', el);
+      if (ordersBox && !ordersBox._gbWired) { ordersBox._gbWired = true; ordersBox.addEventListener('toggle', e => { if (e.target && e.target.classList && e.target.classList.contains('gb-orders-drop')) { giftOrdersOpen = !!e.target.open; ordersBox.dataset.html = ''; } }, true); }
       if (ordersBox) { const oh = giftOrdersHtml(); if (oh !== ordersBox.dataset.html) { ordersBox.dataset.html = oh; ordersBox.innerHTML = oh; hydrate(ordersBox); } }
       const grid = $('#ib-grid', el);
       if (!grid) return;

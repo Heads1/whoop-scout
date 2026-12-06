@@ -82,6 +82,8 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   await w(400);
   await p.click('#gb-dlg-use');
   await w(500);
+  await p.evaluate(() => { const sm = document.querySelector('#ib-orders summary'); if (sm && !sm.parentElement.open) sm.click(); });   // Xmas update G: orders sit in a dropdown
+  await w(1200);
   const o2 = await p.evaluate(() => ({ qty: __ws.save.items.giftcard, ids: __ws.save.giftOrders.map(o => o.id), rows: document.querySelectorAll('#ib-orders .gb-order').length, html: document.getElementById('ib-orders') ? document.getElementById('ib-orders').innerText : null }));
   check('3b. A second card is its own independent order (2 orders, different ids, 2 rows in the bag with countdowns)', o2.ids.length === 2 && o2.ids[0] !== o2.ids[1] && o2.qty === 1 && o2.rows === 2 && /(23:59:\d\d|24:00:00)/.test(o2.html || ''), JSON.stringify(o2));
   await p.evaluate(() => { const o = document.getElementById('ib-orders'); o.scrollIntoView({ block: 'end' }); });
@@ -125,24 +127,24 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   const rolls = await p.evaluate(() => {
     const N = 6000, c = { uncommon: 0, rare: 0, epic: 0, other: 0 }, bad = [];
     for (let i = 0; i < N; i++) {
-      const r = __ws.giftRollDrone();
+      const r = __ws.giftRollDrone(undefined, false);
       const sp = WS_MONSTERS.find(m => m.num === r.mon);
       if (!sp || sp.starter || sp.rarity !== r.rarity) bad.push(r);
       if (c[r.rarity] != null) c[r.rarity]++; else c.other++;
     }
     const seq = (...v) => { let i = 0; return () => (i < v.length ? v[i++] : 0.5); };
-    const forced = __ws.giftRollDrone(seq(0, 0, 0.0001));      // rng call order: tier, species, shiny, sex, 3 IVs
-    const odds = (() => { const hits = []; for (const x of [0.0001, 0.0003]) { const rr = __ws.giftRollDrone(seq(0.5, 0.5, x)); hits.push(rr.shiny); } return hits; })();
+    const forced = __ws.giftRollDrone(seq(0, 0, 0.0001), false);      // rng call order: tier, species, shiny, sex, 3 IVs
+    const odds = (() => { const hits = []; for (const x of [0.0001, 0.0003]) { const rr = __ws.giftRollDrone(seq(0.5, 0.5, x), false); hits.push(rr.shiny); } return hits; })();
     return { N, c, bad: bad.length, forcedShiny: forced.shiny, oddsHits: odds, pct: { u: +(100 * c.uncommon / N).toFixed(1), r: +(100 * c.rare / N).toFixed(1), e: +(100 * c.epic / N).toFixed(1) } };
   });
-  check('6. 6000 rolls: every drone is uncommon, rare or epic (never common/mythic/starter) with ~55/33/12 weighting',
-    rolls.bad === 0 && rolls.forcedShiny === true && rolls.oddsHits[0] === true && rolls.oddsHits[1] === false && rolls.c.other === 0 && rolls.c.uncommon > 0 && rolls.c.rare > 0 && rolls.c.epic > 0 && Math.abs(rolls.pct.u - 55) < 4 && Math.abs(rolls.pct.r - 33) < 4 && Math.abs(rolls.pct.e - 12) < 3, JSON.stringify(rolls));
+  check('6. 6000 rolls: every drone is uncommon, rare or epic (never common/mythic/starter) with ~50/36/14 weighting (Xmas update G; Xmas event off for this check)',
+    rolls.bad === 0 && rolls.forcedShiny === true && rolls.oddsHits[0] === true && rolls.oddsHits[1] === false && rolls.c.other === 0 && rolls.c.uncommon > 0 && rolls.c.rare > 0 && rolls.c.epic > 0 && Math.abs(rolls.pct.u - 50) < 4 && Math.abs(rolls.pct.r - 36) < 4 && Math.abs(rolls.pct.e - 14) < 3, JSON.stringify(rolls));
   const shinyEx = await p.evaluate(() => {
     const seq = (...v) => { let i = 0; return () => (i < v.length ? v[i++] : 0.5); };
-    const odds1 = __ws.giftRollDrone(seq(0.5, 0.5, 0.5)).shiny;      // shiny roll .5 -> not shiny
-    const hit = __ws.giftRollDrone(seq(0.5, 0.5, 0.0001));
+    const odds1 = __ws.giftRollDrone(seq(0.5, 0.5, 0.5), false).shiny;      // shiny roll .5 -> not shiny
+    const hit = __ws.giftRollDrone(seq(0.5, 0.5, 0.0001), false);
     const D = WS_DATA.GIFTCARD, keep = D.shinyOdds; D.shinyOdds = 2;
-    let sh = 0; for (let i = 0; i < 2000; i++) if (__ws.giftRollDrone().shiny) sh++;
+    let sh = 0; for (let i = 0; i < 2000; i++) if (__ws.giftRollDrone(undefined, false).shiny) sh++;
     D.shinyOdds = keep;
     return { odds1, hitShiny: hit.shiny, hitRoll: 0.0001 * (__ws.save.journal.streak >= 10 ? 2048 : 4096), halfRate: sh / 2000 };
   });
@@ -186,9 +188,9 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   await p.screenshot({ path: path.join(DEX, 'giftcard_arrived_fullhp.png') });
   check('9b. A full-HP arrival says "Arrived in perfect shape!" and the drone is at max HP, ready to fly', sh.okCls && /Arrived in perfect shape/.test(sh.hpTxt) && sh.hp > 0 && sh.hp === sh.maxHp, JSON.stringify({ t: sh.hpTxt, hp: sh.hp, max: sh.maxHp }));
   const split = await p.evaluate(() => {
-    let full = 0; for (let i = 0; i < 4000; i++) if (__ws.giftRollDrone().fullHp) full++;
+    let full = 0; for (let i = 0; i < 4000; i++) if (__ws.giftRollDrone(undefined, false).fullHp) full++;
     const seq = (...v) => { let i = 0; return () => (i < v.length ? v[i++] : 0.5); };
-    const lo = __ws.giftRollDrone(seq(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.1)).fullHp, hi = __ws.giftRollDrone(seq(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.9)).fullHp;
+    const lo = __ws.giftRollDrone(seq(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.1), false).fullHp, hi = __ws.giftRollDrone(seq(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.9), false).fullHp;
     return { rate: full / 4000, cfg: WS_DATA.GIFTCARD.fullHpChance, lo, hi };
   });
   check('9c. HP split is a config value (fullHpChance 0.5): ~50% of orders arrive at full HP, the rest crashed', split.cfg === 0.5 && Math.abs(split.rate - 0.5) < 0.04 && split.lo === true && split.hi === false, JSON.stringify(split));

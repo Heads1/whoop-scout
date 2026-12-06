@@ -36,7 +36,13 @@ window.WS_DATA = {
     delayMs: 24 * 3600 * 1000,
     // Drone pool: uncommon..epic only (no common, no mythic; starters excluded). Natural spawn weights are 28/12/4
     // (63.6/27.3/9.1%); these lean uncommon but give a "slightly increased chance of a rarer drone".
-    rarityWeights: { uncommon: 55, rare: 33, epic: 12 },
+    // Xmas update G: Rare/Epic nudged up (was 55/33/12).
+    rarityWeights: { uncommon: 50, rare: 36, epic: 14 },
+    maxOpenOrders: 10,          // Xmas update G: an 11th order is refused and the card is kept
+    // Xmas update G: during XMAS_EVENT, GiftCard drones roll shiny 2x as often, and the 3 Xmas-variant species
+    // (#048 Peep, #083 Teepug-u, #034 Rahlie) show up a bit more and roll shiny 4x as often. Their shinies are flagged
+    // xmasVariant: true for the Xmas shiny art (art wiring comes later). Teepug-u is common, so it is added to the pool.
+    xmas: { shinyMult: 2, variantSpecies: [48, 83, 34], variantWeight: 3, variantShinyMult: 4 },
     fullHpChance: 0.5,          // share of deliveries that arrive at full HP; the rest arrive crashed (HP 0, repair before flying)
     shinyOdds: null,            // null = use the game's normal shiny odds (1 in 4096, 1 in 2048 on a 10+ win streak)
     parkDropRate: 0.01          // Community Field win, only when GIFTCARD_SOURCE === 'regular' (Stick Time is 1%, Beacon 1.875%)
