@@ -68,3 +68,61 @@ All of these sit behind data.js config. Smokes 56 (extended), 57 and 58 added. S
   - Second TEST APK published Dec 2 as a GitHub pre-release (not latest): tag v1.0.3-test-xmas-b70, versionCode 70, versionName 1.0.3-test-xmas, commit 2e0ff18 (includes Maverick rename). Leaves the b69 pre-release up. Live latest remains v1.0.2a-b68. Next real/live release must use versionCode 71+.
   - Third TEST APK published Dec 2 as a GitHub pre-release (not latest): tag v1.0.3-test-xmas2-b71, versionCode 71, versionName 1.0.3-test-xmas2, commit 32df199 (smaller/fewer snowmen, more GiftCards, zoom scaling). Leaves the b69 and b70 pre-releases up. Live latest remains v1.0.2a-b68. Next real/live release must use versionCode 72+.
   - Fourth TEST APK published Dec 2 as a GitHub pre-release (not latest): tag v1.0.3-test-xmas3-b72, versionCode 72, versionName 1.0.3-test, commit 59380a8 (snowman rewards are left-side item bubbles, no popup). Leaves the b69, b70, and b71 pre-releases up. Live latest remains v1.0.2a-b68. Next real/live release must use versionCode 73+.
+
+## Save-loss fix (added Dec 3, 2026, Heads approved)
+- Player GR8 SCOTT!!! (tahoebrandon) lost about 1 day of progress: an older or blank phone save overwrote the newer cloud save.
+- Never create a new pilot on a cloud timeout or auth fail; keep retrying or use the last good local save.
+- Never upload a save with less progress (level/XP/drones/journal) over the cloud copy just because its timestamp is newer, in JS and in native AuthCloud.java.
+- Don't mark sync ready until a real cloud load finishes.
+- Keep 3 rotating last-good local backups; a corrupt save shows an error instead of a new save; surface storage-full errors.
+- Folds into fix #12.
+
+## XP save fix (added Dec 3)
+- gainXp() never saves by itself. Robot Lady saves the items, then adds the 5,000 XP afterward, so if the phone dies before the next save the XP is lost (happened to GR8 SCOTT!!!).
+- Fix: save after XP is granted, and check every gainXp caller for the same gap.
+
+## Art picks (Dec 5)
+- Xmas loading screen: Option 2 (snowy village at night), art-src/xmas/loading_xmas_opt2_720x1560.jpg. Show during XMAS_EVENT.
+- Santa Hat art being redone (v1 too rough).
+- Winter clothing: Heads cut the red/green zip hoodie and red/green plaid flannel (moved to art-src/xmas/rejected). Keep: snowflake hoodie, Xmas tree tee, snowflake beanie.
+- Santa Hat: Option 1 picked (classic flop right). Final files hat_santa.webp / hat_santa_front34.webp (copied from opt1).
+
+## Weekend update build status (Dec 5, branch test/stick-time, no APK, rules NOT deployed)
+### Fixes
+- [x] #1 Old trades replay after 80: full applied-trade list kept and collected results deleted (rules updated).
+- [x] #2 No forced friendships, gifts need the receiver's OK, broken gift drones are repaired or refused.
+- [x] #5 A trade is cancelled if your drone is gone.
+- [x] #8 Bandos give Drone Parts only, never whole drones.
+- [x] #9 Release-note wording can't silence the update alert.
+- [x] #10 Forced update: a `minVersionCode: N` line in the latest GitHub release notes blocks older builds (no Later).
+- [x] #11 A trade that lands mid-fight waits until the fight ends.
+- [x] #12 Nothing more needed: covered by the shipped save guard (more progress always wins) plus the D fix.
+- [x] #13 The HP sort is remembered.
+- [x] #14 A pending (traded/gifted) drone can't be evolved, healed or fought.
+- [x] #16 Robot Lady: no extra rolls, closing the dialog doesn't claim, the any-distance toggle is hidden on player builds.
+- [x] #17 Timers use server time and never run backwards; walking XP uses the steady clock.
+- [x] #18 Update check: Later snoozes 24 h, failed checks retry in 30 min, downloaded APK checked before install.
+- [x] #20 Rules: trades expire, request/handle spam limits.
+- [x] XP save: gainXp now saves right away.
+### Extras
+- [x] A Daily friend presents: 🎁 button per friend, 24 h cooldown, small $H + item reward.
+- [x] B Achievement "It's a major award!" for the first Robot Lady reward (counts past rewards).
+- [x] C Night mode toggle in Settings (dark screens, popups and HUD; art and map untouched; saved on the phone; off by default). Shots: dex/nightmode_<screen>_{off,on}.png. Emoji get colour-shifted in night mode.
+- [x] D Big Gym Boss save loss: a native copy of the save sits next to WebView storage and boss wins upload immediately.
+- [x] E Clothing stores no longer flip to Infinity Loops Merch; stock changes only at local midnight (extra Merch on 1 in 12 Merch-less tiles a day; overall ~1 in 3 stores, was ~1 in 4).
+- [x] F One friend request per pair; asking someone who already asked you makes you friends.
+- [x] G GiftCard: max 10 open orders (card kept), collapsed orders dropdown with count, Rare/Epic 50/36/14 (was 55/33/12), Xmas shiny 2x, Xmas variants #048/#083/#034 weight 3 and 4x shiny (flagged for later art).
+- [ ] H Santa Hat cosmetic is in (final icon + front-3/4 art, boss-only, hidden until won, never sold). BLOCKED: no Anime Santa Big Gym Boss exists yet, so nothing awards it.
+- [x] I Winter clothing (Snowflake Hoodie, Xmas Tree Tee, Snowflake Beanie) in clothing-store stock during the event.
+- [x] J Achievement "Science Waller" for 5,000 teardowns (counting starts with this update).
+- [x] K "Evolved" sort.
+- [x] L Science Wall item: tear a picked drone down into 10 Parts (rare drop).
+- [x] M Shops, merch and Big Gyms use <kind>_xmas.webp pins during the event (normal pin if missing) plus a light twinkle.
+- [x] Xmas loading screen (option 2) shows while XMAS_EVENT is on.
+### Art still needed (TODO, game falls back safely)
+- img/items/science_wall.webp (placeholder TODO_science_wall_placeholder.webp in use)
+- img/player/top_m_ and top_f_ hoodie_snowflake.webp / tee_xmastree.webp, img/player/hat_beanie_snowflake.webp (+ front34/side/back34/back) — worn as fixed-colour base hoodie/tee/beanie until then
+- img/player/hat_santa_hat.webp (front), side/, back34/, back/ Santa Hat angles (only front34 exists; missing angles draw no hat)
+- img/locations/shop_xmas.webp, merch_xmas.webp, gym_xmas.webp
+- Xmas-variant drone art (not wired)
+### Smokes added: 59 (D/E/B/J/L/G/I/M/#17), 60 (C/A/F/K/H/#16/XP)
