@@ -5378,7 +5378,7 @@
             : `<button class="btn-primary" style="width:100%;" id="no-btn">Continue</button>`}
         </div>
       </div>`;
-    const el = openLayer(html, { bags: true, onClose: () => { fight = null; renderSpawns(); renderSpots(); } });
+    const el = openLayer(html, { bags: true, onClose: () => { fight = null; renderSpawns(); renderSpots(); flushTradesAfterFight(); } });
     $('#no-btn', el).onclick = () => afterFightContinue();
     const buy = $('#buy-btn', el);
     if (buy) buy.onclick = () => tryBuyDrone(el, price);
@@ -5548,7 +5548,7 @@
           <div style="font-size:16px;font-weight:900;color:#1E293B;">“${esc(D.LOSE_LINES[Math.floor(rand() * D.LOSE_LINES.length)])}”</div></div></div>
         <div class="win-bottom-wrap" style="margin-top:auto;"><button class="btn-primary btn-coral" style="width:100%;" id="cont-btn">Continue</button></div>
       </div>`;
-    const el = openLayer(html, { bags: true, onClose: () => { fight = null; renderSpawns(); } });
+    const el = openLayer(html, { bags: true, onClose: () => { fight = null; renderSpawns(); flushTradesAfterFight(); } });
     $('#cont-btn', el).onclick = () => afterFightContinue();
   }
   function endFightFlee(forced) {
@@ -5561,7 +5561,7 @@
     if (f.type === 'wild' && f.spawn && f.spawn.key) save.cleared[f.spawn.key] = Date.now();
     persist();
     closeTop();
-    fight = null;
+    fight = null; setTimeout(flushTradesAfterFight, 0);
     if (f.type === 'wild') renderSpawns();
     toast(forced ? 'Fight paused — speed lock' : f.type === 'boss' ? 'Forfeited — the Props are spent' : 'You fled');
   }
@@ -7765,7 +7765,7 @@
     fs.confirmedTradeIds = fs.confirmedTradeIds || [];
     if (!fs.confirmedTradeIds.includes(tradeId)) {
       fs.confirmedTradeIds.push(tradeId);
-      if (fs.confirmedTradeIds.length > 80) fs.confirmedTradeIds = fs.confirmedTradeIds.slice(-80);
+      // Fix #1: keep the full list (it used to keep only the last 80, so older trades could replay).
       try { persistLocal(); } catch (e) { /* ignore */ }
     }
   }
@@ -7780,6 +7780,38 @@
     if (!resetAt) return false;
     const created = Number(result && (result.createdAtMs || result.createdAt)) || 0;
     return created > 0 && created < resetAt;
+  }
+  // Fix #2: a drone that arrives by trade/gift is checked and repaired before it goes in the bag. A broken one
+  // (unknown species, missing stats, junk values) used to crash the Drone Bag.
+  function sanitizeIncomingDrone(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const sp = monByNum(raw.mon);
+    if (!sp) return null;
+    let d;
+    try { d = JSON.parse(JSON.stringify(raw)); } catch (e) { return null; }
+    const num = (v, lo, hi, dflt) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt; };
+    d.mon = sp.num;
+    d.id = String(d.id || '').replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 64) || ('d-trade-' + Date.now().toString(36));
+    d.species = typeof d.species === 'string' ? d.species.slice(0, 32) : sp.name;
+    d.name = typeof d.name === 'string' && d.name.trim() ? d.name.slice(0, 24) : sp.name;
+    d.sex = d.sex === 'f' ? 'f' : 'm';
+    d.shiny = !!d.shiny;
+    d.evolved = !!d.evolved && !!evoOf(sp.num);
+    if (!d.evolved) delete d.evolved;
+    if (!D.RARITY.some(r => r.id === d.rarity)) d.rarity = sp.rarity;
+    const iv = Array.isArray(d.ivs) ? d.ivs : [];
+    d.ivs = [0, 1, 2].map(i => Math.round(num(iv[i], 0, 15, 8)));
+    const b = d.base && typeof d.base === 'object' ? d.base : null;
+    const okBase = b && ['hp', 'dmg', 'def'].every(k => Number.isFinite(Number(b[k])) && Number(b[k]) > 0 && Number(b[k]) < 5000);
+    if (sp.starter) d.starter = true; else delete d.starter;
+    d.base = okBase ? { hp: Number(b.hp), dmg: Number(b.dmg), def: Number(b.def) } : makeMonDrone(sp.num, { ivs: d.ivs, rarity: d.rarity }).base;
+    d.hp = Math.round(num(d.hp, 0, 100000, d.base.hp));
+    d.caughtAt = num(d.caughtAt, 0, Date.now() + 86400000, Date.now());
+    if (d.caughtPlace != null && typeof d.caughtPlace !== 'string') d.caughtPlace = '';
+    if (d.origin != null && typeof d.origin !== 'string') d.origin = 'Trade';
+    delete d.locked;
+    try { droneStats(d); } catch (e) { return null; }
+    return d;
   }
   function applyCompletedTrade(result) {
     if (!result || !result.ok || !save) return { ok: false, reason: 'missing' };
@@ -7800,7 +7832,16 @@
     }
     const givenId = result.givenId || result.give || null;
     const givenDrone = resolveGivenDrone(result, givenId);
-    let incoming = result.received ? cloneDrone(result.received) : (result.receive ? cloneDrone(result.receive) : null);
+    const rawIncoming = result.received || result.receive || null;
+    let incoming = rawIncoming ? sanitizeIncomingDrone(rawIncoming) : null;
+    if (rawIncoming && !incoming) {
+      // Fix #2: the drone that came over is broken. Record the trade as done so it never replays, and say so.
+      try { toast('A drone sent to you was damaged in transit and could not be added.', 'warn'); } catch (e) { /* ignore */ }
+      if (!givenId) {
+        if (tradeId) { fs.appliedTradeIds = fs.appliedTradeIds || []; if (!fs.appliedTradeIds.includes(tradeId)) fs.appliedTradeIds.push(tradeId); persist(); }
+        return { ok: true, already: true, broken: true, tradeId, gift: !!result.gift, friendName: resolveTradePeerName(result) };
+      }
+    }
     // Gifts: the sender only has givenId (nothing comes back). Never read incoming.id when incoming is null —
     // that TypeError blanked the Friends screen (header + "0") every time it opened after a gift was accepted.
     if (!incoming && !givenId) return { ok: false, reason: 'missing', message: 'No drone came back from that trade.' };
@@ -7827,7 +7868,7 @@
     if (tradeId) {
       fs.appliedTradeIds = fs.appliedTradeIds || [];
       if (!fs.appliedTradeIds.includes(tradeId)) fs.appliedTradeIds.push(tradeId);
-      if (fs.appliedTradeIds.length > 80) fs.appliedTradeIds = fs.appliedTradeIds.slice(-80);
+      // Fix #1: the applied list is never trimmed any more (trimming to 80 let old trade results apply twice).
       if (fs.outgoingOffers && fs.outgoingOffers[tradeId]) delete fs.outgoingOffers[tradeId];
     }
     persist();
@@ -8122,6 +8163,7 @@
   }
   function friendsBannerFor(req) {
     const name = req.fromName || 'A pilot';
+    if (req.type === 'present') return `🎁 ${name} sent you a present! +$H ${req.bux || 0}`;
     if (req.type === 'trade' && req.payload && req.payload.counter) return name + ' replied to your trade. Tap to confirm';
     if (req.type === 'trade' && isGiftRequest(req)) return name + ' is gifting you a drone';
     if (req.type === 'trade') return name + ' sent a trade request';
@@ -8224,9 +8266,13 @@
     try { if (friendsApi.sweepExpired) friendsApi.sweepExpired(); } catch (e) { /* ignore */ }
     try { absorbPreResetTrades(); } catch (e) { console.warn('absorbPreResetTrades', e); }
     const done = friendsSnap.completedTrades || [];
+    // Fix #11: a trade that finishes while you are in a fight waits until the fight is over (it could pull the
+    // drone you are flying out of the bag mid-fight). winFight/loseFight/flee call applyFriendsSnapshot again.
+    const fightBusy = !!(fight && !fight.over);
     for (const t of done) {
       if (!t || !t.tradeId) continue;
       if ((fs.appliedTradeIds || []).includes(t.tradeId)) continue;
+      if (fightBusy) { tradesWaitingForFight = true; continue; }
       try {
         const applied = applyCompletedTrade({
           ok: true,
@@ -8245,8 +8291,33 @@
       } catch (e) { console.warn('applyCompletedTrade', e); }
     }
     try { noticeDeclinedTrades(); } catch (e) { console.warn('noticeDeclinedTrades', e); }
+    try { ackOldTradeResults(done); } catch (e) { /* ignore */ }
+    try { receivePresents(); } catch (e) { console.warn('receivePresents', e); }
     maybeToastNewRequests();
     refreshFriendsChrome();
+  }
+  let tradesWaitingForFight = false;
+  // Fix #11: called when a fight ends; applies any trade that landed during it.
+  function flushTradesAfterFight() {
+    if (!tradesWaitingForFight) return;
+    tradesWaitingForFight = false;
+    try { applyFriendsSnapshot(); } catch (e) { /* ignore */ }
+  }
+  // Fix #1: once a trade result has been applied AND is 2+ days old, delete the server copy so it can never replay
+  // (needs the tradeResults delete rule). Each id is asked once per session; old builds simply skip this.
+  const ackedTradeIds = new Set();
+  function ackOldTradeResults(done) {
+    if (!friendsApi || !friendsApi.ackResult || !save || !save.friends) return;
+    const applied = new Set(save.friends.appliedTradeIds || []);
+    const cutoff = Date.now() - 2 * 86400000;
+    for (const t of done || []) {
+      const id = t && t.tradeId;
+      if (!id || !applied.has(id) || ackedTradeIds.has(id)) continue;
+      const at = Number(t.createdAtMs || 0);
+      if (at && at > cutoff) continue;
+      ackedTradeIds.add(id);
+      try { friendsApi.ackResult(id); } catch (e) { /* ignore */ }
+    }
   }
   // t511: tell the sender when a trade they sent (offer, or their reply) was declined. The first snapshot after
   // this ships only seeds the "already seen" list, so old declined offers never pop up.
@@ -8512,11 +8583,84 @@
     if (!lk) return `<div class="friends-av">${esc(friendsInitial(f))}</div>`;
     return `<div class="friends-av friends-av-look"><canvas data-draw="friendhero" data-uid="${esc(f.uid)}" width="${size * 2}" height="${size * 2}" style="width:${size}px;height:${size}px;"></canvas></div>`;
   }
+  // ---- Xmas update A: daily friend presents
+  function presentCfg() { return Object.assign({ cooldownMs: 86400000, bux: [15, 45], itemRolls: [{ n: 1, w: 1 }], itemPool: [{ k: 'glue', w: 1 }] }, D.FRIEND_PRESENT || {}); }
+  function presentLastSentMs(uid) {
+    const srv = friendsSnap && friendsSnap.presentSentAt && Number(friendsSnap.presentSentAt[uid]) || 0;
+    const loc = save && save.friends && save.friends.presentSentAt && Number(save.friends.presentSentAt[uid]) || 0;
+    return Math.max(srv, loc);
+  }
+  function presentCooldownLeftMs(uid, now = Date.now()) {
+    const last = presentLastSentMs(uid);
+    return last ? Math.max(0, last + presentCfg().cooldownMs - now) : 0;
+  }
+  function presentReward(id) {
+    const C = presentCfg();
+    const r = rngFrom('present|' + id);
+    const [b0, b1] = C.bux;
+    const bux = Math.round(b0 + r() * (b1 - b0));
+    const items = {};
+    const rolls = pickWeighted(C.itemRolls, r).n;
+    for (let i = 0; i < rolls; i++) { const k = pickWeighted(C.itemPool, r).k; items[k] = (items[k] || 0) + 1; }
+    return { bux, items };
+  }
+  function presentBtnHtml(f) {
+    const left = presentCooldownLeftMs(f.uid);
+    const label = left > 0 ? formatCooldownPill(left).replace(/\s\d+s$/, '') : 'Send';
+    return `<button type="button" class="friend-present-btn${left > 0 ? ' cooling' : ''}" data-present="${esc(f.uid)}" ${left > 0 ? 'aria-disabled="true"' : ''} title="${left > 0 ? 'Present sent. You can send another when the timer runs out.' : 'Send a daily present'}" aria-label="Send ${esc(f.name || 'friend')} a present"><span class="fp-ic">🎁</span><small>${esc(label)}</small></button>`;
+  }
+  let presentSending = false;
+  async function sendFriendPresent(uid, onDone) {
+    if (presentSending) return;
+    if (!friendsApi || !friendsApi.sendPresent) { toast('Presents need the latest update.', 'warn'); return; }
+    const f = friendByUid(uid);
+    if (!f) { toast('You can only send presents to friends.', 'warn'); return; }
+    const left = presentCooldownLeftMs(uid);
+    if (left > 0) { toast(`You can send ${f.name || 'them'} another present in ${formatCooldownPill(left)}.`); return; }
+    presentSending = true;
+    let r = null;
+    try { r = await friendsApi.sendPresent(uid); } finally { presentSending = false; }
+    if (r && r.ok) {
+      const fs = ensureFriendsSave();
+      fs.presentSentAt = fs.presentSentAt || {};
+      fs.presentSentAt[uid] = Date.now();
+      persistLocal();
+      playSfx('buy');
+      toast(`🎁 Present sent to ${f.name || 'your friend'}!`, 'good');
+    } else toast((r && r.message) || 'Could not send that present.', 'warn');
+    if (onDone) onDone();
+  }
+  // Receiving: every present addressed to us is opened once (ids are remembered in the save), shown as left-side
+  // item bubbles with a banner, then removed from the server.
+  function receivePresents() {
+    if (!friendsSnap || !Array.isArray(friendsSnap.presents) || !friendsSnap.presents.length || !save) return;
+    if (fight && !fight.over) { tradesWaitingForFight = true; return; }
+    const fs = ensureFriendsSave();
+    fs.claimedPresentIds = Array.isArray(fs.claimedPresentIds) ? fs.claimedPresentIds : [];
+    const have = new Set(fs.claimedPresentIds);
+    let got = 0;
+    for (const p of friendsSnap.presents) {
+      if (!p || !p.id) continue;
+      if (have.has(p.id)) { try { friendsApi.claimPresent && friendsApi.claimPresent(p.id); } catch (e) { /* ignore */ } continue; }
+      const rw = presentReward(p.id);
+      have.add(p.id); fs.claimedPresentIds.push(p.id);
+      save.bux += rw.bux;
+      save.journal.presentsReceived = (Number(save.journal.presentsReceived) || 0) + 1;
+      if (fs.claimedPresentIds.length > 400) fs.claimedPresentIds = fs.claimedPresentIds.slice(-400);
+      awardItems(rw.items, true);
+      try { showBuxOrb(rw.bux, got); } catch (e) { /* ignore */ }
+      showFriendsBanner({ id: 'present-' + p.id, type: 'present', fromName: p.fromName || 'A friend', bux: rw.bux, items: rw.items });
+      got++;
+      try { friendsApi.claimPresent && friendsApi.claimPresent(p.id); } catch (e) { /* ignore */ }
+    }
+    if (got) { persist(); updateHud(); playSfx('buy'); }
+  }
   function friendsRowHtml(f) {
     const pending = (friendsSnap.outgoingTrades || []).some(r => r.toUid === f.uid);
     const nm = f.name || f.handle || 'Pilot';
     return `<div class="friends-row" data-friend="${esc(f.uid)}">
       <button type="button" class="friends-who" data-friend-view="${esc(f.uid)}" aria-label="View ${esc(nm)}">${friendAvatarHtml(f)}<span class="friends-name">${esc(nm)}</span></button>
+      ${presentBtnHtml(f)}
       <div class="friends-actions"><button type="button" class="btn-primary" data-trade="${esc(f.uid)}" ${pending ? 'disabled title="Offer already pending"' : ''}>${pending ? 'Pending' : 'Trade'}</button><button type="button" class="btn-ghost" data-remove="${esc(f.uid)}">Remove</button></div>
     </div>`;
   }
@@ -8753,6 +8897,7 @@
           if (r && r.ok) { applyFriendsSnapshot(); paint(); }
           else toast((r && r.message) || 'Could not decline', 'warn');
         });
+        pad.querySelectorAll('[data-present]').forEach(b => b.onclick = () => sendFriendPresent(b.dataset.present, () => paint()));
         pad.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => {
           const uid = b.dataset.remove;
           const f = (friendsSnap.friends || []).find(x => x.uid === uid);
@@ -8825,12 +8970,19 @@
     const dismiss = () => { wrap.remove(); if (onDone) onDone(); };
     wrap.onclick = ev => { if (ev.target === wrap) dismiss(); };
     wrap.querySelector('#fr-add-cancel').onclick = dismiss;
+    let sending = false;   // Xmas update F: a double tap can't send the same request twice
     const send = async () => {
+      if (sending) return;
       const q = inp.value.trim();
       err.textContent = '';
       if (!friendsApi) { err.textContent = friendsUnavailableText(); return; }
-      const r = await friendsApi.sendRequest(q, 'friend');
-      if (r && r.ok) { toast('Friend request sent', 'good'); dismiss(); }
+      sending = true;
+      const sendBtn = wrap.querySelector('#fr-add-send');
+      if (sendBtn) sendBtn.disabled = true;
+      let r = null;
+      try { r = await friendsApi.sendRequest(q, 'friend'); } finally { sending = false; if (sendBtn) sendBtn.disabled = false; }
+      if (r && r.ok && r.accepted) { toast(r.message || 'They already asked you, so you are friends now!', 'good'); dismiss(); try { applyFriendsSnapshot(); } catch (e) { /* ignore */ } }
+      else if (r && r.ok) { toast('Friend request sent', 'good'); dismiss(); }
       else err.textContent = (r && r.message) || 'Could not send that request.';
     };
     wrap.querySelector('#fr-add-send').onclick = send;

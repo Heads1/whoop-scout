@@ -45,13 +45,16 @@ public class FriendsCloud {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Executor mainExec = new Executor() { @Override public void execute(Runnable r) { main.post(r); } };
     private FirebaseFirestore db;
-    private ListenerRegistration reqReg, friendReg, outReg, resultsReg, declinedReg;
+    private ListenerRegistration reqReg, friendReg, outReg, resultsReg, declinedReg, presentsReg, presentSentReg;
     private JSONObject lastProfile = new JSONObject();
     private final List<JSONObject> friends = new ArrayList<>();
     private final List<JSONObject> requests = new ArrayList<>();
     private final List<JSONObject> outgoingTrades = new ArrayList<>();
     private final List<JSONObject> completedTrades = new ArrayList<>();
     private final List<JSONObject> declinedTrades = new ArrayList<>();   // 1.0.3: trades I sent that the other side declined
+    private final List<JSONObject> presents = new ArrayList<>();         // Xmas update A: daily friend presents waiting for me
+    private final JSONObject presentSentAt = new JSONObject();           // friendUid -> when I last sent them a present (server time, ms)
+    private boolean presentsLoaded;
     private boolean declinedLoaded;
     private boolean friendsLoaded;
     private boolean requestsLoaded;
@@ -110,6 +113,11 @@ public class FriendsCloud {
             for (JSONObject r : declinedTrades) dec.put(r);
             o.put("declinedTrades", dec);
             o.put("declinedLoaded", declinedLoaded);
+            JSONArray pr = new JSONArray();
+            for (JSONObject x : presents) pr.put(x);
+            o.put("presents", pr);
+            o.put("presentsLoaded", presentsLoaded);
+            o.put("presentSentAt", presentSentAt);
             js.run("window.onNativeFriendsUpdate && window.onNativeFriendsUpdate(" + q(o.toString()) + ")");
         } catch (Exception e) {
             Log.w(TAG, "emitUpdate", e);
@@ -155,6 +163,8 @@ public class FriendsCloud {
         if (outReg != null) { outReg.remove(); outReg = null; }
         if (resultsReg != null) { resultsReg.remove(); resultsReg = null; }
         if (declinedReg != null) { declinedReg.remove(); declinedReg = null; }
+        if (presentsReg != null) { presentsReg.remove(); presentsReg = null; }
+        if (presentSentReg != null) { presentSentReg.remove(); presentSentReg = null; }
     }
 
     // t488 perf: while the app is in the background, drop the four live Firestore listeners (they kept a network
@@ -163,7 +173,7 @@ public class FriendsCloud {
     private String pausedUid = null;
 
     void pause() {
-        if (reqReg == null && friendReg == null && outReg == null && resultsReg == null && declinedReg == null) return;
+        if (reqReg == null && friendReg == null && outReg == null && resultsReg == null && declinedReg == null && presentsReg == null) return;
         FirebaseUser u = user();
         pausedUid = u == null ? null : u.getUid();
         removeListeners();
@@ -175,7 +185,7 @@ public class FriendsCloud {
         if (uid == null || db == null) return;
         FirebaseUser u = user();
         if (u == null || !uid.equals(u.getUid())) return;   // signed out / switched while away: start() handles it
-        if (reqReg != null || friendReg != null || outReg != null || resultsReg != null || declinedReg != null) return;
+        if (reqReg != null || friendReg != null || outReg != null || resultsReg != null || declinedReg != null || presentsReg != null) return;
         listen(uid);
     }
 
@@ -362,6 +372,103 @@ public class FriendsCloud {
                 declinedLoaded = true;
                 emitUpdate();
             });
+        // Xmas update A: presents sent to me, and when I last sent each friend one (the server-checked 24 h cooldown).
+        if (presentsReg != null) presentsReg.remove();
+        presentsReg = db.collection("presents").whereEqualTo("toUid", uid)
+            .addSnapshotListener(mainExec, (snap, err) -> {
+                if (err != null) { Log.w(TAG, "presents listen", err); presentsLoaded = true; emitUpdate(); return; }
+                presents.clear();
+                if (snap != null) {
+                    for (QueryDocumentSnapshot d : snap) {
+                        try {
+                            JSONObject x = new JSONObject();
+                            x.put("id", d.getId());
+                            x.put("fromUid", d.getString("fromUid"));
+                            x.put("fromName", d.getString("fromName") == null ? "A friend" : d.getString("fromName"));
+                            Timestamp ts = d.getTimestamp("createdAt");
+                            x.put("createdAtMs", ts != null ? ts.toDate().getTime() : (d.getLong("createdAtMs") == null ? 0L : d.getLong("createdAtMs")));
+                            presents.add(x);
+                        } catch (Exception ignored) { }
+                    }
+                }
+                presentsLoaded = true;
+                emitUpdate();
+            });
+        if (presentSentReg != null) presentSentReg.remove();
+        presentSentReg = db.collection("presentSent").document(uid).collection("to")
+            .addSnapshotListener(mainExec, (snap, err) -> {
+                if (err != null) { Log.w(TAG, "presentSent listen", err); return; }
+                if (snap != null) {
+                    for (QueryDocumentSnapshot d : snap) {
+                        Timestamp ts = d.getTimestamp("lastAt");
+                        if (ts != null) { try { presentSentAt.put(d.getId(), ts.toDate().getTime()); } catch (Exception ignored) { } }
+                    }
+                }
+                emitUpdate();
+            });
+    }
+
+    // Xmas update A: send one present to a friend. Two writes in one batch: presentSent/{me}/to/{friend}.lastAt and
+    // presents/{id}. The rules only allow it when 24 h have passed since lastAt and we are friends, so it can't be spammed.
+    // The reward is rolled on the receiver's phone from the present id; nothing valuable is in the document.
+    void sendPresent(final String opId, String json) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Presents need an internet connection."); return; }
+        final String uid = u.getUid();
+        String to;
+        try { to = new JSONObject(json == null || json.isEmpty() ? "{}" : json).optString("toUid", ""); } catch (Exception e) { to = ""; }
+        if (to.isEmpty() || to.equals(uid)) { fail(opId, "missing", "Pick a friend first."); return; }
+        final String toUid = to;
+        WriteBatch b = db.batch();
+        Map<String, Object> cd = new HashMap<>();
+        cd.put("lastAt", FieldValue.serverTimestamp());
+        cd.put("toUid", toUid);
+        b.set(db.collection("presentSent").document(uid).collection("to").document(toUid), cd);
+        DocumentReference pref = db.collection("presents").document();
+        Map<String, Object> pm = new HashMap<>();
+        pm.put("fromUid", uid);
+        pm.put("toUid", toUid);
+        pm.put("fromName", lastProfile.optString("name", "Pilot"));
+        pm.put("createdAt", FieldValue.serverTimestamp());
+        pm.put("createdAtMs", System.currentTimeMillis());
+        b.set(pref, pm);
+        b.commit().addOnSuccessListener(mainExec, v -> {
+            try { presentSentAt.put(toUid, System.currentTimeMillis()); } catch (Exception ignored) { }
+            JSONObject ok = new JSONObject();
+            try { ok.put("ok", true); ok.put("presentId", pref.getId()); } catch (Exception ignored) { }
+            emitResult(opId, true, ok);
+            emitUpdate();
+        }).addOnFailureListener(mainExec, e -> {
+            String m = String.valueOf(e.getMessage());
+            if (m.contains("PERMISSION_DENIED")) fail(opId, "cooldown", "You already sent this friend a present today. Try again later.");
+            else fail(opId, "error", m);
+        });
+    }
+
+    // Xmas update A: the receiver removes a present after adding its reward (the save remembers the id too).
+    void claimPresent(final String opId, final String presentId) {
+        FirebaseUser u = user();
+        if (u == null || db == null || presentId == null || presentId.isEmpty()) { fail(opId, "unavailable", "Presents are not available right now."); return; }
+        db.collection("presents").document(presentId).delete()
+            .addOnSuccessListener(mainExec, v -> {
+                JSONObject ok = new JSONObject();
+                try { ok.put("ok", true); } catch (Exception ignored) { }
+                emitResult(opId, true, ok);
+            })
+            .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
+    }
+
+    // Fix #1: delete my own copy of a trade result once the game has applied it, so it can never replay.
+    void ackResult(final String opId, final String tradeId) {
+        FirebaseUser u = user();
+        if (u == null || db == null || tradeId == null || tradeId.isEmpty()) { fail(opId, "unavailable", "Trading is not available right now."); return; }
+        db.collection("tradeResults").document(u.getUid()).collection("items").document(tradeId).delete()
+            .addOnSuccessListener(mainExec, v -> {
+                JSONObject ok = new JSONObject();
+                try { ok.put("ok", true); } catch (Exception ignored) { }
+                emitResult(opId, true, ok);
+            })
+            .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
     }
 
     private void hydrateFriends(List<String> uids) {
@@ -568,24 +675,88 @@ public class FriendsCloud {
             db.collection("friends").document(uid).collection("list").document(targetUid).get()
                 .addOnSuccessListener(mainExec, already -> {
                     if (already.exists()) { fail(opId, "already", "You are already friends."); return; }
-                    Map<String, Object> req = new HashMap<>();
-                    req.put("type", typ);
-                    req.put("fromUid", uid);
-                    req.put("toUid", targetUid);
-                    req.put("fromName", lastProfile.optString("name", "Pilot"));
-                    req.put("fromLevel", lastProfile.optInt("level", 1));
-                    req.put("status", "pending");
-                    req.put("createdAtMs", System.currentTimeMillis());
-                    req.put("payload", new HashMap<String, Object>());
-                    db.collection("requests").add(req)
-                        .addOnSuccessListener(mainExec, ref -> {
-                            JSONObject ok = new JSONObject();
-                            try { ok.put("ok", true); ok.put("requestId", ref.getId()); } catch (Exception ignored) { }
-                            emitResult(opId, true, ok);
-                        })
-                        .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
+                    if (!"friend".equals(typ)) { addRequest(opId, uid, targetUid, typ); return; }
+                    sendFriendRequest(opId, uid, targetUid, 0);
                 })
                 .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
+        });
+    }
+
+    private void addRequest(final String opId, String uid, String targetUid, String typ) {
+        Map<String, Object> req = new HashMap<>();
+        req.put("type", typ);
+        req.put("fromUid", uid);
+        req.put("toUid", targetUid);
+        req.put("fromName", lastProfile.optString("name", "Pilot"));
+        req.put("fromLevel", lastProfile.optInt("level", 1));
+        req.put("status", "pending");
+        req.put("createdAtMs", System.currentTimeMillis());
+        req.put("createdAt", FieldValue.serverTimestamp());
+        req.put("payload", new HashMap<String, Object>());
+        db.collection("requests").add(req)
+            .addOnSuccessListener(mainExec, ref -> {
+                JSONObject ok = new JSONObject();
+                try { ok.put("ok", true); ok.put("requestId", ref.getId()); } catch (Exception ignored) { }
+                emitResult(opId, true, ok);
+            })
+            .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
+    }
+
+    static String friendRequestId(String fromUid, String toUid) { return fromUid + "_" + toUid + "_friend"; }
+
+    // Xmas update F: friend requests use one fixed id per direction (requests/{from}_{to}_friend), so the same pair can
+    // never have two pending requests. If they already asked me, sending a request just accepts theirs.
+    private void sendFriendRequest(final String opId, final String uid, final String targetUid, final int attempt) {
+        final DocumentReference mine = db.collection("requests").document(friendRequestId(uid, targetUid));
+        final DocumentReference theirs = db.collection("requests").document(friendRequestId(targetUid, uid));
+        theirs.get().addOnCompleteListener(mainExec, tTask -> {
+            DocumentSnapshot t = tTask.isSuccessful() ? tTask.getResult() : null;
+            if (t != null && t.exists() && "pending".equals(t.getString("status"))) {
+                acceptInternal(theirs.getId(), uid, ok -> {
+                    if (ok) {
+                        JSONObject res = new JSONObject();
+                        try {
+                            res.put("ok", true); res.put("accepted", true);
+                            res.put("message", (t.getString("fromName") == null ? "They" : t.getString("fromName")) + " already asked you, so you are friends now!");
+                        } catch (Exception ignored) { }
+                        emitResult(opId, true, res);
+                    } else fail(opId, "error", "Could not accept their request. Open Requests and accept it there.");
+                });
+                return;
+            }
+            mine.get().addOnCompleteListener(mainExec, mTask -> {
+                DocumentSnapshot m = mTask.isSuccessful() ? mTask.getResult() : null;
+                if (m != null && m.exists()) {
+                    String st = m.getString("status");
+                    if ("pending".equals(st)) { fail(opId, "pending", "You already sent them a request. Waiting for them."); return; }
+                    if (attempt > 0) { fail(opId, "cooldown", "They passed on your last request. You can ask again 24 hours after you sent it."); return; }
+                    // An old answered request: remove it first (the rules allow this 24 h after it was sent), then send fresh.
+                    mine.delete().addOnSuccessListener(mainExec, v -> sendFriendRequest(opId, uid, targetUid, attempt + 1))
+                        .addOnFailureListener(mainExec, e -> fail(opId, "cooldown", "They passed on your last request. You can ask again 24 hours after you sent it."));
+                    return;
+                }
+                Map<String, Object> req = new HashMap<>();
+                req.put("type", "friend");
+                req.put("fromUid", uid);
+                req.put("toUid", targetUid);
+                req.put("fromName", lastProfile.optString("name", "Pilot"));
+                req.put("fromLevel", lastProfile.optInt("level", 1));
+                req.put("status", "pending");
+                req.put("createdAtMs", System.currentTimeMillis());
+                req.put("createdAt", FieldValue.serverTimestamp());
+                req.put("payload", new HashMap<String, Object>());
+                mine.set(req)
+                    .addOnSuccessListener(mainExec, v -> {
+                        JSONObject ok = new JSONObject();
+                        try { ok.put("ok", true); ok.put("requestId", mine.getId()); } catch (Exception ignored) { }
+                        emitResult(opId, true, ok);
+                    })
+                    .addOnFailureListener(mainExec, e -> {
+                        String msg = String.valueOf(e.getMessage());
+                        if (msg.contains("PERMISSION_DENIED")) fail(opId, "denied", "You can't send this pilot a request right now.");
+                        else fail(opId, "error", msg);
+                    });
+            });
         });
     }
 
@@ -606,10 +777,19 @@ public class FriendsCloud {
             .addOnFailureListener(mainExec, e -> cb.on(null));
     }
 
+    private interface OkCb { void on(boolean ok); }
+
     void accept(final String opId, final String requestId) {
         FirebaseUser u = user();
         if (u == null || db == null) { fail(opId, "unavailable", "Friends is not available right now."); return; }
-        final String uid = u.getUid();
+        acceptInternal(requestId, u.getUid(), null, opId);
+    }
+
+    private void acceptInternal(final String requestId, final String uid, final OkCb cb) { acceptInternal(requestId, uid, cb, null); }
+
+    // Fix #2: both friend docs carry the requestId of the accepted request; the rules only allow creating them when
+    // that request is a pending friend request TO the person accepting (no more one-sided "forced" friendships).
+    private void acceptInternal(final String requestId, final String uid, final OkCb cb, final String opId) {
         final DocumentReference ref = db.collection("requests").document(requestId);
         db.runTransaction(tx -> {
             DocumentSnapshot snap = tx.get(ref);
@@ -625,21 +805,28 @@ public class FriendsCloud {
             Map<String, Object> a = new HashMap<>();
             a.put("uid", from);
             a.put("sinceMs", now);
+            a.put("requestId", requestId);
             a.put("name", snap.getString("fromName") == null ? "Pilot" : snap.getString("fromName"));
             a.put("level", snap.get("fromLevel") == null ? 1L : snap.getLong("fromLevel"));
             tx.set(db.collection("friends").document(uid).collection("list").document(from), a);
             Map<String, Object> b = new HashMap<>();
             b.put("uid", uid);
             b.put("sinceMs", now);
+            b.put("requestId", requestId);
             b.put("name", lastProfile.optString("name", "Pilot"));
             b.put("level", lastProfile.optInt("level", 1));
             tx.set(db.collection("friends").document(from).collection("list").document(uid), b);
             return true;
         }).addOnSuccessListener(mainExec, v -> {
-            JSONObject ok = new JSONObject();
-            try { ok.put("ok", true); } catch (Exception ignored) { }
-            emitResult(opId, true, ok);
+            if (cb != null) cb.on(true);
+            if (opId != null) {
+                JSONObject ok = new JSONObject();
+                try { ok.put("ok", true); } catch (Exception ignored) { }
+                emitResult(opId, true, ok);
+            }
         }).addOnFailureListener(mainExec, e -> {
+            if (cb != null) cb.on(false);
+            if (opId == null) return;
             String m = String.valueOf(e.getMessage());
             if (m.contains("trade")) fail(opId, "trade", "Trading is coming soon. You can decline this for now.");
             else if (m.contains("missing")) fail(opId, "missing", "That request is no longer available.");
@@ -746,6 +933,7 @@ public class FriendsCloud {
                     long now = System.currentTimeMillis();
                     req.put("status", "pending");
                     req.put("createdAtMs", now);
+                    req.put("createdAt", FieldValue.serverTimestamp());
                     req.put("payload", payload);
                     Map<String, Object> trade = new HashMap<>();
                     trade.put("id", tradeId);
@@ -762,7 +950,7 @@ public class FriendsCloud {
                     trade.put("status", "open");
                     trade.put("gift", gift);
                     trade.put("createdAtMs", now);
-                    trade.put("createdAt", Timestamp.now());
+                    trade.put("createdAt", FieldValue.serverTimestamp());   // fix #20: server time, so the 7-day expiry can't be faked
                     java.util.ArrayList<String> parts = new java.util.ArrayList<>();
                     parts.add(uid);
                     parts.add(toUid);
@@ -837,6 +1025,7 @@ public class FriendsCloud {
                 creq.put("status", "pending");
                 long created = tradeSnap.getLong("createdAtMs") != null ? tradeSnap.getLong("createdAtMs") : now;
                 creq.put("createdAtMs", created);   // keeps the original 7-day expiry
+                creq.put("createdAt", FieldValue.serverTimestamp());
                 creq.put("payload", cp);
                 tx.set(counterRef, creq);
                 JSONObject ok = new JSONObject();

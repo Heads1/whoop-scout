@@ -2183,3 +2183,11 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 .item-orb-bux { flex-direction: column; gap: 1px; background: radial-gradient(circle at 35% 30%, #FFFFFF, #DCFCE7 55%, #BBF7D0); }
 .item-orb-bux .orb-bux-amt { font-size: 11px; font-weight: 900; color: #15803D; line-height: 1; }
 .item-orb-bux .orb-bux-lab { font-size: 9px; font-weight: 900; color: #166534; letter-spacing: .04em; }
+
+/* Xmas update A: daily friend present button (left of Trade / Remove) */
+.friend-present-btn { flex-shrink: 0; width: 52px; height: 56px; border-radius: 14px; border: 2px solid #FCA5A5; background: linear-gradient(180deg, #FEF2F2, #FFE4E6); color: #B91C1C; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; cursor: pointer; font: inherit; }
+.friend-present-btn .fp-ic { font-size: 22px; line-height: 1; }
+.friend-present-btn small { font-size: 10px; font-weight: 900; line-height: 1.1; }
+.friend-present-btn:active { transform: scale(.95); }
+.friend-present-btn.cooling { border-color: #CBD5E1; background: #F1F5F9; color: #64748B; }
+.friend-present-btn.cooling .fp-ic { filter: grayscale(1); opacity: .55; }

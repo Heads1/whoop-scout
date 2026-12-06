@@ -81,6 +81,10 @@ window.WS_DATA = {
   // Robot Lady: rare overworld NPC (0.5% per spawn generation, takes one wild-drone slot). XP = flat 5000
   // (set Dec 1, 2026), plus these Rare items.
   ROBOT_LADY: { chance: 0.005, xp: 5000, items: { props: 2, beacon: 1, iron: 1, vtx: 1 } },
+  // Xmas update A: daily friend presents. 1 per friend every 24 h (server-checked), receiving is unlimited.
+  // Small reward rolled on the receiver's phone from the present id: some $H + 1-2 common/uncommon items, small rare chance.
+  FRIEND_PRESENT: { cooldownMs: 24 * 3600 * 1000, bux: [15, 45], itemRolls: [{ n: 1, w: 60 }, { n: 2, w: 40 }],
+    itemPool: [{ k: 'lipo', w: 45 }, { k: 'glue', w: 45 }, { k: 'props', w: 4 }, { k: 'iron', w: 3 }, { k: 'vtx', w: 2 }, { k: 'stick', w: 1 }] },
   // t342u: first-run Beginner Bundle. The 20-slot bag is tier 0 and is NOT on the paid BAG_LADDER
   // (18 shop tiers, prices and unlock levels stay the same). Item ids: lipo, glue (E6000), iron, beacon.
   BEGINNER_BAG: { tier: 0, level: 1, cap: 20, price: 0, name: "Beginner Bag", packColor: "#94A3B8", packAccent: "#E2E8F0", fx: "solid", tierLabel: "Beginner" },

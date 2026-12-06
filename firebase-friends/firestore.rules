@@ -40,10 +40,13 @@ service cloud.firestore {
     // Unique claimed pilot names (lowercase key). First writer wins; only the owner can release.
     match /handles/{key} {
       allow read: if signedIn();
+      // Fix #20 (handle squatting): a name can only be claimed in the same write that puts it on your own profile,
+      // so one pilot can't grab a pile of names. (The app's claim transaction already does both.)
       allow create: if signedIn()
         && validHandleKey(key)
         && request.resource.data.uid == request.auth.uid
-        && request.resource.data.handle is string;
+        && request.resource.data.handle is string
+        && getAfter(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.get('handleKey', '') == key;
       allow delete: if signedIn() && resource.data.uid == request.auth.uid;
       allow update: if false;
     }
@@ -57,16 +60,38 @@ service cloud.firestore {
       allow update: if false;
     }
 
-    // Incoming/outgoing requests. type is 'friend' or 'trade' so trade can slot in later.
+    // Incoming/outgoing requests. type is 'friend' or 'trade'.
+    // Xmas update F + fix #20: friend requests live at a fixed id per direction, requests/{from}_{to}_friend, so a pair
+    // can never have two pending requests, and you can't send one while they already have one pending to you.
+    // You can't request someone who blocked you, trade requests need an accepted friendship, and times are checked.
+    function reqDoc(id) { return /databases/$(database)/documents/requests/$(id); }
+    function friendReqId(a, b) { return a + '_' + b + '_friend'; }
+    function okCreatedMs(ms) {
+      return ms is int
+        && ms <= request.time.toMillis() + 600000
+        && ms >= request.time.toMillis() - 691200000;   // 8 days back (a trade reply keeps the offer's time)
+    }
     match /requests/{id} {
       allow read: if signedIn()
-        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+        && (resource == null || resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
       allow create: if signedIn()
         && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid is string
         && request.resource.data.fromUid != request.resource.data.toUid
         && request.resource.data.status == 'pending'
         && request.resource.data.type in ['friend', 'trade']
-        && request.resource.data.toUid is string;
+        && okCreatedMs(request.resource.data.createdAtMs)
+        && (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time)
+        && !exists(/databases/$(database)/documents/blocks/$(request.resource.data.toUid)/list/$(request.auth.uid))
+        && (
+          (request.resource.data.type == 'friend'
+            && id == friendReqId(request.auth.uid, request.resource.data.toUid)
+            && request.resource.data.createdAt == request.time
+            && !(exists(reqDoc(friendReqId(request.resource.data.toUid, request.auth.uid)))
+                 && get(reqDoc(friendReqId(request.resource.data.toUid, request.auth.uid))).data.status == 'pending'))
+          || (request.resource.data.type == 'trade'
+            && areFriends(request.auth.uid, request.resource.data.toUid))
+        );
       // The recipient may accept or decline. The sender may cancel a pending request.
       allow update: if signedIn()
         && resource.data.status == 'pending'
@@ -77,18 +102,38 @@ service cloud.firestore {
           (resource.data.toUid == request.auth.uid && request.resource.data.status in ['accepted', 'declined'])
           || (resource.data.fromUid == request.auth.uid && request.resource.data.status == 'cancelled')
         );
-      allow delete: if signedIn()
-        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+      // Fix #20 (request spam): the recipient can always delete. The sender can delete their own request only once it
+      // is no longer pending and, for a declined friend request, only 24 h after it was sent (so they can't re-ask nonstop).
+      allow delete: if signedIn() && (
+        resource.data.toUid == request.auth.uid
+        || (resource.data.fromUid == request.auth.uid
+            && (resource.data.status != 'declined'
+                || resource.data.type != 'friend'
+                || !(resource.data.get('createdAt', null) is timestamp)
+                || request.time > resource.data.createdAt + duration.value(1, 'd')))
+      );
     }
 
     match /friends/{uid}/list/{otherUid} {
       allow read: if isMe(uid) || isMe(otherUid);
-      // Created in pairs (A lists B and B lists A) by the accepting client or a Cloud Function.
+      // Created in pairs (A lists B and B lists A) by the accepting client, in the same write that accepts the request.
+      // Fix #2 (forced friendship): the doc must name a friend request between these two that was pending TO the person
+      // writing and is accepted by this same write. Nobody can add themselves to someone else's list any more.
       allow create: if signedIn()
         && (isMe(uid) || isMe(otherUid))
-        && request.resource.data.uid == otherUid;
+        && request.resource.data.uid == otherUid
+        && request.resource.data.requestId is string
+        && exists(reqDoc(request.resource.data.requestId))
+        && get(reqDoc(request.resource.data.requestId)).data.status == 'pending'
+        && get(reqDoc(request.resource.data.requestId)).data.type == 'friend'
+        && get(reqDoc(request.resource.data.requestId)).data.toUid == request.auth.uid
+        && getAfter(reqDoc(request.resource.data.requestId)).data.status == 'accepted'
+        && (
+          (get(reqDoc(request.resource.data.requestId)).data.fromUid == uid && get(reqDoc(request.resource.data.requestId)).data.toUid == otherUid)
+          || (get(reqDoc(request.resource.data.requestId)).data.fromUid == otherUid && get(reqDoc(request.resource.data.requestId)).data.toUid == uid)
+        );
       allow delete: if isMe(uid) || isMe(otherUid);
-      allow update: if isMe(uid);
+      allow update: if isMe(uid) && request.resource.data.uid == resource.data.uid;
     }
 
     match /blocks/{uid}/list/{otherUid} {
@@ -145,8 +190,7 @@ service cloud.firestore {
         && request.resource.data.toUid is string
         && request.resource.data.fromUid != request.resource.data.toUid
         && request.resource.data.status == 'open'
-        && request.resource.data.createdAt is timestamp
-        && request.time < request.resource.data.createdAt + duration.value(7, 'd')
+        && request.resource.data.createdAt == request.time   // fix #20: no backdated/future offers that never expire
         && areFriends(request.auth.uid, request.resource.data.toUid);
       allow update: if signedIn() && isParticipant(resource.data) && (
         // A cancels their own offer, before or after B replied.
@@ -194,9 +238,11 @@ service cloud.firestore {
           && existsAfter(resultDoc(resource.data.fromUid, id))
           && existsAfter(resultDoc(resource.data.toUid, id)))
         ||
-        // Gifts only: the receiver (or sender) completes open -> done. A real trade can NOT skip the confirm step.
+        // Gifts only: the RECEIVER completes open -> done (fix #2: the sender can't push a gift through without the
+        // receiver tapping Accept). A real trade can NOT skip the confirm step.
         (resource.data.status == 'open'
           && isGiftTrade(resource.data)
+          && resource.data.toUid == request.auth.uid
           && request.resource.data.status == 'done'
           && tradeStillOpen(resource.data)
           && areFriends(resource.data.fromUid, resource.data.toUid)
@@ -221,7 +267,8 @@ service cloud.firestore {
         && (uid == get(tradeDoc(tradeId)).data.fromUid || uid == get(tradeDoc(tradeId)).data.toUid)
         && getAfter(tradeDoc(tradeId)).data.status == 'done'
         && (
-          (get(tradeDoc(tradeId)).data.status == 'open' && get(tradeDoc(tradeId)).data.get('gift', false) == true)
+          (get(tradeDoc(tradeId)).data.status == 'open' && get(tradeDoc(tradeId)).data.get('gift', false) == true
+              && request.auth.uid == get(tradeDoc(tradeId)).data.toUid)
           || (get(tradeDoc(tradeId)).data.status == 'countered' && get(tradeDoc(tradeId)).data.get('gift', false) != true
               && request.auth.uid == get(tradeDoc(tradeId)).data.fromUid)
         )
@@ -230,7 +277,37 @@ service cloud.firestore {
         && existsAfter(resultDoc(getAfter(tradeDoc(tradeId)).data.fromUid, tradeId))
         && existsAfter(resultDoc(getAfter(tradeDoc(tradeId)).data.toUid, tradeId))
         && resultMirrors(uid, tradeId);
-      allow update, delete: if false;
+      allow update: if false;
+      // Fix #1: the owner deletes a result after the game has applied it, so it can never replay.
+      allow delete: if isMe(uid);
+    }
+
+    // Xmas update A: daily friend presents. presentSent/{from}/to/{to}.lastAt is the server-checked cooldown: it can
+    // only be written (to the current server time) when 24 h have passed, and a present can only be created in the
+    // same write. Only friends. No drones or values inside: the receiver's game rolls the small reward from the id.
+    match /presentSent/{uid}/to/{toUid} {
+      allow read: if isMe(uid);
+      allow create, update: if isMe(uid)
+        && request.resource.data.keys().hasOnly(['lastAt', 'toUid'])
+        && request.resource.data.lastAt == request.time
+        && request.resource.data.toUid == toUid
+        && (resource == null || request.time > resource.data.lastAt + duration.value(24, 'h'))
+        && areFriends(uid, toUid);
+      allow delete: if false;
+    }
+    match /presents/{id} {
+      allow read: if signedIn() && (resource == null || resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['fromUid', 'toUid', 'fromName', 'createdAt', 'createdAtMs'])
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid is string
+        && request.resource.data.toUid != request.auth.uid
+        && request.resource.data.fromName is string && request.resource.data.fromName.size() <= 40
+        && request.resource.data.createdAt == request.time
+        && areFriends(request.auth.uid, request.resource.data.toUid)
+        && getAfter(/databases/$(database)/documents/presentSent/$(request.auth.uid)/to/$(request.resource.data.toUid)).data.lastAt == request.time;
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.toUid == request.auth.uid;
     }
 
     match /{document=**} {

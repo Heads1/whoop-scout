@@ -1,0 +1,65 @@
+const { initializeTestEnvironment, assertFails, assertSucceeds } = require('@firebase/rules-unit-testing');
+const fs = require('fs');
+const f = require('firebase/firestore');
+let pass = 0, failN = 0;
+async function ok(name, p) { try { await assertSucceeds(p); pass++; console.log('PASS', name); } catch (e) { failN++; console.log('FAIL', name, e.message); } }
+async function no(name, p) { try { await assertFails(p); pass++; console.log('PASS', name); } catch (e) { failN++; console.log('FAIL', name, e.message); } }
+(async () => {
+  const env = await initializeTestEnvironment({ projectId: 'demo-ws', firestore: { host: '127.0.0.1', port: 8091, rules: fs.readFileSync(process.argv[2] || '/workspace/fpv-gps-game-stick-time/firebase-friends/firestore.rules', 'utf8') } });
+  const A = env.authenticatedContext('A').firestore(), B = env.authenticatedContext('B').firestore(), C = env.authenticatedContext('C').firestore();
+  const now = () => Date.now();
+  const freq = (from, to, extra = {}) => Object.assign({ type: 'friend', fromUid: from, toUid: to, fromName: from, fromLevel: 3, status: 'pending', createdAtMs: now(), createdAt: f.serverTimestamp(), payload: {} }, extra);
+  // --- F / #20: friend requests
+  await no('friend request with random id is refused', f.setDoc(f.doc(A, 'requests/rand1'), freq('A', 'B')));
+  await ok('friend request at fixed id A_B_friend', f.setDoc(f.doc(A, 'requests/A_B_friend'), freq('A', 'B')));
+  await no('second pending A->B (same id) refused', f.setDoc(f.doc(A, 'requests/A_B_friend'), freq('A', 'B')));
+  await no('B->A while A->B is pending refused', f.setDoc(f.doc(B, 'requests/B_A_friend'), freq('B', 'A')));
+  await no('backdated/future createdAtMs refused', f.setDoc(f.doc(C, 'requests/C_B_friend'), freq('C', 'B', { createdAtMs: now() + 86400000 })));
+  await env.withSecurityRulesDisabled(async c => { await f.setDoc(f.doc(c.firestore(), 'blocks/B/list/C'), { uid: 'C' }); });
+  await no('request to someone who blocked you refused', f.setDoc(f.doc(C, 'requests/C_B_friend'), freq('C', 'B')));
+  await ok('reading a missing request doc is allowed (dup check)', f.getDoc(f.doc(A, 'requests/B_A_friend')));
+  // --- #2 forced friendship
+  await no('A adds itself to B list (no accepted request) refused', f.setDoc(f.doc(A, 'friends/B/list/A'), { uid: 'A', requestId: 'A_B_friend' }));
+  await no('A (the sender) accepts its own request refused', (async () => { const b = f.writeBatch(A); b.update(f.doc(A, 'requests/A_B_friend'), { status: 'accepted' }); b.set(f.doc(A, 'friends/A/list/B'), { uid: 'B', requestId: 'A_B_friend' }); b.set(f.doc(A, 'friends/B/list/A'), { uid: 'A', requestId: 'A_B_friend' }); await b.commit(); })());
+  await ok('B accepts: request -> accepted + both friend docs', (async () => { const b = f.writeBatch(B); b.update(f.doc(B, 'requests/A_B_friend'), { status: 'accepted' }); b.set(f.doc(B, 'friends/B/list/A'), { uid: 'A', requestId: 'A_B_friend' }); b.set(f.doc(B, 'friends/A/list/B'), { uid: 'B', requestId: 'A_B_friend' }); await b.commit(); })());
+  await no('friend doc without requestId refused', f.setDoc(f.doc(C, 'friends/C/list/A'), { uid: 'A' }));
+  // --- trades
+  const trade = (id, gift, extra = {}) => Object.assign({ id, requestId: 'r-' + id, fromUid: 'A', toUid: 'B', fromName: 'a', toName: 'b', fromDrone: { id: 'x', mon: 5 }, toDrone: null, status: 'open', gift, createdAtMs: now(), createdAt: f.serverTimestamp(), participants: ['A', 'B'] }, extra);
+  await no('#20 trade with future createdAt refused', f.setDoc(f.doc(A, 'trades/tf'), trade('tf', true, { createdAt: f.Timestamp.fromMillis(now() + 30 * 86400000) })));
+  await ok('gift trade created by A', f.setDoc(f.doc(A, 'trades/tg'), trade('tg', true)));
+  await no('#2 sender completes own gift refused', (async () => { const b = f.writeBatch(A); b.update(f.doc(A, 'trades/tg'), { status: 'done', updatedAtMs: now() }); b.set(f.doc(A, 'tradeResults/A/items/tg'), { tradeId: 'tg', give: 'x', gift: true }); b.set(f.doc(A, 'tradeResults/B/items/tg'), { tradeId: 'tg', receive: { id: 'x', mon: 5 }, gift: true }); await b.commit(); })());
+  await ok('receiver completes the gift', (async () => { const b = f.writeBatch(B); b.update(f.doc(B, 'trades/tg'), { status: 'done', updatedAtMs: now() }); b.set(f.doc(B, 'tradeResults/A/items/tg'), { tradeId: 'tg', give: 'x', gift: true }); b.set(f.doc(B, 'tradeResults/B/items/tg'), { tradeId: 'tg', receive: { id: 'x', mon: 5 }, gift: true }); await b.commit(); })());
+  await ok('#1 owner deletes own trade result', f.deleteDoc(f.doc(B, 'tradeResults/B/items/tg')));
+  await no('#1 deleting someone else\'s result refused', f.deleteDoc(f.doc(B, 'tradeResults/A/items/tg')));
+  await ok('trade request between friends', f.setDoc(f.doc(A, 'requests/tr1'), { type: 'trade', fromUid: 'A', toUid: 'B', fromName: 'a', status: 'pending', createdAtMs: now(), createdAt: f.serverTimestamp(), payload: {} }));
+  await no('#20 trade request to a non-friend refused', f.setDoc(f.doc(C, 'requests/tr2'), { type: 'trade', fromUid: 'C', toUid: 'A', fromName: 'c', status: 'pending', createdAtMs: now(), payload: {} }));
+  // --- A presents
+  const present = (db, from, to) => { const b = f.writeBatch(db); b.set(f.doc(db, `presentSent/${from}/to/${to}`), { lastAt: f.serverTimestamp(), toUid: to }); b.set(f.doc(db, 'presents/p-' + from + '-' + Math.random().toString(36).slice(2)), { fromUid: from, toUid: to, fromName: from, createdAt: f.serverTimestamp(), createdAtMs: now() }); return b.commit(); };
+  await ok('A sends B a present', present(A, 'A', 'B'));
+  await no('A sends B a second present within 24 h refused', present(A, 'A', 'B'));
+  await ok('B sends A a present (receiving is unlimited; other direction has its own cooldown)', present(B, 'B', 'A'));
+  await no('C (not a friend) sends A a present refused', present(C, 'C', 'A'));
+  await no('present without the cooldown write refused', f.setDoc(f.doc(A, 'presents/solo'), { fromUid: 'A', toUid: 'B', fromName: 'A', createdAt: f.serverTimestamp(), createdAtMs: now() }));
+  await no('present with extra fields (items) refused', (async () => { const b = f.writeBatch(C); b.set(f.doc(C, 'presents/x'), { fromUid: 'C', toUid: 'A', fromName: 'C', createdAt: f.serverTimestamp(), createdAtMs: now(), items: { karen: 9 } }); await b.commit(); })());
+  await env.withSecurityRulesDisabled(async c => { await f.setDoc(f.doc(c.firestore(), 'presentSent/A/to/B'), { lastAt: f.Timestamp.fromMillis(now() - 25 * 3600000), toUid: 'B' }); });
+  await ok('after 24 h A can send B another present', present(A, 'A', 'B'));
+  const q = await f.getDocs(f.query(f.collection(B, 'presents'), f.where('toUid', '==', 'B')));
+  if (q.size >= 2) { pass++; console.log('PASS B lists its presents', q.size); } else { failN++; console.log('FAIL B lists presents', q.size); }
+  await ok('B claims (deletes) a present', f.deleteDoc(q.docs[0].ref));
+  await no('A cannot delete a present it sent', f.deleteDoc(f.doc(A, q.docs[1].ref.path)));
+  // --- #20 handle squatting
+  await no('claiming a handle without putting it on your profile refused', f.setDoc(f.doc(A, 'handles/squatname'), { uid: 'A', handle: 'squatname' }));
+  await ok('claim handle together with profile handleKey', (async () => { const b = f.writeBatch(A); b.set(f.doc(A, 'handles/realname'), { uid: 'A', handle: 'RealName' }); b.set(f.doc(A, 'profiles/A'), { uid: 'A', displayName: 'RealName', handle: 'RealName', handleKey: 'realname', level: 3, lastSeenAtMs: now() }, { merge: true }); await b.commit(); })());
+  // --- decline + 24h re-ask
+  await ok('C->A request', f.setDoc(f.doc(C, 'requests/C_A_friend'), freq('C', 'A')));
+  await ok('A declines', f.updateDoc(f.doc(A, 'requests/C_A_friend'), { status: 'declined' }));
+  await no('C deletes declined request right away (to re-ask) refused', f.deleteDoc(f.doc(C, 'requests/C_A_friend')));
+  await env.withSecurityRulesDisabled(async c => { await f.updateDoc(f.doc(c.firestore(), 'requests/C_A_friend'), { createdAt: f.Timestamp.fromMillis(now() - 25 * 3600000) }); });
+  await ok('after 24 h C can delete it and ask again', f.deleteDoc(f.doc(C, 'requests/C_A_friend')));
+  await ok('C asks again', f.setDoc(f.doc(C, 'requests/C_A_friend'), freq('C', 'A')));
+  // players save rule untouched
+  await ok('player save still writable', f.setDoc(f.doc(A, 'players/A'), { state: {}, updatedAtMs: now(), level: 3 }));
+  console.log(`RULES ${pass} passed, ${failN} failed`);
+  await env.cleanup();
+  process.exit(failN ? 1 : 0);
+})();

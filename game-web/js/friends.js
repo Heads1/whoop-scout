@@ -128,6 +128,10 @@
     ];
     var trades = {};
     var tradeResults = {};
+    // Xmas update A: daily friend presents (mock of presents/{id} + presentSent/{from}/to/{to}).
+    var presents = [];
+    var presentSentAt = {};   // fromUid -> { toUid: ms }
+    var PRESENT_COOLDOWN_MS = 24 * 3600 * 1000;
     function expireMs() {
       var days = 7;
       try {
@@ -310,7 +314,10 @@
           outgoingTrades: outgoing.map(clone),
           declinedTrades: requests.filter(function (r) { return r.fromUid === myUid && r.status === 'declined' && r.type === 'trade'; }).map(clone),
           declinedLoaded: listReady,
-          completedTrades: listOwnResults()
+          completedTrades: listOwnResults(),
+          presents: presents.filter(function (p) { return p.toUid === myUid; }).map(clone),
+          presentsLoaded: listReady,
+          presentSentAt: clone(presentSentAt[myUid] || {})
         };
       },
       onChange: function (fn) { listeners.push(fn); return function () { listeners = listeners.filter(function (x) { return x !== fn; }); }; },
@@ -358,11 +365,20 @@
         if ((friendIds[myUid] || {})[target.uid]) {
           return Promise.resolve({ ok: false, reason: 'already', message: 'You are already friends with ' + target.name + '.' });
         }
+        // Xmas update F: one pending friend request per pair. If they already asked you, sending one just accepts theirs.
+        var reverse = requests.filter(function (r) {
+          return r.status === 'pending' && r.type === 'friend' && type === 'friend' && r.fromUid === target.uid && r.toUid === myUid;
+        })[0];
+        if (reverse) {
+          return api.accept(reverse.id).then(function (res) {
+            return res && res.ok ? { ok: true, accepted: true, message: target.name + ' already asked you, so you are friends now!' } : res;
+          });
+        }
         var existing = requests.some(function (r) {
           return r.status === 'pending' && r.type === type &&
             ((r.fromUid === myUid && r.toUid === target.uid) || (r.fromUid === target.uid && r.toUid === myUid));
         });
-        if (existing) return Promise.resolve({ ok: false, reason: 'pending', message: 'A request is already pending.' });
+        if (existing) return Promise.resolve({ ok: false, reason: 'pending', message: 'You already sent ' + target.name + ' a request. Waiting for them.' });
         var req = {
           id: 'req-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4).toString(36),
           type: type, fromUid: myUid, toUid: target.uid,
@@ -573,6 +589,35 @@
         return clone(req);
       },
       sweepExpired: function () { return Promise.resolve(sweepExpired()); },
+      sendPresent: function (toUid) {
+        if (!(friendIds[myUid] || {})[toUid]) return Promise.resolve({ ok: false, reason: 'notfriends', message: 'You can only send presents to friends.' });
+        var mine = presentSentAt[myUid] = presentSentAt[myUid] || {};
+        if (mine[toUid] && Date.now() - mine[toUid] < PRESENT_COOLDOWN_MS) {
+          return Promise.resolve({ ok: false, reason: 'cooldown', message: 'You already sent this friend a present today. Try again later.' });
+        }
+        mine[toUid] = Date.now();
+        var id = 'pr-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e6).toString(36);
+        presents.push({ id: id, fromUid: myUid, toUid: toUid, fromName: players[myUid].name, createdAtMs: Date.now() });
+        emit();
+        return Promise.resolve({ ok: true, presentId: id });
+      },
+      claimPresent: function (id) {
+        presents = presents.filter(function (p) { return !(p.id === id && p.toUid === myUid); });
+        emit();
+        return Promise.resolve({ ok: true });
+      },
+      // test hook: a friend sends me a present
+      injectPresent: function (fromUid, id) {
+        var from = players[fromUid] || players['uid-kathy'];
+        var p = { id: id || ('pr-inj-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e6).toString(36)), fromUid: from.uid, toUid: myUid, fromName: from.name, createdAtMs: Date.now() };
+        presents.push(p);
+        emit();
+        return clone(p);
+      },
+      // test hook: pretend my last present to this friend was sent ms ago
+      setPresentSentAgo: function (toUid, ms) { (presentSentAt[myUid] = presentSentAt[myUid] || {})[toUid] = Date.now() - ms; emit(); },
+      // Fix #1: delete my own copy of an applied, old trade result.
+      ackResult: function (tradeId) { if (tradeResults[myUid]) delete tradeResults[myUid][tradeId]; return Promise.resolve({ ok: true }); },
       deferFriendsList: function (ms) {
         listReady = false;
         emit();
@@ -654,7 +699,19 @@
       simulatePeerAccept: function () { return Promise.resolve({ ok: false, reason: 'unavailable' }); },
       injectTradeRequest: function () { return null; },
       injectCompletedResult: function () { return null; },
-      sweepExpired: function () { return call('friendsSweepExpired', ''); }
+      sweepExpired: function () { return call('friendsSweepExpired', ''); },
+      sendPresent: function (toUid) {   // Xmas update A
+        if (typeof W.Android.friendsSendPresent !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable', message: 'Presents need the latest update.' });
+        return call('friendsSendPresent', JSON.stringify({ toUid: toUid }));
+      },
+      claimPresent: function (id) {
+        if (typeof W.Android.friendsClaimPresent !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable' });
+        return call('friendsClaimPresent', id);
+      },
+      ackResult: function (tradeId) {   // fix #1 (native method added in 1.0.3; older builds resolve 'unavailable')
+        if (typeof W.Android.friendsAckResult !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable' });
+        return call('friendsAckResult', tradeId);
+      }
     };
   }
 
