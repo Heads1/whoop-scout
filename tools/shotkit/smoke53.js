@@ -386,7 +386,7 @@ function seedBag() {
 
   // Patch notes draft present, not live
   const pn = await p.evaluate(() => ({ live: WS_DATA.PATCH_NOTES.version, old: WS_DATA.PATCH_NOTES_1_0_0 && WS_DATA.PATCH_NOTES_1_0_0.version, prev: WS_DATA.PATCH_NOTES_1_0_1 && WS_DATA.PATCH_NOTES_1_0_1.version, lipo: /LiPo/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_1)), xmas: /Christmas Update/.test(JSON.stringify(WS_DATA.PATCH_NOTES)) && /Buff Santa/.test(JSON.stringify(WS_DATA.PATCH_NOTES)), noFix: !/Hotfix/.test(JSON.stringify(WS_DATA.PATCH_NOTES)) && !/bug fix/i.test(JSON.stringify(WS_DATA.PATCH_NOTES)), app: __ws.APP_VERSION }));
-  check('t511: live notes are 1.0.3-test-xmas6 Christmas Update (Buff Santa, no hotfix language); 1.0.1 kept as PATCH_NOTES_1_0_1 (LiPo), 1.0.0 as PATCH_NOTES_1_0_0', pn.live === '1.0.3-test-xmas6' && pn.prev === '1.0.1' && pn.old === '1.0.0' && pn.lipo && pn.xmas && pn.noFix && pn.app === '1.0.3-test-xmas6', JSON.stringify(pn));
+  check('t511: live notes are 1.0.3 Christmas Update (Buff Santa, Also new, no hotfix language); 1.0.1 kept as PATCH_NOTES_1_0_1 (LiPo), 1.0.0 as PATCH_NOTES_1_0_0', pn.live === '1.0.3' && pn.prev === '1.0.1' && pn.old === '1.0.0' && pn.lipo && pn.xmas && pn.noFix && pn.app === '1.0.3', JSON.stringify(pn));
 
   check('No page errors', errs.length === 0, errs.join(' | '));
   await b.close(); srv.close();

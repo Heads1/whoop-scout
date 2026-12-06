@@ -28,10 +28,10 @@ window.WS_DATA = {
   SCIENCE_WALL: { parts: 10, parkDropRate: 0.01 },   // Xmas update L: Community Field win drop rate (same as Stick Time)
   // GoodBang GiftCard: rare item. Using it ALWAYS orders 1 drone from "China via GoodBang" that arrives 24 h later.
   // GIFTCARD_SOURCE decides where cards can drop:
-  //   'regular' = Bando pool + Community Field wins (test branch default, behaves like the other rare items)
+  //   'regular' = Bando pool + Community Field wins (behaves like the other rare items)
   //   'snowman' = Xmas event: NO regular drops; cards come ONLY from snowmen (see XMAS_EVENT.snowmen.giftcardChance).
-  //   Snowmen can give cards in both modes; the event build should switch this to 'snowman'.
-  GIFTCARD_SOURCE: 'regular',
+  //   Snowmen can give cards in both modes. Live 1.0.3 uses 'snowman' for the December event.
+  GIFTCARD_SOURCE: 'snowman',
   GIFTCARD: {
     delayMs: 24 * 3600 * 1000,
     // Drone pool: uncommon..epic only (no common, no mythic; starters excluded). Natural spawn weights are 28/12/4
@@ -47,7 +47,7 @@ window.WS_DATA = {
     shinyOdds: null,            // null = use the game's normal shiny odds (1 in 4096, 1 in 2048 on a 10+ win streak)
     parkDropRate: 0.01          // Community Field win, only when GIFTCARD_SOURCE === 'regular' (Stick Time is 1%, Beacon 1.875%)
   },  // Community Field win: 1% (Beacon is 1.875%)
-  // Xmas / December event switch. ON for the test branch. For the real event, also set GIFTCARD_SOURCE to 'snowman'.
+  // Xmas / December event switch. Live 1.0.3: GIFTCARD_SOURCE is 'snowman', ignoreWindow is false.
   //  - snowmen: tappable map loot spots (img/npc/snowman_gift.webp). Tap in range: crumble animation, reward, gone until respawn.
   //  - weather: the game's existing snow weather plays as the event weather (unless a demo weather is picked in Settings).
   //  - window: local calendar, inclusive. Live release: set ignoreWindow to false so the event is December-only
@@ -56,7 +56,7 @@ window.WS_DATA = {
   //    Xmas drone keeps its art after the event. Same art for male and female (no -f/-fs files).
   XMAS_EVENT: {
     enabled: true,
-    ignoreWindow: true,         // test branch: on year-round. Live: false (December window + Firebase).
+    ignoreWindow: false,        // live: December window + Firebase (unset remote => window). Test used true (year-round).
     windowStart: [12, 1],
     windowEnd: [12, 31],
     weather: 'snow',            // null = keep live weather
@@ -428,7 +428,7 @@ window.WS_DATA = {
   },
   // 1.0.2a: in-game patch notes (live in this build; shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.0.3-test-xmas6',
+    version: '1.0.3',
     sections: [
       { icon: '🎄', title: 'Christmas Update', bullets: [
         'Peep, Teepug-u and Rahlie have Christmas looks — including shinies.',
@@ -639,7 +639,7 @@ window.WS_DATA = {
 };
 // Xmas update: event loading screen (css: html.ws-xmas .title-screen) + shared on/off helper.
 // ?xmas=0 / ?xmas=1 always wins. Firebase remote "1"/"0" (Android.xmasEventFlag) is next. Then the
-// December window, or XMAS_EVENT.enabled when ignoreWindow is true (test branch).
+// December window, or XMAS_EVENT.enabled when ignoreWindow is true.
 window.wsXmasInWindow = function (now) {
   var ev = window.WS_DATA && WS_DATA.XMAS_EVENT;
   if (!ev) return false;

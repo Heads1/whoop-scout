@@ -164,7 +164,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   const windowing = await p.evaluate(() => {
     const dec = __ws.xmasInWindow(new Date(2026, 11, 15));
     const jul = __ws.xmasInWindow(new Date(2026, 6, 1));
-    // ignoreWindow is true on the test branch, so xmasOn is true without a query; remote 0 forces off, 1 forces on
+    // ignoreWindow is false on live, so xmasOn follows the December window (today is in December); remote 0 forces off, 1 forces on
     const defOn = __ws.xmasOn();
     const off = (window.__xmasRemote = '0', __ws.xmasOn());
     const on = (window.__xmasRemote = '1', __ws.xmasOn());
@@ -173,7 +173,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     return { dec, jul, defOn, off, on, ignore: !!ev.ignoreWindow, start: ev.windowStart, end: ev.windowEnd };
   });
   check('December window is 1–31 Dec; Firebase remote flag can force the event off or on',
-    windowing.dec && !windowing.jul && windowing.defOn && windowing.off === false && windowing.on === true && windowing.ignore,
+    windowing.dec && !windowing.jul && windowing.defOn && windowing.off === false && windowing.on === true && windowing.ignore === false && windowing.start[0] === 12 && windowing.start[1] === 1 && windowing.end[0] === 12 && windowing.end[1] === 31,
     JSON.stringify(windowing));
 
   const santa = await p.evaluate(async () => {

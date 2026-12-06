@@ -71,8 +71,8 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     const tiles = {}; all.forEach(s => { const mm = /^snow-(-?\d+)-(-?\d+)-/.exec(s.id); const k = mm[1] + ',' + mm[2]; tiles[k] = (tiles[k] || 0) + 1; });
     return { enabled: X.enabled, on: __ws.xmasOn(), n: all.length, same: JSON.stringify(all) === JSON.stringify(again), tiles, perTile: Object.values(tiles), src: WS_DATA.GIFTCARD_SOURCE };
   });
-  check('1. XMAS_EVENT switch is ON on the test branch; ~1-2 snowmen per map tile (9 tiles around you), same for everyone at the same time; GIFTCARD_SOURCE stays "regular"',
-    s1.enabled === true && s1.on && s1.n >= 9 && s1.n <= 18 && Object.keys(s1.tiles).length === 9 && s1.perTile.every(c => c >= 1 && c <= 2) && s1.same && s1.src === 'regular', JSON.stringify(s1));
+  check('1. XMAS_EVENT is on in December; ~1-2 snowmen per map tile (9 tiles around you), same for everyone at the same time; GIFTCARD_SOURCE is "snowman"',
+    s1.enabled === true && s1.on && s1.n >= 9 && s1.n <= 18 && Object.keys(s1.tiles).length === 9 && s1.perTile.every(c => c >= 1 && c <= 2) && s1.same && s1.src === 'snowman', JSON.stringify(s1));
 
   // 2. on the map
   const near = await p.evaluate(() => __ws.forceSnowmanNear());
@@ -159,7 +159,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     __ws.showSnowmanOrbs(res);
     await new Promise(r => setTimeout(r, 400));
     const giftImgs = Array.from(document.querySelectorAll('#orbs .item-orb img')).filter(i => /giftcard/.test(i.src));
-    WS_DATA.GIFTCARD_SOURCE = 'regular';
+    WS_DATA.GIFTCARD_SOURCE = 'snowman';
     return { id, gained: (__ws.save.items.giftcard || 0) - before, sheet: !!(document.getElementById('snow-reward') || document.querySelector('.snow-reward')),
       orb: giftImgs.length > 0 && giftImgs.every(i => i.complete && i.naturalWidth > 0) };
   });

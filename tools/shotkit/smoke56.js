@@ -47,7 +47,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
       badKept: bad.giftOrders.map(o => ({ id: o.id, mon: o.drone.mon, rarity: o.drone.rarity, ivs: o.drone.ivs, shiny: o.drone.shiny })) };
   });
   check('0. GoodBang GiftCard is a rare item with description, icon path, 24 h delay, config flag = regular, empty save defaults and legacy migration',
-    d0.name === 'GoodBang GiftCard' && d0.rarity === 'rare' && /giftcard\.webp$/.test(d0.img) && /24 hours/.test(d0.desc) && d0.delay === 86400000 && d0.source === 'regular' && d0.qty === 0 && Array.isArray(d0.orders) && d0.orders.length === 0 && d0.legacyQty === 0 && d0.legacyOrders.length === 0, JSON.stringify(d0));
+    d0.name === 'GoodBang GiftCard' && d0.rarity === 'rare' && /giftcard\.webp$/.test(d0.img) && /24 hours/.test(d0.desc) && d0.delay === 86400000 && d0.source === 'snowman' && d0.qty === 0 && Array.isArray(d0.orders) && d0.orders.length === 0 && d0.legacyQty === 0 && d0.legacyOrders.length === 0, JSON.stringify(d0));
   check('0b. Bad saved orders are dropped (null, missing fields, duplicates, starters); a good one keeps clamped IVs and an uncommon-epic rarity',
     d0.badKept.length === 1 && d0.badKept[0].id === 'ok' && d0.badKept[0].mon === 9 && d0.badKept[0].ivs[2] === 11 && ['uncommon', 'rare', 'epic'].includes(d0.badKept[0].rarity), JSON.stringify(d0.badKept));
   check('0c. Drops: Bando pool weight + Community Field win rate are rare-level (Bando 1.5, field 1%)', d0.bando.length === 1 && d0.bando[0] === 1.5 && d0.park === 0.01 && d0.shinyOdds === null, JSON.stringify({ b: d0.bando, p: d0.park }));
@@ -217,18 +217,19 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     full.r === null && /Drone Bag is full/.test(full.toastTxt) && full.kept && /Make room/.test(full.rowTxt) && full.delivered && full.after && full.orders === 0 && full.open, JSON.stringify(full));
   await p.click('#gb-arrival'); await w(300);
 
-  // 11. drop switch: regular vs snowman-only
+  // 11. drop switch: regular vs snowman-only (live default is snowman)
   const sw = await p.evaluate(() => {
     const D = WS_DATA, res = {};
-    res.regularPark = __ws.rollParkGiftDrop(() => 0);
-    D.GIFTCARD_SOURCE = 'snowman';
-    res.snowPark = __ws.rollParkGiftDrop(() => 0);
-    res.bandoSnow = new Set(); res.bandoSnowGift = 0;
-    for (let i = 0; i < 400; i++) { const l = __ws.bandoLoot({ id: 'bando-test-' + i }, Date.now()); res.bandoSnowGift += l.keys.filter(k => k === 'giftcard').length; }
+    const prev = D.GIFTCARD_SOURCE;
     D.GIFTCARD_SOURCE = 'regular';
+    res.regularPark = __ws.rollParkGiftDrop(() => 0);
     res.bandoRegGift = 0;
     for (let i = 0; i < 4000; i++) { const l = __ws.bandoLoot({ id: 'bando-reg-' + i }, Date.now()); res.bandoRegGift += l.keys.filter(k => k === 'giftcard').length; }
-    res.bandoSnow = undefined;
+    D.GIFTCARD_SOURCE = 'snowman';
+    res.snowPark = __ws.rollParkGiftDrop(() => 0);
+    res.bandoSnowGift = 0;
+    for (let i = 0; i < 400; i++) { const l = __ws.bandoLoot({ id: 'bando-test-' + i }, Date.now()); res.bandoSnowGift += l.keys.filter(k => k === 'giftcard').length; }
+    D.GIFTCARD_SOURCE = prev || 'snowman';
     return res;
   });
   check('11. GIFTCARD_SOURCE: "regular" drops from Community Field wins and Bandos; "snowman" stops both (event-only, snowmen call awardItems)', sw.regularPark === 'giftcard' && sw.snowPark === null && sw.bandoSnowGift === 0 && sw.bandoRegGift > 0, JSON.stringify(sw));
