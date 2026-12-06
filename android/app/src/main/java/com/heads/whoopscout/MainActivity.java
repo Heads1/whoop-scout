@@ -269,6 +269,16 @@ public class MainActivity extends Activity implements SensorEventListener {
         @JavascriptInterface public String serverTimeOffsetMs() {
             return serverOffsetKnown ? String.valueOf(serverOffsetMs) : "";
         }
+        // Fix D: durable second copy of the save (SharedPreferences apply() is flushed before the activity stops,
+        // unlike WebView localStorage, which commits a few seconds later and can lose the last write when the app is closed).
+        @JavascriptInterface public void saveMirrorPut(final String uid, final String json) {
+            if (uid == null || uid.isEmpty() || json == null) return;
+            try { getSharedPreferences("ws_save_mirror", MODE_PRIVATE).edit().putString("save." + uid, json).apply(); } catch (Exception e) { Log.w("WhoopScout", "saveMirrorPut", e); }
+        }
+        @JavascriptInterface public String saveMirrorGet(final String uid) {
+            if (uid == null || uid.isEmpty()) return "";
+            try { return getSharedPreferences("ws_save_mirror", MODE_PRIVATE).getString("save." + uid, ""); } catch (Exception e) { return ""; }
+        }
         @JavascriptInterface public String appVersion() {
             try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
             catch (Exception e) { return "?"; }

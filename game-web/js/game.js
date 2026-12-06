@@ -1050,6 +1050,25 @@
     try { if (loser && account) safeSet(conflictKey(account.uid), JSON.stringify({ t: Date.now(), why, score: progressScore(loser), save: loser })); } catch (e) { }
   }
   // Best local copy to start from: the main save, else the best rotating backup (never a brand-new pilot), else the old pre-0.3 save.
+  // Fix D (boss-win save loss): a second phone copy outside the WebView. Android's WebView writes localStorage to disk
+  // lazily (about 5 s later) and the cloud save waits 5 s too, so closing the app right after a big win (a Big Gym Boss)
+  // could lose both. The app keeps this copy in SharedPreferences, which Android finishes writing before the app stops.
+  const MIRROR_MOCK = params.get('mirrormock') === '1';
+  function mirrorPut(uid, json) {
+    try {
+      if (NATIVE && typeof window.Android.saveMirrorPut === 'function') { window.Android.saveMirrorPut(String(uid), json); return; }
+      if (MIRROR_MOCK) localStorage.setItem('whoopscout.mirror.' + uid, json);
+    } catch (e) { /* ignore */ }
+  }
+  function mirrorGet(uid) {
+    let raw = '';
+    try {
+      if (NATIVE && typeof window.Android.saveMirrorGet === 'function') raw = String(window.Android.saveMirrorGet(String(uid)) || '');
+      else if (MIRROR_MOCK) raw = localStorage.getItem('whoopscout.mirror.' + uid) || '';
+    } catch (e) { raw = ''; }
+    if (!raw) return null;
+    try { const o = JSON.parse(raw); return isPlausibleSave(o) ? normalizeSave(o) : null; } catch (e) { return null; }
+  }
   function pickLocalCandidate(uid) {
     const curEp = currentResetEpoch();
     const prim = readLocalDetailed(userKey(uid));
@@ -1060,6 +1079,12 @@
     baks.sort((a, b) => b.score - a.score || b.t - a.t);
     const best = baks[0];
     if (best && (!local || (!local.resetIntentAt && best.score > progressScore(local)))) { local = best.save; source = 'backup'; recovered = true; }
+    const mir = mirrorGet(uid);
+    if (mir && epochOf(mir) >= curEp && (!mir.ownerUid || mir.ownerUid === uid)) {
+      const ms = progressScore(mir), ls = local ? progressScore(local) : -1;
+      const newer = local && ms === ls && (Number(mir.updatedAt) || 0) > (Number(local.updatedAt) || 0) && (Number(mir.rev) || 0) > (Number(local.rev) || 0);
+      if (!local || (!local.resetIntentAt && (ms > ls || newer))) { local = mir; source = 'mirror'; recovered = recovered || damaged; }
+    }
     if (!local) {
       const legacy = readLocal(LEGACY_KEY);
       if (legacy && !legacy.ownerUid && hasProgress(legacy)) { local = legacy; source = 'legacy'; migrated = true; }
@@ -1086,6 +1111,7 @@
     if (!account || !saveLoaded) return;
     let json;
     try { json = JSON.stringify(save); } catch (e) { return; }
+    mirrorPut(account.uid, json);   // fix D: write the durable copy first
     if (!safeSet(userKey(account.uid), json)) { reportLocalSaveFailure(); return; }
     localSaveFailing = false;
     if (Date.now() - lastBackupAt >= BAK_EVERY_MS) { lastBackupAt = Date.now(); rotateBackup(account.uid, json, progressScore(save)); }
@@ -2649,15 +2675,27 @@
     }
     return copy;
   }
+  // Fix E: the "always have an Infinity Loops Merch nearby" pick used to depend on which tiles were loaded around you,
+  // so the same store flipped between a Clothing Store and Merch as you walked away and back. Now the pick is made
+  // per fixed map tile (the store's own tile), so a store's look depends only on its id, its tile and the local date.
   function ensureNearbyMerch(list) {
-    if (!list || list.some(s => s.kind === 'merch')) return list;
-    const shops = list.filter(s => s.kind === 'shop');
-    if (!shops.length) return list;
-    shops.sort((a, b) => (hash32(String(a.id) + '|il-merch-pick|' + storeDayId()) - hash32(String(b.id) + '|il-merch-pick|' + storeDayId())) || String(a.id).localeCompare(String(b.id)));
-    const pick = shops[0];
-    pick.shopLabel = pick.label;
-    pick.kind = 'merch';
-    pick.label = 'Infinity Loops Merch';
+    if (!list || !list.length) return list;
+    const byTile = new Map();
+    for (const s of list) {
+      if (s.kind !== 'shop' && s.kind !== 'merch') continue;
+      const t = spotTileOf(s.lat, s.lon), k = tileKey(t.tx, t.ty);
+      if (!byTile.has(k)) byTile.set(k, []);
+      byTile.get(k).push(s);
+    }
+    const day = storeDayId();
+    for (const grp of byTile.values()) {
+      if (grp.some(s => s.kind === 'merch')) continue;
+      grp.sort((a, b) => (hash32(String(a.id) + '|il-merch-pick|' + day) - hash32(String(b.id) + '|il-merch-pick|' + day)) || String(a.id).localeCompare(String(b.id)));
+      const pick = grp[0];
+      pick.shopLabel = pick.label;
+      pick.kind = 'merch';
+      pick.label = 'Infinity Loops Merch';
+    }
     return list;
   }
   function relabelShopsForStoreDay() {
@@ -5325,6 +5363,8 @@
     if (rareDrop) playSfx('super');
     lastFight = { won: true, xp, bux, tough, lvlGap, items: itemsWon, rareDrop, part: partWon };
     persist();
+    // Fix D: a boss win (badge + gear + big XP) goes to the cloud right away instead of after the 5 s quiet period.
+    if (f.type === 'boss') { try { flushCloud('force'); } catch (e) { /* ignore */ } }
     closeTop();
     showWin({ xp, bux, drop, rareDrop, tough, lvlGap, part: partWon });
   }
@@ -6155,9 +6195,12 @@
     }
     return out;
   }
+  // Fix E: stock is seeded by store id + the pilot's local date and only changes at local midnight (was every 3 hours).
   function shopInventory(s, now = Date.now()) {
-    const winId = Math.floor(now / SHOP_WINDOW_MS);
-    const nextInMs = (winId + 1) * SHOP_WINDOW_MS - now;
+    const day = new Date(now);
+    const winId = params.get('storeday') ? storeDayId() : localDateKey(day);
+    const midnight = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1, 0, 0, 0, 0).getTime();
+    const nextInMs = Math.max(1000, midnight - now);
     if (s.kind === 'merch') {  // t239u: merch stores always carry the full (small) Infinity Loops & 90%er line
       const items = (D.CLOTHES_CATALOG || []).filter(x => x.merch);
       const stock = {}; for (const it of items) stock[it.key] = 1;
@@ -6194,7 +6237,7 @@
     return h ? `${h}h ${m}m` : `${m}m`;
   }
   function openShop(s) {
-    const line = D.CLERK_LINES[hash32(s.id + new Date().getHours()) % D.CLERK_LINES.length];
+    const line = D.CLERK_LINES[hash32(s.id + '|' + storeDayId()) % D.CLERK_LINES.length];   // fix E: same clerk line all day
     const clerkIdx = 1 + (hash32(s.id) % 4);
     const inv = shopInventory(s);
     const rows = inv.items.map(it => {
