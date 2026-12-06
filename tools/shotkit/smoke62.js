@@ -221,6 +221,34 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   const defAud = await audit();
   check('Default view: nothing drawn above the horizon either', defAud.bad.length === 0 && !defAud.heroSky, JSON.stringify({ hiddenBySky: defHidden, ...defAud }));
   await p.evaluate(() => __ws.setCamZoom(19.3)); await w(600);
+  // CA-56: everything in front of the camera must stay visible (full opacity) at every zoom, however close to the horizon it squeezes.
+  await p.evaluate(() => {
+    for (let i = __ws.spots.length - 1; i >= 0; i--) if (String(__ws.spots[i].id).startsWith('zt-')) __ws.spots.splice(i, 1);
+    const c = __ws.map.getCenter(), kinds = ['propstop', 'battle', 'gym', 'bando', 'shop']; let n = 0;
+    for (const d of [40, 90, 150, 220, 300, 400]) for (const off of [-60, 0, 60]) {
+      __ws.spots.push({ id: 'zt-f' + d + '-' + off, kind: kinds[n++ % kinds.length], lat: c.lat + d / 111320, lon: c.lng + off / (111320 * Math.cos(c.lat * Math.PI / 180)), label: 'T' });
+    }
+    __ws.renderSpots();
+  });
+  await p.evaluate(() => __ws.map.setBearing(0)); await w(1200);
+  const frontVis = () => p.evaluate(() => {
+    const tr = __ws.map.transform, hz = tr.height / 2 + tr.centerOffset.y - tr.getHorizon(); let total = 0, shown = 0; const missing = [];
+    for (const s of __ws.spots) {
+      if (!String(s.id).startsWith('zt-f')) continue; const mk = __ws.markers.get(s.id); if (!mk) continue;
+      const pr = __ws.map.project([s.lon, s.lat]); if (pr.y < hz + 2) continue;   // only things clearly below the horizon line
+      const el = mk.getElement(); const inner = el.querySelector('.sm-dist, .wm-dist'); const op = inner ? Number(getComputedStyle(inner).opacity) : 1;
+      total++; if (el.style.display !== 'none' && op > 0.9) shown++; else missing.push(s.id + '@' + Math.round(pr.y - hz));
+    }
+    const heroOk = getComputedStyle(document.getElementById('hero')).visibility !== 'hidden';
+    return { total, shown, missing: missing.slice(0, 5), heroOk, hz: Math.round(hz) };
+  });
+  for (const z of [19.3, 18.6, 18, 17.4]) {
+    await p.evaluate(z => __ws.setCamZoom(z), z); await w(900);
+    const fv = await frontVis();
+    check(`Zoom ${z}: every Prop-Stop / gym / field in front of the camera stays fully visible (none fade out near the horizon)`, fv.total >= 12 && fv.shown === fv.total && fv.heroOk, JSON.stringify(fv));
+    if (z === 19.3) await p.screenshot({ path: path.join(DEX, 'zoom_vanish_smoke.png') });
+  }
+  await p.evaluate(() => { for (let i = __ws.spots.length - 1; i >= 0; i--) if (String(__ws.spots[i].id).startsWith('zt-')) __ws.spots.splice(i, 1); __ws.renderSpots(); __ws.setCamZoom(19.3); }); await w(600);
 
   // Bug: tapping a Prop-Stop from max zoom in. Sample every animation frame of the fly-in: the pilot must never be
   // drawn above the horizon, nothing on the ground drawn in the sky, and the camera must come back to the same zoom.
