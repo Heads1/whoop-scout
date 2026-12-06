@@ -149,7 +149,7 @@ const check = (name, ok, detail = '') => { results.push([name, !!ok, detail]); c
   const shopCheck = await p.evaluate(() => {
     const s = __ws.spots.find(x => x.kind === 'shop');
     const invA = __ws.shopInventory(s, 1795668519057);
-    const invB = __ws.shopInventory(s, 1795668519057 + 3 * 3600 * 1000 + 5000);
+    const invB = __ws.shopInventory(s, 1795668519057 + 24 * 3600 * 1000 + 5000);   // fix E: stock rotates at local midnight (was every 3 h)
     const allKeys = WS_DATA.CLOTHES_CATALOG.map(c => c.key);
     const hasMissingOrOut = inv => allKeys.some(k => inv.stock[k] == null || inv.stock[k] === 0);
     const someOmittedOrSold = hasMissingOrOut(invA) && hasMissingOrOut(invB);

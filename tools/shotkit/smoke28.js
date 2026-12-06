@@ -126,7 +126,7 @@ const check = (name, ok, info = '') => {
     const distinctSets = new Set(sets).size;
     const profiles = new Set(invs.map(i => i.profile)).size;
     // carried subsets differ: union of items ever offered over 40 windows per store
-    const carry = ids.slice(0, 6).map(s => { const u = new Set(); for (let k = 0; k < 40; k++) __ws.shopInventory(s, t0 + k * 3 * 3600 * 1000).items.forEach(x => u.add(x.key)); return [...u].sort().join('|'); });
+    const carry = ids.slice(0, 6).map(s => { const u = new Set(); for (let k = 0; k < 40; k++) __ws.shopInventory(s, t0 + k * 24 * 3600 * 1000).items.forEach(x => u.add(x.key)); return [...u].sort().join('|'); });
     const carryDistinct = new Set(carry).size;
     const catalogN = WS_DATA.CLOTHES_CATALOG.length;
     const carryMax = Math.max(...carry.map(c => c.split('|').length));
