@@ -25,6 +25,7 @@ window.WS_DATA = {
   STICK_TIME_DURATION_MS: 30 * 60 * 1000,  // Stick Time: 2x XP for 30 min; using another while active adds 30 min
   STICK_TIME_XP_MULT: 2,
   STICK_TIME_DROP_RATE: 0.01,
+  SCIENCE_WALL: { parts: 10, parkDropRate: 0.01 },   // Xmas update L: Community Field win drop rate (same as Stick Time)
   // GoodBang GiftCard: rare item. Using it ALWAYS orders 1 drone from "China via GoodBang" that arrives 24 h later.
   // GIFTCARD_SOURCE decides where cards can drop:
   //   'regular' = Bando pool + Community Field wins (test branch default, behaves like the other rare items)
@@ -54,7 +55,7 @@ window.WS_DATA = {
       itemRolls: [{ n: 1, w: 60 }, { n: 2, w: 40 }],
       itemPool: [
         { k: 'lipo', w: 30 }, { k: 'glue', w: 30 }, { k: 'iron', w: 12 }, { k: 'vtx', w: 10 }, { k: 'props', w: 10 },
-        { k: 'beacon', w: 4 }, { k: 'stick', w: 4 }
+        { k: 'beacon', w: 4 }, { k: 'stick', w: 4 }, { k: 'sciencewall', w: 1.5 }   // Science Wall: rare
       ],
       partsChance: 0.6, parts: [2, 5],   // Drone Parts of a random common-rare species
       giftcardChance: 0.08               // GoodBang GiftCard (always possible from snowmen, whatever GIFTCARD_SOURCE is)
@@ -84,7 +85,7 @@ window.WS_DATA = {
   // Xmas update A: daily friend presents. 1 per friend every 24 h (server-checked), receiving is unlimited.
   // Small reward rolled on the receiver's phone from the present id: some $H + 1-2 common/uncommon items, small rare chance.
   FRIEND_PRESENT: { cooldownMs: 24 * 3600 * 1000, bux: [15, 45], itemRolls: [{ n: 1, w: 60 }, { n: 2, w: 40 }],
-    itemPool: [{ k: 'lipo', w: 45 }, { k: 'glue', w: 45 }, { k: 'props', w: 4 }, { k: 'iron', w: 3 }, { k: 'vtx', w: 2 }, { k: 'stick', w: 1 }] },
+    itemPool: [{ k: 'lipo', w: 45 }, { k: 'glue', w: 45 }, { k: 'props', w: 4 }, { k: 'iron', w: 3 }, { k: 'vtx', w: 2 }, { k: 'stick', w: 1 }, { k: 'sciencewall', w: 0.5 }] },
   // t342u: first-run Beginner Bundle. The 20-slot bag is tier 0 and is NOT on the paid BAG_LADDER
   // (18 shop tiers, prices and unlock levels stay the same). Item ids: lipo, glue (E6000), iron, beacon.
   BEGINNER_BAG: { tier: 0, level: 1, cap: 20, price: 0, name: "Beginner Bag", packColor: "#94A3B8", packAccent: "#E2E8F0", fx: "solid", tierLabel: "Beginner" },
@@ -235,6 +236,12 @@ window.WS_DATA = {
     { key: 'top:merch_90_tee',      slot: 'top', id: 'merch_90_tee',      cat: 'Merch', merch: true, name: '90%er Tee',               price: 110, desc: 'Red tee with the black 90%er mark front and back.' },
     { key: 'hat:merch_il_snapback', slot: 'hat', id: 'merch_il_snapback', cat: 'Merch', merch: true, name: 'Infinity Loops Snapback', price: 110, desc: 'Black snapback with the Infinity Loops mark on the front.' },
 
+    // Xmas update I: winter styles, only in clothing-store stock while XMAS_EVENT is on (each store adds 1 per day).
+    // Store icons: img/items/clothing/<slot>_<id>.webp (from art-src/xmas/clothing). Never the Santa Hat (boss-only).
+    { key: 'top:hoodie_snowflake', slot: 'top', id: 'hoodie_snowflake', cat: 'Winter', xmas: true, name: 'Snowflake Hoodie', price: 150, desc: 'Navy knit-look hoodie with a big white snowflake.' },
+    { key: 'top:tee_xmastree',     slot: 'top', id: 'tee_xmastree',     cat: 'Winter', xmas: true, name: 'Xmas Tree Tee',    price: 90,  desc: 'Red holiday tee with a decorated Xmas tree.' },
+    { key: 'hat:beanie_snowflake', slot: 'hat', id: 'beanie_snowflake', cat: 'Winter', xmas: true, name: 'Snowflake Beanie', price: 85,  desc: 'Cozy maroon beanie with a white snowflake.' },
+
     { key: 'eyewear:round_glasses',  slot: 'eyewear', id: 'round_glasses',  cat: 'Eyewear', name: 'Round Glasses',  price: 75,  desc: 'Wire-frame round pilot glasses.' },
     { key: 'eyewear:square_glasses', slot: 'eyewear', id: 'square_glasses', cat: 'Eyewear', name: 'Square Glasses', price: 80,  desc: 'Sharp rectangular bench glasses.' },
     { key: 'eyewear:shades',         slot: 'eyewear', id: 'shades',         cat: 'Eyewear', name: 'Pilot Shades',   price: 120, desc: 'Tinted outdoor sun shades.' },
@@ -251,6 +258,9 @@ window.WS_DATA = {
     iron:  { name: 'Soldering Iron', icon: 'iron', img: 'img/items/iron.webp', p: '#0EA5E9', a: '#F59E0B', rarity: 'rare', desc: 'Full heal to max HP, even from 0. One-time use.', price: 250 },
     vtx:   { name: 'VTX Interruptor', icon: 'vtxint', img: 'img/items/vtx.webp', p: '#A21CAF', a: '#F5D0FE', rarity: 'rare', desc: 'Stun the enemy for 3 turns. Max 1 per fight.', price: 400 },
     beacon:{ name: 'Beacon', icon: 'beacon', img: 'img/items/beacon.webp', p: '#4ADE80', a: '#22C55E', rarity: 'rare', desc: 'Attracts 3× more drones around you for 30 min. Follows as you move (local only).', price: 0 },
+    // Xmas update L: one-use teardown booster. TODO art: img/items/science_wall.webp (until it exists the icon falls back
+    // to img/items/TODO_science_wall_placeholder.webp).
+    sciencewall: { name: 'Science Wall', icon: 'sciencewall', img: 'img/items/science_wall.webp', imgFallback: 'img/items/TODO_science_wall_placeholder.webp', p: '#0EA5E9', a: '#F97316', rarity: 'rare', desc: 'One use: pick a drone to tear down into 10 of its Parts instead of 1. Team, locked, active and starter drones are safe.', price: 0 },
     stick: { name: 'Stick Time', icon: 'stick', img: 'img/items/stick_time.webp', p: '#3B82F6', a: '#94A3B8', rarity: 'rare', desc: 'Doubles all XP you earn for 30 min. Using another while active adds 30 more min.', price: 0 },
     giftcard: { name: 'GoodBang GiftCard', icon: 'giftcard', img: 'img/items/giftcard.webp', p: '#F97316', a: '#3B82F6', rarity: 'rare', desc: 'Sends away for a drone from GoodBang. 1 uncommon-to-epic drone arrives 24 hours later (shiny possible).', price: 0 },
     karen: { name: 'Karen', icon: 'karen', img: 'img/items/karen.webp', p: '#FACC15', a: '#111827', rarity: 'ultra', desc: 'Calls the police on the enemy drone: removes half its current HP. Max 1 per fight.', price: 0 }
@@ -481,6 +491,7 @@ window.WS_DATA = {
       { k: 'props',  w: 6 },   // rare
       { k: 'beacon', w: 2.49 }, // rare (t477u: was 4 of 98 = 4.08%; now 2.49 of 81.49 = 3.06%, i.e. -25% after the LiPo cut)
       { k: 'stick',  w: 1.5 },
+      { k: 'sciencewall', w: 1.5 },  // Xmas update L: rare, like Stick Time
       { k: 'giftcard', w: 1.5 },  // rare (GoodBang GiftCard; skipped when GIFTCARD_SOURCE is 'snowman')
       { k: 'karen',  w: 1 }    // ultra-rare
     ]
@@ -606,3 +617,11 @@ window.WS_DATA = {
   // today is last-drone (you must keep at least one whoop).
   TRADING: { blockShiny: false, blockMythic: false, blockLastDrone: true, serverless: true, expireDays: 7 }
 };
+// Xmas update: the event loading screen (css: html.ws-xmas .title-screen). ?xmas=0 / ?xmas=1 override, like xmasOn().
+(function () {
+  try {
+    var q = /[?&]xmas=([01])/.exec(location.search);
+    var on = q ? q[1] === '1' : !!(window.WS_DATA && WS_DATA.XMAS_EVENT && WS_DATA.XMAS_EVENT.enabled);
+    if (on) document.documentElement.classList.add('ws-xmas');
+  } catch (e) { /* ignore */ }
+})();

@@ -492,7 +492,7 @@
       schemaVersion: 1, playerId: uuid(), createdAt: Date.now(), updatedAt: 0, ownerUid: null,
       rev: 0, progress: 0, lastDevice: '',   // hotfix 1.0.2b: save revision, progress score and last writing phone (diagnostics + conflict checks)
       level: 1, xp: 0, bux: 300,
-      items: { props: 1, lipo: 2, glue: 2, iron: 0, vtx: 0, beacon: 0, stick: 0, giftcard: 0, karen: 0 },
+      items: { props: 1, lipo: 2, glue: 2, iron: 0, vtx: 0, beacon: 0, stick: 0, giftcard: 0, sciencewall: 0, karen: 0 },
       bandoSearched: {},
       lastSeenVersion: APP_VERSION, // brand-new players don't get patch notes for the version they installed
       resetEpoch: 0, resetAtMs: 0, resetNoticePending: false, resetIgnoreTrades: false,
@@ -1587,7 +1587,7 @@
   const withTraits = (colors, traits) => traits ? Object.assign({}, colors, { traits }) : colors;
   const itemIcon = (key, size) => {
     const it = D.ITEMS[key];
-    if (it && it.img) return `<img class="item-img-icon" src="${it.img}" alt="${esc(it.name)}" style="width:${size}px;height:${size}px;object-fit:contain;display:block;pointer-events:none;" draggable="false" />`;
+    if (it && it.img) return `<img class="item-img-icon" src="${it.img}"${it.imgFallback ? ` onerror="this.onerror=null;this.src='${it.imgFallback}'"` : ''} alt="${esc(it.name)}" style="width:${size}px;height:${size}px;object-fit:contain;display:block;pointer-events:none;" draggable="false" />`;
     return iconCanvas(it.icon, it.p, it.a, size);
   };
 
@@ -5292,6 +5292,10 @@
     const rate = Number(D.BEACON_DROP_RATE) || 0.025;
     return rngFn() < rate ? 'beacon' : null;
   }
+  function rollParkScienceDrop(rngFn = rand) {
+    const rate = Number(D.SCIENCE_WALL && D.SCIENCE_WALL.parkDropRate) || 0;
+    return rngFn() < rate ? 'sciencewall' : null;
+  }
   function rollParkStickDrop(rngFn = rand) {
     const rate = Number(D.STICK_TIME_DROP_RATE) || 0.01;
     return rngFn() < rate ? 'stick' : null;
@@ -5324,7 +5328,7 @@
       bux = 60 * f.tier + randInt(10, 40);
       // t477u: LiPo drop halved (was 22% x 42% = 9.24% per win -> 4.62%); E6000 stays 22% x 58% = 12.76%.
       { const dr = rand(); if (dr < 0.1276) drop = 'glue'; else if (dr < 0.1276 + 0.0462) drop = 'lipo'; }
-      rareDrop = rollParkBeaconDrop() || rollParkStickDrop() || rollParkGiftDrop();
+      rareDrop = rollParkBeaconDrop() || rollParkStickDrop() || rollParkGiftDrop() || rollParkScienceDrop();
       if (rareDrop === 'beacon') save.journal.wildBeacons = (save.journal.wildBeacons || 0) + 1;
       save.parkCooldowns[f.spot.id] = Date.now() + D.PARK_COOLDOWN_MS;
       save.journal.parkWins++;
@@ -5440,6 +5444,7 @@
         <div class="outcome-stage win-stage-big">${scene}</div>
         ${r.rareDrop === 'beacon' ? `<div class="rare-drop-banner"><img src="img/items/beacon.webp" alt="Beacon" /><div><div class="rare-drop-kicker">✨ Extremely Rare Community Field Drop!</div><div class="rare-drop-title">+1 Beacon found!</div><div class="rare-drop-sub">Added to your Item Bag · 30 min 3× local spawns</div></div></div>` : ''}
         ${r.rareDrop === 'stick' ? `<div class="rare-drop-banner stick"><img src="img/items/stick_time.webp" alt="Stick Time" /><div><div class="rare-drop-kicker">✨ Extremely Rare Community Field Drop!</div><div class="rare-drop-title">+1 Stick Time found!</div><div class="rare-drop-sub">Added to your Item Bag · 30 min 2× XP</div></div></div>` : ''}
+        ${r.rareDrop === 'sciencewall' ? `<div class="rare-drop-banner sciencewall">${itemIcon('sciencewall', 52)}<div><div class="rare-drop-kicker">✨ Rare Community Field Drop!</div><div class="rare-drop-title">+1 Science Wall found!</div><div class="rare-drop-sub">Added to your Item Bag · tear down a drone into 10 Parts</div></div></div>` : ''}
         ${r.rareDrop === 'giftcard' ? `<div class="rare-drop-banner giftcard"><img src="img/items/giftcard.webp" alt="GoodBang GiftCard" /><div><div class="rare-drop-kicker">✨ Extremely Rare Community Field Drop!</div><div class="rare-drop-title">+1 GoodBang GiftCard found!</div><div class="rare-drop-sub">Added to your Item Bag · orders a drone that arrives in 24 h</div></div></div>` : ''}
         ${isBoss && rewardLeader && rewardLeader.cosmetic ? `<div class="boss-cosmetic-banner" style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;border:2px solid #F59E0B;background:linear-gradient(135deg,#FEF3C7,#E0F2FE);box-shadow:0 4px 12px rgba(245,158,11,0.16);">${cosmeticIconHtml(rewardLeader.cosmetic, 42)}<div><div class="rare-drop-kicker">★ GYM BOSS GEAR UNLOCKED</div><div class="rare-drop-title">${esc(rewardLeader.cosmetic)}</div><div class="rare-drop-sub">${esc(rewardLeader.badge)} · Ready in your Pilot Wardrobe</div></div></div>` : ''}
         <div class="rival-quote-pill">${bustCanvas}<div class="grow"><div style="font-size:10px;font-weight:900;color:#0369A1;text-transform:uppercase;">${esc(who)}</div>
@@ -6187,7 +6192,7 @@
   function storeCarried(s) {
     const cat = D.CLOTHES_CATALOG || [];
     const bySlot = {};
-    for (const item of cat) { if (item.merch) continue; (bySlot[item.slot] = bySlot[item.slot] || []).push(item); }
+    for (const item of cat) { if (item.merch || item.xmas) continue; (bySlot[item.slot] = bySlot[item.slot] || []).push(item); }
     const out = {};
     for (const sl of Object.keys(bySlot)) {
       const list = bySlot[sl].slice().sort((a, b) => (hash32(s.id + '|carry|' + a.key) - hash32(s.id + '|carry|' + b.key)) || a.key.localeCompare(b.key));
@@ -6218,6 +6223,8 @@
       seen.add(it.key); picked.push(it);
     };
     for (const [sl, n] of Object.entries(profile.mix)) for (let i = 0; i < n; i++) pickOne(carried[sl]);
+    // Xmas update I: during the event every clothing store also carries 1 winter style (same all day for that store).
+    if (typeof xmasOn === 'function' && xmasOn()) pickOne((D.CLOTHES_CATALOG || []).filter(x => x.xmas));
     const stock = {};
     for (const it of picked) stock[it.key] = 1;
     return { winId, nextInMs, items: picked, stock, profile: profile.id, profileName: profile.name };
@@ -6439,6 +6446,7 @@
       if (k === 'beacon') return { usable: false, reason: 'Use Beacon on the overworld map, not during a fight.' };
       if (k === 'stick') return { usable: false, reason: 'Use Stick Time on the overworld map, not during a fight.' };
       if (k === 'giftcard') return { usable: false, reason: 'Use GoodBang GiftCard on the overworld map, not during a fight.' };
+      if (k === 'sciencewall') return { usable: false, reason: 'Use the Science Wall on the overworld map, not during a fight.' };
       if (k === 'props') return { usable: false, reason: 'Spend Prop Sets at a Community Gym.' };
       const blk = itemBlockReason(k);
       if (k === 'karen' && blk === '1 per fight') return { usable: false, reason: 'Karen already called the police this fight.' };
@@ -6468,6 +6476,10 @@
       };
     }
     if (k === 'stick') return { usable: true, reason: null };
+    if (k === 'sciencewall') {
+      return (save.drones || []).some(canTearDownDrone) ? { usable: true, reason: null }
+        : { usable: false, reason: 'No drone can be torn down right now (team, locked, active and starter drones are safe).' };
+    }
     if (k === 'giftcard') { const why = giftCardBlockReason(); return why ? { usable: false, reason: why } : { usable: true, reason: null }; }   // stacks: using one while active adds 30 min
     if (k === 'beacon') {
       const rem = beaconRemainingMs();
@@ -6540,6 +6552,7 @@
         if (k === 'beacon') { if (activateBeacon()) closeTop(); }
         else if (k === 'stick') openStickTimeDialog();
         else if (k === 'giftcard') openGiftCardDialog();
+        else if (k === 'sciencewall') { closeTop(); openScienceWallPick(); }
         else if (k === 'glue' || k === 'iron') { closeTop(); pickDroneToRepair(k); }
         else if (k === 'props' && st.gym) { closeTop(); openGym(st.gym); }
         else hint.textContent = `${it.name} is used during a fight (🎒 Items).`;
@@ -6615,6 +6628,62 @@
     return '';
   }
   function canTearDownDrone(d) { return !!d && !tearDownBlockReason(d); }
+  // Xmas update L: Science Wall. Pick a drone in the Drone Bag, confirm, and it is torn down into 10 Parts (not 1).
+  // Same teardown rules as a normal teardown; counts toward Science Waller.
+  function scienceWallBlock(d) {
+    const why = tearDownBlockReason(d);
+    if (!why) return null;
+    const code = /Battle Team/.test(why) ? 'team' : /Locked/.test(why) ? 'locked' : /pending/i.test(why) ? 'pending' : 'active';
+    return { code, message: why };
+  }
+  function openScienceWallPick() {
+    if (!(Number(save.items.sciencewall) > 0)) { toast('No Science Wall left', 'warn'); return; }
+    if (!save.droneBag.owned) { toast('You need a Drone Bag to pick a drone', 'warn'); return; }
+    const parts = Number(D.SCIENCE_WALL && D.SCIENCE_WALL.parts) || 10;
+    openDroneBag(null, { tradePick: {
+      title: 'Science Wall',
+      sub: `Pick a whoop to tear down into ${parts} Parts`,
+      blockFor: scienceWallBlock,
+      onPick: d => scienceWallConfirm(d)
+    } });
+  }
+  function scienceWallConfirm(d, onDone) {
+    const parts = Number(D.SCIENCE_WALL && D.SCIENCE_WALL.parts) || 10;
+    const sp = d && d.mon ? monByNum(d.mon) : null;
+    const spLabel = sp ? sp.name : (d && d.name) || 'Drone';
+    openConfirmModal({
+      title: 'Are you sure?',
+      message: `Science Wall ${d.name} into ${parts}× ${spLabel} Parts? This whoop is gone for good and 1 Science Wall is used.`,
+      confirmLabel: 'Science Wall it',
+      cancelLabel: 'Cancel',
+      danger: true,
+      onConfirm: () => { const r = scienceWallTearDown(d); if (r && r.ok) closeTop(); if (onDone) onDone(r); }
+    });
+  }
+  function scienceWallTearDown(d) {
+    const parts = Number(D.SCIENCE_WALL && D.SCIENCE_WALL.parts) || 10;
+    if (!(Number(save.items.sciencewall) > 0)) { toast('No Science Wall left', 'warn'); return { ok: false, why: 'none' }; }
+    const why = tearDownBlockReason(d);
+    if (why || !save.drones.includes(d)) { toast(why || 'That whoop is no longer in your bag.', 'warn'); return { ok: false, why: why || 'gone' }; }
+    save.items.sciencewall--;
+    save.drones = save.drones.filter(x => x !== d);
+    save.journal.teardowns = (save.journal.teardowns || 0) + 1;
+    save.journal.scienceWalls = (save.journal.scienceWalls || 0) + 1;
+    removeFromTeam(d.id);
+    let total = 0;
+    if (d.mon) total = addSpeciesParts(d.mon, parts);
+    gainXp(8);
+    persist();
+    refreshDroneViews();
+    playSfx('super');
+    if (d.mon) {
+      const pc = partsColorFor(d.mon);
+      showCustomOrb('parts', pc.p, pc.a);
+      const sp = monByNum(d.mon);
+      toast(`🧪 Science Walled ${d.name} · +${parts} ${sp ? sp.name : ''} Parts (×${total})`, 'good');
+    } else toast(`🧪 Science Walled ${d.name}`, 'good');
+    return { ok: true, parts: d.mon ? parts : 0, total };
+  }
   function setDroneLocked(d, on) {
     if (!d) return false;
     if (on && isDronePendingTrade(d)) { toast('In a pending trade. Cancel it first.', 'warn'); return isDroneLocked(d); }
@@ -7190,7 +7259,7 @@
         if (tp) tpBlock = tp.blockFor ? tp.blockFor(d) : null;
         const unSelCls = (selectMode && !eligible) || tpBlock ? 'unselectable' : '';
         const blockWhy = tp ? (tpBlock ? tpBlock.message : '') : (selectMode && !eligible ? tearDownBlockReason(d) : '');
-        const whyShort = tp ? ({ team: 'On Team', locked: 'Locked', last: 'Last drone', pending: 'Pending', shiny: 'Shiny', mythic: 'Mythic' }[tpBlock && tpBlock.code] || 'Blocked')
+        const whyShort = tp ? ({ team: 'On Team', locked: 'Locked', last: 'Last drone', pending: 'Pending', shiny: 'Shiny', mythic: 'Mythic', active: 'Active' }[tpBlock && tpBlock.code] || 'Blocked')
           : (/Battle Team/.test(blockWhy) ? 'On Team' : /Locked/.test(blockWhy) ? 'Locked' : 'Active');
         const corner = d.shiny || selectMode || (onT && !bSwap);   // t505: corner badge present -> keep the name clear of it
         return `<button type="button" class="drone-tile ${corner ? 'has-corner' : ''} ${active ? 'active' : ''} ${onT ? 'on-team' : ''} ${crashed ? 'crashed' : ''} ${isSel ? 'selected' : ''} ${unSelCls}" data-tile="${d.id}" ${swapAttr} ${fixAttr}${tp && tpBlock ? ' disabled aria-disabled="true"' : ''}${blockWhy ? ` title="${esc(blockWhy)}"` : ''}>
@@ -10191,7 +10260,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
     // v0.7 hooks
     MON, monSrc, movesFor, makeMonDrone, pickStarter, openStarterPicker, needsStarter, startWildFight, shinyOdds, playShinyIntro, enemyTurn, applyMove, afterPlayerAction,
     forceShiny: (on = true) => { forceShinyNext = !!on; return forceShinyNext; }, get shinyIntro() { return shinyIntroEl; }, get radio() { return window.WhoopRadio; }, get sfx() { return window.WhoopSfx; }, wildRewards, updateSpawnScales, isNaturalShiny, swapDroneIntoFight, spotVisibleSpawns, openDexEntry, renderSpawns,

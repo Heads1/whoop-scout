@@ -2191,3 +2191,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 .friend-present-btn:active { transform: scale(.95); }
 .friend-present-btn.cooling { border-color: #CBD5E1; background: #F1F5F9; color: #64748B; }
 .friend-present-btn.cooling .fp-ic { filter: grayscale(1); opacity: .55; }
+/* Xmas update L: Science Wall rare drop banner */
+.rare-drop-banner.sciencewall { background: linear-gradient(135deg, #082F49, #0C4A6E); border-color: #38BDF8; }
+.rare-drop-banner.sciencewall img { filter: drop-shadow(0 0 8px rgba(56, 189, 248, .9)); }
+.rare-drop-banner.sciencewall .rare-drop-kicker { color: #7DD3FC; }
+.rare-drop-banner.sciencewall .rare-drop-sub { color: #BAE6FD; }
+/* Xmas update: event loading screen (art-src/xmas/loading_xmas_opt2_720x1560.jpg), on while XMAS_EVENT is on */
+html.ws-xmas .title-screen { background-image: url('../img/splash_xmas.webp'); }
