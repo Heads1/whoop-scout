@@ -104,7 +104,11 @@
     { id: 'merch_stickerbomb', label: 'Stickerbomb Hoodie', tintable: false, hoodColor: '#1F2937', cosmetic: null, merch: true },
     { id: 'merch_il_tee',      label: 'Infinity Loops Tee', tintable: false, hoodColor: '#1E1B4B', cosmetic: null, merch: true },
     { id: 'merch_90_hoodie',   label: '90%er Hoodie',       tintable: false, hoodColor: '#18181B', cosmetic: null, merch: true },
-    { id: 'merch_90_tee',      label: '90%er Tee',          tintable: false, hoodColor: '#DC2626', cosmetic: null, merch: true }
+    { id: 'merch_90_tee',      label: '90%er Tee',          tintable: false, hoodColor: '#DC2626', cosmetic: null, merch: true },
+    // Xmas update I: winter store tops. Until their own body art exists (TODO: top_m_<id>.webp / top_f_<id>.webp in
+    // img/player/), they wear the base garment layer (`layer`) in a fixed colour matching the store icon.
+    { id: 'hoodie_snowflake',  label: 'Snowflake Hoodie',   tintable: false, hoodColor: '#2A4B8B', cosmetic: null, xmas: true, layer: 'pullover_hoodie', fixedColor: '#2A4B8B' },
+    { id: 'tee_xmastree',      label: 'Xmas Tree Tee',      tintable: false, hoodColor: '#C20C01', cosmetic: null, xmas: true, layer: 'tee', fixedColor: '#C20C01' }
   ];
 
   const BOTTOMS = [
@@ -131,7 +135,9 @@
     { id: 'cosmic_beanie', label: 'Vlogger Beanie',   tintable: false, cosmetic: 'Vlogger Beanie' },
     { id: 'camo_hat',      label: 'Sunny Field Hat',  tintable: false, cosmetic: 'Sunny Field Hat' },
     { id: 'windchill_cap', label: 'Windchill Cap',    tintable: false, cosmetic: 'Windchill Cap' },
-    { id: 'merch_il_snapback', label: 'Infinity Loops Snapback', tintable: false, cosmetic: null, merch: true }
+    { id: 'merch_il_snapback', label: 'Infinity Loops Snapback', tintable: false, cosmetic: null, merch: true },
+    // Xmas update I (TODO art: img/player/hat_beanie_snowflake.webp + front34/back/back34 versions)
+    { id: 'beanie_snowflake',  label: 'Snowflake Beanie',   tintable: false, cosmetic: null, xmas: true, layer: 'beanie', fixedColor: '#5B1210' }
   ];
 
   const PACKS = [
@@ -313,7 +319,7 @@
     push(`bot_${g}_${a.bottom}`, a.bottomColor);
 
     // 6. Top
-    push(`top_${g}_${a.top}`, (topObj && topObj.tintable) ? a.topColor : null);
+    push(`top_${g}_${(topObj && topObj.layer) || a.top}`, (topObj && topObj.tintable) ? a.topColor : (topObj && topObj.fixedColor) || null);
 
     // 6b. Front / front34 backpack shoulder straps OVER shirt
     if (!isBack && ang !== "side") {
@@ -371,7 +377,7 @@
 
     // 13. Hat (optional; hidden when hood is pulled up so caps never poke through the hood)
     if (a.hat && a.hat !== "none" && a.hair !== "hoodup") {
-      push(`hat_${a.hat}`, (hatObj && hatObj.tintable) ? a.hatColor : null, { isHat: true });
+      push(`hat_${(hatObj && hatObj.layer) || a.hat}`, (hatObj && hatObj.tintable) ? a.hatColor : (hatObj && hatObj.fixedColor) || null, { isHat: true });
     }
 
     // 14. Forehead FPV goggles & Headphones
