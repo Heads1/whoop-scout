@@ -181,6 +181,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         setContentView(web);
         web.loadUrl(START_URL);
         main.postDelayed(new Runnable() { @Override public void run() { warnIfWebViewTooOld(); } }, 600);
+        // Cold start: check for an update (maybeCheck also runs from onResume; at most once every 15 min).
         if (updater != null) updater.maybeCheck(this);
     }
 
@@ -567,6 +568,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (pageReady && hasLocationPermission()) startLocation();
         applyScreensaverBrightness(screensaverOn);
         js("window.onNativeResume && window.onNativeResume()");
+        // Returning to the app: check again if the 15-min interval (or a 1-hour rate-limit backoff) has passed.
         if (updater != null) updater.maybeCheck(this);
         refreshServerClock();
     }

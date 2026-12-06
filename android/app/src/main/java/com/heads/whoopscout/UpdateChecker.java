@@ -39,7 +39,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Checks GitHub Releases latest endpoint (throttled), prompts when a newer build is
+ * Checks GitHub Releases latest endpoint (on open or resume, at most once every 15 minutes;
+ * 1 hour after a 403/429 rate-limit), prompts when a newer build is
  * available, requests unknown-sources install permission if needed, downloads the APK
  * into the app's own cache/updates folder under one fixed filename (UPDATE_ASSET),
  * and opens the Android package installer via FileProvider.
@@ -61,10 +62,12 @@ public final class UpdateChecker {
     private static final String KEY_MIN_URL = "min_url";
     private static final long LATER_SNOOZE_MS = 24L * 60L * 60L * 1000L;     // fix #18: "Later" quiets that build for a day
     private static final long ERROR_RETRY_MS = 30L * 60L * 1000L;            // fix #18: failed check -> retry in 30 min, not every resume
+    private static final long RATE_LIMIT_BACKOFF_MS = 60L * 60L * 1000L;     // 403/429: wait 1 hour, not just the 15-min interval
     static final String UPDATES_SUBDIR = "updates";
     static final String CLEANUP_TIP =
         "Old APKs you downloaded in a browser stay in your Downloads folder — this can't remove those. Open Files and delete WhoopScout.apk / WhoopScout-test.apk (and copies like WhoopScout-test (1).apk).";
-    private static final long CHECK_INTERVAL_MS = 4L * 60L * 60L * 1000L; // 4 hours
+    // Called from MainActivity onCreate (cold start) and onResume; at most one GitHub check every 15 minutes.
+    private static final long CHECK_INTERVAL_MS = 15L * 60L * 1000L;
     public static final int REQ_UNKNOWN_SOURCES = 4201;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -120,8 +123,8 @@ public final class UpdateChecker {
                     conn.setRequestProperty("User-Agent", "WhoopScout/" + BuildConfig.VERSION_NAME + "-b" + BuildConfig.VERSION_CODE);
                     int code = conn.getResponseCode();
                     if (code == 403 || code == 429) {
-                        // Rate-limited: back off for the throttle window, fail silently.
-                        sp.edit().putLong(KEY_LAST_CHECK_MS, System.currentTimeMillis()).apply();
+                        // Rate-limited: back off 1 hour (not just the 15-min check interval), fail silently.
+                        sp.edit().putLong(KEY_LAST_CHECK_MS, System.currentTimeMillis() - CHECK_INTERVAL_MS + RATE_LIMIT_BACKOFF_MS).apply();
                         return;
                     }
                     if (code != 200) {
