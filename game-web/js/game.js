@@ -527,7 +527,8 @@
     const s = Object.assign(d, obj || {});
     s.settings = Object.assign(defaultSave().settings, s.settings || {});
     s.settings.screensaver = !!s.settings.screensaver;
-    if (!['recent', 'az', 'dex', 'rarity'].includes(s.settings.droneSort)) s.settings.droneSort = 'recent';
+    // Fix #13: 'hp' was missing here, so the HP sort reset to Recent on every load. 'evolved' is new (Xmas update K).
+    if (!['recent', 'az', 'dex', 'rarity', 'hp', 'evolved'].includes(s.settings.droneSort)) s.settings.droneSort = 'recent';
     if (!['freedom', 'commie'].includes(s.settings.units)) s.settings.units = 'freedom';
     s.gear = Object.assign(defaultSave().gear, s.gear || {});
     if (!s.gear.worn || typeof s.gear.worn !== 'object') s.gear.worn = {};
@@ -6878,11 +6879,14 @@
     { id: 'az', short: 'A–Z', badge: 'AZ', label: 'A–Z by name' },
     { id: 'dex', short: 'Dex #', badge: '#', label: 'Dex # ascending' },
     { id: 'rarity', short: 'Rarity', badge: '★', label: 'Rarity (rarest first)' },
-    { id: 'hp', short: 'HP', badge: '♥', label: 'Overall HP (highest first)' }
+    { id: 'hp', short: 'HP', badge: '♥', label: 'Overall HP (highest first)' },
+    { id: 'evolved', short: 'Evolved', badge: '⚡', label: 'Evolved only (highest HP first)' }
   ];
   const RARITY_RANK = { mythic: 5, legendary: 5, epic: 4, rare: 3, uncommon: 2, common: 1 };
   const AZ_COLLATOR = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
   function sortDrones(list, mode = (save.settings && save.settings.droneSort) || 'recent') {
+    // Xmas update K: 'evolved' shows ONLY evolved drones, highest overall HP first.
+    if (mode === 'evolved') { list = list.filter(d => d && d.evolved); mode = 'hp'; }
     const indexed = list.map((d, i) => ({ d, i }));
     indexed.sort((a, b) => {
       if (mode === 'az') {
@@ -7067,7 +7071,8 @@
     const renderTiles = () => {
       // t496: heal items (glue / iron) only list drones that are below full health
       const sourcePool = bSwap ? teamDrones() : (repairKey ? save.drones.filter(isHurtDrone) : save.drones);
-      const sorted = sortDrones(sourcePool, curSort());
+      const sortMode = (curSort() === 'evolved' && (bSwap || repairKey)) ? 'hp' : curSort();   // never hide team/repair picks
+      const sorted = sortDrones(sourcePool, sortMode);
       const sortedIds = sorted.map(x => x.id);
       const subEl = $('.sub-subtitle', el), capEl = $('#db-cap-chip', el);
       if (subEl) subEl.textContent = subText();
@@ -7077,6 +7082,11 @@
       const grid = $('#db-grid', el);
       if (repairKey && !sorted.length) {
         grid.innerHTML = `<div class="db-empty" id="db-empty"><div class="db-empty-ico">💚</div><div class="db-empty-t">All your drones are at full health</div><div class="db-empty-s">Nothing to repair right now. Your ${esc(D.ITEMS[repairKey].name)} is safe.</div></div>`;
+        syncSortUi();
+        return;
+      }
+      if (sortMode === 'evolved' && !sorted.length) {
+        grid.innerHTML = `<div class="db-empty" id="db-empty"><div class="db-empty-ico">⚡</div><div class="db-empty-t">No evolved drones yet</div><div class="db-empty-s">Evolve a whoop and it shows up here. Pick another sort to see your whole bag.</div></div>`;
         syncSortUi();
         return;
       }
