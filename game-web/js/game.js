@@ -3191,12 +3191,28 @@
     } catch (e) {}
     return '';
   }
-  function setXmasRemote(v) { window.__xmasRemote = v == null ? '' : String(v); try { document.documentElement.classList.toggle('ws-xmas', xmasOn()); } catch (e) {} return xmasOn(); }
+  function persistXmasBoot(on) {
+    try {
+      const d = new Date((typeof trustedNow === 'function') ? trustedNow() : Date.now());
+      const pad = n => (n < 10 ? '0' : '') + n;
+      const day = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+      localStorage.setItem('ws-xmas-boot', JSON.stringify({ day, on: on ? 1 : 0 }));
+    } catch (e) {}
+  }
+  function syncXmasClass() {
+    const on = xmasOn();
+    try { document.documentElement.classList.toggle('ws-xmas', on); } catch (e) {}
+    persistXmasBoot(on);
+    return on;
+  }
+  function setXmasRemote(v) { window.__xmasRemote = v == null ? '' : String(v); return syncXmasClass(); }
   function xmasOn() {
     const remote = xmasRemoteFlag();
     const now = (typeof trustedNow === 'function') ? trustedNow() : Date.now();
     return window.wsXmasEventOn ? window.wsXmasEventOn({ remote, now }) : !!(D.XMAS_EVENT && D.XMAS_EVENT.enabled);
   }
+  // Refresh the loading-screen class once the full event helper (and any native remote flag) is available.
+  try { syncXmasClass(); } catch (e) {}
   function xmasEventWeather() { return (xmasOn() && params.get('xmasweather') !== '0' && D.XMAS_EVENT && D.XMAS_EVENT.weather) || null; }
   function closeEnvPopover() {
     envPopoverOpen = false;

@@ -1,6 +1,47 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <!-- Pick the Xmas or original loading art before first paint. CSS defaults to the
+       original splash; html.ws-xmas swaps in splash_xmas.webp. data.js used to add
+       that class only after several large scripts loaded, which flashed the original
+       art for about a second. This runs first and follows ?xmas=0/1, then a same-day
+       cache, then the December 1–31 window (same as XMAS_EVENT in data.js). -->
+  <script>
+  (function () {
+    try {
+      var q = /[?&]xmas=([01])/.exec(location.search);
+      var on;
+      if (q) on = q[1] === '1';
+      else {
+        var remote = '';
+        try {
+          if (window.Android && typeof Android.xmasEventFlag === 'function') {
+            remote = String(Android.xmasEventFlag() || '');
+          }
+        } catch (e) {}
+        if (remote !== '1' && remote !== '0') {
+          try {
+            var rec = JSON.parse(localStorage.getItem('ws-xmas-boot') || 'null');
+            var d = new Date();
+            var day = d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
+            if (rec && rec.day === day && (rec.on === 1 || rec.on === 0)) on = rec.on === 1;
+          } catch (e) {}
+        }
+        if (typeof on !== 'boolean') {
+          if (remote === '1') on = true;
+          else if (remote === '0') on = false;
+          else {
+            var now = new Date();
+            var start = new Date(now.getFullYear(), 11, 1).getTime();
+            var end = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999).getTime();
+            on = now.getTime() >= start && now.getTime() <= end;
+          }
+        }
+      }
+      document.documentElement.classList.toggle('ws-xmas', !!on);
+    } catch (e) {}
+  })();
+  </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Whoop Scout — 90 Percenters Demo</title>

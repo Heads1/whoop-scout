@@ -43,6 +43,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import java.io.InputStream;
+import java.util.Calendar;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -102,8 +103,19 @@ public class MainActivity extends Activity implements SensorEventListener {
         @Override public void onProviderDisabled(String p) { js("window.onNativeProvider && window.onNativeProvider(false)"); }
     };
 
+    // Matches XMAS_EVENT.windowStart/windowEnd in game-web/js/data.js (Dec 1–31, local time).
+    // The system starting window still uses the date-neutral AppTheme color; this only
+    // applies once the activity process is running.
+    private static boolean inXmasWindow() {
+        Calendar c = Calendar.getInstance();
+        int month = c.get(Calendar.MONTH);
+        int day = c.get(Calendar.DAY_OF_MONTH);
+        return month == Calendar.DECEMBER && day >= 1 && day <= 31;
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        setTheme(inXmasWindow() ? R.style.AppTheme_Xmas : R.style.AppTheme_Classic);
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -111,6 +123,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
 
         web = new WebView(this);
+        web.setBackgroundColor(0xFF0B0614);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setHapticFeedbackEnabled(true);
         WebSettings s = web.getSettings();

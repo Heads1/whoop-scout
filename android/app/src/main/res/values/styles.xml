@@ -3,11 +3,21 @@
     <color name="bg">#D6EEFF</color>
     <color name="iconbg">#BAE6FD</color>
     <color name="splash_bg">#0B0614</color>
+    <!-- Manifest / system starting window: a dark fill only. Android paints this
+         before any Java can run, so it cannot follow the Xmas calendar. A dated
+         illustrated splash would flash the wrong art off-season. MainActivity
+         swaps in AppTheme.Classic or AppTheme.Xmas in onCreate. -->
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@drawable/splash</item>
+        <item name="android:windowBackground">@color/splash_bg</item>
         <item name="android:statusBarColor">@color/splash_bg</item>
         <item name="android:navigationBarColor">@color/splash_bg</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowAnimationStyle">@null</item>
+    </style>
+    <style name="AppTheme.Classic" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/splash</item>
+    </style>
+    <style name="AppTheme.Xmas" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/splash_xmas</item>
     </style>
 </resources>

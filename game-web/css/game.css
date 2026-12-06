@@ -2212,7 +2212,9 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 .rare-drop-banner.sciencewall img { filter: drop-shadow(0 0 8px rgba(56, 189, 248, .9)); }
 .rare-drop-banner.sciencewall .rare-drop-kicker { color: #7DD3FC; }
 .rare-drop-banner.sciencewall .rare-drop-sub { color: #BAE6FD; }
-/* Xmas update: event loading screen (art-src/xmas/loading_xmas_opt2_720x1560.jpg), on while XMAS_EVENT is on */
+/* Xmas update: event loading screen (art-src/xmas/loading_xmas_opt2_720x1560.jpg), on while XMAS_EVENT is on.
+   html.ws-xmas is set by an early script in index.html (before CSS) so the first paint already uses this art. */
+html.ws-xmas, html.ws-xmas body { background: #0B0614; }
 html.ws-xmas .title-screen { background-image: url('../img/splash_xmas.webp'); }
 /* Xmas update G: GoodBang orders dropdown in the Item Bag */
 .gb-orders-drop { display: flex; flex-direction: column; gap: 6px; }
