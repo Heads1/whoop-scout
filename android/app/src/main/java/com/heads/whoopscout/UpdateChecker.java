@@ -55,6 +55,12 @@ public final class UpdateChecker {
     private static final String TAG = "WhoopUpdater";
     private static final String PREFS = "whoop_update_prefs";
     private static final String KEY_LAST_CHECK_MS = "last_check_ms";
+    private static final String KEY_LATER_VC = "later_vc";          // fix #18: the build the player said "Later" to
+    private static final String KEY_LATER_AT = "later_at_ms";
+    private static final String KEY_MIN_VC = "min_vc";              // fix #10: last minimum versionCode seen
+    private static final String KEY_MIN_URL = "min_url";
+    private static final long LATER_SNOOZE_MS = 24L * 60L * 60L * 1000L;     // fix #18: "Later" quiets that build for a day
+    private static final long ERROR_RETRY_MS = 30L * 60L * 1000L;            // fix #18: failed check -> retry in 30 min, not every resume
     static final String UPDATES_SUBDIR = "updates";
     static final String CLEANUP_TIP =
         "Old APKs you downloaded in a browser stay in your Downloads folder — this can't remove those. Open Files and delete WhoopScout.apk / WhoopScout-test.apk (and copies like WhoopScout-test (1).apk).";
@@ -66,6 +72,8 @@ public final class UpdateChecker {
     private boolean promptShownThisSession = false;
     private boolean downloading = false;
     private String pendingDownloadUrl = null;
+    private long pendingExpectedSize = -1;
+    private boolean forcedShowing = false;
 
     public void maybeCheck(final Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
@@ -83,13 +91,21 @@ public final class UpdateChecker {
         if (!BuildConfig.UPDATE_ENABLED) return;
         String repo = BuildConfig.UPDATE_REPO;
         if (repo == null || repo.trim().isEmpty()) return;
+        final SharedPreferences sp = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        // Fix #10: once a minimum version was seen, an older build asks to update on every launch/resume, even offline.
+        int knownMin = sp.getInt(KEY_MIN_VC, -1);
+        if (knownMin > 0 && BuildConfig.VERSION_CODE < knownMin && !downloading) {
+            String u = sp.getString(KEY_MIN_URL, null);
+            if (u == null || !u.startsWith("https://")) u = "https://github.com/" + BuildConfig.UPDATE_REPO + "/releases/latest/download/" + BuildConfig.UPDATE_ASSET;
+            showForcedDialog(activity, u, -1);
+        }
         if (checking || downloading || promptShownThisSession) return;
         if (!isOnline(activity)) return;
 
-        final SharedPreferences sp = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         long last = sp.getLong(KEY_LAST_CHECK_MS, 0L);
         long now = System.currentTimeMillis();
-        if (now - last < CHECK_INTERVAL_MS) return;
+        boolean mustRecheck = knownMin > 0 && BuildConfig.VERSION_CODE < knownMin;
+        if (!mustRecheck && now - last < CHECK_INTERVAL_MS) return;
 
         checking = true;
         new Thread(new Runnable() {
@@ -109,7 +125,9 @@ public final class UpdateChecker {
                         return;
                     }
                     if (code != 200) {
+                        // Fix #18: any other failure waits 30 min before trying again (it used to retry on every resume).
                         Log.d(TAG, "Release check HTTP " + code);
+                        sp.edit().putLong(KEY_LAST_CHECK_MS, System.currentTimeMillis() - CHECK_INTERVAL_MS + ERROR_RETRY_MS).apply();
                         return;
                     }
                     sp.edit().putLong(KEY_LAST_CHECK_MS, System.currentTimeMillis()).apply();
@@ -118,19 +136,32 @@ public final class UpdateChecker {
                     JSONObject obj = new JSONObject(jsonStr);
                     final String tagName = obj.optString("tag_name", "");
                     final String body = obj.optString("body", "");
+                    final int minVc = UpdateVersionUtil.parseMinVersionCode(body);
+                    final String assetUrl = resolveAssetUrl(obj, BuildConfig.UPDATE_ASSET);
+                    final long assetSize = resolveAssetSize(obj, BuildConfig.UPDATE_ASSET);
+                    // Fix #10: remember the minimum (or clear it when Heads removes the line).
+                    sp.edit().putInt(KEY_MIN_VC, minVc).putString(KEY_MIN_URL, assetUrl == null ? "" : assetUrl).apply();
+                    if (UpdateVersionUtil.isBelowMinimum(BuildConfig.VERSION_CODE, body) && assetUrl != null && assetUrl.startsWith("https://")) {
+                        main.post(new Runnable() {
+                            @Override public void run() { showForcedDialog(activity, assetUrl, assetSize); }
+                        });
+                        return;
+                    }
                     if (!UpdateVersionUtil.isUpdateAvailable(
                             BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME, tagName, body)) {
                         return;
                     }
-
-                    final String assetUrl = resolveAssetUrl(obj, BuildConfig.UPDATE_ASSET);
                     if (assetUrl == null || !assetUrl.startsWith("https://")) return;
 
                     final int remoteVc = UpdateVersionUtil.parseRemoteVersionCode(tagName, body);
+                    // Fix #18: "Later" is remembered for that build for 24 h (it used to come back on the next check).
+                    int laterVc = sp.getInt(KEY_LATER_VC, -1);
+                    long laterAt = sp.getLong(KEY_LATER_AT, 0L);
+                    if (remoteVc > 0 && laterVc == remoteVc && System.currentTimeMillis() - laterAt < LATER_SNOOZE_MS) return;
                     final String displayVer = UpdateVersionUtil.formatDisplayVersion(tagName, remoteVc);
                     main.post(new Runnable() {
                         @Override public void run() {
-                            showUpdateDialog(activity, displayVer, assetUrl);
+                            showUpdateDialog(activity, displayVer, assetUrl, assetSize, remoteVc);
                         }
                     });
                 } catch (Exception e) {
@@ -151,6 +182,36 @@ public final class UpdateChecker {
         }
     }
 
+    private static long resolveAssetSize(JSONObject release, String targetAsset) {
+        JSONArray assets = release.optJSONArray("assets");
+        if (assets != null) {
+            for (int i = 0; i < assets.length(); i++) {
+                JSONObject a = assets.optJSONObject(i);
+                if (a != null && targetAsset.equals(a.optString("name", ""))) return a.optLong("size", -1);
+            }
+        }
+        return -1;
+    }
+
+    // Fix #10: the build is older than the minimum. No "Later": the game can't be played until it updates.
+    private void showForcedDialog(final Activity activity, final String downloadUrl, final long expectedSize) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed() || forcedShowing || downloading) return;
+        forcedShowing = true;
+        promptShownThisSession = true;
+        new AlertDialog.Builder(activity)
+            .setTitle("Update required")
+            .setMessage("This version of Whoop Scout is too old to keep playing safely. Please install the update to continue. Your progress is saved.")
+            .setCancelable(false)
+            .setPositiveButton("Update now", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    forcedShowing = false;
+                    pendingExpectedSize = expectedSize;
+                    handleUpdateAccepted(activity, downloadUrl);
+                }
+            })
+            .show();
+    }
+
     private static String resolveAssetUrl(JSONObject release, String targetAsset) {
         JSONArray assets = release.optJSONArray("assets");
         if (assets != null) {
@@ -166,20 +227,26 @@ public final class UpdateChecker {
         return "https://github.com/" + BuildConfig.UPDATE_REPO + "/releases/latest/download/" + targetAsset;
     }
 
-    private void showUpdateDialog(final Activity activity, final String displayVer, final String downloadUrl) {
+    private void showUpdateDialog(final Activity activity, final String displayVer, final String downloadUrl, final long expectedSize, final int remoteVc) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         if (promptShownThisSession) return;
         promptShownThisSession = true;
+        final SharedPreferences sp = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
 
         new AlertDialog.Builder(activity)
             .setTitle("Update available")
             .setMessage("A new Whoop Scout build (" + displayVer + ") is ready to install.")
             .setPositiveButton("Update", new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
+                    pendingExpectedSize = expectedSize;
                     handleUpdateAccepted(activity, downloadUrl);
                 }
             })
-            .setNegativeButton("Later", null)
+            .setNegativeButton("Later", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    sp.edit().putInt(KEY_LATER_VC, remoteVc).putLong(KEY_LATER_AT, System.currentTimeMillis()).apply();
+                }
+            })
             .show();
     }
 
@@ -240,8 +307,20 @@ public final class UpdateChecker {
                         }
                         out.flush();
                     }
+                    // Fix #18: check the download before installing: right size (when GitHub tells us), a real Whoop
+                    // Scout package, and newer than what is installed. A broken/partial file is deleted instead.
+                    long expected = pendingExpectedSize;
+                    if (expected > 0 && tmpFile.length() != expected) {
+                        throw new IllegalStateException("Size mismatch " + tmpFile.length() + " != " + expected);
+                    }
                     if (!tmpFile.renameTo(apkFile)) {
                         throw new IllegalStateException("Failed to finalize APK file");
+                    }
+                    Integer dlVc = apkVersionCode(activity, apkFile, activity.getPackageName());
+                    if (dlVc == null || dlVc <= BuildConfig.VERSION_CODE) {
+                        //noinspection ResultOfMethodCallIgnored
+                        apkFile.delete();
+                        throw new IllegalStateException("Downloaded file is not a newer Whoop Scout build");
                     }
 
                     final File finalApk = apkFile;
@@ -262,6 +341,10 @@ public final class UpdateChecker {
                             dismissQuietly(progressDialog);
                             if (!activity.isFinishing() && !activity.isDestroyed()) {
                                 Toast.makeText(activity, "Update download failed. Try again later.", Toast.LENGTH_SHORT).show();
+                                // Fix #10: a required update asks again right away.
+                                SharedPreferences sp2 = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                                int min = sp2.getInt(KEY_MIN_VC, -1);
+                                if (min > 0 && BuildConfig.VERSION_CODE < min) showForcedDialog(activity, downloadUrl, pendingExpectedSize);
                             }
                         }
                     });

@@ -11,8 +11,13 @@ public final class UpdateVersionUtil {
 
     private static final Pattern TAG_BUILD_PATTERN =
         Pattern.compile("(?i)(?:^|[^a-z0-9])b(\\d+)(?:$|[^0-9])");
+    // Fix #9: only an explicit "versionCode: N" line counts. Ordinary words in the notes ("build 3", "-b2 fix") used to be
+    // read as the version and could silence the update alert.
     private static final Pattern BODY_VC_PATTERN =
-        Pattern.compile("(?i)(?:versionCode\\s*[:=]\\s*|\\bbuild\\s*[:=#]?\\s*|\\b-b)(\\d+)");
+        Pattern.compile("(?im)^\\s*versionCode\\s*[:=]\\s*(\\d+)\\s*$");
+    // Fix #10: forced update. A line "minVersionCode: N" in the latest release notes makes every older build update first.
+    private static final Pattern BODY_MIN_PATTERN =
+        Pattern.compile("(?im)^\\s*minVersionCode\\s*[:=]\\s*(\\d+)\\s*$");
     private static final Pattern SEMVER_PATTERN =
         Pattern.compile("^[^0-9]*(\\d+)\\.(\\d+)\\.(\\d+)");
 
@@ -56,6 +61,21 @@ public final class UpdateVersionUtil {
         return -1;
     }
 
+    /** Fix #10: minimum supported versionCode from the release notes ("minVersionCode: 76"), or -1. */
+    public static int parseMinVersionCode(String releaseBody) {
+        if (releaseBody == null) return -1;
+        Matcher m = BODY_MIN_PATTERN.matcher(releaseBody);
+        if (m.find()) {
+            try { int v = Integer.parseInt(m.group(1)); return v > 0 ? v : -1; } catch (NumberFormatException ignored) { }
+        }
+        return -1;
+    }
+
+    public static boolean isBelowMinimum(int localVersionCode, String releaseBody) {
+        int min = parseMinVersionCode(releaseBody);
+        return min > 0 && localVersionCode < min;
+    }
+
     public static int[] parseSemver(String s) {
         if (s == null) return null;
         Matcher m = SEMVER_PATTERN.matcher(s.trim());
@@ -89,12 +109,17 @@ public final class UpdateVersionUtil {
         if (!hasTag && !hasBody) return false;
 
         int remoteVc = parseRemoteVersionCode(remoteTag, remoteBody);
-        if (remoteVc > 0) {
-            return remoteVc > localVersionCode;
-        }
+        if (remoteVc > localVersionCode) return true;
+        // Fix #9: a newer version number in the tag always counts, whatever the notes say.
         int[] r = parseSemver(remoteTag);
         int[] l = parseSemver(localVersionName);
-        return r != null && l != null && compareSemver(r, l) > 0;
+        boolean semverNewer = r != null && l != null && compareSemver(r, l) > 0;
+        if (remoteVc > 0 && tagHasBuild(remoteTag)) return false;   // the tag's own -bNN is authoritative
+        return semverNewer;
+    }
+
+    private static boolean tagHasBuild(String tag) {
+        return tag != null && TAG_BUILD_PATTERN.matcher(tag.trim()).find();
     }
 
     public static String formatDisplayVersion(String tagName, int remoteVc) {
