@@ -9,6 +9,18 @@
   const SLOWMO = Number(params.get('slowmo') || 1);   // screenshot hook: slow transitions down
   const PSLOW = SLOWMO !== 1;
   const NATIVE = typeof window.Android !== 'undefined' && window.Android.isNative && window.Android.isNative();
+  // Xmas update C: Night mode (Settings). Saved on this phone only (not in the cloud save), off by default.
+  // ?night=1 / ?night=0 override for tests.
+  const NIGHT_KEY = 'whoopscout.nightMode';
+  function nightModeOn() {
+    const q = params.get('night');
+    if (q === '1') return true;
+    if (q === '0') return false;
+    try { return localStorage.getItem(NIGHT_KEY) === '1'; } catch (e) { return false; }
+  }
+  function applyNightMode() { try { document.documentElement.classList.toggle('ws-night', nightModeOn()); } catch (e) { /* ignore */ } }
+  function setNightMode(on) { try { localStorage.setItem(NIGHT_KEY, on ? '1' : '0'); } catch (e) { /* ignore */ } applyNightMode(); }
+  applyNightMode();
   // 1.0.0: the build's version (native versionName; web/smoke tests use the patch-notes version or ?appver=)
   const APP_VERSION = (() => {
     if (params.get('appver')) return params.get('appver');
@@ -2676,8 +2688,10 @@
     return copy;
   }
   // Fix E: the "always have an Infinity Loops Merch nearby" pick used to depend on which tiles were loaded around you,
-  // so the same store flipped between a Clothing Store and Merch as you walked away and back. Now the pick is made
-  // per fixed map tile (the store's own tile), so a store's look depends only on its id, its tile and the local date.
+  // so the same store flipped between a Clothing Store and Merch as you walked away and came back. Now it only looks at
+  // the store's own map tile (always loaded whole): a tile with no daily Merch turns its first store into Merch on some
+  // days (1 in 6 tiles per day). A store's look then depends only on its id, its tile and the local date.
+  const MERCH_TILE_EXTRA = 6;
   function ensureNearbyMerch(list) {
     if (!list || !list.length) return list;
     const byTile = new Map();
@@ -2688,8 +2702,9 @@
       byTile.get(k).push(s);
     }
     const day = storeDayId();
-    for (const grp of byTile.values()) {
+    for (const [k, grp] of byTile) {
       if (grp.some(s => s.kind === 'merch')) continue;
+      if (hash32(k + '|il-merch-tile|' + day) % MERCH_TILE_EXTRA !== 0) continue;
       grp.sort((a, b) => (hash32(String(a.id) + '|il-merch-pick|' + day) - hash32(String(b.id) + '|il-merch-pick|' + day)) || String(a.id).localeCompare(String(b.id)));
       const pick = grp[0];
       pick.shopLabel = pick.label;
@@ -9816,6 +9831,7 @@
           <div class="radio-ctrl"><span style="font-size:14px;">🔈</span><input type="range" id="st-sfx-vol" min="0" max="100" step="1" value="${Math.round(save.settings.sfxVol * 100)}"><span style="font-size:14px;">🔊</span><button class="radio-btn" id="st-sfx-test" style="background:#F97316;">▶ Test</button></div></div>
         <div class="card" id="st-map-card"><div class="card-title">Map &amp; Gameplay</div>
           <div class="row" style="margin-top:8px;"><div class="grow"><div style="font-size:13px;font-weight:900;">Screensaver button</div><div class="muted">Adds a sun button on the map to black out the screen while keeping GPS &amp; walking XP active</div></div>${tg('st-screensaver', save.settings.screensaver)}</div>
+          <div class="row" style="margin-top:12px;" id="st-night-row"><div class="grow"><div style="font-size:13px;font-weight:900;">🌙 Night mode</div><div class="muted">Dark screens, popups and menus. Art and the map stay the same. Saved on this phone.</div></div>${tg('st-night', nightModeOn())}</div>
           ${devToolsOn() ? `<div class="row" style="margin-top:12px;" id="st-any-row"><div class="grow"><div style="font-size:13px;font-weight:900;">Tap anything at any distance</div><div class="muted" id="st-any-desc">Couch testing: ignore the ${fmtDist(D.REACH_M)} range</div></div>${tg('st-any', save.settings.anyDistance)}</div>` : ''}
           <div class="muted" style="margin-top:10px;line-height:1.4;">Map: drag with one finger (or twist two fingers) to rotate · pinch to zoom · tap the compass for north-up.</div></div>
         <div class="card"><div class="card-title">Safety</div><div class="muted" style="line-height:1.4;margin-top:4px;">Never play while driving — play only on foot or as a passenger. Watch where you walk; public places only.</div></div>
@@ -9850,6 +9866,8 @@
       stack.forEach(s => s.el && s.el !== el && s.el._refresh && s.el._refresh());
     });
     const anyBtn = $('#st-any', el);
+    const nightBtn = $('#st-night', el);
+    if (nightBtn) nightBtn.onclick = e => { const on = !nightModeOn(); setNightMode(on); e.currentTarget.classList.toggle('on', on); };
     if (anyBtn) anyBtn.onclick = e => { save.settings.anyDistance = !save.settings.anyDistance; e.target.classList.toggle('on', save.settings.anyDistance); persist(); };
     // Fix #16: the couch-testing toggle is hidden on player builds. Tap the Settings title line 7 times to show/hide it.
     let devTaps = 0, devTapTimer = null;
@@ -10277,7 +10295,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
     // v0.7 hooks
     MON, monSrc, movesFor, makeMonDrone, pickStarter, openStarterPicker, needsStarter, startWildFight, shinyOdds, playShinyIntro, enemyTurn, applyMove, afterPlayerAction,
     forceShiny: (on = true) => { forceShinyNext = !!on; return forceShinyNext; }, get shinyIntro() { return shinyIntroEl; }, get radio() { return window.WhoopRadio; }, get sfx() { return window.WhoopSfx; }, wildRewards, updateSpawnScales, isNaturalShiny, swapDroneIntoFight, spotVisibleSpawns, openDexEntry, renderSpawns,
