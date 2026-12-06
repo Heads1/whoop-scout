@@ -1096,6 +1096,7 @@
     for (const k in save.cleared) if (save.cleared[k] < cutoff) delete save.cleared[k];
     syncBagGear(save);
     save.updatedAt = Date.now();
+    if (CLOCK_GUARD) { const tn = trustedNow(); if (!(Number(save.clockHighMs) > tn)) save.clockHighMs = tn; }   // fix #17
     save.rev = (Number(save.rev) || 0) + 1;
     save.progress = progressScore(save);
     save.lastDevice = deviceId();
@@ -1322,9 +1323,40 @@
   function setDroneHp(d, hp) { d.hp = clamp(Math.round(hp), 0, droneStats(d).maxHp); }
   // Stick Time: 2x XP while save.stickTimeUntil is in the future. Every XP gain goes through gainXp, which applies it.
   // Callers that show the amount to the player call boostXp() first and pass { raw: true } so it is not doubled twice.
-  function stickTimeRemainingMs(now = Date.now()) { return Math.max(0, (Number(save && save.stickTimeUntil) || 0) - now); }
-  function isStickTimeActive(now = Date.now()) { return stickTimeRemainingMs(now) > 0; }
-  function boostXp(n, now = Date.now()) { return isStickTimeActive(now) ? Math.round(n * (Number(D.STICK_TIME_XP_MULT) || 2)) : n; }
+  // Fix #17: "real now" for item timers (Beacon, Stick Time, Bando restock, GiftCard delivery). On the phone it uses the
+  // server clock offset from the app (an HTTPS Date header), so moving the phone clock forward doesn't skip timers.
+  // Without a server time it still refuses to go backwards (setting the clock back can't replay Bandos/Beacons).
+  // Browser/smoke builds use the plain clock unless ?clockguard=1.
+  const CLOCK_GUARD = params.get('clockguard') === '1' || (NATIVE && params.get('clockguard') !== '0');
+  const perfNow = () => (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  let clkLastWall = Date.now(), clkLastMono = perfNow(), clkBack = 0;
+  function serverClockOffset() {
+    if (params.get('srvoffset') != null) return Number(params.get('srvoffset')) || 0;
+    try {
+      if (NATIVE && typeof window.Android.serverTimeOffsetMs === 'function') {
+        const v = String(window.Android.serverTimeOffsetMs() || '');
+        if (v !== '' && Number.isFinite(Number(v))) return Number(v);
+      }
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+  function trustedNow() {
+    const w = Date.now();
+    if (!CLOCK_GUARD) return w;
+    const m = perfNow();
+    const dw = w - clkLastWall, dm = m - clkLastMono;
+    clkLastWall = w; clkLastMono = m;
+    if (dw < dm - 120000) clkBack += (dm - dw);           // clock set back while playing: keep counting from where it was
+    const srv = serverClockOffset();
+    if (srv != null) return w + srv;                      // server time known: that is the truth
+    let t = w + clkBack;
+    const high = Number(save && save.clockHighMs) || 0;  // set back between sessions (within 3 days): don't go back
+    if (high && t < high - 600000 && high - t < 3 * 86400000) t = high;
+    return t;
+  }
+  function stickTimeRemainingMs(now = trustedNow()) { return Math.max(0, (Number(save && save.stickTimeUntil) || 0) - now); }
+  function isStickTimeActive(now = trustedNow()) { return stickTimeRemainingMs(now) > 0; }
+  function boostXp(n, now = trustedNow()) { return isStickTimeActive(now) ? Math.round(n * (Number(D.STICK_TIME_XP_MULT) || 2)) : n; }
   function gainXp(n, opts) {
     if (!(opts && opts.raw)) n = boostXp(n);
     const from = save.level;
@@ -1778,17 +1810,22 @@
     // Real-fix distance / XP / parts stay strictly on raw GPS fixes
     const goodAcc = effAcc <= 35;
     if (!walkAnchor) {
-      if (goodAcc) walkAnchor = Object.assign({ t: now }, p);
+      if (goodAcc) walkAnchor = Object.assign({ t: now, mt: perfNow() }, p);
     } else if (goodAcc) {
       const wd = distM(walkAnchor, p);
-      const wdt = Math.max(0.5, (now - walkAnchor.t) / 1000);
-      const wv = hasSpeed ? speed : wd / wdt;
+      // Fix #17: time between fixes comes from the steady (monotonic) clock, and the phone-reported speed can only
+      // make it stricter: a GPS/spoofer saying "speed 0" while the fixes move fast no longer earns walking XP.
+      const monoT = perfNow();
+      const wdt = Math.max(0.5, (monoT - (walkAnchor.mt != null ? walkAnchor.mt : monoT - (now - walkAnchor.t))) / 1000);
+      const calcV = wd / wdt;
+      // Measured speed only counts with a few seconds of baseline (GPS wobble), with 50% slack for jumpy fixes.
+      const wv = hasSpeed ? (wdt >= 3 ? Math.max(speed, calcV / 1.5) : speed) : calcV;
       const minStep = Math.max(4, Math.min(18, effAcc * 0.5));
       if (wd >= minStep && wd < 200 && wv <= D.WALK_MAX_MPS) {
-        walkAnchor = Object.assign({ t: now }, p);
+        walkAnchor = Object.assign({ t: now, mt: monoT }, p);
         awardWalkDistance(wd);
       } else if (wd >= 200 || wv > D.WALK_MAX_MPS) {
-        walkAnchor = Object.assign({ t: now }, p);
+        walkAnchor = Object.assign({ t: now, mt: monoT }, p);
       }
     }
 
@@ -2636,7 +2673,7 @@
   function isBandoId(id) { return hash32(String(id) + '|bando') % 3 === 0; }   // ~1/3 of community battlegrounds
   function BANDO_MS() { return (D.BANDO && D.BANDO.refreshMs) || 12 * 3600 * 1000; }
   function bandoPhase(s) { return hash32(String(s.id) + '|bando-phase') % BANDO_MS(); }  // per-Bando stagger, deterministic
-  function bandoBaseWindow(s, now = Date.now()) {
+  function bandoBaseWindow(s, now = trustedNow()) {
     const ms = BANDO_MS(), ph = bandoPhase(s);
     const win = Math.floor((now + ph) / ms);
     return { win, nextAt: (win + 1) * ms - ph, startAt: win * ms - ph };
@@ -2645,17 +2682,17 @@
   // change (no bandoNextAt entry) keep their old fixed 12h window until it rolls over.
   const BANDO_MIN_WAIT_MS = 3600 * 1000;
   const bandoOverride = s => (save && save.bandoNextAt && save.bandoNextAt[s.id] != null) ? Number(save.bandoNextAt[s.id]) : null;
-  function bandoWindow(s, now = Date.now()) {
+  function bandoWindow(s, now = trustedNow()) {
     const base = bandoBaseWindow(s, now);
     const ov = bandoOverride(s), n = (save && save.bandoN && save.bandoN[s.id]) || 0;
     return { win: base.win + '.' + n, nextAt: ov != null ? ov : base.nextAt, startAt: base.startAt };
   }
-  function bandoSearchedNow(s, now = Date.now()) {
+  function bandoSearchedNow(s, now = trustedNow()) {
     const ov = bandoOverride(s);
     if (ov != null) return now < ov;
     return !!(save && save.bandoSearched && save.bandoSearched[s.id] === bandoBaseWindow(s, now).win);
   }
-  function bandoLoot(s, now = Date.now()) {
+  function bandoLoot(s, now = trustedNow()) {
     const { win } = bandoWindow(s, now);
     const r = rngFrom(`bando|${s.id}|${win}`);
     const cfg = D.BANDO;
@@ -3126,10 +3163,10 @@
   const BEACON_BUCKET_MS = () => ((D.SPAWN_BALANCE && D.SPAWN_BALANCE.bucketMinutes) || 10) * 60 * 1000;
   const BEACON_WAVES_PER_CYCLE = () => Math.max(1, Math.round(BEACON_BUCKET_MS() / BEACON_WAVE_MS));
   const BEACON_SLOT_MS = BEACON_WAVE_MS;
-  const beaconSlotNow = (now = Date.now()) => Math.floor(now / BEACON_SLOT_MS);
+  const beaconSlotNow = (now = trustedNow()) => Math.floor(now / BEACON_SLOT_MS);
   const beaconWaveNow = beaconSlotNow;
-  const beaconRemainingMs = (now = Date.now()) => Math.max(0, (Number(save && save.beaconUntil) || 0) - now);
-  const isBeaconActive = (now = Date.now()) => beaconRemainingMs(now) > 0;
+  const beaconRemainingMs = (now = trustedNow()) => Math.max(0, (Number(save && save.beaconUntil) || 0) - now);
+  const isBeaconActive = (now = trustedNow()) => beaconRemainingMs(now) > 0;
   function formatBeaconTimer(ms) {
     const tot = Math.max(0, Math.ceil(ms / 1000));
     const mm = String(Math.floor(tot / 60)).padStart(2, '0');
@@ -3138,7 +3175,7 @@
   }
   let beaconAnchor = null;
   let lastBeaconHudSec = -1;
-  function updateBeaconHud(now = Date.now()) {
+  function updateBeaconHud(now = trustedNow()) {
     const pill = $('#hud-beacon'), tm = $('#hud-beacon-time');
     if (!pill || !tm) return;
     const rem = beaconRemainingMs(now);
@@ -3155,7 +3192,7 @@
     }
     matchStickPillToBeacon();
   }
-  function checkBeaconExpiry(now = Date.now()) {
+  function checkBeaconExpiry(now = trustedNow()) {
     if (!save || !(Number(save.beaconUntil) > 0)) return false;
     if (now < Number(save.beaconUntil)) {
       updateBeaconHud(now);
@@ -3170,7 +3207,7 @@
     if (!params.get('shot')) toast('Beacon ran out', 'warn', 'beacon-expired');
     return true;
   }
-  function activateBeacon(now = Date.now()) {
+  function activateBeacon(now = trustedNow()) {
     if (isBeaconActive(now)) return false;
     if (!save.items || (save.items.beacon || 0) <= 0) return false;
     save.items.beacon = Math.max(0, (save.items.beacon || 0) - 1);
@@ -3207,7 +3244,7 @@
       st.style.height = lastBeaconPillBox.h + 'px';
     }
   }
-  function updateStickHud(now = Date.now()) {
+  function updateStickHud(now = trustedNow()) {
     const pill = $('#hud-stick'), tm = $('#hud-stick-time');
     if (!pill || !tm) return;
     const rem = stickTimeRemainingMs(now);
@@ -3227,7 +3264,7 @@
     }
     matchStickPillToBeacon();
   }
-  function checkStickTimeExpiry(now = Date.now()) {
+  function checkStickTimeExpiry(now = trustedNow()) {
     if (!save || !(Number(save.stickTimeUntil) > 0)) return false;
     if (now < Number(save.stickTimeUntil)) {
       updateStickHud(now);
@@ -3240,7 +3277,7 @@
     if (!params.get('shot')) toast('Stick Time ran out', 'warn', 'stick-expired');
     return true;
   }
-  function activateStickTime(now = Date.now()) {
+  function activateStickTime(now = trustedNow()) {
     if (!save.items || (save.items.stick || 0) <= 0) return false;
     save.items.stick = Math.max(0, (save.items.stick || 0) - 1);
     const dur = D.STICK_TIME_DURATION_MS || (30 * 60 * 1000);
@@ -3307,7 +3344,7 @@
     if (fight && !fight.over) return 'Use GoodBang GiftCard on the overworld map, not during a fight.';
     return null;
   }
-  function orderGiftCard(now = Date.now(), rng = rand) {
+  function orderGiftCard(now = trustedNow(), rng = rand) {
     if (!save.items || (save.items.giftcard || 0) <= 0) return null;
     if (giftCardBlockReason()) return null;
     save.items.giftcard = Math.max(0, save.items.giftcard - 1);
@@ -3321,7 +3358,7 @@
     return order;
   }
   let giftFullNoticed = false, giftArrivalEl = null;
-  function deliverGiftOrder(o, now = Date.now()) {
+  function deliverGiftOrder(o, now = trustedNow()) {
     save.giftOrders = save.giftOrders.filter(x => x.id !== o.id);
     const dd = o.drone;
     const d = makeMonDrone(dd.mon, { id: `d-${o.id}`, rarity: dd.rarity, sex: dd.sex, shiny: dd.shiny, ivs: dd.ivs, hp: dd.fullHp ? null : 0, origin: 'GoodBang', caughtAt: now, caughtPlace: 'GoodBang (from China)' });
@@ -3336,7 +3373,7 @@
     return { drone: d, isNew };
   }
   // Called at launch, on resume and every second. Delivers at most one due order at a time, never mid-fight or over another screen.
-  function checkGiftOrders(now = Date.now()) {
+  function checkGiftOrders(now = trustedNow()) {
     if (!gameStarted || !save || !Array.isArray(save.giftOrders) || !save.giftOrders.length) return null;
     if (giftArrivalEl && giftArrivalEl.isConnected) return null;
     if (fight && !fight.over) return null;
@@ -3401,7 +3438,7 @@
     };
     return wrap;
   }
-  function giftOrdersHtml(now = Date.now()) {
+  function giftOrdersHtml(now = trustedNow()) {
     const list = (save.giftOrders || []).slice().sort((a, b) => a.readyAt - b.readyAt);
     if (!list.length) return '';
     const full = !giftBagSpace();
@@ -5599,7 +5636,7 @@
     markDex(m.num, false, false);
     return { type: 'parts', num: m.num, name: m.name, n };
   }
-  function searchBando(s, now = Date.now()) {
+  function searchBando(s, now = trustedNow()) {
     if (bandoSearchedNow(s, now)) return null;
     const { win, keys, r } = bandoLoot(s, now);
     const items = {}; const finds = [];
@@ -5654,7 +5691,7 @@
         $('#bando-search', el).onclick = doSearch;
       } else {
         panel.innerHTML = `${finds && finds.length ? `<div class="bando-finds ${justFound ? 'pop' : ''}">${finds.map(bandoFindHtml).join('')}</div>` : ''}
-          <div class="bando-searched" id="bando-searched">Searched · refreshes in <span id="bando-cd">${formatCooldownPill(bandoWindow(s).nextAt - Date.now())}</span></div>`;
+          <div class="bando-searched" id="bando-searched">Searched · refreshes in <span id="bando-cd">${formatCooldownPill(bandoWindow(s).nextAt - trustedNow())}</span></div>`;
         hydrate(panel);
       }
     };
@@ -5679,7 +5716,7 @@
     tick = setInterval(() => {
       if (!el.isConnected) return;
       const cd = $('#bando-cd', el);
-      if (bandoSearchedNow(s)) { if (cd) cd.textContent = formatCooldownPill(bandoWindow(s).nextAt - Date.now()); }
+      if (bandoSearchedNow(s)) { if (cd) cd.textContent = formatCooldownPill(bandoWindow(s).nextAt - trustedNow()); }
       else if (cd) paint(false); // refreshed while open
     }, 1000);
     return el;

@@ -265,6 +265,10 @@ public class MainActivity extends Activity implements SensorEventListener {
             NetworkInfo ni = cm == null ? null : cm.getActiveNetworkInfo();
             return ni != null && ni.isConnected();
         }
+        // Fix #17: server clock offset (server time - phone time, ms) from an HTTPS Date header, or "" when unknown.
+        @JavascriptInterface public String serverTimeOffsetMs() {
+            return serverOffsetKnown ? String.valueOf(serverOffsetMs) : "";
+        }
         @JavascriptInterface public String appVersion() {
             try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
             catch (Exception e) { return "?"; }
@@ -504,6 +508,41 @@ public class MainActivity extends Activity implements SensorEventListener {
     // t488 perf: JS timers are paused while the app is in the background (after the save flush has run).
     private boolean activityPaused = false;
 
+    // Fix #17: timers (Beacon, Bando restock, GiftCard delivery, Stick Time) no longer trust the phone clock alone.
+    // We read the Date header of a tiny HTTPS request and keep the difference; the game uses it as "real now".
+    private volatile long serverOffsetMs = 0;
+    private volatile boolean serverOffsetKnown = false;
+    private volatile long serverOffsetCheckedAt = 0;
+    private void refreshServerClock() {
+        long nowMono = android.os.SystemClock.elapsedRealtime();
+        if (serverOffsetCheckedAt != 0 && nowMono - serverOffsetCheckedAt < 10L * 60L * 1000L) return;
+        serverOffsetCheckedAt = nowMono;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                java.net.HttpURLConnection c = null;
+                try {
+                    long t0 = System.currentTimeMillis();
+                    c = (java.net.HttpURLConnection) new java.net.URL("https://www.gstatic.com/generate_204").openConnection();
+                    c.setRequestMethod("HEAD");
+                    c.setConnectTimeout(5000);
+                    c.setReadTimeout(5000);
+                    c.setUseCaches(false);
+                    c.getResponseCode();
+                    long t1 = System.currentTimeMillis();
+                    long date = c.getHeaderFieldDate("Date", 0L);
+                    if (date > 0) {
+                        serverOffsetMs = (date + 500L) - (t0 + t1) / 2L;   // Date has 1 s resolution
+                        serverOffsetKnown = true;
+                    }
+                } catch (Exception e) {
+                    serverOffsetCheckedAt = 0;   // try again on the next resume
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+            }
+        }, "WhoopServerClock").start();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -516,6 +555,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         applyScreensaverBrightness(screensaverOn);
         js("window.onNativeResume && window.onNativeResume()");
         if (updater != null) updater.maybeCheck(this);
+        refreshServerClock();
     }
 
     @Override
