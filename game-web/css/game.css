@@ -2265,8 +2265,17 @@ html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backd
 html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .mon-img { filter: drop-shadow(0 3px 4px rgba(15,23,42,.25)) invert(1) hue-rotate(180deg); }
 html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .mon-img.sad { filter: grayscale(.85) brightness(.85) drop-shadow(0 3px 4px rgba(15,23,42,.25)) invert(1) hue-rotate(180deg); }
 html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .down .mon-img { filter: grayscale(1) brightness(.7) invert(1) hue-rotate(180deg); }
-html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .dex-cell.seen .mon-img { filter: brightness(0) invert(1) hue-rotate(180deg); }
-html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .dex-detail-hero.spotted .mon-img { filter: brightness(0) invert(1) hue-rotate(180deg); }
+/* Spotted Whoopdex silhouettes: keep the dark fill, add a soft light outline/glow.
+   Drop-shadows are painted after the cancel invert (so they are dark here) and flip
+   to a light outline under the parent night invert. Light mode is unchanged. */
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .dex-cell.seen .mon-img,
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .dex-detail-hero.spotted .mon-img {
+  filter: brightness(0) invert(1) hue-rotate(180deg)
+    drop-shadow(0 1px 0 #3a3a3a) drop-shadow(0 -1px 0 #3a3a3a)
+    drop-shadow(1px 0 0 #3a3a3a) drop-shadow(-1px 0 0 #3a3a3a)
+    drop-shadow(0 0 2.5px #2a2a2a);
+  opacity: 1;
+}
 html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .drone-tile.crashed .mon-img,
 html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .drone-tile.crashed canvas { filter: grayscale(0.45) invert(1) hue-rotate(180deg); }
 html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .rare-drop-banner img { filter: drop-shadow(0 0 8px rgba(74, 222, 128, .9)) invert(1) hue-rotate(180deg); }
