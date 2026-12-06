@@ -2063,9 +2063,10 @@
     style.layers = style.layers.filter(l => l.type !== 'symbol');
     style.sky = { 'sky-color': '#9AD7FF', 'horizon-color': '#EAF6FF', 'fog-color': '#EAF6FF', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.85 };
     try {
+      const camZoom0 = savedCamZoom();
       map = new maplibregl.Map({
         container: 'map', style,
-        center: [pos.lon, pos.lat], zoom: 17.4, pitch: 62, minPitch: 62, maxPitch: 62, bearing: heading || 0,
+        center: [pos.lon, pos.lat], zoom: camZoom0, pitch: pitchForZoom(camZoom0), minPitch: PITCH_MIN, maxPitch: PITCH_MAX, bearing: heading || 0,
         attributionControl: false, dragPan: false, dragRotate: false, touchPitch: false, keyboard: false,
         doubleClickZoom: false, boxZoom: false, minZoom: ZMIN, maxZoom: ZMAX, fadeDuration: 0, preserveDrawingBuffer: params.has('shot'),
         // t489: the map draws at most 2x pixels (min(devicePixelRatio, 2)) to save GPU/battery on 3x phones.
@@ -2078,7 +2079,8 @@
       mapFallback('The 3D map couldn\'t start on this device (' + esc(String(e && e.message || e).slice(0, 80)) + '). Spots still work below.');
       return;
     }
-    // Pinch zooms around the hero (screen centre of the padded view); two-finger twist rotates. Tilt stays fixed.
+    // Pinch zooms around the hero (screen centre of the padded view); two-finger twist rotates. Tilt follows zoom
+    // (CA-54: closer = lower, over-the-shoulder; farther = more top-down), see pitchForZoom().
     // (installDragRotate handles one-finger rotate, pinch-zoom/twist and wheel zoom itself.)
     map.touchZoomRotate.disable();
     map.scrollZoom.disable();
@@ -2127,12 +2129,47 @@
   let shownBearing = 0, heroFrame = 0, lastFrameAt = 0, cameraBusy = false;
   // Map gestures, all handled here (MapLibre's own touch zoom/rotate is off):
   //  - one finger drag  -> rotate around the hero (Pokemon GO style); taps still reach markers
-  //  - two fingers      -> pinch zooms, twist rotates (tilt stays fixed)
+  //  - two fingers      -> pinch zooms, twist rotates (tilt follows zoom)
+  //  - double-tap, hold the second tap and slide -> zoom (Pokemon GO style): slide down = closer, slide up = farther
   //  - mouse wheel      -> zoom (desktop preview)
   // Why custom: the camera follows the hero every frame with jumpTo(), and MapLibre's jumpTo() calls stop(),
   // which resets its built-in touch handlers mid-gesture — that's what killed pinch-zoom in v0.2/v0.3.
   let dragInfo = null, lastDragEnd = 0, pinch = null;
   const ZMIN = 16, ZMAX = 19.3;
+  // CA-54 camera zoom = distance + tilt together. 17.4 / 62 deg is the classic view (unchanged); zooming in lowers
+  // the camera toward the horizon (over the shoulder, never first person), zooming out tips it toward top-down
+  // (but never flat). One curve so pinch, wheel and the double-tap slide all agree.
+  const Z_DEFAULT = 17.4, PITCH_DEFAULT = 62, PITCH_MIN = 30, PITCH_MAX = 76;
+  function pitchForZoom(z) {
+    z = clamp(z, ZMIN, ZMAX);
+    if (z <= Z_DEFAULT) return PITCH_DEFAULT - (Z_DEFAULT - z) / (Z_DEFAULT - ZMIN) * (PITCH_DEFAULT - PITCH_MIN);
+    const u = (z - Z_DEFAULT) / (ZMAX - Z_DEFAULT);
+    return PITCH_DEFAULT + (1 - (1 - u) * (1 - u)) * (PITCH_MAX - PITCH_DEFAULT);
+  }
+  function setCamZoom(z) {
+    if (!map) return;
+    z = clamp(z, ZMIN, ZMAX);
+    map.jumpTo({ zoom: z, pitch: pitchForZoom(z) });
+  }
+  const CAM_ZOOM_KEY = 'ws_camZoom';
+  function savedCamZoom() {
+    const q = Number(params.get('camzoom'));
+    if (params.has('camzoom') && Number.isFinite(q)) return clamp(q, ZMIN, ZMAX);
+    try { const v = Number(localStorage.getItem(CAM_ZOOM_KEY)); if (localStorage.getItem(CAM_ZOOM_KEY) != null && Number.isFinite(v)) return clamp(v, ZMIN, ZMAX); } catch (e) { }
+    return Z_DEFAULT;
+  }
+  let camZoomSaveT = 0;
+  function persistCamZoom() {
+    clearTimeout(camZoomSaveT);
+    camZoomSaveT = setTimeout(() => { try { if (map) localStorage.setItem(CAM_ZOOM_KEY, map.getZoom().toFixed(3)); } catch (e) { } }, 300);
+  }
+  // Hero + map pieces grow when you zoom in. At or below the classic zoom the old sizes are kept exactly.
+  const oldZoomK = z => clamp(1 + (z - Z_DEFAULT) * 0.12, 0.8, 1.24);
+  function zoomInBoost(z) { return z > Z_DEFAULT ? (1 + (z - Z_DEFAULT) * 0.30) / oldZoomK(z) : 1; }
+  function heroZoomK(z) { return z > Z_DEFAULT ? 1 + (z - Z_DEFAULT) * 0.36 : clamp(1 - (Z_DEFAULT - z) * 0.14, 0.78, 1); }
+  // Double-tap-hold-slide zoom: the first tap must be short and still; the second press must come soon and nearby.
+  const DTZ_GAP_MS = 320, DTZ_TAP_MS = 280, DTZ_NEAR_PX = 60, DTZ_START_PX = 8, DTZ_PER_PX = 0.011;
+  let lastTap = null, dtZoom = null;
   function installDragRotate() {
     const root = $('#map');
     const pts = new Map();
@@ -2143,8 +2180,19 @@
     };
     root.addEventListener('pointerdown', e => {
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pts.size === 1) dragInfo = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
-      else { dragInfo = null; if (pts.size === 2 && !cameraBusy) startPinch(); }
+      const now = e.timeStamp || performance.now();   // event time, so a janky frame can't break a real double-tap
+      if (pts.size === 1) {
+        if (lastTap && now - lastTap.t < DTZ_GAP_MS && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < DTZ_NEAR_PX && !cameraBusy) {
+          // second press of a double-tap: holding + sliding zooms (no spin). A plain quick double-tap does nothing new.
+          dtZoom = { id: e.pointerId, y0: e.clientY, z0: map.getZoom(), on: false };
+          dragInfo = null;
+        } else {
+          dtZoom = null;
+          dragInfo = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, t0: now, x0: e.clientX, y0: e.clientY };
+        }
+        lastTap = null;
+      }
+      else { dragInfo = null; dtZoom = null; lastTap = null; if (pts.size === 2 && !cameraBusy) startPinch(); }
     }, true);
     root.addEventListener('pointermove', e => {
       if (!pts.has(e.pointerId)) return;
@@ -2155,11 +2203,17 @@
         const d = Math.max(10, Math.hypot(b.x - a.x, b.y - a.y));
         let tw = (Math.atan2(b.y - a.y, b.x - a.x) - pinch.a0) * 180 / Math.PI;
         while (tw > 180) tw -= 360; while (tw < -180) tw += 360;
-        map.setZoom(clamp(pinch.z0 + Math.log2(d / pinch.d0), ZMIN, ZMAX));
+        setCamZoom(pinch.z0 + Math.log2(d / pinch.d0));
         // A little twist dead-zone so a plain pinch doesn't wobble the bearing.
         if (!pinch.rot && Math.abs(tw) > 10) { pinch.rot = true; pinch.off = tw; }
         if (pinch.rot) map.setBearing(pinch.b0 - (tw - pinch.off));
         lastDragEnd = Date.now();
+        return;
+      }
+      if (dtZoom && e.pointerId === dtZoom.id) {
+        const dy = e.clientY - dtZoom.y0;
+        if (!dtZoom.on && Math.abs(dy) > DTZ_START_PX) { dtZoom.on = true; dtZoom.y0 = e.clientY; return; }
+        if (dtZoom.on) { setCamZoom(dtZoom.z0 + dy * DTZ_PER_PX); lastDragEnd = Date.now(); }
         return;
       }
       if (!dragInfo || e.pointerId !== dragInfo.id) return;
@@ -2176,14 +2230,22 @@
     const end = e => {
       if (!pts.has(e.pointerId)) return;
       pts.delete(e.pointerId);
-      if (pinch && pts.size < 2) { pinch = null; lastDragEnd = Date.now(); }
-      if (dragInfo && e.pointerId === dragInfo.id) { if (dragInfo.moved > 10) lastDragEnd = Date.now(); dragInfo = null; }
+      if (pinch && pts.size < 2) { pinch = null; lastDragEnd = Date.now(); persistCamZoom(); }
+      if (dtZoom && e.pointerId === dtZoom.id) { if (dtZoom.on) { lastDragEnd = Date.now(); persistCamZoom(); } dtZoom = null; }
+      if (dragInfo && e.pointerId === dragInfo.id) {
+        if (dragInfo.moved > 10) lastDragEnd = Date.now();
+        // remember a short, still tap so a quick second press can start the double-tap slide zoom
+        const still = Math.hypot(e.clientX - dragInfo.x0, e.clientY - dragInfo.y0) < 12 && dragInfo.moved < 12;
+        const upAt = e.timeStamp || performance.now();
+        lastTap = (e.type === 'pointerup' && still && upAt - dragInfo.t0 < DTZ_TAP_MS) ? { t: upAt, x: e.clientX, y: e.clientY } : null;
+        dragInfo = null;
+      }
     };
     window.addEventListener('pointerup', end, true);
     window.addEventListener('pointercancel', end, true);
     root.addEventListener('wheel', e => {
       e.preventDefault();
-      if (!cameraBusy) map.setZoom(clamp(map.getZoom() - e.deltaY * 0.0025, ZMIN, ZMAX));
+      if (!cameraBusy) { setCamZoom(map.getZoom() - e.deltaY * 0.0025); persistCamZoom(); }
     }, { passive: false });
   }
   const justDragged = () => Date.now() - lastDragEnd < 250;
@@ -2312,8 +2374,16 @@
       const hero = $('#hero');
       const px = pt.x + 'px', py = pt.y + 'px';
       setStyleIfChanged(hero, 'left', px); setStyleIfChanged(hero, 'top', py);
+      // CA-54: the pilot grows when zoomed in and shrinks a little zoomed out (scaled around the feet)
+      const hk = heroZoomK(map.getZoom()), hkOn = Math.abs(hk - 1) > 0.002;
+      setStyleIfChanged(hero, 'transform', hkOn ? `translate(-50%, -82%) scale(${hk.toFixed(3)})` : '');
+      setStyleIfChanged(hero, 'transformOrigin', hkOn ? '50% 82%' : '');
       const bfx = $('#beacon-fx');
-      if (bfx) { setStyleIfChanged(bfx, 'left', px); setStyleIfChanged(bfx, 'top', py); }
+      if (bfx) {
+        setStyleIfChanged(bfx, 'left', px); setStyleIfChanged(bfx, 'top', py);
+        setStyleIfChanged(bfx, 'transform', hkOn ? `translate(-50%, -62%) scale(${hk.toFixed(3)})` : '');
+        setStyleIfChanged(bfx, 'transformOrigin', hkOn ? '50% 62%' : '');
+      }
       if (mapReady) maybeUpdateSpawnScales();
     } else if (!map) {
       const hero = $('#hero');
@@ -4110,7 +4180,7 @@
     const zoomK = clamp(1 + (zoom - 17.4) * 0.12, 0.8, 1.24);
     // t390u: evolved and mythic wild drones are drawn a bit larger than normal ones
     const sizeK = (sp.evolved ? 1.25 : 1) * (sp.rarity === 'mythic' ? 1.25 : 1);
-    return { scale: clamp(distK * zoomK, 0.54, 1.42) * WILD_SIZE_K * sizeK, dist: d };
+    return { scale: clamp(distK * zoomK, 0.54, 1.42) * WILD_SIZE_K * sizeK * zoomInBoost(zoom), dist: d };
   }
   let lastScaleLat = 0, lastScaleLon = 0, lastScaleZ = 0, lastScaleB = 0, lastScaleP = 0;
   const SPAWN_SHOW_M = 480, SPAWN_HIDE_M = 540;
@@ -4170,7 +4240,7 @@
       // A: keep distant Prop-Stops a bit larger so they stay readable through softer fog.
       const shrink = (STOP_LOOK === 'A' && s.kind === 'propstop') ? 0.46 : 0.64;
       const minS = (STOP_LOOK === 'A' && s.kind === 'propstop') ? 0.50 : 0.36;
-      const scale = clamp((1.0 - t * shrink) * zoomK, minS, 1.15);
+      const scale = clamp((1.0 - t * shrink) * zoomK, minS, 1.15) * zoomInBoost(z);
       const wasCulled = el.dataset.culled === '1';
       const culled = wasCulled ? (dist > SPOT_SHOW_M) : (dist > SPOT_HIDE_M);
       el.dataset.culled = culled ? '1' : '0';
@@ -4326,7 +4396,7 @@
   function robotLadyScaleFor(rl, ref, zoom) {
     const t = clamp((distM(ref, rl) - 20) / 200, 0, 1);
     const zoomK = clamp(1 + (zoom - 17.4) * 0.12, 0.8, 1.24);
-    return clamp((1 - t * 0.5) * zoomK, 0.4, 1.1);
+    return clamp((1 - t * 0.5) * zoomK, 0.4, 1.1) * zoomInBoost(zoom);
   }
   function robotLadyXp() { return (D.ROBOT_LADY && D.ROBOT_LADY.xp) || 5000; }   // flat XP from data.js
   function interactRobotLady() {
@@ -10437,7 +10507,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { monSrc, monSrcOf, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
     // v0.7 hooks
     MON, monSrc, movesFor, makeMonDrone, pickStarter, openStarterPicker, needsStarter, startWildFight, shinyOdds, playShinyIntro, enemyTurn, applyMove, afterPlayerAction,
     forceShiny: (on = true) => { forceShinyNext = !!on; return forceShinyNext; }, get shinyIntro() { return shinyIntroEl; }, get radio() { return window.WhoopRadio; }, get sfx() { return window.WhoopSfx; }, wildRewards, updateSpawnScales, isNaturalShiny, swapDroneIntoFight, spotVisibleSpawns, openDexEntry, renderSpawns,
