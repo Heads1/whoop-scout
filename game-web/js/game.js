@@ -1339,7 +1339,9 @@
       save.level++;
     }
     if (save.level >= D.MAX_LEVEL) save.xp = 0;
-    if (save.level === from) return;
+    // XP save fix (Dec 3): every XP grant saves right away. Before, gainXp never saved, so a reward that saved first
+    // and added XP after (Robot Lady's 5,000 XP) was lost if the phone died before the next save.
+    if (save.level === from) { try { persist(); } catch (e) { /* ignore */ } return; }
     if (Array.isArray(save.drones)) {
       const kNew = statScale(save.level);
       for (const d of save.drones) {
@@ -1365,6 +1367,7 @@
       save.lastRewardedLevel = L;
     }
     queueLevelUp(from, save.level, reward);
+    try { persist(); } catch (e) { /* ignore */ }
   }
   function bagCount() { return save.drones.length; }
 
@@ -3843,7 +3846,7 @@
       if (beaconOn && pos && (!beaconAnchor || distM(pos, beaconAnchor) > BEACON_BUBBLE_STEP_M)) beaconAnchor = { lat: pos.lat, lon: pos.lon };
       if (!beaconOn) beaconAnchor = null;
       spawns = computeSpawns(ctx);
-      robotLady = rollRobotLady(spawns, `${b}|${cell}|${envTag}|${bSlot}`);
+      robotLady = rollRobotLady(spawns, `${b}|${(account && account.uid) || 'pilot'}`, b);
       spawnBucket = b; spawnCell = cell; spawnEnv = envTag; spawnLvl = pLvl; spawnBeaconOn = beaconOn; spawnBeaconSlot = bSlot;
     }
 
@@ -4099,9 +4102,13 @@
   // removed) with one of 3 looks, stable for that spawn. Tap: dialog -> big XP + Rare items -> she's gone.
   // Test switch: ?robotlady=1 (or __ws.forceRobotLady()) forces her into the next spawn generation.
   var robotLady = null, robotLadyForce = params.get('robotlady') === '1';
-  function rollRobotLady(list, seedKey) {
+  // Fix #16 (Xmas update): ONE roll per spawn window (10 min) per pilot. The seed used to include the map cell, weather
+  // and beacon slot, so walking/driving through new cells gave extra rolls. A claim also closes that whole window.
+  function robotLadyWindowKey(bucket) { return 'robotlady-w:' + bucket; }
+  function rollRobotLady(list, seedKey, bucket) {
     const C = D.ROBOT_LADY || { chance: 0.02 };
     if (!Array.isArray(list) || !list.length) return null;
+    if (bucket != null && save.cleared[robotLadyWindowKey(bucket)] && !robotLadyForce) return null;
     const r = rngFrom('robotlady|' + seedKey);
     const hit = r() < C.chance;
     if (!hit && !robotLadyForce) return null;
@@ -4113,7 +4120,7 @@
     const key = 'robotlady:' + sp.key;
     if (save.cleared[key]) return null;
     list.splice(idx, 1);                 // she takes that spawn slot
-    return { key, lat: sp.lat, lon: sp.lon, look };
+    return { key, lat: sp.lat, lon: sp.lon, look, bucket: bucket == null ? null : bucket };
   }
   function renderRobotLady() {
     const id = 'rl:robotlady';
@@ -4150,12 +4157,15 @@
       if (claimed) return; claimed = true;
       robotLadyForce = false;              // the debug switch is one-shot: once claimed she doesn't respawn
       save.cleared[rl.key] = Date.now();
+      if (rl.bucket != null) save.cleared[robotLadyWindowKey(rl.bucket)] = Date.now();
       save.journal.robotLady = (save.journal.robotLady || 0) + 1;
       robotLady = null; renderRobotLady();
-      persist();
+      // XP save fix: add the XP and the items first, then save once, so nothing sits unsaved in memory.
+      gainXp(xp, { raw: true });
       playSfx('levelup');
       awardItems(Object.assign({}, C.items || { props: 2, beacon: 1, iron: 1, vtx: 1 }));
-      gainXp(xp, { raw: true });
+      persist();
+      try { achCheck(); } catch (e) { /* ignore */ }
     };
     const html = `<div class="screen-pad rl-dialog" style="gap:10px;">
         <div class="clerk-card rl-card"><img class="rl-portrait" src="img/npc/robot_lady_${rl.look}_portrait.webp" alt="Robot Lady" draggable="false">
@@ -4164,7 +4174,8 @@
         <div class="rl-gift">⚡ +${fmt(xp)} XP · ${Object.values(C.items || {}).reduce((t, q) => t + q, 0) || 5} Rare items</div>
         <button class="btn-primary" id="rl-take" style="background:linear-gradient(180deg,#A78BFA,#7C3AED);">🎁 Take it!</button>
       </div>`;
-    const el = openLayer(html, { sheet: true, onClose: claim });
+    // Fix #16: closing the dialog (X / back / tap outside) no longer claims. She stays on the map until you tap Take it.
+    const el = openLayer(html, { sheet: true });
     $('#rl-take', el).onclick = () => { closeTop(); claim(); };
   }
   function interactSpawn(key) {
@@ -9419,6 +9430,10 @@
     R_.init({ enabled: save.settings.radio && params.get('noradio') !== '1', volume: save.settings.radioVol, toast: params.get('noradiotoast') !== '1' });
   }
   let radioStarted = false;
+  // Fix #16: tester-only tools (any-distance) show on dev builds, with ?any=1, or after the 7-tap unlock in Settings.
+  function devToolsOn() {
+    return window.WS_CHANNEL === 'dev' || params.get('any') === '1' || !!(save && save.settings && save.settings.devTools);
+  }
   function openSettings() {
     const ver = NATIVE ? window.Android.appVersion() : 'web';
     const tg = (id, on) => `<button class="toggle ${on ? 'on' : ''}" id="${id}"></button>`;
@@ -9449,7 +9464,7 @@
           <div class="radio-ctrl"><span style="font-size:14px;">🔈</span><input type="range" id="st-sfx-vol" min="0" max="100" step="1" value="${Math.round(save.settings.sfxVol * 100)}"><span style="font-size:14px;">🔊</span><button class="radio-btn" id="st-sfx-test" style="background:#F97316;">▶ Test</button></div></div>
         <div class="card" id="st-map-card"><div class="card-title">Map &amp; Gameplay</div>
           <div class="row" style="margin-top:8px;"><div class="grow"><div style="font-size:13px;font-weight:900;">Screensaver button</div><div class="muted">Adds a sun button on the map to black out the screen while keeping GPS &amp; walking XP active</div></div>${tg('st-screensaver', save.settings.screensaver)}</div>
-          <div class="row" style="margin-top:12px;"><div class="grow"><div style="font-size:13px;font-weight:900;">Tap anything at any distance</div><div class="muted" id="st-any-desc">Couch testing: ignore the ${fmtDist(D.REACH_M)} range</div></div>${tg('st-any', save.settings.anyDistance)}</div>
+          ${devToolsOn() ? `<div class="row" style="margin-top:12px;" id="st-any-row"><div class="grow"><div style="font-size:13px;font-weight:900;">Tap anything at any distance</div><div class="muted" id="st-any-desc">Couch testing: ignore the ${fmtDist(D.REACH_M)} range</div></div>${tg('st-any', save.settings.anyDistance)}</div>` : ''}
           <div class="muted" style="margin-top:10px;line-height:1.4;">Map: drag with one finger (or twist two fingers) to rotate · pinch to zoom · tap the compass for north-up.</div></div>
         <div class="card"><div class="card-title">Safety</div><div class="muted" style="line-height:1.4;margin-top:4px;">Never play while driving — play only on foot or as a passenger. Watch where you walk; public places only.</div></div>
         <div class="card"><div class="card-title">Credits &amp; map data</div><div class="muted" style="line-height:1.5;margin-top:4px;">
@@ -9482,7 +9497,22 @@
       syncEnv();
       stack.forEach(s => s.el && s.el !== el && s.el._refresh && s.el._refresh());
     });
-    $('#st-any', el).onclick = e => { save.settings.anyDistance = !save.settings.anyDistance; e.target.classList.toggle('on', save.settings.anyDistance); persist(); };
+    const anyBtn = $('#st-any', el);
+    if (anyBtn) anyBtn.onclick = e => { save.settings.anyDistance = !save.settings.anyDistance; e.target.classList.toggle('on', save.settings.anyDistance); persist(); };
+    // Fix #16: the couch-testing toggle is hidden on player builds. Tap the Settings title line 7 times to show/hide it.
+    let devTaps = 0, devTapTimer = null;
+    const subEl = el.querySelector('.sub-subtitle');
+    if (subEl) subEl.addEventListener('click', () => {
+      devTaps++; clearTimeout(devTapTimer); devTapTimer = setTimeout(() => { devTaps = 0; }, 1500);
+      if (devTaps >= 7) {
+        devTaps = 0;
+        save.settings.devTools = !save.settings.devTools;
+        if (!devToolsOn()) save.settings.anyDistance = false;
+        persist();
+        toast(save.settings.devTools ? 'Tester tools on' : 'Tester tools off');
+        closeTop(); openSettings();
+      }
+    });
     $('#st-screensaver', el).onclick = e => { save.settings.screensaver = !save.settings.screensaver; e.target.classList.toggle('on', save.settings.screensaver); persist(); updateHud(); };
     const paintRadio = () => {
       const r = window.WhoopRadio ? window.WhoopRadio.state() : null, now = $('#st-radio-now', el);
@@ -9742,6 +9772,7 @@
     }
     if (params.get('bag') === '1') { save.droneBag = { owned: true, cap: D.BAG_LADDER[0].cap }; syncBagGear(save); }
     if (params.get('any') === '1') save.settings.anyDistance = true;
+    else if (save.settings.anyDistance && !devToolsOn()) save.settings.anyDistance = false;   // fix #16: no hidden any-distance on player builds
     if (params.get('bux')) save.bux = Number(params.get('bux'));
   }
 
