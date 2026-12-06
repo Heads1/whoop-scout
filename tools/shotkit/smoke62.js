@@ -180,6 +180,102 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   c = await cam();
   check('Zoom level is remembered after reopening', Math.abs(c.z - zBefore) < 0.01 && Math.abs(c.p - (await p.evaluate(z => __ws.pitchForZoom(z), zBefore))) < 0.1, JSON.stringify([zBefore, c]));
 
+  // ---------------------------------------------------------------- CA-55: nothing on the ground in the sky (max zoom in)
+  const audit = () => p.evaluate(() => {
+    const tr = __ws.map.transform; const hz = tr.height / 2 + tr.centerOffset.y - tr.getHorizon();
+    const bad = [];
+    for (const e of document.querySelectorAll('.maplibregl-marker')) {
+      if (e.style.display === 'none') continue;
+      const r = e.getBoundingClientRect(); if (!r.width) continue;
+      if (r.bottom < hz - 1) bad.push(e.className.split(' ').slice(0, 2).join('.') + '@' + Math.round(r.bottom));
+    }
+    const h = document.getElementById('hero'), hr = h.getBoundingClientRect();
+    const heroSky = getComputedStyle(h).visibility !== 'hidden' && hr.bottom < hz;
+    return { hz: Math.round(hz), bad, heroSky };
+  });
+  const surround = (frontM) => p.evaluate((frontM) => {
+    for (let i = __ws.spots.length - 1; i >= 0; i--) if (String(__ws.spots[i].id).startsWith('zt-')) __ws.spots.splice(i, 1);
+    const c = __ws.map.getCenter(), kinds = ['propstop', 'battle', 'gym', 'bando', 'propstop', 'shop']; let n = 0;
+    const add = (id, kind, dN, dE) => __ws.spots.push({ id, kind, lat: c.lat + dN / 111320, lon: c.lng + dE / (111320 * Math.cos(c.lat * Math.PI / 180)), label: 'Test ' + kind });
+    if (frontM) add('zt-front', 'propstop', frontM, 0);
+    else for (let a = 0; a < 360; a += 30) for (const d of [25, 60]) { const r = a * Math.PI / 180; add('zt-' + a + '-' + d, kinds[n++ % kinds.length], Math.cos(r) * d, Math.sin(r) * d); }
+    __ws.renderSpots();
+  }, frontM);
+  await boot('&autologin=1&any=1&starter=1&bag=1&lvl=22&camzoom=19.3');
+  await settle();
+  c = await cam();
+  check('Max zoom in set up for the sky checks', Math.abs(c.z - 19.3) < 0.01 && Math.abs(c.p - 76) < 0.1, JSON.stringify(c));
+  await surround(0); await w(1200);
+  let skyTotal = 0, skyDetail = [];
+  for (const brg of [0, 60, 120, 180, 240, 300]) {
+    await p.evaluate(b => __ws.map.setBearing(b), brg); await w(900);
+    const a = await audit(); skyTotal += a.bad.length + (a.heroSky ? 1 : 0); if (a.bad.length) skyDetail.push(brg + ':' + a.bad.slice(0, 3).join(','));
+    if (brg === 120) await p.screenshot({ path: path.join(DEX, 'zoom_fix_in.png') });
+  }
+  check('Max zoom in: no gym / field / prop-stop / shop / building sprite is drawn above the horizon at any rotation (objects behind the pilot are hidden)', skyTotal === 0, skyDetail.join(' ') || 'ok');
+  const hidden = await p.evaluate(() => [...document.querySelectorAll('.spot-marker')].filter(e => e.dataset.sky === '1').length);
+  check('Behind-the-camera objects are really culled (and so cannot be tapped in the sky)', hidden > 0 && await p.evaluate(() => [...document.querySelectorAll('.maplibregl-marker')].every(e => e.dataset.sky !== '1' || (e.style.display === 'none'))), 'culled=' + hidden);
+  // default view: the same cull must not hide anything that used to show
+  await p.evaluate(() => __ws.setCamZoom(17.4)); await w(900);
+  const defHidden = await p.evaluate(() => { const nearFront = [...document.querySelectorAll('.spot-marker')].filter(e => e.dataset.sky === '1'); return nearFront.length; });
+  const defAud = await audit();
+  check('Default view: nothing drawn above the horizon either', defAud.bad.length === 0 && !defAud.heroSky, JSON.stringify({ hiddenBySky: defHidden, ...defAud }));
+  await p.evaluate(() => __ws.setCamZoom(19.3)); await w(600);
+
+  // Bug: tapping a Prop-Stop from max zoom in. Sample every animation frame of the fly-in: the pilot must never be
+  // drawn above the horizon, nothing on the ground drawn in the sky, and the camera must come back to the same zoom.
+  await boot('&autologin=1&any=1&starter=1&bag=1&lvl=22&camzoom=19.3&slowmo=8');
+  await settle();
+  for (const dist of [70, 150]) {
+    await surround(dist); await w(1200);
+    await p.evaluate(() => __ws.map.setBearing(0)); await w(900);
+    const tgt = await p.evaluate(() => {
+      const cands = [...document.querySelectorAll('.spot-marker.kind-propstop')].filter(x => { if (x.style.display === 'none') return false; const r = x.getBoundingClientRect(); const cx = r.left + r.width / 2; return cx > 30 && cx < 382 && r.top > 100; });
+      cands.sort((a, b) => Math.abs(a.getBoundingClientRect().left - 178) - Math.abs(b.getBoundingClientRect().left - 178));
+      const e = cands[0];
+      if (!e) return null; const r = e.getBoundingClientRect(); const cx = r.left + r.width / 2, cy = r.top + r.height * 0.6;
+      const hit = document.elementFromPoint(cx, cy); return (hit && e.contains(hit)) ? { x: cx, y: cy } : { x: cx, y: cy, blocked: true };
+    });
+    await p.evaluate(() => {
+      window.__skyLog = []; window.__skyRun = true;
+      const loop = () => {
+        const tr = __ws.map.transform; const hz = tr.height / 2 + tr.centerOffset.y - tr.getHorizon(); let bad = 0;
+        for (const e of document.querySelectorAll('.maplibregl-marker')) { if (e.style.display === 'none') continue; const r = e.getBoundingClientRect(); if (r.width && r.bottom < hz - 1) bad++; }
+        const h = document.getElementById('hero'), hr = h.getBoundingClientRect();
+        window.__skyLog.push({ bad, heroSky: getComputedStyle(h).visibility !== 'hidden' && hr.bottom < hz, z: __ws.map.getZoom(), pi: __ws.map.getPitch() });
+        if (window.__skyRun) requestAnimationFrame(loop);
+      };
+      loop();
+    });
+    const shots = [];
+    if (tgt) await p.touchscreen.tap(tgt.x, tgt.y);
+    for (let i = 0; i < 6 && tgt; i++) { await w(600); const f = path.join(DEX, `.zf_${dist}_${i}.png`); await p.screenshot({ path: f }); shots.push(f); }
+    await w(5000);
+    const log = await p.evaluate(() => { window.__skyRun = false; return window.__skyLog; });
+    const open1 = await p.evaluate(() => document.querySelectorAll('.gscreen, .sheet, .sub-title').length > 0);
+    check(`Prop-Stop ${dist} m ahead from max zoom in: tap starts the fly-in (${log.length} frames sampled)`, !!tgt && !tgt.blocked && log.length > 20, JSON.stringify(tgt));
+    check(`Fly-in: no sprite and no second pilot ever drawn in the sky (${dist} m)`, log.every(f => f.bad === 0 && !f.heroSky), JSON.stringify({ badFrames: log.filter(f => f.bad || f.heroSky).length }));
+    check(`Fly-in keeps max-zoom tilt/zoom limits (${dist} m)`, log.every(f => f.z <= 19.3001 && f.pi <= 76.001 && f.pi >= 29.99), JSON.stringify({ maxZ: Math.max(...log.map(f => f.z)), maxP: Math.max(...log.map(f => f.pi)) }));
+    if (dist === 150) {
+      try {
+        execFileSync('python3', ['-c', `
+from PIL import Image
+fs=${JSON.stringify(shots)}
+sel=[fs[i] for i in (0,1,2,3) if i < len(fs)]
+ims=[Image.open(f).convert('RGB') for f in sel]
+g=10; c=Image.new('RGB',(sum(i.width for i in ims)+g*(len(ims)+1), ims[0].height+g*2),(15,23,42)); x=g
+for im in ims: c.paste(im,(x,g)); x+=im.width+g
+c.save('${DEX}/zoom_fix_transition.png')`]);
+      } catch (e) { console.log('strip failed', e.message); }
+    }
+    for (const f of shots) try { fs.unlinkSync(f); } catch (e) { }
+    // leave the encounter screen
+    await p.evaluate(() => __ws.closeAll()); await w(800);
+    c = await cam();
+    check(`After the Prop-Stop screen closes the camera is back at max zoom (${dist} m)`, Math.abs(c.z - 19.3) < 0.01 && Math.abs(c.p - 76) < 0.1, JSON.stringify(c));
+    await p.evaluate(() => __ws.map.setBearing(0)); await w(600);
+  }
+
   // side-by-side preview
   try {
     execFileSync('python3', ['-c', `

@@ -2068,6 +2068,9 @@
         container: 'map', style,
         center: [pos.lon, pos.lat], zoom: camZoom0, pitch: pitchForZoom(camZoom0), minPitch: PITCH_MIN, maxPitch: PITCH_MAX, bearing: heading || 0,
         attributionControl: false, dragPan: false, dragRotate: false, touchPitch: false, keyboard: false,
+        // CA-55: no world copies. With them on, MapLibre's marker smart-wrap parks far/off-screen markers at a stuck
+        // screen spot (often up in the sky) instead of where project() says; markers must sit exactly on the ground.
+        renderWorldCopies: false,
         doubleClickZoom: false, boxZoom: false, minZoom: ZMIN, maxZoom: ZMAX, fadeDuration: 0, preserveDrawingBuffer: params.has('shot'),
         // t489: the map draws at most 2x pixels (min(devicePixelRatio, 2)) to save GPU/battery on 3x phones.
         // ?mapdpr=N overrides the cap for tests (e.g. ?mapdpr=3 for native sharpness on a 3x phone).
@@ -2263,7 +2266,7 @@
     wf.classList.add('on');
     setTimeout(() => {
       map.stop();
-      map.jumpTo({ center: [displayPos.lon, displayPos.lat], zoom: zoom0 });
+      map.jumpTo({ center: [displayPos.lon, displayPos.lat], zoom: zoom0, pitch: pitchForZoom(zoom0) });
       cameraBusy = false;
       updateMapPerspective();
       try { open(); } catch (e) { console.warn(e); }
@@ -2373,6 +2376,9 @@
       const pt = map.project([displayPos.lon, displayPos.lat]);
       const hero = $('#hero');
       const px = pt.x + 'px', py = pt.y + 'px';
+      // CA-55: during the encounter fly-in the camera can pass the pilot; then project() mirrors the pilot into the sky.
+      const heroSeen = skyVis(camSky(), displayPos.lon, displayPos.lat) > 0;
+      setStyleIfChanged(hero, 'visibility', heroSeen ? '' : 'hidden');
       setStyleIfChanged(hero, 'left', px); setStyleIfChanged(hero, 'top', py);
       // CA-54: the pilot grows when zoomed in and shrinks a little zoomed out (scaled around the feet)
       const hk = heroZoomK(map.getZoom()), hkOn = Math.abs(hk - 1) > 0.002;
@@ -2383,6 +2389,7 @@
         setStyleIfChanged(bfx, 'left', px); setStyleIfChanged(bfx, 'top', py);
         setStyleIfChanged(bfx, 'transform', hkOn ? `translate(-50%, -62%) scale(${hk.toFixed(3)})` : '');
         setStyleIfChanged(bfx, 'transformOrigin', hkOn ? '50% 62%' : '');
+        setStyleIfChanged(bfx, 'visibility', heroSeen ? '' : 'hidden');
       }
       if (mapReady) maybeUpdateSpawnScales();
     } else if (!map) {
@@ -4186,9 +4193,33 @@
   const SPAWN_SHOW_M = 480, SPAWN_HIDE_M = 540;
   const SPOT_MAX_M = 850, SPOT_SHOW_M = 780, SPOT_HIDE_M = 860;
   const SPOT_PRIO = { gym: 4, shop: 3, battle: 2, propstop: 1 };
+  // CA-55: nothing on the ground may be drawn in the sky. MapLibre's project() mirrors points that are behind the
+  // camera (w <= 0) to the upper half of the screen, and anything past the horizon line has no ground to stand on.
+  // camSky() reads the camera once per update; skyVis() says how visible a ground point is: 0 = hide it (behind the
+  // camera or at/above the horizon), 1 = fully visible, with a short fade just under the horizon when the camera is
+  // tilted past the classic view (so the default view is exactly as before).
+  function camSky() {
+    const t = map.transform, pm = t.pixelMatrix;
+    const ptch = map.getPitch();
+    // getHorizon() is the distance from the centre of the (padded) view up to the horizon line; turn it into a screen y.
+    const hzY = t.getHorizon ? (t.height / 2 + (t.centerOffset ? t.centerOffset.y : 0) - t.getHorizon()) : -1e9;
+    return { pm, ws: t.worldSize, hz: hzY, fade: 70 * clamp((ptch - PITCH_DEFAULT) / 14, 0, 1) };
+  }
+  function skyVis(cam, lon, lat) {
+    const pm = cam.pm;
+    const c = maplibregl.MercatorCoordinate.fromLngLat({ lng: lon, lat });
+    const X = c.x * cam.ws, Y = c.y * cam.ws;
+    const w = pm[3] * X + pm[7] * Y + pm[15];
+    if (!(w > 0.001)) return 0;
+    const py = (pm[1] * X + pm[5] * Y + pm[13]) / w;
+    if (!Number.isFinite(py) || py <= cam.hz) return 0;
+    if (cam.fade <= 0) return 1;
+    return clamp((py - cam.hz) / cam.fade, 0, 1);
+  }
   function updateMapPerspective() {
     if (!map || !mapReady || !pos) return;
     const ref = displayPos || pos, z = map.getZoom(), b = map.getBearing(), ptch = map.getPitch();
+    const sky = camSky();
     lastScaleLat = ref.lat; lastScaleLon = ref.lon; lastScaleZ = z; lastScaleB = b; lastScaleP = ptch;
     const zoomK = clamp(1 + (z - 17.4) * 0.12, 0.80, 1.24);
 
@@ -4199,22 +4230,32 @@
       const distEl = el.querySelector('.wm-dist'); if (!distEl) continue;
       const { scale, dist } = spawnScaleFor(sp, ref, z);
       const wasCulled = el.dataset.culled === '1';
-      const culled = wasCulled ? (dist > SPAWN_SHOW_M) : (dist > SPAWN_HIDE_M);
-      el.dataset.culled = culled ? '1' : '0';
+      const farCulled = wasCulled ? (dist > SPAWN_SHOW_M) : (dist > SPAWN_HIDE_M);
+      const vis = skyVis(sky, sp.lon, sp.lat);
+      const culled = farCulled || vis <= 0;
+      el.dataset.culled = farCulled ? '1' : '0';
+      el.dataset.sky = vis <= 0 ? '1' : '0';
       el.style.display = culled ? 'none' : '';
       distEl.style.transform = `scale(${scale.toFixed(3)})`;
-      distEl.style.opacity = '1';
-      el.style.pointerEvents = culled ? 'none' : 'auto';
+      distEl.style.opacity = vis >= 1 ? '1' : vis.toFixed(2);
+      el.style.pointerEvents = (culled || vis < 0.35) ? 'none' : 'auto';
       el.style.zIndex = String(10000 - Math.round(dist));
       el.dataset.scale = scale.toFixed(3);
-      el.dataset.opacity = culled ? '0' : '1';
+      el.dataset.opacity = culled ? '0' : (vis >= 1 ? '1' : vis.toFixed(2));
       el.dataset.dist = String(Math.round(dist));
     }
 
     // 1b. Robot Lady: perspective scale (t377u)
     if (robotLady) {
       const rmk = markers.get('rl:robotlady'), rel = rmk && rmk.getElement(), rd = rel && rel.querySelector('.rl-dist');
-      if (rd) { const k = robotLadyScaleFor(robotLady, ref, z); rd.style.transform = `scale(${k.toFixed(3)})`; rel.dataset.scale = k.toFixed(3); }
+      if (rd) {
+        const k = robotLadyScaleFor(robotLady, ref, z); rd.style.transform = `scale(${k.toFixed(3)})`; rel.dataset.scale = k.toFixed(3);
+        const rv = skyVis(sky, robotLady.lon, robotLady.lat);
+        rel.dataset.sky = rv <= 0 ? '1' : '0';
+        rel.style.display = rv <= 0 ? 'none' : '';
+        rd.style.opacity = rv >= 1 ? '' : rv.toFixed(2);
+        rel.style.pointerEvents = rv < 0.35 ? 'none' : '';
+      }
     }
 
     // 2. Map spots (Gyms, Shops, Community Fields, Prop-Stops): full opacity (no rotation pop-in/out) + scale + depth zIndex + far hysteresis cull behind fog
@@ -4242,15 +4283,18 @@
       const minS = (STOP_LOOK === 'A' && s.kind === 'propstop') ? 0.50 : 0.36;
       const scale = clamp((1.0 - t * shrink) * zoomK, minS, 1.15) * zoomInBoost(z);
       const wasCulled = el.dataset.culled === '1';
-      const culled = wasCulled ? (dist > SPOT_SHOW_M) : (dist > SPOT_HIDE_M);
-      el.dataset.culled = culled ? '1' : '0';
+      const farCulled = wasCulled ? (dist > SPOT_SHOW_M) : (dist > SPOT_HIDE_M);
+      const vis = skyVis(sky, s.lon, s.lat);
+      const culled = farCulled || vis <= 0;
+      el.dataset.culled = farCulled ? '1' : '0';
+      el.dataset.sky = vis <= 0 ? '1' : '0';
       el.style.display = culled ? 'none' : '';
       smDist.style.transform = `scale(${scale.toFixed(3)})`;
-      smDist.style.opacity = '1';
-      el.style.pointerEvents = culled ? 'none' : 'auto';
+      smDist.style.opacity = vis >= 1 ? '1' : vis.toFixed(2);
+      el.style.pointerEvents = (culled || vis < 0.35) ? 'none' : 'auto';
       el.style.zIndex = String(9000 - Math.round(dist));
       el.dataset.scale = scale.toFixed(3);
-      el.dataset.opacity = culled ? '0' : '1';
+      el.dataset.opacity = culled ? '0' : (vis >= 1 ? '1' : vis.toFixed(2));
       el.dataset.dist = String(Math.round(dist));
       el.dataset.decluttered = '0';
     }
@@ -4277,10 +4321,12 @@
     if (!map || !mapReady || !pos || !gameStarted || stack.length) return;
     const W = window.innerWidth || 412, H = window.innerHeight || 915;
     let changed = false;
+    const sky = camSky();
     for (const sp of spawns) {
       if (save.cleared[sp.key]) continue;
       if (!markers.has('w:' + sp.key)) continue;
       if (distM(pos, sp) > 350) continue;
+      if (skyVis(sky, sp.lon, sp.lat) <= 0) continue;   // behind the camera / above the horizon isn't "seen"
       const pt = map.project([sp.lon, sp.lat]);
       if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
       if (pt.x >= 0 && pt.x <= W && pt.y >= 55 && pt.y <= H - 8) {
