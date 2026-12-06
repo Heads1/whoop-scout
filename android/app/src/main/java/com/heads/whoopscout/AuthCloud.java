@@ -314,8 +314,15 @@ public class AuthCloud {
     // Progress score: lifetime XP plus fight/spin/catch/park-win/evolve counts, all numbers that never go down.
     // Must match progressScore() in game-web/js/game.js (both are compared against the same kind of copy).
     private static final int MAX_LEVEL = 90;
+    // Pilot XP from `level` to the next. Option B: keep 1-30 as
+    // round(100 + 55L + 12.5 L^2 + 0.10 L^3), then add 5*(L-30)^3 after 30
+    // and 55*(L-40)^3 after 40. Must stay in lockstep with game-web/js/game.js.
     private static long xpNeed(int level) {
-        return Math.round(100 + 55 * level + 12.5 * level * level + 0.10 * level * level * level);
+        long over30 = Math.max(0, level - 30);
+        long over40 = Math.max(0, level - 40);
+        return Math.round(100 + 55 * (double) level + 12.5 * level * level + 0.10 * level * level * level)
+            + 5 * over30 * over30 * over30
+            + 55 * over40 * over40 * over40;
     }
     private static long nonNeg(double v) { return (Double.isNaN(v) || v <= 0) ? 0L : (long) Math.floor(v); }
     static long progressScore(JSONObject st) {

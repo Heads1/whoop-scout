@@ -28,6 +28,12 @@ public class GuardTest {
         check("score: xp ignored at max level", GuardUnderTest.progressScore(save(90, 12345, 0, 0, 0, 1, 0)) == GuardUnderTest.progressScore(save(90, 0, 0, 0, 0, 1, 0)));
         // parity with JS: xpNeed(1)=168 (100+55+12.5+0.1=167.6 -> 168)
         check("score: level 2 with 0 xp == xpNeed(1) == 168", GuardUnderTest.progressScore(save(2, 0, 0, 0, 0, 1, 0)) == 168);
+        // Option B parity: 1-30 unchanged; xpNeed(40)=33700, xpNeed(50)=141600
+        check("score: level 41 with 0 xp == 408215 (cum through 40)", GuardUnderTest.progressScore(save(41, 0, 0, 0, 0, 1, 0)) == 408215L);
+        check("score: level 50 to 51 gap == xpNeed(50) == 141600",
+            GuardUnderTest.progressScore(save(51, 0, 0, 0, 0, 1, 0)) - GuardUnderTest.progressScore(save(50, 0, 0, 0, 0, 1, 0)) == 141600L);
+        check("score: leftover XP at level 52 is kept, not a new level",
+            GuardUnderTest.progressScore(save(52, 20000, 0, 0, 0, 1, 0)) - GuardUnderTest.progressScore(save(52, 0, 0, 0, 0, 1, 0)) == 20000L);
 
         check("blank local vs real cloud -> refused", GuardUnderTest.guardedState(blank, real, false) == null);
         check("older local vs newer cloud -> refused", GuardUnderTest.guardedState(older, real, false) == null);

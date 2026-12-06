@@ -1372,7 +1372,17 @@
   let reconciling = false;
 
   // ------------------------------------------------------------------ progression
-  const xpNeed = L => Math.round(100 + 55 * L + 12.5 * L * L + 0.10 * L * L * L);
+  // XP from level L to L+1. Option B (Dec 2026): the original
+  // 100 + 55L + 12.5 L^2 + 0.10 L^3 curve is unchanged through 30,
+  // then adds 5*(L-30)^3 and, after 40, 55*(L-40)^3 so the 50s+ taper hard.
+  // Leftover XP stays on the current level; this never demotes a saved level.
+  // Keep AuthCloud.java xpNeed() in lockstep.
+  const xpNeed = L => {
+    const over30 = Math.max(0, L - 30), over40 = Math.max(0, L - 40);
+    return Math.round(100 + 55 * L + 12.5 * L * L + 0.10 * L * L * L)
+      + 5 * over30 * over30 * over30
+      + 55 * over40 * over40 * over40;
+  };
   const BATTLE_TEAM_MAX = 3;
   function teamDrones() {
     const ids = Array.isArray(save.battleTeam) ? save.battleTeam : [];

@@ -34,10 +34,12 @@ const check = (name, ok, detail = '') => { results.push([name, !!ok, detail]); c
 
   // Note 1: XP curve
   const xpCurve = await p.evaluate(() => ({
-    l1: __ws.xpNeed(1), l5: __ws.xpNeed(5), l10: __ws.xpNeed(10), l20: __ws.xpNeed(20), l40: __ws.xpNeed(40), l90: __ws.xpNeed(90)
+    l1: __ws.xpNeed(1), l5: __ws.xpNeed(5), l10: __ws.xpNeed(10), l20: __ws.xpNeed(20),
+    l30: __ws.xpNeed(30), l40: __ws.xpNeed(40), l50: __ws.xpNeed(50), l90: __ws.xpNeed(90)
   }));
-  check('1. XP curve steeper for b23 (5:700, 10:2000, 20:7000, 40:28700, 90:179200)',
-    xpCurve.l5 === 700 && xpCurve.l10 === 2000 && xpCurve.l20 === 7000 && xpCurve.l40 === 28700 && xpCurve.l90 === 179200,
+  check('1. XP curve Option B (1-30 unchanged: 5:700, 10:2000, 20:7000, 30:15700; 40:33700, 50:141600, 90:8134200)',
+    xpCurve.l5 === 700 && xpCurve.l10 === 2000 && xpCurve.l20 === 7000 && xpCurve.l30 === 15700
+      && xpCurve.l40 === 33700 && xpCurve.l50 === 141600 && xpCurve.l90 === 8134200,
     JSON.stringify(xpCurve));
 
   // Note 2: Walking XP +500m milestone, jitter filter, speed-lock filter, persistence
