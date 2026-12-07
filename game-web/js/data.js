@@ -473,17 +473,16 @@ window.WS_DATA = {
     ]
   },
 
-  // 1.0.3b-test-darkfix: in-game patch notes (this test build; shown once after updating, and from Settings).
+  // 1.0.3b: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.0.3b-test-darkfix',
+    version: '1.0.3b',
     sections: [
-      { icon: '🧪', title: "What's New", bullets: [
-        'Settings has a Test events section (this test build only) so you can preview Xmas Day and New Year\'s Day.',
+      { icon: '🔍', title: "What's New", bullets: [
         'Double-tap, hold and slide to zoom the overworld in and out.',
-        'Things in front of you stay visible when you zoom all the way in.',
-        'The Christmas loading screen is there from the very first moment of launch.',
-        'Leveling past 30 takes longer, so the high levels feel like more of a climb.',
-        'The snowflake on winter clothes is bolder, and the tree sits a little lower on the tee.'
+        'Things in front of you stay visible when you zoom all the way in.'
+      ] },
+      { icon: '🔧', title: 'Hotfix', bullets: [
+        'Spotted drone silhouettes now show up in Night mode.'
       ] }
     ]
   },
@@ -680,8 +679,9 @@ window.WS_DATA = {
   TRADING: { blockShiny: false, blockGolden: false, blockMythic: false, blockLastDrone: true, serverless: true, expireDays: 7 }
 };
 // Xmas update: event loading screen (css: html.ws-xmas .title-screen) + shared on/off helper.
-// ?xmas=0 / ?xmas=1 always wins. Firebase remote "1"/"0" (Android.xmasEventFlag) is next. Then the
-// December window, or XMAS_EVENT.enabled when ignoreWindow is true.
+// ?xmas=0 / ?xmas=1 wins in browser and test builds only (ignored when WS_CHANNEL is live).
+// Firebase remote "1"/"0" (Android.xmasEventFlag) is next. Then the December window,
+// or XMAS_EVENT.enabled when ignoreWindow is true.
 window.wsXmasInWindow = function (now) {
   var ev = window.WS_DATA && WS_DATA.XMAS_EVENT;
   if (!ev) return false;
@@ -699,7 +699,8 @@ window.wsXmasEventOn = function (opts) {
   opts = opts || {};
   try {
     var q = /[?&]xmas=([01])/.exec(location.search);
-    if (q) return q[1] === '1';
+    var live = typeof window.WS_CHANNEL === 'string' && window.WS_CHANNEL === 'live';
+    if (q && !live) return q[1] === '1';
     var remote = opts.remote;
     if (remote === '1' || remote === true) return true;
     if (remote === '0' || remote === false) return false;

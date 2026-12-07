@@ -1,6 +1,6 @@
 // Settings → Test events: test/pre-release only (never live). Toggles are local, mutually exclusive,
 // and drive the Xmas Day / New Year's Day previews (light stays out; golden odds 1 in 3).
-const { launch, check, w } = require('./xmas_smoke_lib');
+const { launch, check, w, at } = require('./xmas_smoke_lib');
 (async () => {
   const L = await launch();
   try {
@@ -51,6 +51,28 @@ const { launch, check, w } = require('./xmas_smoke_lib');
     check('Test events section is absent in live builds, and a stored preview is ignored (odds stay 200)',
       live.allowed === false && live.preview === '' && live.card === false && live.night === true && live.odds === 200,
       JSON.stringify(live));
+
+    // URL test hooks must also be inert on the live channel (mid-year, so calendar gates are off)
+    const JUN = new Date(2027, 5, 15, 12).getTime();
+    const q = await L.open(at(JUN) + '&xmasday=1&forcegolden=1&xmas=1');
+    const liveOv = await q.evaluate(() => {
+      window.WS_CHANNEL = 'live';
+      __ws.closeAll();
+      __ws.openSettings();
+      return {
+        hooks: __ws.testHooksAllowed(),
+        preview: __ws.testEventPreview(),
+        xmasDay: !!__ws.xmasDayCtx(),
+        goldenDay: !!__ws.goldenDayCtx(),
+        xmasOn: __ws.xmasOn(),
+        card: !!document.getElementById('st-test-events-card'),
+        odds: __ws.goldenOdds()
+      };
+    });
+    await q.close();
+    check('live: ?xmasday/?forcegolden/?xmas are inert, Test events is hidden, odds stay 200',
+      liveOv.hooks === false && liveOv.preview === '' && liveOv.xmasDay === false && liveOv.goldenDay === false && liveOv.xmasOn === false && liveOv.card === false && liveOv.odds === 200,
+      JSON.stringify(liveOv));
 
     // Preview Xmas Day: local only, mutually exclusive, light stays out immediately
     await p.evaluate(() => { __ws.closeAll(); __ws.setTestEventPreview('xmasday'); });

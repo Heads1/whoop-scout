@@ -385,8 +385,25 @@ function seedBag() {
     lvl.shown1 && /^Level 12$/.test(lvl.lv1) && lvl.shown2 && /^Level 14$/.test(lvl.lv2) && lvl.nearName && lvl.rowsNoLevel && lvl.hiddenUnknown && /^Friend/.test(lvl.subUnknown), JSON.stringify(lvl));
 
   // Patch notes draft present, not live
-  const pn = await p.evaluate(() => ({ live: WS_DATA.PATCH_NOTES.version, old: WS_DATA.PATCH_NOTES_1_0_0 && WS_DATA.PATCH_NOTES_1_0_0.version, prev: WS_DATA.PATCH_NOTES_1_0_1 && WS_DATA.PATCH_NOTES_1_0_1.version, v103: WS_DATA.PATCH_NOTES_1_0_3 && WS_DATA.PATCH_NOTES_1_0_3.version, v103a: WS_DATA.PATCH_NOTES_1_0_3A && WS_DATA.PATCH_NOTES_1_0_3A.version, lipo: /LiPo/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_1)), xmas: /Christmas Update/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3)) && /Buff Santa/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3)), winter: /festive designs/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3A)) && /Evolved sort/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3A)), zoom: /zoom the overworld/.test(JSON.stringify(WS_DATA.PATCH_NOTES)), noFix: !/Hotfix/.test(JSON.stringify(WS_DATA.PATCH_NOTES)) && !/bug fix/i.test(JSON.stringify(WS_DATA.PATCH_NOTES)), app: __ws.APP_VERSION }));
-  check('t511: live notes are 1.0.3b-test-darkfix (overworld zoom, no hotfix language); 1.0.3a kept as PATCH_NOTES_1_0_3A, 1.0.3 as PATCH_NOTES_1_0_3, 1.0.1 as PATCH_NOTES_1_0_1 (LiPo), 1.0.0 as PATCH_NOTES_1_0_0', pn.live === '1.0.3b-test-darkfix' && pn.v103a === '1.0.3a' && pn.v103 === '1.0.3' && pn.prev === '1.0.1' && pn.old === '1.0.0' && pn.lipo && pn.xmas && pn.winter && pn.zoom && pn.noFix && pn.app === '1.0.3b-test-darkfix', JSON.stringify(pn));
+  const pn = await p.evaluate(() => {
+    const live = JSON.stringify(WS_DATA.PATCH_NOTES);
+    return {
+      live: WS_DATA.PATCH_NOTES.version,
+      old: WS_DATA.PATCH_NOTES_1_0_0 && WS_DATA.PATCH_NOTES_1_0_0.version,
+      prev: WS_DATA.PATCH_NOTES_1_0_1 && WS_DATA.PATCH_NOTES_1_0_1.version,
+      v103: WS_DATA.PATCH_NOTES_1_0_3 && WS_DATA.PATCH_NOTES_1_0_3.version,
+      v103a: WS_DATA.PATCH_NOTES_1_0_3A && WS_DATA.PATCH_NOTES_1_0_3A.version,
+      lipo: /LiPo/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_1)),
+      xmas: /Christmas Update/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3)) && /Buff Santa/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3)),
+      winter: /festive designs/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3A)) && /Evolved sort/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3A)),
+      zoom: /zoom the overworld/.test(live) && /stay visible when you zoom/.test(live),
+      hot: /Hotfix/.test(live) && /silhouette/i.test(live) && /Night mode/.test(live),
+      noHoliday: !/xmas|christmas|new year|golden|spirit|gift/i.test(live),
+      noBug: !/bug fix/i.test(live),
+      app: __ws.APP_VERSION
+    };
+  });
+  check('t511: live notes are 1.0.3b (overworld zoom + Night mode silhouette hotfix, no holiday words); 1.0.3a kept as PATCH_NOTES_1_0_3A, 1.0.3 as PATCH_NOTES_1_0_3, 1.0.1 as PATCH_NOTES_1_0_1 (LiPo), 1.0.0 as PATCH_NOTES_1_0_0', pn.live === '1.0.3b' && pn.v103a === '1.0.3a' && pn.v103 === '1.0.3' && pn.prev === '1.0.1' && pn.old === '1.0.0' && pn.lipo && pn.xmas && pn.winter && pn.zoom && pn.hot && pn.noHoliday && pn.noBug && pn.app === '1.0.3b', JSON.stringify(pn));
 
   check('No page errors', errs.length === 0, errs.join(' | '));
   await b.close(); srv.close();

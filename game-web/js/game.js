@@ -342,7 +342,7 @@
   function goldenOverride() {
     if (testEventPreview() === 'golden') return true;
     if (params.get('forcegolden') !== '1') return false;
-    return !NATIVE || testHooksAllowed();
+    return testHooksAllowed();
   }
   function goldenDayCtx(now) {
     const G = D.GOLDEN_DAY;
@@ -11118,7 +11118,7 @@
   function xmasDayOverride() {
     if (testEventPreview() === 'xmasday') return true;
     if (params.get('xmasday') !== '1') return false;
-    return !NATIVE || testHooksAllowed();
+    return testHooksAllowed();
   }
   // Shared "single local calendar day" gate (Xmas Day, Golden Day): ON only on cfg.month/day of the pilot's local calendar, judged with
   // the server-checked trustedNow(); hard OFF when the phone has no server time (CLOCK_GUARD). Returns { year, dayStart, dayEnd } or null.
