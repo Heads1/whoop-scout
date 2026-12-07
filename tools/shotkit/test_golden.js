@@ -125,7 +125,35 @@ const J1 = (h = 12, m = 0, s = 0, ms = 0) => new Date(2027, 0, 1, h, m, s, ms).g
     const mk1 = await p.evaluate(() => /gold-wrap|golden/.test(Array.from(document.querySelectorAll('.whoop-marker')).map(m => m.outerHTML).join('')));
     check('after the encounter opened, map markers are STILL normal (golden only appears once tapped/opened)', !mk1);
     await p.evaluate(() => { __ws.fight.enemy.hp = 0; __ws.winFight(); });
-    await w(1500);
+    await p.waitForFunction(() => document.getElementById('buy-btn') && document.querySelector('canvas[data-draw="scene"]'), { timeout: 10000 });
+    await p.waitForFunction(() => {
+      const c = document.querySelector('canvas[data-draw="scene"]');
+      if (!c || !c.dataset.c) return false;
+      const whoop = JSON.parse(c.dataset.c || '{}');
+      if (!whoop.img) return false;
+      const im = window.WhoopSprites && WhoopSprites.monImage(whoop.img);
+      return im && im.complete && im.naturalWidth > 0;
+    }, { timeout: 8000 });
+    await w(200);
+    const offer = await p.evaluate(() => {
+      const c = document.querySelector('canvas[data-draw="scene"]');
+      const whoop = JSON.parse((c && c.dataset.c) || '{}');
+      const e = __ws.fight.enemy;
+      const base = __ws.monSrc(e.mon, e.sex, e.shiny, e.evolved, e.xmasVariant);
+      const gold = __ws.goldUrlOf(base);
+      const src = whoop.img || '';
+      const ctx = c.getContext('2d');
+      const id = ctx.getImageData(360, 80, 200, 220).data;
+      let n = 0, goldish = 0;
+      for (let i = 0; i < id.length; i += 16) {
+        const r = id[i], g = id[i + 1], b = id[i + 2], a = id[i + 3];
+        if (a < 200) continue;
+        n++;
+        if (r > 150 && g > 110 && (r - b) > 40 && (g - b) > 20 && r >= g - 8) goldish++;
+      }
+      return { isGoldUrl: !!(src && gold && src === gold), notBase: src !== base, srcKind: src.slice(0, 5), ratio: n ? goldish / n : 0, n, enemyG: !!e.golden };
+    });
+    check('buy/offer screen uses the golden art (not the regular sprite)', offer.isGoldUrl && offer.notBase, JSON.stringify(offer));
     const bought = await p.evaluate(async () => { __ws.save.bux = 99999; __ws.save.droneBag.cap = 99; const n = __ws.save.drones.length; document.getElementById('buy-btn').click(); await new Promise(r => setTimeout(r, 900)); const d = __ws.save.drones[__ws.save.drones.length - 1]; return { n: __ws.save.drones.length - n, golden: d.golden === true }; });
     check('catch: the bought drone is golden', bought.n === 1 && bought.golden, JSON.stringify(bought));
     // second open of the same encounter => same result; non-forced on another spawn => normal
@@ -147,6 +175,104 @@ const J1 = (h = 12, m = 0, s = 0, ms = 0) => new Date(2027, 0, 1, h, m, s, ms).g
     p = await L.open(at(new Date(2027, 5, 15, 12).getTime()) + '&forcegolden=1');
     const hookOn = await p.evaluate(() => !!__ws.goldenDayCtx());
     check('?forcegolden=1 works in the browser / test builds (forces the gate on)', hookOn);
+    await p.close();
+
+    // ---- 8. night mode: details twinkles stay bright (not inverted to black); light mode is unchanged
+    const { execFileSync } = require('child_process');
+    const lumaOf = async (page, sel) => {
+      const box = await page.evaluate(s => {
+        const st = document.querySelector(s);
+        if (!st) return null;
+        const r = st.getBoundingClientRect();
+        const pad = Math.max(2, Math.min(r.width, r.height) * 0.22);
+        return { x: r.x + pad, y: r.y + pad, width: Math.max(4, r.width - pad * 2), height: Math.max(4, r.height - pad * 2) };
+      }, sel);
+      if (!box || box.width < 2 || box.height < 2) return null;
+      const clip = { x: Math.max(0, Math.floor(box.x)), y: Math.max(0, Math.floor(box.y)), width: Math.max(2, Math.ceil(box.width)), height: Math.max(2, Math.ceil(box.height)) };
+      const b64 = await page.screenshot({ clip, encoding: 'base64' });
+      const py = 'import warnings,sys,base64,io\n' +
+        'warnings.filterwarnings("ignore")\n' +
+        'from PIL import Image\n' +
+        'im=Image.open(io.BytesIO(base64.b64decode(sys.stdin.read()))).convert("RGB")\n' +
+        'px=list(im.getdata()); n=len(px) or 1\n' +
+        'r=sum(p[0] for p in px)/n; g=sum(p[1] for p in px)/n; b=sum(p[2] for p in px)/n\n' +
+        'print("%.1f %.1f %.1f %.1f" % (r,g,b,(0.2126*r+0.7152*g+0.0722*b)))';
+      const out = execFileSync('python3', ['-c', py], { input: b64, encoding: 'utf8' }).trim();
+      const line = out.trim().split(/\s+/).map(Number).filter(n => !Number.isNaN(n));
+      if (line.length < 4) return { err: out };
+      return { r: line[0], g: line[1], b: line[2], luma: line[3] };
+    };
+    const pinStar = () => {
+      const layer = document.querySelector('#dd-hero-box .shiny-twinkle-layer');
+      if (!layer) return { err: 'no layer' };
+      layer.querySelectorAll('.shot-pin').forEach(x => x.remove());
+      const st = document.createElement('span');
+      st.className = 'shiny-twinkle-star shot-pin';
+      st.style.cssText = 'left:50%;top:26%;--sz:36px;animation:none;opacity:1;transform:translate(-50%,-50%) scale(1);z-index:9';
+      layer.appendChild(st);
+      return { filter: getComputedStyle(st).filter || '', hasInvert: /invert\(/.test(getComputedStyle(st).filter || ''), night: document.documentElement.classList.contains('ws-night') };
+    };
+    const openPinned = async (page, id) => {
+      await page.evaluate(did => {
+        __ws.closeAll();
+        __ws.openDroneDetail(__ws.save.drones.find(d => d.id === did));
+      }, id);
+      await w(250);
+      return page.evaluate(pinStar);
+    };
+
+    p = await L.open(at(J1));
+    await p.evaluate(async () => {
+      const S = __ws.save;
+      const mk = (num, id, o) => __ws.makeMonDrone(num, Object.assign({ id, rarity: 'rare', sex: 'f', ivs: [10, 11, 12] }, o));
+      S.drones.push(mk(24, 'night-g', { golden: true }), mk(66, 'night-s', { shiny: true }), mk(9, 'night-gs', { golden: true, shiny: true }));
+      await Promise.all([ 'night-g', 'night-gs' ].map(id => __ws.goldPrepare(__ws.monSrcOf(S.drones.find(d => d.id === id)))));
+    });
+
+    // light mode first: twinkles must NOT be counter-inverted, and must stay bright
+    await p.evaluate(() => __ws.setNightMode(false));
+    const lightMeta = await openPinned(p, 'night-s');
+    const lightPix = await lumaOf(p, '#dd-hero-box .shiny-twinkle-star.shot-pin');
+    check('light mode: shiny twinkle filter is not inverted', lightMeta && !lightMeta.hasInvert && !lightMeta.night, JSON.stringify(lightMeta));
+    check('light mode: shiny twinkle stays bright (not black)', lightPix && lightPix.luma > 140, JSON.stringify(lightPix));
+
+    await p.evaluate(() => __ws.setNightMode(true));
+    const nightS = await openPinned(p, 'night-s');
+    const nightSPix = await lumaOf(p, '#dd-hero-box .shiny-twinkle-star.shot-pin');
+    const nightG = await openPinned(p, 'night-g');
+    const nightGPix = await lumaOf(p, '#dd-hero-box .shiny-twinkle-layer.golden .shiny-twinkle-star.shot-pin, #dd-hero-box .shiny-twinkle-star.shot-pin');
+    const nightGS = await openPinned(p, 'night-gs');
+    const nightGSPix = await lumaOf(p, '#dd-hero-box .shiny-twinkle-star.shot-pin');
+    check('night mode is on and shiny twinkles are counter-inverted', nightS && nightS.night && nightS.hasInvert, JSON.stringify(nightS));
+    check('dark-mode shiny twinkles stay bright gold/white (not inverted to black)', nightSPix && nightSPix.luma > 140 && nightSPix.r > 160, JSON.stringify(nightSPix));
+    check('night mode: golden twinkles are counter-inverted', nightG && nightG.hasInvert, JSON.stringify(nightG));
+    check('dark-mode golden twinkles stay bright gold (not inverted to black)', nightGPix && nightGPix.luma > 140 && nightGPix.r > 160, JSON.stringify(nightGPix));
+    check('dark-mode golden+shiny twinkles stay bright', nightGSPix && nightGSPix.luma > 140 && nightGSPix.r > 160, JSON.stringify({ meta: nightGS, pix: nightGSPix }));
+    await p.close();
+
+    // night-mode buy screen still uses gold art
+    p = await L.open(at(J1) + '&forcegolden=1');
+    await p.evaluate(() => __ws.setNightMode(true));
+    await p.evaluate(() => { __ws.save.recentPilots = []; const sp = Object.assign({}, __ws.spawns[0], { key: 'night-buy', seed: 'night-buy' }); __ws.startWildFight(sp); });
+    await p.waitForFunction(() => __ws.fight && !__ws.fight.over && !document.getElementById('shiny-intro'), { timeout: 20000 });
+    await p.evaluate(() => { __ws.fight.enemy.hp = 0; __ws.winFight(); });
+    await p.waitForFunction(() => document.getElementById('buy-btn') && document.querySelector('canvas[data-draw="scene"]'), { timeout: 10000 });
+    await p.waitForFunction(() => {
+      const c = document.querySelector('canvas[data-draw="scene"]');
+      const whoop = c && JSON.parse(c.dataset.c || '{}');
+      const im = whoop && whoop.img && window.WhoopSprites && WhoopSprites.monImage(whoop.img);
+      return im && im.complete && im.naturalWidth > 0;
+    }, { timeout: 8000 });
+    await w(200);
+    const nightBuy = await p.evaluate(() => {
+      const c = document.querySelector('canvas[data-draw="scene"]');
+      const whoop = JSON.parse((c && c.dataset.c) || '{}');
+      const e = __ws.fight.enemy;
+      const base = __ws.monSrc(e.mon, e.sex, e.shiny, e.evolved, e.xmasVariant);
+      const gold = __ws.goldUrlOf(base);
+      return { night: document.documentElement.classList.contains('ws-night'), isGoldUrl: !!(whoop.img && gold && whoop.img === gold), notBase: whoop.img !== base };
+    });
+    check('dark-mode buy/offer screen still uses the golden art', nightBuy.night && nightBuy.isGoldUrl && nightBuy.notBase, JSON.stringify(nightBuy));
     await p.close();
   } finally { await L.close(); }
   const errs = L.errs.filter(e => !/favicon|net::ERR/.test(e));

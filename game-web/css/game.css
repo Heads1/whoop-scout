@@ -2414,6 +2414,18 @@ html.ws-night .gb-arrive-wrap.spirit .gb-arrive-banner img, html.ws-night .gb-ar
 @media (prefers-reduced-motion: reduce) { .gold-wrap::after, .gold-wrap::before { animation: none; display: none; } }
 html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .gold-wrap::after,
 html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .gold-wrap::before { filter: invert(1) hue-rotate(180deg); }
+/* Night mode: shiny / golden twinkles and trade sparkles are painted light art (not UI chrome).
+   Cancel the parent invert so they stay bright gold/white instead of turning black. The encounter
+   reveal (#shiny-intro) sits on the body and is not inverted, so it is left alone. */
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .shiny-twinkle-star {
+  filter: drop-shadow(0 0 6px rgba(251,191,36,.85)) invert(1) hue-rotate(180deg);
+}
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .shiny-twinkle-layer.golden .shiny-twinkle-star {
+  filter: drop-shadow(0 0 7px rgba(232,163,23,.95)) invert(1) hue-rotate(180deg);
+}
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .trade-sparkles i {
+  filter: invert(1) hue-rotate(180deg);
+}
 .gb-arrive-wrap.golden { background: linear-gradient(180deg, #3A2A06 0%, #A8730A 42%, #FFD24A 100%); }
 .gb-arrive-wrap.golden .gb-arrive-banner { border-color: #E8A317; box-shadow: 0 0 22px rgba(232,163,23,.7), 0 10px 26px rgba(15,23,42,.25); }
 .gb-arrive-golden { color: #8A5A00; }
