@@ -326,13 +326,15 @@
 
     // 3. Base body (skin tone)
     push(`body_${g}`, a.skin);
+    // WeBleed socks sit on the legs, under shoes and under pants. Long pants
+    // only leave a cuff in the hem-to-shoe gap; shorts show the full crew sock.
+    if (a.nwcSocks) push('acc_nwc_socks', null);
 
     // 4. Shoes (under pants cuffs)
     push(`shoe_${g}_${a.shoe}`, a.shoeColor);
 
     // 5. Bottoms (under shirt hem)
     push(`bot_${g}_${a.bottom}`, a.bottomColor);
-    if (a.nwcSocks) push('acc_nwc_socks', null);
 
     // 6. Top
     push(`top_${g}_${(topObj && topObj.layer) || a.top}`, (topObj && topObj.tintable) ? a.topColor : (topObj && topObj.fixedColor) || null);
