@@ -74,6 +74,11 @@ const { launch, check, w, at } = require('./xmas_smoke_lib');
       liveOv.hooks === false && liveOv.preview === '' && liveOv.xmasDay === false && liveOv.goldenDay === false && liveOv.xmasOn === false && liveOv.card === false && liveOv.odds === 200,
       JSON.stringify(liveOv));
 
+    // Fresh page so the in-page live-channel flip above cannot leave Settings / tick state around.
+    await p.close();
+    p = await L.open('');
+    await p.evaluate(() => { try { localStorage.removeItem('whoopscout.testEvent'); } catch (e) {} __ws.setTestEventPreview(''); });
+
     // Preview Xmas Day: local only, mutually exclusive, light stays out immediately
     await p.evaluate(() => { __ws.closeAll(); __ws.setTestEventPreview('xmasday'); });
     const xm = await p.evaluate(() => {
