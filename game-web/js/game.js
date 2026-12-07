@@ -4456,18 +4456,26 @@
   // and the screen fog already thin them out.
   function camSky() {
     const t = map.transform, pm = t.pixelMatrix;
-    // getHorizon() is the distance from the centre of the (padded) view up to the horizon line; turn it into a screen y.
-    const hzY = t.getHorizon ? (t.height / 2 + (t.centerOffset ? t.centerOffset.y : 0) - t.getHorizon()) : -1e9;
+    // Screen y of the TRUE horizon line (where the ground ends at infinity). MapLibre's getHorizon() carries a 0.85 safety factor
+    // (it marks where its own sky/fog starts, below the real horizon), so using it directly hid real, far-away ground markers in
+    // the strip between the two lines: at high zoom-in (pitch ~76) gyms/shops 700-860 m away sat right on that line and blinked
+    // in and out with every tiny camera nudge (CA-57). Ground in front of the camera never projects above the true horizon.
+    const tru = (typeof t._pitch === 'number' && t.cameraToCenterDistance) ? Math.tan(Math.PI / 2 - t._pitch) * t.cameraToCenterDistance : (t.getHorizon ? t.getHorizon() / 0.85 : 1e9);
+    const hzY = t.height / 2 + (t.centerOffset ? t.centerOffset.y : 0) - tru;
     return { pm, ws: t.worldSize, hz: hzY };
   }
-  function skyVis(cam, lon, lat) {
+  // wasHidden: this thing was hidden by this test on the last update. A little hysteresis (SKY_HYST px) so a marker that is
+  // right at the line can never flicker; a point that really is in front of the camera is never hidden by the horizon at all.
+  const SKY_HYST = 6;
+  function skyVis(cam, lon, lat, wasHidden) {
     const pm = cam.pm;
     const c = maplibregl.MercatorCoordinate.fromLngLat({ lng: lon, lat });
     const X = c.x * cam.ws, Y = c.y * cam.ws;
     const w = pm[3] * X + pm[7] * Y + pm[15];
     if (!(w > 0.001)) return 0;                        // behind the camera
     const py = (pm[1] * X + pm[5] * Y + pm[13]) / w;
-    if (!Number.isFinite(py) || py < cam.hz) return 0; // above the horizon line
+    if (!Number.isFinite(py)) return 0;
+    if (py < cam.hz - (wasHidden ? -SKY_HYST : SKY_HYST)) return 0;   // above the horizon line
     return 1;
   }
   function updateMapPerspective() {
@@ -4485,7 +4493,7 @@
       const { scale, dist } = spawnScaleFor(sp, ref, z);
       const wasCulled = el.dataset.culled === '1';
       const farCulled = wasCulled ? (dist > SPAWN_SHOW_M) : (dist > SPAWN_HIDE_M);
-      const vis = skyVis(sky, sp.lon, sp.lat);
+      const vis = skyVis(sky, sp.lon, sp.lat, el.dataset.sky === '1');
       const culled = farCulled || vis <= 0;
       el.dataset.culled = farCulled ? '1' : '0';
       el.dataset.sky = vis <= 0 ? '1' : '0';
@@ -4504,7 +4512,7 @@
       const rmk = markers.get('rl:robotlady'), rel = rmk && rmk.getElement(), rd = rel && rel.querySelector('.rl-dist');
       if (rd) {
         const k = robotLadyScaleFor(robotLady, ref, z); rd.style.transform = `scale(${k.toFixed(3)})`; rel.dataset.scale = k.toFixed(3);
-        const rv = skyVis(sky, robotLady.lon, robotLady.lat);
+        const rv = skyVis(sky, robotLady.lon, robotLady.lat, rel.dataset.sky === '1');
         rel.dataset.sky = rv <= 0 ? '1' : '0';
         rel.style.display = rv <= 0 ? 'none' : '';
         rd.style.opacity = rv >= 1 ? '' : rv.toFixed(2);
@@ -4538,7 +4546,7 @@
       const scale = clamp((1.0 - t * shrink) * zoomK, minS, 1.15) * zoomInBoost(z);
       const wasCulled = el.dataset.culled === '1';
       const farCulled = wasCulled ? (dist > SPOT_SHOW_M) : (dist > SPOT_HIDE_M);
-      const vis = skyVis(sky, s.lon, s.lat);
+      const vis = skyVis(sky, s.lon, s.lat, el.dataset.sky === '1');
       const culled = farCulled || vis <= 0;
       el.dataset.culled = farCulled ? '1' : '0';
       el.dataset.sky = vis <= 0 ? '1' : '0';

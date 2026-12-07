@@ -182,7 +182,8 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
 
   // ---------------------------------------------------------------- CA-55: nothing on the ground in the sky (max zoom in)
   const audit = () => p.evaluate(() => {
-    const tr = __ws.map.transform; const hz = tr.height / 2 + tr.centerOffset.y - tr.getHorizon();
+    // CA-57: the horizon is the TRUE horizon line (getHorizon() / 0.85; MapLibre's own value has a 0.85 safety factor and sits below it)
+    const tr = __ws.map.transform; const hz = tr.height / 2 + tr.centerOffset.y - tr.getHorizon() / 0.85;
     const bad = [];
     for (const e of document.querySelectorAll('.maplibregl-marker')) {
       if (e.style.display === 'none') continue;
