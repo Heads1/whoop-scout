@@ -12,6 +12,7 @@ rm -rf "$WWW"
 mkdir -p "$WWW"
 cp -r "$ROOT/game-web/index.html" "$ROOT/game-web/css" "$ROOT/game-web/js" "$ROOT/game-web/lib" "$WWW/"
 cp -r "$ROOT/game-web/img" "$WWW/"
+if [ -d "$ROOT/game-web/audio" ]; then cp -r "$ROOT/game-web/audio" "$WWW/"; fi
 printf "// Written by tools/web/stage_www.sh. Do not edit.\nwindow.WS_CHANNEL = '%s';\n" "$CHANNEL" > "$WWW/js/channel.js"
 echo "web channel: $CHANNEL"
 
