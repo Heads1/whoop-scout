@@ -34,6 +34,36 @@ const T = (mo, d, h = 12, mi = 0, s = 0, ms = 0) => new Date(2026, mo - 1, d, h,
     });
     const dec31 = await probe();
     check('Dec 31 12:00: event ON (xmasOn, html.ws-xmas, snow weather, snowmen, GiftCard Xmas rolls)', dec31.on && dec31.cls && dec31.weather === 'snow' && dec31.snow > 0 && dec31.variants > 0, JSON.stringify(dec31));
+    const decBoss = await p.evaluate(() => {
+      const ids = __ws.liveLeaders().map(l => l.id);
+      let santaGym = null;
+      for (let i = 0; i < 800; i++) {
+        const s = { id: 'g-santa-' + i, kind: 'gym', tier: 2, label: 'Santa Gym' };
+        if (__ws.gymLeaderFor(s).id === 'santa') { santaGym = s.id; break; }
+      }
+      return { ids, santa: ids.includes('santa'), mist: ids.includes('themist'), santaGym };
+    });
+    check('Dec 31: Buff Santa is in the gym rotation and The Mist is too', decBoss.santa && decBoss.mist && !!decBoss.santaGym, JSON.stringify(decBoss));
+
+    // Gym showing Santa, no fight: the flip picks a normal replacement and rebuilds the screen.
+    const assigned = await p.evaluate(id => {
+      const s = { id, kind: 'gym', tier: 2, label: 'Santa Gym' };
+      __ws.save.items.props = Math.max(__ws.save.items.props || 0, 3);
+      __ws.openGym(s);
+      const before = { leader: s.leader, text: /Buff Santa/.test(document.body.innerText), ids: __ws.liveLeaders().map(l => l.id) };
+      __ws.setXmasRemote('0');
+      __ws.xmasFlipWatch();
+      return {
+        before,
+        after: { on: __ws.xmasOn(), liveSanta: __ws.liveLeaders().some(l => l.id === 'santa'), liveMist: __ws.liveLeaders().some(l => l.id === 'themist'), leader: s.leader, natural: __ws.gymLeaderFor(s).id, text: /Buff Santa/.test(document.body.innerText), challenge: ((document.getElementById('bg-boss') || {}).textContent || '') }
+      };
+    }, decBoss.santaGym);
+    check('flip with Santa assigned (no fight): replacement boss, Santa gone from rotation, The Mist stays, gym screen is not still Santa',
+      assigned.before.leader === 'santa' && assigned.before.text
+      && assigned.after.on === false && assigned.after.liveSanta === false && assigned.after.liveMist === true
+      && assigned.after.leader !== 'santa' && assigned.after.natural !== 'santa' && !/Buff Santa/.test(assigned.after.challenge),
+      JSON.stringify(assigned));
+    await p.evaluate(() => { __ws.closeAll(); __ws.setXmasRemote(''); });
     await p.close();
 
     // Jan 1 of the next year (the window only looks at the current year's Dec 1-31)
@@ -51,6 +81,36 @@ const T = (mo, d, h = 12, mi = 0, s = 0, ms = 0) => new Date(2026, mo - 1, d, h,
       return { drone: !!(x && x.xmasVariant && x.shiny), art: __ws.monSrc(34, 'm', true, false, true), clothes: ['top:hoodie_snowflake', 'top:tee_xmastree', 'hat:beanie_snowflake'].every(k => n.ownedClothes.includes(k)), dex: !!(n.dexXmas && n.dexXmas[34]), gift: n.items.giftcard === 2 };
     });
     check('Jan 1: owned Xmas drone keeps its Xmas variant + shiny + art; owned Xmas clothes, Xmas dex and GiftCards stay', keep.drone && /034-xs\.webp$/.test(keep.art) && keep.clothes && keep.dex && keep.gift, JSON.stringify(keep));
+    const janBoss = await p.evaluate(() => {
+      const ids = __ws.liveLeaders().map(l => l.id);
+      let santaHits = 0;
+      for (let i = 0; i < 800; i++) {
+        if (__ws.gymLeaderFor({ id: 'g-santa-' + i, kind: 'gym', tier: 2 }).id === 'santa') santaHits++;
+      }
+      return { santa: ids.includes('santa'), mist: ids.includes('themist'), santaHits, n: ids.length };
+    });
+    check('Jan 1: Buff Santa is absent from the gym rotation, The Mist stays, no gym hashes to Santa', !janBoss.santa && janBoss.mist && janBoss.santaHits === 0, JSON.stringify(janBoss));
+    const hat = await p.evaluate(() => {
+      const s = JSON.parse(JSON.stringify(__ws.save));
+      s.cosmetics = (s.cosmetics || []).concat(['Xmas Santa Hat']);
+      s.badges = Object.assign({}, s.badges, { santa: Date.now() });
+      if (!s.avatar) s.avatar = {}; s.avatar.hat = 'santa_hat';
+      const n = __ws.normalizeSave(s);
+      __ws.save.cosmetics = n.cosmetics.slice();
+      __ws.save.badges = Object.assign({}, n.badges);
+      const listed = __ws.listedLeaders().map(l => l.id);
+      const hats = (window.WS_PLAYER.HATS || []).filter(h => (h.cosmetic && (!h.bossOnly || n.cosmetics.includes(h.cosmetic))));
+      return {
+        cos: n.cosmetics.includes('Xmas Santa Hat'),
+        badge: !!n.badges.santa,
+        hat: n.avatar && n.avatar.hat === 'santa_hat',
+        listedHasSanta: listed.includes('santa'),
+        liveHasSanta: __ws.liveLeaders().some(l => l.id === 'santa'),
+        wardrobe: hats.some(h => h.id === 'santa_hat')
+      };
+    });
+    check('Jan 1: owned Santa Hat, Sleigh Badge and equipped hat are kept; hat still appears in the wardrobe; Santa is listed only because he was earned',
+      hat.cos && hat.badge && hat.hat && hat.wardrobe && hat.listedHasSanta && hat.liveHasSanta === false, JSON.stringify(hat));
     await p.close();
 
     // ---- live flip: app open across Dec 31 -> Jan 1 local midnight
@@ -62,6 +122,45 @@ const T = (mo, d, h = 12, mi = 0, s = 0, ms = 0) => new Date(2026, mo - 1, d, h,
     const post = await p.evaluate(() => { __ws.xmasFlipWatch(); return { on: __ws.xmasOn(), cls: document.documentElement.classList.contains('ws-xmas'), tw: document.querySelectorAll('.xmas-twinkle').length, weather: __ws.xmasEventWeather(), snow: __ws.computeSnowmen().length, boot: JSON.parse(localStorage.getItem('ws-xmas-boot') || 'null') }; });
     check('before midnight the event is ON', pre.on && pre.cls, JSON.stringify(pre));
     check('live flip at local midnight: class, twinkles, snow weather and snowmen switch off without a restart', !post.on && !post.cls && post.tw === 0 && post.weather === null && post.snow === 0 && post.boot && post.boot.on === 0, JSON.stringify(post));
+    await p.close();
+
+    // A Buff Santa fight already in progress at the flip must finish normally (hat + badge, no crash).
+    p = await L.open(at(T(12, 31, 12)));
+    const fightFlip = await p.evaluate(async () => {
+      let id = null;
+      for (let i = 0; i < 800; i++) {
+        const s = { id: 'g-santa-fight-' + i, kind: 'gym', tier: 2, label: 'Santa Gym' };
+        if (__ws.gymLeaderFor(s).id === 'santa') { id = s.id; break; }
+      }
+      const s = { id, kind: 'gym', tier: 2, label: 'Santa Gym' };
+      __ws.save.items.props = Math.max(__ws.save.items.props || 0, 3);
+      __ws.closeAll();
+      __ws.openGym(s);
+      const btn = document.getElementById('bg-boss');
+      if (!btn) return { err: 'no challenge button' };
+      btn.click();
+      const mid = { leader: __ws.fight && __ws.fight.leaderId, type: __ws.fight && __ws.fight.type, over: !!(__ws.fight && __ws.fight.over) };
+      __ws.setXmasRemote('0');
+      let threw = null;
+      try { __ws.xmasFlipWatch(); } catch (e) { threw = String(e && e.message || e); }
+      const during = { leader: __ws.fight && __ws.fight.leaderId, over: !!(__ws.fight && __ws.fight.over), on: __ws.xmasOn(), liveSanta: __ws.liveLeaders().some(l => l.id === 'santa'), threw, spotLeader: s.leader };
+      try { __ws.winFight(); } catch (e) { during.winThrow = String(e && e.message || e); }
+      return {
+        mid, during,
+        after: {
+          over: !!(__ws.fight && __ws.fight.over),
+          hat: (__ws.save.cosmetics || []).includes('Xmas Santa Hat'),
+          badge: !!(__ws.save.badges && __ws.save.badges.santa),
+          liveSanta: __ws.liveLeaders().some(l => l.id === 'santa'),
+          mist: __ws.liveLeaders().some(l => l.id === 'themist')
+        }
+      };
+    });
+    check('flip mid-Santa-fight: the battle stays Santa, does not crash, and winning still grants the Santa Hat and badge; Santa leaves the rotation, The Mist stays',
+      fightFlip.mid && fightFlip.mid.leader === 'santa' && fightFlip.mid.type === 'boss' && fightFlip.mid.over === false
+      && fightFlip.during.leader === 'santa' && fightFlip.during.over === false && !fightFlip.during.threw && !fightFlip.during.winThrow
+      && fightFlip.after.over && fightFlip.after.hat && fightFlip.after.badge && fightFlip.after.liveSanta === false && fightFlip.after.mist === true,
+      JSON.stringify(fightFlip));
     await p.close();
     check('no page errors', L.errs.length === 0, L.errs.slice(0, 3).join(' | '));
   } finally { await L.close(); }

@@ -2910,14 +2910,45 @@
   const GYM_SLOT_MS = 2 * 3600 * 1000;
   const gymSlotOf = (t = Date.now()) => Math.floor(t / GYM_SLOT_MS);
   function bossGroupOf(l) { return l ? (l.duoWith ? [l.id, l.duoWith].sort().join('+') : l.id) : ''; }
-  // pendingArt bosses (Buff Santa until his art lands) stay out of the rotation and the badge count.
-  const liveLeaders = () => (D.LEADERS || []).filter(l => !l.pendingArt);
-  function gymEvenLeader(id, slot) { const L = liveLeaders(); return L[hash32(id + '|leader2h|' + slot) % L.length]; }
+  // pendingArt bosses stay out of the rotation and the badge count.
+  // Buff Santa is seasonal (xmasOnly): he's in the rotation during the Dec 1–31 window (same xmasOn() gate as the rest
+  // of the Xmas event) and leaves at local midnight on Jan 1, returning next December. The Mist stays year-round.
+  // Off-season we only replace a gym that would have been Santa (other gyms keep their usual boss). Owned Santa Hats
+  // and Sleigh Badges are never taken away.
+  const allYearLeaders = () => (D.LEADERS || []).filter(l => !l.pendingArt);
+  const leaderInSeason = l => !!(l && (!l.xmasOnly || (typeof xmasOn === 'function' && xmasOn())));
+  const liveLeaders = () => allYearLeaders().filter(leaderInSeason);
+  // Gym Bosses list + badge denominator: the in-season roster, plus any off-season boss this pilot has already earned
+  // (so a Santa Hat / Sleigh Badge still has a card in January).
+  function listedLeaders() {
+    const live = liveLeaders();
+    const have = new Set(live.map(l => l.id));
+    const extra = [];
+    if (save) {
+      for (const l of allYearLeaders()) {
+        if (have.has(l.id)) continue;
+        if ((save.badges && save.badges[l.id]) || (l.cosmetic && Array.isArray(save.cosmetics) && save.cosmetics.includes(l.cosmetic))) extra.push(l);
+      }
+    }
+    return live.concat(extra);
+  }
+  function gymEvenLeader(id, slot) {
+    const year = allYearLeaders();
+    const l = year[hash32(id + '|leader2h|' + slot) % year.length];
+    if (leaderInSeason(l)) return l;
+    const live = liveLeaders();
+    return live[hash32(id + '|leader2h|offseason|' + slot) % live.length];
+  }
   function gymPickExcluding(id, slot, groups) {
-    const all = liveLeaders();
-    const pool = all.filter(l => !groups.includes(bossGroupOf(l)));
-    const list = pool.length ? pool : all;
-    return list[hash32(id + '|leader2h-odd|' + slot) % list.length];
+    const year = allYearLeaders();
+    const poolYear = year.filter(l => !groups.includes(bossGroupOf(l)));
+    const listYear = poolYear.length ? poolYear : year;
+    const l = listYear[hash32(id + '|leader2h-odd|' + slot) % listYear.length];
+    if (leaderInSeason(l)) return l;
+    const live = liveLeaders();
+    const pool = live.filter(x => !groups.includes(bossGroupOf(x)));
+    const list = pool.length ? pool : live;
+    return list[hash32(id + '|leader2h-odd|offseason|' + slot) % list.length];
   }
   function gymNaturalLeader(id, slot) {
     if (slot % 2 === 0) return gymEvenLeader(id, slot);
@@ -5594,10 +5625,12 @@
       bux = 400 + 100 * f.tier + randInt(0, 100);
       const leader = D.LEADERS.find(l => l.id === f.leaderId);
       const partner = duoPartnerOf(leader);
-      const rewardLeader = (partner && save.badges[leader.id] && !save.badges[partner.id]) ? partner : leader;
-      save.badges[rewardLeader.id] = Date.now();
-      if (!save.cosmetics.includes(rewardLeader.cosmetic)) save.cosmetics.push(rewardLeader.cosmetic);
-      f.rewardLeaderId = rewardLeader.id;
+      const rewardLeader = (partner && leader && save.badges[leader.id] && !save.badges[partner.id]) ? partner : leader;
+      if (rewardLeader) {
+        save.badges[rewardLeader.id] = Date.now();
+        if (rewardLeader.cosmetic && !save.cosmetics.includes(rewardLeader.cosmetic)) save.cosmetics.push(rewardLeader.cosmetic);
+        f.rewardLeaderId = rewardLeader.id;
+      }
       if (f.spot && f.spot.id) {
         save.gymCooldowns = save.gymCooldowns || {};
         save.gymCooldowns[f.spot.id] = gymRespawnAt(Date.now());
@@ -5651,14 +5684,14 @@
     const leader = isBoss ? D.LEADERS.find(l => l.id === f.leaderId) : null;
     const partner = isBoss ? duoPartnerOf(leader) : null;
     const rewardLeader = (isBoss && f.rewardLeaderId) ? (D.LEADERS.find(l => l.id === f.rewardLeaderId) || leader) : leader;
-    const bossQuote = (isBoss && leader.loserLines && leader.loserLines.length) ? leader.loserLines[Math.floor(rand() * leader.loserLines.length)] : '';
+    const bossQuote = (isBoss && leader && leader.loserLines && leader.loserLines.length) ? leader.loserLines[Math.floor(rand() * leader.loserLines.length)] : '';
     const sigLines = !isBoss && pilotSignature(f.pilot) && pilotSignature(f.pilot).lines;
-    const baseLine = isBoss ? (bossQuote ? `${bossQuote} · 🏅 ${rewardLeader.badge} · 👕 ${rewardLeader.cosmetic}` : `Badge earned: ${rewardLeader.badge} · 👕 Unlocked: ${rewardLeader.cosmetic}!`)
+    const baseLine = isBoss ? (bossQuote ? `${bossQuote} · 🏅 ${(rewardLeader && rewardLeader.badge) || ''} · 👕 ${(rewardLeader && rewardLeader.cosmetic) || ''}` : `Badge earned: ${(rewardLeader && rewardLeader.badge) || ''} · 👕 Unlocked: ${(rewardLeader && rewardLeader.cosmetic) || ''}!`)
       : (!isWild && sigLines && sigLines.length) ? sigLines[Math.floor(rand() * sigLines.length)]
       : (isWild && pilotSignature(f.pilot) && (pilotSignature(f.pilot).offerLines || []).length) ? pilotSignature(f.pilot).offerLines[Math.floor(rand() * pilotSignature(f.pilot).offerLines.length)]
       : isWild ? D.WIN_LINES[Math.floor(rand() * D.WIN_LINES.length)] : pickLoserLine();
     const line = f.pilotDrop ? `${baseLine} · 👕 Unlocked: ${f.pilotDrop}!` : baseLine;
-    const who = (isBoss && partner) ? (leader.duoName || `${leader.name} & ${partner.name}`) : (isBoss ? leader.name : f.pilot);
+    const who = (isBoss && partner) ? ((leader && leader.duoName) || `${leader && leader.name} & ${partner.name}`) : (isBoss ? (leader && leader.name) : f.pilot);
     const price = isWild ? offerPrice(f.enemy) : 0;
     const previewStats = isWild && f.enemy.mon
       ? droneStats(makeMonDrone(f.enemy.mon, { rarity: f.enemy.rarity, sex: f.enemy.sex, shiny: f.enemy.shiny, ivs: f.spawn.ivs }))
@@ -6091,6 +6124,7 @@
       return en;
     });
   }
+    let gymScreenSpot = null;
   function openGym(s, opts = {}) {
     const leader = (opts && opts.leaderId && D.LEADERS.find(l => l.id === opts.leaderId)) || gymLeaderFor(s);
     const partner = duoPartnerOf(leader);
@@ -6145,7 +6179,8 @@
         <button class="btn-ghost" data-close>← Leave Gym</button>
       </div>`;
     let gymCdTimer = null;
-    const el = openLayer(html, { bags: true, onClose: () => { if (gymCdTimer) { clearInterval(gymCdTimer); gymCdTimer = null; } } });
+    gymScreenSpot = s;
+    const el = openLayer(html, { bags: true, onClose: () => { if (gymScreenSpot === s) gymScreenSpot = null; if (gymCdTimer) { clearInterval(gymCdTimer); gymCdTimer = null; } } });
     wireClose(el);
     ensureSpinLoop();
     const syncBossBtn = () => {
@@ -9152,7 +9187,7 @@
     const lvlSpan = `<span class="fc-level${knownLvl ? '' : ' hidden'}" id="fc-level">${knownLvl ? `Level ${knownLvl}` : ''}</span> `;
     const subBits = ['Friend'];
     if (handle) subBits.push(esc(handle));
-    if (lk) subBits.push(`${lk.badges}/${liveLeaders().length} badges`);
+    if (lk) subBits.push(`${lk.badges}/${listedLeaders().length} badges`);
     const stage = lk
       ? `<div class="pilot-stage friend-stage" id="friend-stage">
           ${lk.buddy ? `<div class="pilot-buddy friend-buddy">${droneArt(lk.buddy, 56)}<span class="pilot-buddy-lbl">${esc(lk.buddy.name)}</span></div>` : ''}
@@ -9478,7 +9513,7 @@
       const crashed = droneStats(ad).hp <= 0;
       return `${droneArt(ad, 56, crashed)}<span class="pilot-buddy-lbl">${esc(ad.name)}</span>`;
     };
-    const html = `${header('🧢', pilotDisplayName(), `Pilot · Lv.${save.level}/90 · <span class="bux-text">$H ${fmt(save.bux)}</span>`, `<span class="soft-chip bux">${Object.keys(save.badges).length}/${liveLeaders().length} badges</span>`, 'linear-gradient(135deg,#0EA5E9,#22C55E)')}
+    const html = `${header('🧢', pilotDisplayName(), `Pilot · Lv.${save.level}/90 · <span class="bux-text">$H ${fmt(save.bux)}</span>`, `<span class="soft-chip bux">${Object.keys(save.badges).length}/${listedLeaders().length} badges</span>`, 'linear-gradient(135deg,#0EA5E9,#22C55E)')}
       <div class="screen-pad" style="gap:10px;">
         <div class="pilot-stage" id="pilot-stage">
           <div class="pilot-buddy${isGrounded(activeDrone()) ? ' grounded' : ''}" id="pilot-buddy">${renderBuddyHtml()}</div>
@@ -9491,7 +9526,7 @@
           ${btn('pl-outfit', '👕', 'Customize', 'Look & Wardrobe')}
           ${btn('pl-friends', ICON_FRIENDS, 'Friends', friendsBtnSub(), `<span class="friends-dot" id="pl-friends-dot"${friendsPendingCount() ? '' : ' hidden'}></span>`)}
           ${btn('pl-journal', '📖', 'Journal', `${save.journal.fights} fights`)}
-          ${btn('pl-leaders', ICON_ARM_CURL, 'Gym Leaders', `${Object.keys(save.badges).length}/${liveLeaders().length} badges`)}
+          ${btn('pl-leaders', ICON_ARM_CURL, 'Gym Leaders', `${Object.keys(save.badges).length}/${listedLeaders().length} badges`)}
           ${achOn() ? btn('pl-ach', ICON_TROPHY, 'Achievements', `${achUnlockedCount()}/${D.ACHIEVEMENTS.length} unlocked`) : (save.droneBag.owned ? btn('pl-bag', '\u{1F6F8}', 'Drone Bag', `${bagCount()}/${save.droneBag.cap}`) : '')}
         </div>
         <button class="btn-ghost" data-close>Back to Map</button>
@@ -10051,7 +10086,7 @@
         <div class="kpi-2col"><div class="kpi-box" style="text-align:left;padding:9px 12px;"><div class="kpi-lbl">RAREST OPPONENT</div>
             <div style="font-size:13px;font-weight:900;color:#B45309;">${j.rarest ? '★ ' + esc(j.rarest.name) : '—'}</div><div class="muted" style="font-size:10.5px;">${j.rarest ? rarityById(j.rarest.rarity).label + ' · ' + esc(j.rarest.pilot) : 'Win a wild fight'}</div></div>
           <div class="kpi-box" style="text-align:left;padding:9px 12px;"><div class="kpi-lbl">BATTLE RECORD</div>
-            <div style="font-size:13px;font-weight:900;color:#7C3AED;">${j.parkWins} park · ${j.bossWins} boss</div><div class="muted" style="font-size:10.5px;">${Object.keys(save.badges).length} / ${liveLeaders().length} badges</div></div></div>
+            <div style="font-size:13px;font-weight:900;color:#7C3AED;">${j.parkWins} park · ${j.bossWins} boss</div><div class="muted" style="font-size:10.5px;">${Object.keys(save.badges).length} / ${listedLeaders().length} badges</div></div></div>
         ${dexCard()}
         <div class="card"><div class="card-title-row"><span class="card-title">${esc(pilotDisplayName())} · Pilot Card</span><span class="muted">Lv.${save.level}/90 · <span class="bux-text">$H ${fmt(save.bux)}</span></span></div>
           <div class="muted">XP ${save.xp} / ${xpNeed(save.level)} to next level · Cosmetics: ${save.cosmetics.length ? save.cosmetics.map(esc).join(', ') : 'none yet'}</div>
@@ -10081,7 +10116,7 @@
   }
   const leaderMet = L => !!(save.badges[L.id] || (save.leadersMet && save.leadersMet[L.id]));
   function openLeaders() {
-    const cards = liveLeaders().map(L => {
+    const cards = listedLeaders().map(L => {
       const won = !!save.badges[L.id];
       if (!leaderMet(L)) return `<div class="card row leader-unmet" style="padding:8px 9px;gap:8px;"><span class="leader-sil-wrap"><canvas class="leader-sil" data-draw="leader" data-id="${L.id}" width="88" height="88" style="width:44px;height:44px;border-radius:50%;border:1.5px solid #CBD5E1;flex-shrink:0"></canvas><b class="leader-sil-q">?</b></span>
         <div class="grow"><div style="font-size:16px;font-weight:1000;color:#334155;">?</div><div class="muted" style="font-size:9.5px;">?</div>
@@ -10090,7 +10125,7 @@
         <div class="grow"><div style="font-size:12px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(L.name)}</div><div class="muted" style="font-size:9.5px;">${esc(L.title)}</div>
         <span style="font-size:9px;font-weight:900;padding:1px 6px;border-radius:999px;${won ? 'color:#15803D;background:#DCFCE7' : 'color:#64748B;background:#F1F5F9'}">${won ? '★' : '🔒'} ${esc(L.badge.replace(' Badge', ''))}</span></div></div>`;
     }).join('');
-    const html = `${header('🏆', 'FPV Gym Bosses', 'Find them at Community Gyms', `<span class="soft-chip bux">${Object.keys(save.badges).length} / ${liveLeaders().length}</span>`, 'linear-gradient(135deg,#F59E0B,#EF4444)')}
+    const html = `${header('🏆', 'FPV Gym Bosses', 'Find them at Community Gyms', `<span class="soft-chip bux">${Object.keys(save.badges).length} / ${listedLeaders().length}</span>`, 'linear-gradient(135deg,#F59E0B,#EF4444)')}
       <div class="screen-pad" style="gap:8px;"><div class="card" style="padding:8px 12px;background:#FFFBEB;border-color:#FDE68A;font-size:12px;font-weight:800;color:#92400E;">🌀 A boss fight costs <b>1 Prop Set</b>. You have ${save.items.props}.</div>
         <div class="badge-grid">${cards}</div>
         <div class="muted" style="text-align:center;font-size:9.5px;">Gym Leaders rotate every 2 hours across community gyms · beat each to unlock their outfit!</div>
@@ -10584,7 +10619,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
     // v0.7 hooks
     MON, monSrc, movesFor, makeMonDrone, pickStarter, openStarterPicker, needsStarter, startWildFight, shinyOdds, playShinyIntro, enemyTurn, applyMove, afterPlayerAction,
     forceShiny: (on = true) => { forceShinyNext = !!on; return forceShinyNext; }, get shinyIntro() { return shinyIntroEl; }, get radio() { return window.WhoopRadio; }, get sfx() { return window.WhoopSfx; }, wildRewards, updateSpawnScales, isNaturalShiny, swapDroneIntoFight, spotVisibleSpawns, openDexEntry, renderSpawns,
@@ -11044,7 +11079,26 @@
   // Event end/start while the app stays open (e.g. Dec 31 -> Jan 1 at local midnight): the Xmas class (loading screen CSS, map pin
   // art), the pin twinkles, snowmen and snow weather follow xmasOn() without a restart. Owned Xmas drones/clothing are untouched.
   let xdXmasState = null;
+  // Seasonal Buff Santa (and any other xmasOnly boss): restamp gym spots with a normal replacement when the
+  // event flips. A fight already in progress is left alone so the pilot can finish and keep the hat/badge.
+  // An open gym screen (no fight) is rebuilt so Challenge can't start a now-off-season Santa battle.
+  function xmasFlipGyms() {
+    for (const s of (spots || [])) {
+      if (s.kind === 'gym') s.leader = gymLeaderFor(s).id;
+    }
+    if (mapReady && typeof renderSpots === 'function') renderSpots();
+    if (fight && !fight.over) return;
+    if (!gymScreenSpot) return;
+    const top = stack.length ? stack[stack.length - 1] : null;
+    const el = top && top.el;
+    if (!el || !el.querySelector) return;
+    if (!el.querySelector('canvas[data-draw="gymscene"], #bg-boss, #gym-respawn-card')) return;
+    const s = gymScreenSpot;
+    closeLayerEl(el);
+    openGym(s);
+  }
   function xmasFlipWatch() {
+
     if (!gameStarted) return;
     const on = xmasOn();
     if (xdXmasState === null) { xdXmasState = on; return; }
@@ -11060,6 +11114,7 @@
       }
       if (mapReady) { renderSnowmen(true); renderSpawns(); }
       syncEnv();
+      xmasFlipGyms();
     } catch (e) { }
   }
   setInterval(() => { try { xmasDayTick(); xmasFlipWatch(); } catch (e) { } }, 1000);

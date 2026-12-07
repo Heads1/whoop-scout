@@ -311,7 +311,8 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   await p.screenshot({ path: path.join(SHOT_DIR, 'shot_leaders.png') });
   const leadersLen = await p.evaluate(() => document.querySelectorAll('#layer > :last-child .card canvas[data-draw="leader"]').length);
   await p.evaluate(() => { while (document.querySelector('[data-close]')) document.querySelector('[data-close]').click(); });
-  check('8. Gym Bosses list displays all 11 bosses cleanly', leadersLen === 11, `cards=${leadersLen}`);
+  const expectBossCards = await p.evaluate(() => (__ws.listedLeaders ? __ws.listedLeaders() : __ws.liveLeaders()).length);
+  check('8. Gym Bosses list displays every in-season boss cleanly (Buff Santa only during the Dec window)', leadersLen === expectBossCards && expectBossCards >= 12, `cards=${leadersLen} expect=${expectBossCards}`);
 
   check('no page errors', errs.length === 0, errs.slice(0, 5).join(' | '));
 

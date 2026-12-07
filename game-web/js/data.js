@@ -635,7 +635,8 @@ window.WS_DATA = {
     },
     // Xmas update H: Buff Santa (Option 2 art: sleeveless tunic, radio, goggles around the neck).
     // bust/full: img/bosses/santa-bust.webp (288x288) + santa-full.webp (300x400). Reward: Xmas Santa Hat.
-    { id: 'santa', name: 'Buff Santa', title: 'North Pole Flight Boss', badge: 'Sleigh Badge',
+    // xmasOnly: in the gym rotation only during the Dec 1–31 window (same xmasOn() gate); returns each December. The Mist stays year-round.
+    { id: 'santa', name: 'Buff Santa', title: 'North Pole Flight Boss', badge: 'Sleigh Badge', xmasOnly: true,
       line: "Ho ho ho! Been a good little pilot this year? Let's see if you can stay off the naughty list!",
       cosmetic: 'Xmas Santa Hat', theme: 'santa', teamBuff: 1.2, teamXmas: [48, 34],
       team: [13, 48, 34],   // Yawti (icy yeti), Xmas Peep, Xmas Rahlie ace (evolved)
