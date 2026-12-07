@@ -298,6 +298,63 @@ const { launch, check, w, at } = require('./xmas_smoke_lib');
       closet.hasSockKey && closet.hasSweatKey && closet.remapped === 'acc:nwcSocks,acc:nwcSweatband' && closet.sockTile && closet.sweatTile && closet.capTile && closet.bucketTile && closet.shoeColor,
       JSON.stringify(closet));
 
+    const exclusive = await q.evaluate(() => {
+      const P = window.WS_PLAYER;
+      const both = P.normalizeAvatar({ hat: 'nwc_cap', nwcSweatband: true, hair: 'spiky' });
+      const bandOnly = P.syncHatAndSweatband({ hat: 'nwc_cap', nwcSweatband: true }, 'band');
+      const hatOnly = P.syncHatAndSweatband({ hat: 'cap_fwd', nwcSweatband: true }, 'hat');
+      const layersBand = P.listLayers({ hat: 'none', nwcSweatband: true, hair: 'spiky', body: 'm' }, {}).map(l => l.key);
+      const layersHood = P.listLayers({ hat: 'none', nwcSweatband: true, hair: 'hoodup', body: 'm' }, {}).map(l => l.key);
+      const layersHat = P.listLayers({ hat: 'nwc_cap', nwcSweatband: true, hair: 'spiky', body: 'm' }, {}).map(l => l.key);
+      const underHair = (() => {
+        const keys = P.listLayers({ hat: 'none', nwcSweatband: true, hair: 'spiky', body: 'm' }, {});
+        const bi = keys.findIndex(l => /sweatband/.test(l.key));
+        const hi = keys.findIndex(l => l.key === 'hair_spiky_front');
+        return bi >= 0 && hi > bi;
+      })();
+      // Closet click path: equip band while a hat is on, then a hat while the band is on.
+      const save = __ws.save;
+      save.ownedClothes = save.ownedClothes || [];
+      if (!save.ownedClothes.includes('acc:nwcSweatband')) save.ownedClothes.push('acc:nwcSweatband');
+      if (!save.ownedClothes.includes('hat:nwc_cap')) save.ownedClothes.push('hat:nwc_cap');
+      save.avatar.hat = 'nwc_cap';
+      save.avatar.nwcSweatband = false;
+      if (__ws.closeAll) __ws.closeAll();
+      __ws.openCustomizer({ tab: 'clothes', clothCat: 'hat' });
+      const sweatBtn = document.querySelector('[data-tog="nwcSweatband"]');
+      if (sweatBtn) sweatBtn.click();
+      const afterBand = { hat: __ws.save.avatar.hat, band: !!__ws.save.avatar.nwcSweatband };
+      const capBtn = document.querySelector('[data-v="nwc_cap"]');
+      if (capBtn) capBtn.click();
+      const afterHat = { hat: __ws.save.avatar.hat, band: !!__ws.save.avatar.nwcSweatband };
+      // Randomize should never leave both on
+      let randBoth = 0;
+      for (let i = 0; i < 40; i++) {
+        const r = P.randomAvatar('m', save.ownedClothes, save.cosmetics || []);
+        if (r.nwcSweatband && r.hat && r.hat !== 'none') randBoth++;
+      }
+      if (__ws.closeAll) __ws.closeAll();
+      return {
+        loadKeepsHat: both.hat === 'nwc_cap' && both.nwcSweatband === false,
+        equipBandClearsHat: bandOnly.hat === 'none' && bandOnly.nwcSweatband === true,
+        equipHatClearsBand: hatOnly.hat === 'cap_fwd' && hatOnly.nwcSweatband === false,
+        bandUnderHair: underHair,
+        hoodHidesBand: layersHood.every(k => !/sweatband/.test(k)),
+        hatLookHasNoBand: layersHat.every(k => !/sweatband/.test(k)),
+        closetBand: afterBand,
+        closetHat: afterHat,
+        randBoth
+      };
+    });
+    wrap('hat and sweatband are exclusive (load, closet, randomize) and the band sits under front hair',
+      exclusive.loadKeepsHat && exclusive.equipBandClearsHat && exclusive.equipHatClearsBand
+        && exclusive.bandUnderHair && exclusive.hoodHidesBand && exclusive.hatLookHasNoBand
+        && exclusive.closetBand.hat === 'none' && exclusive.closetBand.band === true
+        && exclusive.closetHat.hat === 'nwc_cap' && exclusive.closetHat.band === false
+        && exclusive.randBoth === 0,
+      JSON.stringify(exclusive));
+
+
     const raidTapAt = async (width, height) => {
       await q.setViewport({ width, height });
       const setup = await q.evaluate(async (vw, vh) => {

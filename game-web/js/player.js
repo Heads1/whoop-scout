@@ -47,6 +47,15 @@
     { id: 'hoodup',        label: 'Hood Up',       back: false }
   ];
 
+  // Front-view sweatband offsets (positive dy = down). Tuned so the band sits
+  // on the forehead under each style's hairline; hoodup hides the band entirely.
+  const SWEATBAND_FIT = {
+    bald: { dy: 0 }, buzz: { dy: 0 }, crop: { dy: 0 }, spiky: { dy: 0 },
+    sidepart: { dy: 0 }, curly: { dy: 2 }, fade: { dy: 0 }, wolf: { dy: 0 },
+    long_straight: { dy: 0 }, long_wavy: { dy: 0 }, bob: { dy: 3 },
+    ponytail: { dy: 0 }, twintails: { dy: 0 }, bun: { dy: 0 }
+  };
+
   const HAIR_COLORS = [
     { id: 'black',    label: 'Jet Black', hex: '#1C1917' },
     { id: 'espresso', label: 'Espresso',  hex: '#3F2A1D' },
@@ -250,6 +259,18 @@
     a.packColor = validHex(a.packColor, def.packColor);
     a.customPackColor = !!(raw && raw.customPackColor);
     a.bg = validHex(a.bg, '#BAE6FD');
+    syncHatAndSweatband(a, 'hat');
+    return a;
+  }
+
+  // Hats and the WeBleed sweatband are exclusive: a save or look that has both
+  // keeps the hat (prefer 'hat') unless the caller just equipped the band.
+  function syncHatAndSweatband(a, prefer) {
+    if (!a) return a;
+    if (a.nwcSweatband && a.hat && a.hat !== 'none') {
+      if (prefer === 'band') a.hat = 'none';
+      else a.nwcSweatband = false;
+    }
     return a;
   }
 
@@ -262,6 +283,7 @@
     else if (TOPS.some(t => t.id === a.top && t.cosmetic) && !worn.top) a.top = 'pullover_hoodie';
     if (worn.hat && COSMETIC_TO_LAYER[worn.hat]) a.hat = COSMETIC_TO_LAYER[worn.hat].id;
     else if (HATS.some(h => h.id === a.hat && h.cosmetic) && !worn.hat) a.hat = 'cap_fwd';
+    syncHatAndSweatband(a, 'hat');
     if (worn.eyewear && COSMETIC_TO_LAYER[worn.eyewear]) a.eyewear = COSMETIC_TO_LAYER[worn.eyewear].id;
     else if (EYEWEAR.some(e => e.id === a.eyewear && e.cosmetic) && !worn.eyewear) a.eyewear = 'none';
     if (worn.pack && COSMETIC_TO_LAYER[worn.pack]) a.pack = COSMETIC_TO_LAYER[worn.pack].id;
@@ -395,6 +417,15 @@
       }
     }
 
+    // 11b. WeBleed sweatband sits on the forehead UNDER front hair so bangs/spikes fall over it.
+    // Front view only. Hidden when the hood is up, same as hats. Never mixed with a hat
+    // (normalize/resolve already clears the band if a hat is on).
+    if (a.nwcSweatband && a.hair !== "hoodup" && ang === "front") {
+      const fit = SWEATBAND_FIT[a.hair] || { dy: 0 };
+      const bandKey = a.body === "f" ? "acc_f_nwc_sweatband" : "acc_nwc_sweatband";
+      push(bandKey, null, { dy: fit.dy || 0 });
+    }
+
     // 12. Front hair (not bald). "hoodup" is a garment hood, so it inherits the parent top color and is not hair-clipped.
     if (a.hair !== "bald") {
       const isHood = a.hair === "hoodup";
@@ -409,7 +440,6 @@
     }
 
     // 14. Forehead FPV goggles & Headphones
-    if (a.nwcSweatband) push("acc_nwc_sweatband", null);
     if (a.fpvGoggles) push("acc_fpv_goggles", null);
     if (a.headphones) push("acc_headphones", null);
     if (a.foamFinger) push("acc_foam_finger", null);
@@ -833,6 +863,8 @@
     const baseHats = HATS.filter(h => allow('hat', h));
     const baseEyes = EYEWEAR.filter(e => allow('eyewear', e));
     const basePacks = PACKS.filter(pk => allow('pack', pk));
+    const wantBand = isItemOwned('acc', 'nwcSweatband', ownedSet, cosSet) && Math.random() < 0.22;
+    const hatId = wantBand ? 'none' : (baseHats.length && Math.random() < 0.55 ? pick(baseHats).id : 'none');
     return normalizeAvatar({
       body,
       skin: pick(SKIN_TONES).hex,
@@ -851,7 +883,8 @@
       bottomColor: pick(CLOTHING_COLORS.bottom),
       shoe: baseShoes.length ? pick(baseShoes).id : 'sneakers',
       shoeColor: pick(CLOTHING_COLORS.shoe),
-      hat: baseHats.length && Math.random() < 0.55 ? pick(baseHats).id : 'none',
+      hat: hatId,
+      nwcSweatband: wantBand,
       hatColor: pick(CLOTHING_COLORS.hat),
       pack: basePacks.length && Math.random() < 0.7 ? pick(basePacks.filter(x => x.id !== 'none')).id || 'default' : 'none',
       packColor: pick(CLOTHING_COLORS.pack),
@@ -870,6 +903,7 @@
     for (const b of FACIAL_HAIR) if (b.id !== 'none') files.add(`beard_${b.id}`);
     for (const e of EYEWEAR) if (e.id !== 'none') files.add(`acc_${e.id}`);
     for (const a of TOGGLE_ACCESSORIES) files.add(a.layer);
+    files.add('acc_f_nwc_sweatband');
     for (const h of HATS) if (h.id !== 'none') files.add(`hat_${h.id}`);
     for (const g of ['m', 'f']) {
       for (const t of TOPS) files.add(`top_${g}_${t.id}`);
@@ -887,6 +921,7 @@
     EYEWEAR, TOGGLE_ACCESSORIES, TOPS, BOTTOMS, SHOES, HATS, PACKS,
     CLOTHING_COLORS, BG_PASTELS, COSMETIC_TO_LAYER,
     defaultAvatar, normalizeAvatar, resolveAvatar, resolveHoodColor, listLayers,
+    syncHatAndSweatband, SWEATBAND_FIT,
     ANGLES, angleForRelDeg, layerSrcKey,
     loadLayer, composeOffscreen, composeFull, composeBust, renderThumbnail,
     preloadCommon, preloadAngles, randomAvatar, allExpectedLayerFiles,

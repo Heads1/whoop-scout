@@ -10098,6 +10098,7 @@
         } else {
           save.avatar[k] = v;
         }
+        if (k === 'hat' && v && v !== 'none') save.avatar.nwcSweatband = false;
         const reRender = (k === 'body' || k === 'top' || k === 'hat' || k === 'pack' || k === 'eyewear');
         commit(reRender);
         if (!reRender) bodyEl.querySelectorAll(`[data-set="${k}"]`).forEach(x => x.classList.toggle('on', x === b));
@@ -10106,8 +10107,9 @@
         const k = b.dataset.tog;
         if (!isClothOwned('acc', k)) return;
         save.avatar[k] = !save.avatar[k];
+        if (k === 'nwcSweatband' && save.avatar.nwcSweatband) save.avatar.hat = 'none';
         b.classList.toggle('on', save.avatar[k]);
-        commit(false);
+        commit(k === 'nwcSweatband');
       });
       const nameInp = $('#cust-pilot-name', bodyEl);
       const nameCnt = $('#cust-name-cnt', bodyEl);
