@@ -2360,3 +2360,62 @@ html.ws-night .gb-arrive-wrap.spirit img, html.ws-night .gb-arrive-wrap.spirit c
 html.ws-night .gb-arrive-wrap.spirit .gb-arrive-mon img { filter: drop-shadow(0 0 16px rgba(253,224,71,.95)) drop-shadow(0 14px 22px rgba(15,23,42,.4)) !important; }
 html.ws-night .gb-arrive-wrap.spirit .gb-arrive-banner { filter: invert(1) hue-rotate(180deg); }
 html.ws-night .gb-arrive-wrap.spirit .gb-arrive-banner img, html.ws-night .gb-arrive-wrap.spirit .gb-arrive-banner canvas { filter: invert(1) hue-rotate(180deg) !important; }
+
+/* ===================== Golden drones (hidden New Year's Day surprise; cosmetic variant flag like shiny) ===================== */
+.golden-pill { display: inline-flex; align-items: center; gap: 2px; font-size: 9.5px; font-weight: 900; color: #4A2F00; background: linear-gradient(135deg,#FFF3B8,#E8A317 55%,#B87A0A); border: 1.5px solid #8A5A00; border-radius: 999px; padding: 1px 6px; margin-left: 4px; letter-spacing: .3px; white-space: nowrap; box-shadow: 0 0 6px rgba(245,176,21,.55); }
+.golden-pill.pop { animation: shinyPop 260ms cubic-bezier(.3,1.7,.5,1) both; }
+.golden-corner-logo {
+  position: absolute; top: 10px; right: 10px; z-index: 3;
+  width: 28px; height: 28px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, #FFF3B8, #E8A317 60%, #B87A0A); color: #4A2F00;
+  border: 2px solid #FFFFFF; font-size: 14px; font-weight: 1000;
+  box-shadow: 0 3px 10px rgba(200, 144, 26, .55); pointer-events: none;
+}
+.shiny-corner-logo.with-golden { right: 44px; }
+.drone-tile .golden-corner-logo { top: 4px; right: 4px; width: 20px; height: 20px; font-size: 10.5px; border-width: 1.5px; }
+.drone-tile .shiny-corner-logo.with-golden { right: 4px; top: 26px; }   /* both badges: stacked at the right edge so the name stays readable */
+.drone-tile.has-corner .dt-name-tx { max-width: 100%; }
+.si-pills { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; padding: 0 !important; }
+#shiny-intro .si-pills .shiny-pill, #shiny-intro .si-pills .golden-pill { font-size: 18px; padding: 4px 14px; margin: 0 3px; }
+#shiny-intro.golden .si-white { background: #FFF3C4; }
+#shiny-intro.golden .si-gold { background: radial-gradient(circle at 50% 44%, rgba(255,214,90,.85) 0%, rgba(232,163,23,.42) 38%, rgba(232,163,23,0) 74%); }
+#shiny-intro.golden .si-gold-ring { border-color: rgba(255,214,90,.98); box-shadow: 0 0 30px rgba(232,163,23,.9), inset 0 0 24px rgba(255,236,160,.6); }
+.shiny-twinkle-layer.golden .shiny-twinkle-star { filter: drop-shadow(0 0 7px rgba(232,163,23,.95)); }
+.shiny-twinkle-layer.golden .shiny-twinkle-star::before { background: radial-gradient(circle, #FFFBE6 12%, #FFD24A 52%, #C98A0A 100%); }
+#shiny-intro .shiny-twinkle-layer { z-index: 4; }
+
+/* gold statue art wrapper: narrow sheen sweep + faint gold-dust motes (both masked to the sprite; off in lists, KO'd and reduced-motion) */
+.gold-wrap { position: relative; display: inline-block; line-height: 0; flex-shrink: 0; vertical-align: top; }
+.gold-wrap.pending .mon-img { visibility: hidden; }
+.gold-wrap::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 2;
+  -webkit-mask-image: var(--gm); mask-image: var(--gm);
+  -webkit-mask-size: contain; mask-size: contain; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center;
+  background: linear-gradient(100deg, rgba(255,255,255,0) 43%, rgba(255,252,226,.85) 49.5%, rgba(255,255,255,0) 56%) no-repeat;
+  background-size: 250% 100%; background-position: 100% 0;
+  animation: goldSheen 4.6s ease-in-out 1.2s infinite;
+}
+.gold-wrap::before {
+  content: ''; position: absolute; inset: -6%; pointer-events: none; z-index: 2;
+  background:
+    radial-gradient(circle, #FFF8D0 0 1.2px, rgba(255,222,110,0) 3.2px) 14% 22% / 8px 8px no-repeat,
+    radial-gradient(circle, #FFEFA0 0 1px, rgba(255,222,110,0) 2.8px) 84% 30% / 7px 7px no-repeat,
+    radial-gradient(circle, #FFFBE0 0 1.3px, rgba(255,222,110,0) 3.4px) 70% 82% / 8px 8px no-repeat,
+    radial-gradient(circle, #FFEFA0 0 1px, rgba(255,222,110,0) 2.8px) 22% 76% / 7px 7px no-repeat,
+    radial-gradient(circle, #FFF8D0 0 1.1px, rgba(255,222,110,0) 3px) 50% 8% / 7px 7px no-repeat;
+  animation: goldMotes 2.8s ease-in-out infinite;
+}
+@keyframes goldSheen { 0% { background-position: 100% 0; } 42%, 100% { background-position: 0% 0; } }
+@keyframes goldMotes { 0%, 100% { opacity: .1; } 50% { opacity: 1; } }
+.gold-wrap.back::after { transform: scaleX(-1); }
+.gold-wrap.sad::after, .gold-wrap.sad::before, .gold-wrap.pending::after, .gold-wrap.pending::before,
+.drone-tile .gold-wrap::after, .drone-tile .gold-wrap::before, .down .gold-wrap::after, .down .gold-wrap::before { display: none; }
+@media (prefers-reduced-motion: reduce) { .gold-wrap::after, .gold-wrap::before { animation: none; display: none; } }
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .gold-wrap::after,
+html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backdrop, .lu-rewards-overlay, .gb-arrive-wrap, .dex-reveal-wrap) .gold-wrap::before { filter: invert(1) hue-rotate(180deg); }
+.gb-arrive-wrap.golden { background: linear-gradient(180deg, #3A2A06 0%, #A8730A 42%, #FFD24A 100%); }
+.gb-arrive-wrap.golden .gb-arrive-banner { border-color: #E8A317; box-shadow: 0 0 22px rgba(232,163,23,.7), 0 10px 26px rgba(15,23,42,.25); }
+.gb-arrive-golden { color: #8A5A00; }
+.trade-card.golden { border-color: #E8A317; background: linear-gradient(180deg, #FFF8DC, #FFFFFF); }
+.trade-sparkles.golden i { background: #E8A317; }

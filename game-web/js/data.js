@@ -65,6 +65,10 @@ window.WS_DATA = {
     ivMin: 12, ivMax: 15,
     items: { props: 1, lipo: 1, glue: 1, iron: 1, vtx: 1, beacon: 1, sciencewall: 1, stick: 1, giftcard: 1, karen: 1 }
   },
+  // Hidden New Year's Day surprise (NOT in the patch notes). Active only on Jan 1 (pilot's local calendar day, judged with the
+  // server-checked trustedNow(); hard-off when the phone has no server time). Each wild encounter has a 1-in-`odds` chance (seeded
+  // hash, independent of shiny) to be GOLDEN: a cosmetic per-drone flag (like shiny), no stat change, no Whoopdex entry.
+  GOLDEN_DAY: { enabled: true, month: 1, day: 1, odds: 200 },
   XMAS_EVENT: {
     enabled: true,
     ignoreWindow: false,        // live: December window + Firebase (unset remote => window). Test used true (year-round).
@@ -672,7 +676,7 @@ window.WS_DATA = {
   // Trade rules. blockShiny / blockMythic are kept as config switches and default to
   // false: Heads wants shinies and Mythics tradable. The only rule that blocks a trade
   // today is last-drone (you must keep at least one whoop).
-  TRADING: { blockShiny: false, blockMythic: false, blockLastDrone: true, serverless: true, expireDays: 7 }
+  TRADING: { blockShiny: false, blockGolden: false, blockMythic: false, blockLastDrone: true, serverless: true, expireDays: 7 }
 };
 // Xmas update: event loading screen (css: html.ws-xmas .title-screen) + shared on/off helper.
 // ?xmas=0 / ?xmas=1 always wins. Firebase remote "1"/"0" (Android.xmasEventFlag) is next. Then the

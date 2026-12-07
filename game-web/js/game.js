@@ -198,13 +198,161 @@
   const dexNoOf = (num, evolved) => { const e = DEX_BY_KEY[dexKey(num, evolved)]; return e ? e.dexNo : Number(num); };
   const dexNoStr = (num, evolved) => pad3(dexNoOf(num, evolved));
   const dexNameOf = e => (e.evo ? evoOf(e.num).name : (monByNum(e.num) || {}).name || '');
+  // ===== Golden drones (hidden New Year's Day surprise; NOT in the patch notes) =====
+  // A `golden` flag on the individual drone, handled like `shiny`. Cosmetic only (no stat change). Art = the normal (or shiny)
+  // sprite run through a luminance gradient-map "classic rich gold statue" treatment on a canvas, cached per sprite (blob URL).
+  const GOLD_RAMP = [[0, 42, 23, 0], [0.07, 74, 44, 0], [0.16, 107, 67, 0], [0.32, 200, 144, 26], [0.5, 228, 168, 22], [0.66, 240, 184, 32], [0.82, 255, 224, 122], [0.92, 255, 241, 176], [0.975, 255, 250, 224], [1, 255, 255, 248]];
+  let goldLut = null;
+  function goldLutGet() {
+    if (goldLut) return goldLut;
+    const n = 1024; goldLut = new Uint8ClampedArray(n * 3);
+    for (let i = 0; i < n; i++) {
+      const x = i / (n - 1); let k = 0;
+      while (k < GOLD_RAMP.length - 2 && x > GOLD_RAMP[k + 1][0]) k++;
+      const a = GOLD_RAMP[k], b = GOLD_RAMP[k + 1], f = Math.min(1, Math.max(0, (x - a[0]) / (b[0] - a[0] || 1)));
+      for (let c = 0; c < 3; c++) goldLut[i * 3 + c] = a[c + 1] + (b[c + 1] - a[c + 1]) * f;
+    }
+    return goldLut;
+  }
+  function goldBlur(src, W, H, sigma) {
+    const r = Math.ceil(sigma * 3), k = new Float32Array(2 * r + 1); let s = 0;
+    for (let i = -r; i <= r; i++) { k[i + r] = Math.exp(-(i * i) / (2 * sigma * sigma)); s += k[i + r]; }
+    for (let i = 0; i < k.length; i++) k[i] /= s;
+    const tmp = new Float32Array(W * H), out = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let a = 0; for (let i = -r; i <= r; i++) { const xx = x + i < 0 ? 0 : x + i >= W ? W - 1 : x + i; a += src[y * W + xx] * k[i + r]; }
+      tmp[y * W + x] = a;
+    }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let a = 0; for (let i = -r; i <= r; i++) { const yy = y + i < 0 ? 0 : y + i >= H ? H - 1 : y + i; a += tmp[yy * W + x] * k[i + r]; }
+      out[y * W + x] = a;
+    }
+    return out;
+  }
+  function goldDilate(src, W, H, r) {
+    const tmp = new Float32Array(W * H), out = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let m = 0; for (let i = -r; i <= r; i++) { const xx = x + i; if (xx >= 0 && xx < W) { const v = src[y * W + xx]; if (v > m) m = v; } } tmp[y * W + x] = m; }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let m = 0; for (let i = -r; i <= r; i++) { const yy = y + i; if (yy >= 0 && yy < H) { const v = tmp[yy * W + x]; if (v > m) m = v; } } out[y * W + x] = m; }
+    return out;
+  }
+  const gsm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / ((b - a) || 1e-6))); return t * t * (3 - 2 * t); };
+  // G2 gold: unsharp local contrast -> S-curve -> midtone lift -> ink hold -> gold ramp -> spec whites, plus a thin warm rim light.
+  function goldRender(im) {
+    const W = im.naturalWidth, H = im.naturalHeight, N = W * H;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(im, 0, 0);
+    const id = cx.getImageData(0, 0, W, H), px = id.data;
+    const L = new Float32Array(N), A = new Float32Array(N), LA = new Float32Array(N);
+    for (let i = 0; i < N; i++) { const o = i * 4; A[i] = px[o + 3] / 255; L[i] = (0.2126 * px[o] + 0.7152 * px[o + 1] + 0.0722 * px[o + 2]) / 255; LA[i] = L[i] * A[i]; }
+    const bl = goldBlur(LA, W, H, 2.4), ba = goldBlur(A, W, H, 2.4), dil = goldDilate(A, W, H, 2), lut = goldLutGet();
+    const kS = 1 + 3 * 0.378;
+    for (let i = 0; i < N; i++) {
+      const o = i * 4, a = A[i], rimA = Math.max(0, dil[i] - a) * 0.6;
+      if (a < 0.004 && rimA < 0.004) { px[o + 3] = 0; continue; }
+      let r = 255, g = 214, b = 96, oa = rimA;
+      if (a >= 0.004) {
+        const l0 = L[i], lb = ba[i] > 0.01 ? bl[i] / ba[i] : l0;
+        let l = Math.min(1, Math.max(0, l0 + 1.55 * (l0 - lb)));
+        const dx = l - 0.5; l = 0.5 + dx * kS / (1 + (kS - 1) * 2 * Math.abs(dx));
+        l = Math.min(1, Math.max(0, l));
+        const prot = gsm(0.075, 0.018, l), shadow = gsm(0.02, 0.1, l) * gsm(0.48, 0.18, l);
+        l = Math.min(1, l + 0.38 * shadow * (1 - prot));
+        const ink = a > 0.08 ? Math.min(1, Math.max(0, (0.12 - l0) / 0.12)) : 0;
+        l = l * (1 - ink) + l0 * 0.55 * ink;
+        const li = Math.round(l * 1023) * 3;
+        r = lut[li]; g = lut[li + 1]; b = lut[li + 2];
+        const spec = Math.min(1, Math.max(0, (l - 0.93) / 0.07)) * 0.55;
+        r = r * (1 - spec) + 255 * spec; g = g * (1 - spec) + 255 * spec; b = b * (1 - spec) + 250 * spec;
+        oa = a + rimA * (1 - a);
+        if (oa > 0 && rimA > 0) { const w = rimA * (1 - a); r = (r * a + 255 * w) / oa; g = (g * a + 214 * w) / oa; b = (b * a + 96 * w) / oa; }
+      }
+      px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = Math.round(oa * 255);
+    }
+    cx.putImageData(id, 0, 0);
+    return cv;
+  }
+  const goldCache = Object.create(null), goldFail = Object.create(null), goldPend = Object.create(null);
+  let goldQueue = Promise.resolve();
+  const goldUrlOf = src => goldCache[src] || null;
+  function goldSwapIn(src, url) {
+    try {
+      document.querySelectorAll('img[data-gsrc]').forEach(im => {
+        if (im.getAttribute('data-gsrc') !== src) return;
+        const wrap = im.parentNode && im.parentNode.classList && im.parentNode.classList.contains('gold-wrap') ? im.parentNode : null;
+        if (url) { im.src = url; if (wrap) wrap.style.setProperty('--gm', `url('${url}')`); }
+        if (wrap) wrap.classList.remove('pending');
+      });
+    } catch (e) { }
+  }
+  // Resolves to the gold blob URL for `src` (never rejects; null when the art can't be processed -> normal art shows).
+  function goldPrepare(src) {
+    if (goldCache[src]) return Promise.resolve(goldCache[src]);
+    if (goldFail[src]) return Promise.resolve(null);
+    if (goldPend[src]) return goldPend[src];
+    const p = goldQueue.then(() => new Promise(res => {
+      const finish = url => { if (url) goldCache[src] = url; else goldFail[src] = true; delete goldPend[src]; goldSwapIn(src, url); res(url); };
+      const im = new Image();
+      im.onload = () => {
+        setTimeout(() => {
+          try {
+            const cv = goldRender(im);
+            if (cv.toBlob) cv.toBlob(b => finish(b ? URL.createObjectURL(b) : cv.toDataURL('image/png')), 'image/png');
+            else finish(cv.toDataURL('image/png'));
+          } catch (e) { finish(null); }
+        }, 0);
+      };
+      im.onerror = () => finish(null);
+      im.src = src;
+    }));
+    goldPend[src] = p; goldQueue = p.then(() => { }, () => { });
+    return p;
+  }
+  const goldWithTimeout = (src, ms) => Promise.race([goldPrepare(src), new Promise(r => setTimeout(() => r(null), ms))]);
+  // Warm the gold art of every golden drone in the save, one sprite at a time (so lists never wait on first paint).
+  function goldPrewarm() {
+    try { (save.drones || []).forEach(d => { if (d && d.golden && d.mon) goldPrepare(monSrc(d.mon, d.sex, d.shiny, d.evolved, d.xmasVariant)); }); } catch (e) { }
+  }
+  // Day gate: Jan 1 (pilot's local calendar day) judged by trustedNow(); hard-off when the server offset is unknown
+  // (CLOCK_GUARD) like the Xmas Day surprise. ?forcegolden=1 forces it on (browser and test builds only, never live).
+  function goldenOverride() {
+    if (params.get('forcegolden') !== '1') return false;
+    return !NATIVE || (!!window.WS_CHANNEL && window.WS_CHANNEL !== 'live');
+  }
+  function goldenDayCtx(now) {
+    const G = D.GOLDEN_DAY;
+    if (!G || G.enabled === false) return null;
+    return localDayCtx(G, now, goldenOverride());
+  }
+  const goldenOdds = () => (D.GOLDEN_DAY && D.GOLDEN_DAY.odds) || 200;
+  // Pure + deterministic: same encounter + pilot + year => same answer, so re-opening an encounter never rerolls it.
+  function goldenRollKey(spKey, uid, year) { return hash32(`${D.WORLD_SEED}|${spKey}|${uid}|golden|${year}`) % goldenOdds() === 0; }
+  let forceGoldenNext = params.get('forcegolden') === '1' && goldenOverride();
+  function goldenRoll(sp, now) {
+    const ctx = goldenDayCtx(now);
+    if (!ctx) return false;
+    if (sp && sp.goldForced) return true;
+    if (forceGoldenNext) { forceGoldenNext = false; if (sp) sp.goldForced = true; return true; }
+    return goldenRollKey(sp && sp.key, account ? account.uid : 'anon', ctx.year);
+  }
+  // <img> for a golden drone: wrapper (corner sheen + dust motes) around the gold art; falls back to normal art if processing fails.
+  function goldWrapHtml(imgHtml, src, o) {
+    const url = goldUrlOf(src);
+    let pend = false;
+    if (!url) { if (goldFail[src]) return imgHtml; goldPrepare(src); pend = true; }
+    const img = imgHtml.replace('<img ', `<img data-gsrc="${src}" `).replace(/ src="[^"]*"/, ` src="${url || src}"`);
+    return `<span class="gold-wrap${pend ? ' pending' : ''}${o.back ? ' back' : ''}${o.sad ? ' sad' : ''}"${url ? ` style="--gm:url('${url}')"` : ''}>${img}</span>`;
+  }
   function monImg(d, size, o = {}) {
-    return `<img class="mon-img${o.back ? ' back' : ''}${o.sad ? ' sad' : ''}${groundCls(d)}${d.evolved && evoOf(d.mon) ? ' evolved' : ''}${o.cls ? ' ' + o.cls : ''}" src="${monSrc(d.mon, d.sex, d.shiny, d.evolved, d.xmasVariant)}"${o.lazy ? ' loading="lazy" decoding="async"' : ''} alt="${esc(d.name || '')}" draggable="false" style="width:${size}px;height:${size}px">`;
+    const src = monSrc(d.mon, d.sex, d.shiny, d.evolved, d.xmasVariant);
+    const html = `<img class="mon-img${o.back ? ' back' : ''}${o.sad ? ' sad' : ''}${groundCls(d)}${d.evolved && evoOf(d.mon) ? ' evolved' : ''}${o.cls ? ' ' + o.cls : ''}" src="${src}"${o.lazy ? ' loading="lazy" decoding="async"' : ''} alt="${esc(d.name || '')}" draggable="false" style="width:${size}px;height:${size}px">`;
+    return d.golden ? goldWrapHtml(html, src, o) : html;
   }
   // Monster art when the drone is one of the 25 species; legacy procedural whoop otherwise (pre-0.7 saves).
   function droneArt(d, size, sad = false, spin = false, lazy = false) { if (!d) return ''; return d.mon ? monImg(d, size, { sad, lazy }) : whoopCanvas(d.colors, size, sad, d.traits, spin); }
   const sexGlyph = d => (d && d.mon ? `<span class="sexg ${d.sex === 'f' ? 'f' : 'm'}">${d.sex === 'f' ? '♀' : '♂'}</span>` : '');
   const shinyPill = (d, cls = '') => (d && d.shiny ? `<span class="shiny-pill ${cls}">✦ SHINY</span>` : '');
+  const goldenPill = (d, cls = '') => (d && d.golden ? `<span class="golden-pill ${cls}">★ GOLDEN</span>` : '');
+  const variantPills = (d, cls = '') => shinyPill(d, cls) + goldenPill(d, cls);
   const xmasPill = (d, cls = '') => (d && d.xmasVariant ? `<span class="xmas-pill ${cls}">🎄 XMAS</span>` : '');
   const monKf = sp => ({ hp: sp.stats.hp / 86, dmg: sp.stats.dmg / 19, def: sp.stats.def / 15 });
   const baseFromIvs = (iv, rm, k) => ({ hp: Math.round((90 + iv[0]) * rm * k.hp), dmg: Math.round((19 + iv[1] * 0.4) * rm * k.dmg), def: Math.round((12 + iv[2] * 0.3) * rm * k.def) });
@@ -221,6 +369,7 @@
       caughtAt: o.caughtAt || Date.now(), caughtPlace: o.caughtPlace || '' };
     if (sp.starter) d.starter = true;
     if (o.xmasVariant && isXmasSpecies(sp.num)) d.xmasVariant = true;
+    if (o.golden) d.golden = true;   // New Year's Day surprise: cosmetic variant flag, like shiny
     return d;
   }
   function markDex(num, owned, shiny) {
@@ -518,7 +667,7 @@
       const ivs = Array.isArray(o.drone.ivs) && o.drone.ivs.length === 3 ? o.drone.ivs.map(v => clamp(Math.round(Number(v) || 0), 0, 11)) : [8, 8, 8];
       const rarity = ['uncommon', 'rare', 'epic'].includes(o.drone.rarity) ? o.drone.rarity : monByNum(mon).rarity;
       seen.add(id);
-      out.push({ id, orderedAt: Number.isFinite(orderedAt) && orderedAt > 0 ? orderedAt : readyAt - ((D.GIFTCARD && D.GIFTCARD.delayMs) || 86400000), readyAt, drone: { mon, sex: o.drone.sex === 'f' ? 'f' : 'm', shiny: !!o.drone.shiny, ivs, rarity, fullHp: !!o.drone.fullHp, ...(o.drone.xmasVariant ? { xmasVariant: true } : {}) } });
+      out.push({ id, orderedAt: Number.isFinite(orderedAt) && orderedAt > 0 ? orderedAt : readyAt - ((D.GIFTCARD && D.GIFTCARD.delayMs) || 86400000), readyAt, drone: { mon, sex: o.drone.sex === 'f' ? 'f' : 'm', shiny: !!o.drone.shiny, ivs, rarity, fullHp: !!o.drone.fullHp, ...(o.drone.xmasVariant ? { xmasVariant: true } : {}), ...(o.drone.golden ? { golden: true } : {}) } });
       if (out.length >= 50) break;
     }
     return out;
@@ -713,6 +862,7 @@
         if (d && d.mon) {
           s.dex[d.mon] = 2;
           if (d.shiny) s.dexShiny[d.mon] = 1;
+          if (d.golden) d.golden = true; else if ('golden' in d) delete d.golden;   // no Dex entry for golden (flag only)
           if (d.xmasVariant && isXmasSpecies(d.mon)) {
             if (d.evolved && evoOf(d.mon)) { s.dexEvoXmas[d.mon] = 2; s.dexXmas[d.mon] = Math.max(Number(s.dexXmas[d.mon]) || 0, 1); }
             else s.dexXmas[d.mon] = 2;
@@ -3637,6 +3787,7 @@
     const dd = o.drone;
     const d = makeMonDrone(dd.mon, { id: `d-${o.id}`, rarity: dd.rarity, sex: dd.sex, shiny: dd.shiny, ivs: dd.ivs, hp: dd.fullHp ? null : 0, origin: 'GoodBang', caughtAt: now, caughtPlace: 'GoodBang (from China)' });
     if (dd.xmasVariant) d.xmasVariant = true;
+    if (dd.golden) d.golden = true;
     if (dd.fullHp) setDroneHp(d, droneStats(d).maxHp);   // arrived in perfect shape
     save.drones.push(d);
     const isNew = dexStateOf(dexKey(d.mon, false)) < 2;
@@ -3680,7 +3831,7 @@
     if (prev) prev.remove();
     const rar = rarityById(d.rarity), sp = monByNum(d.mon);
     const wrap = document.createElement('div');
-    wrap.className = 'gb-arrive-wrap' + (d.shiny ? ' shiny' : '') + (opts.spirit ? ' spirit' : '');
+    wrap.className = 'gb-arrive-wrap' + (d.shiny ? ' shiny' : '') + (d.golden ? ' golden' : '') + (opts.spirit ? ' spirit' : '');
     wrap.id = 'gb-arrival';
     wrap.innerHTML = `<div class="gb-arrive-sun"></div>
       <div class="gb-arrive-kicker">${opts.spirit ? '✨ Christmas Spirit delivery' : '✈️ GoodBang delivery'}</div>
@@ -3690,8 +3841,8 @@
         <div class="gb-arrive-mon" id="gb-mon">${droneArt(d, 190)}</div>
       </div>
       <div class="gb-arrive-banner" id="gb-banner">
-        ${d.shiny ? '<div class="gb-arrive-shiny">✦ SHINY! ✦</div>' : ''}
-        <div class="gb-arrive-name">${esc(d.name)}${sexGlyph(d)}${shinyPill(d)}${xmasPill(d)}${isNew ? '<span class="new-dex-badge">NEW</span>' : ''}</div>
+        ${d.shiny ? '<div class="gb-arrive-shiny">✦ SHINY! ✦</div>' : ''}${d.golden ? '<div class="gb-arrive-shiny gb-arrive-golden">★ GOLDEN! ★</div>' : ''}
+        <div class="gb-arrive-name">${esc(d.name)}${sexGlyph(d)}${variantPills(d)}${xmasPill(d)}${isNew ? '<span class="new-dex-badge">NEW</span>' : ''}</div>
         <div class="gb-arrive-sub"><span class="rarity-pill rarity-${esc(d.rarity)}">${esc(rar.label)}</span>${sp ? ` ${esc(sp.icon + ' ' + sp.type)}` : ''}</div>
         ${opts.spirit && Array.isArray(d.ivs) ? `<div class="gb-arrive-ivs">⭐ Christmas Spirit quality · IVs ${d.ivs.join(' · ')}</div>` : ''}
         <div class="gb-arrive-hp ${d.hp > 0 ? 'ok' : 'hurt'}">${d.hp > 0 ? '📦✨ Arrived in perfect shape! Full HP' : '📦💥 Took a beating in shipping. Repair before flying'}</div>
@@ -3705,6 +3856,7 @@
       wrap.classList.add('open');
       playSfx(d.shiny ? 'shiny' : 'super');
       if (d.shiny) attachShinyTwinkles(wrap.querySelector('#gb-stage'));
+      if (d.golden) attachShinyTwinkles(wrap.querySelector('#gb-stage'), { golden: true });
     };
     const timer = setTimeout(reveal, 900 * SLOWMO);
     let closed = false;
@@ -4584,6 +4736,7 @@
     const e = enemyStats(lvl, rm, { hp: k.hp * (mult ? mult.hp : 1), dmg: k.dmg * (mult ? mult.dmg : 1), def: k.def * (mult ? mult.def : 1) });
     const en = Object.assign({ name: o.name || m.name, lvl, rarity: o.rarity || m.rarity, mon: m.num, sex: o.sex || 'm', shiny: !!o.shiny, type: m.type }, e, { hp: e.maxHp });
     if (o.xmasVariant && isXmasSpecies(m.num)) en.xmasVariant = true;
+    if (o.golden) en.golden = true;
     if (o.evolved && evoOf(m.num)) {   // CA-24: spawns flagged evolved:true use the evolved form (+stats unless the caller already scaled them)
       en.evolved = true;
       if (!o.name) en.name = evoOf(m.num).name;
@@ -4599,12 +4752,17 @@
     const rm = rarityById(sp.rarity).m;
     const m = monByNum(sp.mon) || MON[0];
     if (sp.shiny == null) sp.shiny = shinyRoll(sp);
-    const enemy = monEnemy(m, lvl, rm, null, { rarity: sp.rarity, sex: sp.sex, shiny: sp.shiny, evolved: !!sp.evolved, xmasVariant: !!sp.xmasVariant });
+    const enemy = monEnemy(m, lvl, rm, null, { rarity: sp.rarity, sex: sp.sex, shiny: sp.shiny, evolved: !!sp.evolved, xmasVariant: !!sp.xmasVariant, golden: goldenRoll(sp) });
     // t387u: wild mythics and wild evolved forms are tankier in the fight (extra HP only; damage, defense and caught stats unchanged).
     const toughK = (sp.evolved ? ((D.EVOLUTION && D.EVOLUTION.wildHpMult) || 1.4) : 1) * (sp.rarity === 'mythic' ? ((D.EVOLUTION && D.EVOLUTION.wildMythicHpMult) || 1.6) : 1);
     if (toughK !== 1) { enemy.maxHp = Math.round(enemy.maxHp * toughK); enemy.hp = enemy.maxHp; }
     const go = () => beginFight({ type: 'wild', spawn: sp, pilot, title: 'Wild Whoop Fight', enemy });
-    if (enemy.shiny) playShinyIntro(enemy, go); else playEncounterIntro(enemy, go);
+    if (enemy.golden) {
+      // The roll is only made here (when the encounter opens), never for map markers. Wait (briefly) for the gold art so the reveal never flashes normal art.
+      if (goldIntroBusy) return;
+      goldIntroBusy = true;
+      goldWithTimeout(monSrc(enemy.mon, enemy.sex, enemy.shiny, enemy.evolved, enemy.xmasVariant), 900).then(() => { goldIntroBusy = false; playGoldenIntro(enemy, go); });
+    } else if (enemy.shiny) playShinyIntro(enemy, go); else playEncounterIntro(enemy, go);
   }
   // ---- v0.9 wild encounter zoom-in close-up -> zoom-out into fight scene (no shiny effects)
   function playEncounterIntro(e, done) {
@@ -4637,20 +4795,25 @@
     inCubic: x => x * x * x, outQuad: x => 1 - (1 - x) * (1 - x), outCubic: x => 1 - Math.pow(1 - x, 3), inQuad: x => x * x,
     outBack: (x, s = 1.70158) => 1 + (s + 1) * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2)
   };
-  let shinyIntroEl = null;
+  let shinyIntroEl = null, goldIntroBusy = false;
+  function playGoldenIntro(e, done) { return playShinyIntro(e, done); }   // golden reveal = shiny reveal pipeline + gold sparkle explosion
   function playShinyIntro(e, done) {
+    const isG = !!e.golden, isS = !!e.shiny;
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const el = document.createElement('div'); el.id = 'shiny-intro';
+    const el = document.createElement('div'); el.id = 'shiny-intro'; if (isG) el.className = 'golden';
     el.innerHTML = `<div class="si-vig"></div><div class="si-gold"></div><div class="si-gold-ring"></div><div class="si-stage"><img class="si-mon mon-img" src="${monSrc(e.mon, e.sex, false, e.evolved, e.xmasVariant)}" alt=""></div>
-      <canvas class="si-fx"></canvas><div class="si-white"></div><span class="shiny-pill si-pill">✦ SHINY!</span><div class="si-text">A wild ✦ shiny ${esc(e.name)} swooped in!</div>`;
+      <canvas class="si-fx"></canvas><div class="si-white"></div>${isG ? `<span class="si-pill si-pills">${isS ? '<span class="shiny-pill">✦ SHINY!</span>' : ''}<span class="golden-pill">★ GOLDEN!</span></span>` : '<span class="shiny-pill si-pill">✦ SHINY!</span>'}<div class="si-text">A wild ${isS ? '✦ shiny ' : ''}${isG ? '★ golden ' : ''}${esc(e.name)} swooped in!</div>`;
     document.body.appendChild(el); shinyIntroEl = el;
-    const shinySrc = monSrc(e.mon, e.sex, true, e.evolved, e.xmasVariant); if (S.monImage) S.monImage(shinySrc);
+    const shinyBase = monSrc(e.mon, e.sex, isS, e.evolved, e.xmasVariant); if (S.monImage) S.monImage(shinyBase);
+    const shinySrc = (isG && goldUrlOf(shinyBase)) || shinyBase;   // golden (or golden+shiny): the gold-mapped art; shiny-only: the shiny art
     const stage = $('.si-stage', el), mon = $('.si-mon', el), white = $('.si-white', el), gold = $('.si-gold', el), goldRing = $('.si-gold-ring', el), vig = $('.si-vig', el), pill = $('.si-pill', el), text = $('.si-text', el), cvs = $('.si-fx', el);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const W = window.innerWidth, H = window.innerHeight; cvs.width = W * dpr; cvs.height = H * dpr;
     const cx = cvs.getContext('2d'); cx.scale(dpr, dpr);
-    const freeze = params.has('shinyfreeze') ? Number(params.get('shinyfreeze')) : -1;
-    const t0 = performance.now(); let swapped = false, chimed = false, ended = false, last = 0;
+    const freeze = isG && params.has('goldenfreeze') ? Number(params.get('goldenfreeze')) : params.has('shinyfreeze') ? Number(params.get('shinyfreeze')) : -1;
+    const t0 = performance.now(); let swapped = false, chimed = false, ended = false, last = 0, twAttached = false;
+    // Golden sparkle explosion: two waves of gold stars thrown outward from the drone (decelerating, slight drift), 14 of them big
+    const gp = isG ? Array.from({ length: 44 }, (_, i) => ({ w: i < 26 ? 0 : 1, a: Math.random() * Math.PI * 2, d: 70 + Math.random() * 250, life: 760 + Math.random() * 560, r: (i % 3 === 0 ? 14 : 6) + Math.random() * (i % 3 === 0 ? 9 : 6), delay: Math.random() * 90, col: ['#FFF6D0', '#FFD24A', '#F5B015', '#FFE9A0'][i % 4], spin: (Math.random() - 0.5) * 3 })) : null;
     const lines = Array.from({ length: 18 }, (_, i) => ({ a: i / 18 * Math.PI * 2 + rand() * 0.2, d: 0.55 + rand() * 0.3 }));
     function star(x, y, r, a) {
       cx.save(); cx.translate(x, y); cx.rotate(a); cx.beginPath();
@@ -4659,7 +4822,7 @@
     }
     function end() {
       if (ended) return; ended = true; el.remove(); shinyIntroEl = null; done();
-      setTimeout(() => { const p = fq('#enemy-card .shiny-pill'); if (p) p.classList.add('pop'); }, 30);
+      setTimeout(() => { document.querySelectorAll('#enemy-card .shiny-pill, #enemy-card .golden-pill').forEach(p => p.classList.add('pop')); }, 30);
     }
     function frame(now) {
       if (ended) return;
@@ -4694,7 +4857,7 @@
           goldRing.style.opacity = 0;
         }
       }
-      if (!chimed && t >= (reduced ? 0 : 450)) { chimed = true; playSfx('shiny'); }
+      if (!chimed && t >= (reduced ? 0 : 450)) { chimed = true; playSfx('shiny'); if (isG) setTimeout(() => { try { playSfx('super'); } catch (er) { } }, 260); }
       if (!swapped && t >= (reduced ? 120 : 520)) { swapped = true; mon.src = shinySrc; }
       // canvas: speed lines (80–450) and doubled primary sparkle ring + bold second burst
       cx.clearRect(0, 0, W, H);
@@ -4714,6 +4877,7 @@
         const a = -Math.PI / 2 + i * (Math.PI / 12) + rot;
         const rOrb = rad + (i % 2 ? 22 : -6);
         cx.fillStyle = i % 2 ? '#FDE047' : '#FFFFFF';
+        if (isG && !isS) cx.fillStyle = i % 2 ? '#FFD24A' : '#FFF6D0';
         cx.shadowColor = i % 2 ? 'rgba(251,191,36,0.85)' : 'rgba(255,244,180,0.75)';
         cx.shadowBlur = 14;
         star(ox + Math.cos(a) * rOrb, oy + Math.sin(a) * rOrb, (i % 2 ? 21 : 17) * Math.max(0, sz), rot * (i % 2 ? 1 : -1));
@@ -4726,10 +4890,31 @@
         const sz = ti < 150 ? 1.35 * ease.outBack(ti / 150) : 1.35 * (1 - ease.inQuad((ti - 150) / 350));
         const a = -Math.PI / 2 + i * (Math.PI / 10) + Math.PI / 20 - rot * 0.8;
         const rExp = rad * (0.95 + 0.55 * ease.outCubic(k2));
-        cx.fillStyle = i % 3 === 0 ? '#BAE6FD' : (i % 2 ? '#FEF08A' : '#FBBF24');
+        cx.fillStyle = i % 3 === 0 ? (isG && !isS ? '#FFF1B0' : '#BAE6FD') : (i % 2 ? '#FEF08A' : '#FBBF24');
         cx.shadowColor = 'rgba(253,224,71,0.9)';
         cx.shadowBlur = 16;
         star(ox + Math.cos(a) * rExp, oy + Math.sin(a) * rExp, (i % 2 ? 24 : 18) * Math.max(0, sz), -rot);
+      }
+      if (isG) {
+        // Burst 3: the gold explosion. Wave 0 at the reveal (t=540), wave 1 with the second pop (t=1000).
+        cx.shadowColor = 'rgba(245,176,21,0.95)'; cx.shadowBlur = 10;
+        gp.forEach(q => {
+          const ti = reduced ? (t >= 120 && t < 900 ? 300 : -1) : t - (q.w ? 1000 : 540) - q.delay;
+          if (ti < 0 || ti >= q.life) return;
+          const k = ti / q.life, dist = q.d * ease.outCubic(Math.min(1, k * 1.15)) * (q.w ? 0.75 : 1);
+          const x = ox + Math.cos(q.a) * dist, y = oy + Math.sin(q.a) * dist + 26 * k * k;
+          const sz = k < 0.18 ? ease.outBack(k / 0.18) : 1 - ease.inQuad((k - 0.18) / 0.82);
+          cx.globalAlpha = Math.min(1, 1.4 * (1 - k));
+          cx.fillStyle = q.col;
+          star(x, y, q.r * Math.max(0, sz), q.spin * k * 2);
+        });
+        cx.globalAlpha = 1;
+        // then the sparkles keep floating around the drone, like the shiny twinkles (gold; plus the shiny ones for golden+shiny)
+        if (!twAttached && t >= (reduced ? 200 : 820)) {
+          twAttached = true;
+          attachShinyTwinkles(el, { golden: true, around: true, max: 12, every: 150 });
+          if (isS) attachShinyTwinkles(el, { around: true, max: 8, every: 220 });
+        }
       }
       cx.shadowBlur = 0;
       if (t >= 1700) {
@@ -4800,7 +4985,7 @@
           <div class="grow">
             <div class="row" style="justify-content:space-between;gap:4px;"><span class="f2-name">${esc(bossTitle)}${pipsHtml}</span>
               <span class="rarity-pill rarity-${rar.id === 'mythic' ? 'mythic' : rar.id}" id="f2-erarity" style="font-size:9px;">${isBoss ? `Boss ${((f.enemyIdx || 0) + 1)}/${(f.enemyTeam ? f.enemyTeam.length : 1)}` : rar.label} · Lv.${e.lvl}</span></div>
-            <div class="f2-sub"><span id="f2-esub">${esc(e.name)}${sexGlyph(e)}${shinyPill(e)}${xmasPill(e)}${e.mon && dexStateOf(dexKey(e.mon, e.evolved)) < 2 ? '<span class="new-dex-badge" id="f2-new-badge">NEW</span>' : ''}</span><span id="f2-ehp-txt"></span></div>
+            <div class="f2-sub"><span id="f2-esub">${esc(e.name)}${sexGlyph(e)}${variantPills(e)}${xmasPill(e)}${e.mon && dexStateOf(dexKey(e.mon, e.evolved)) < 2 ? '<span class="new-dex-badge" id="f2-new-badge">NEW</span>' : ''}</span><span id="f2-ehp-txt"></span></div>
             <div class="hp-track"><div class="hp-fill-rival" id="f2-ehp"></div></div>
           </div>
         </div>
@@ -5312,7 +5497,7 @@
       const er = fq('#f2-erarity');
       if (er) er.textContent = `Boss ${f.enemyIdx + 1}/${f.enemyTeam.length} · Lv.${nxt.lvl}`;
       const es = fq('#f2-esub');
-      if (es) es.innerHTML = `${esc(nxt.name)}${sexGlyph(nxt)}${shinyPill(nxt)}`;
+      if (es) es.innerHTML = `${esc(nxt.name)}${sexGlyph(nxt)}${variantPills(nxt)}`;
       const ep = fq('#f2-epips');
       if (ep) ep.innerHTML = f.enemyTeam.map((_, idx) => `<span class="f2-epip ${idx < f.enemyIdx ? 'ko' : idx === f.enemyIdx ? 'cur' : ''}"></span>`).join('');
       fxText('enemy', `${leader ? leader.name : 'Boss'} sends ${nxt.speciesName || nxt.name}!`, 'boost');
@@ -5702,7 +5887,7 @@
       const mvs = (f.enemy.moves || []).slice(0, 4).map(m => `<span class="win-mv-chip">${m.icon || ''} ${esc(m.short || m.name)}</span>`).join('');
       return `<div class="win-stats-card" id="win-drone-stats">
         <div class="win-stats-head">
-          <span>Lv.${f.enemy.lvl} ${sp ? `<span class="type-chip t-${sp.type}" style="font-size:9px;padding:1px 6px;">${sp.icon} ${sp.type}</span>` : ''}${sexGlyph(f.enemy)}${shinyPill(f.enemy)}</span>
+          <span>Lv.${f.enemy.lvl} ${sp ? `<span class="type-chip t-${sp.type}" style="font-size:9px;padding:1px 6px;">${sp.icon} ${sp.type}</span>` : ''}${sexGlyph(f.enemy)}${variantPills(f.enemy)}</span>
           <span class="muted">IVs ${f.spawn.ivs.join('/')}</span>
         </div>
         <div class="win-stat-grid">
@@ -5739,7 +5924,7 @@
         ${isBoss && rewardLeader && rewardLeader.cosmetic ? `<div class="boss-cosmetic-banner" style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;border:2px solid #F59E0B;background:linear-gradient(135deg,#FEF3C7,#E0F2FE);box-shadow:0 4px 12px rgba(245,158,11,0.16);">${cosmeticIconHtml(rewardLeader.cosmetic, 42)}<div><div class="rare-drop-kicker">★ GYM BOSS GEAR UNLOCKED</div><div class="rare-drop-title">${esc(rewardLeader.cosmetic)}</div><div class="rare-drop-sub">${esc(rewardLeader.badge)} · Ready in your Pilot Wardrobe</div></div></div>` : ''}
         <div class="rival-quote-pill">${bustCanvas}<div class="grow"><div style="font-size:10px;font-weight:900;color:#0369A1;text-transform:uppercase;">${esc(who)}</div>
           <div style="font-size:15px;font-weight:900;color:#1E293B;">“${esc(line)}”</div></div>
-          ${isWild ? `<span style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;"><span class="rarity-pill rarity-${f.enemy.rarity}" style="font-size:10px;">${rarityById(f.enemy.rarity).label}</span><span style="font-size:11px;font-weight:900;color:#334155;white-space:nowrap;">${esc(f.enemy.name)}${sexGlyph(f.enemy)}${shinyPill(f.enemy)}</span></span>` : ''}</div>
+          ${isWild ? `<span style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;"><span class="rarity-pill rarity-${f.enemy.rarity}" style="font-size:10px;">${rarityById(f.enemy.rarity).label}</span><span style="font-size:11px;font-weight:900;color:#334155;white-space:nowrap;">${esc(f.enemy.name)}${sexGlyph(f.enemy)}${variantPills(f.enemy)}</span></span>` : ''}</div>
 
         <div class="win-bottom-wrap" style="margin-top:auto;">
           <div class="buy-popup-bubble hidden" id="buy-bubble"></div>
@@ -5770,7 +5955,7 @@
     const cPlace = nearPlace ? nearPlace.label : (f.spawn ? `${f.spawn.lat.toFixed(3)}°, ${f.spawn.lon.toFixed(3)}°` : 'Wild field');
     const isNewDex = !!(e.mon && dexStateOf(dexKey(e.mon, e.evolved)) < 2);
     save.journal.catches = (save.journal.catches || 0) + 1;
-    save.drones.push(makeMonDrone(e.mon, { id: 'd-' + f.spawn.key.replace(/:/g, '-'), rarity: e.rarity, sex: e.sex, shiny: e.shiny, ivs: iv, hp: 0, origin: f.pilot, caughtAt: Date.now(), caughtPlace: cPlace, xmasVariant: !!(e.xmasVariant || (f.spawn && f.spawn.xmasVariant)) }));
+    save.drones.push(makeMonDrone(e.mon, { id: 'd-' + f.spawn.key.replace(/:/g, '-'), rarity: e.rarity, sex: e.sex, shiny: e.shiny, ivs: iv, hp: 0, origin: f.pilot, caughtAt: Date.now(), caughtPlace: cPlace, xmasVariant: !!(e.xmasVariant || (f.spawn && f.spawn.xmasVariant)), golden: !!e.golden }));
     if (e.xmasVariant || (f.spawn && f.spawn.xmasVariant)) markDexXmas(e.mon, true, !!(e.evolved && evoOf(e.mon)));
     if (e.evolved && evoOf(e.mon)) { const nd = save.drones[save.drones.length - 1]; nd.evolved = true; nd.name = evoOf(e.mon).name; markDexEvo(e.mon, true, e.shiny); }
     else markDex(e.mon, true, e.shiny);
@@ -5795,7 +5980,7 @@
     wrap.innerHTML = `
       <div class="dex-reveal-sun"></div>
       <div class="dex-reveal-stage">
-        <div class="dex-reveal-mon silhouette" id="dr-mon">${monImg({ mon: e.mon, sex: e.sex, shiny: e.shiny, evolved: e.evolved, name: e.name }, 190)}</div>
+        <div class="dex-reveal-mon silhouette" id="dr-mon">${monImg({ mon: e.mon, sex: e.sex, shiny: e.shiny, golden: e.golden, evolved: e.evolved, name: e.name }, 190)}</div>
       </div>
       <div class="dex-reveal-banner" id="dr-banner">
         <div class="dex-reveal-title">${esc(e.name)} added to DroneDex</div>
@@ -5846,7 +6031,7 @@
     const paint = () => {
       const st = droneStats(d), full = st.hp >= st.maxHp;
       $('#af-drone', el).innerHTML = `${droneArt(d, 120, st.hp <= 0)}
-        <div class="af-dname">${esc(d.name)}${sexGlyph(d)}${shinyPill(d)}</div>
+        <div class="af-dname">${esc(d.name)}${sexGlyph(d)}${variantPills(d)}</div>
         <div class="hp-track af-hp"><div class="hp-fill-player ${st.hp / st.maxHp < 0.3 ? 'low' : ''}" style="width:${100 * st.hp / st.maxHp}%"></div></div>
         <div class="af-hptxt">${st.hp <= 0 ? 'Crashed · ' : ''}HP ${st.hp}/${st.maxHp}</div>`;
       hydrate($('#af-drone', el));
@@ -6895,7 +7080,7 @@
       $('#rep-pad', el).innerHTML = `
         <div class="card row" style="background:linear-gradient(135deg,#FFF7ED,#FFFFFF);border-color:#FED7AA;">
           ${droneArt(d, 84, st.hp <= 0)}
-          <div class="grow"><div style="font-size:16px;font-weight:900;">${esc(d.name)}${sexGlyph(d)}${shinyPill(d)}</div>
+          <div class="grow"><div style="font-size:16px;font-weight:900;">${esc(d.name)}${sexGlyph(d)}${variantPills(d)}</div>
             <div style="font-size:12px;font-weight:800;color:${full ? '#15803D' : '#C2410C'};">${st.hp <= 0 ? 'Crashed · ' : full ? '✓ Full HP · ' : ''}HP ${st.hp} / ${st.maxHp}</div>
             <div class="hp-track" style="margin-top:6px;"><div class="hp-fill-rival" style="width:${100 * st.hp / st.maxHp}%;background:${full ? 'linear-gradient(90deg,#22C55E,#16A34A)' : 'linear-gradient(90deg,#FB923C,#F97316)'};"></div></div></div>
         </div>
@@ -6988,21 +7173,27 @@
     persist();
     return isDroneLocked(d);
   }
-  function attachShinyTwinkles(box) {
+  // opts.golden: gold-colored stars (own layer, so a golden+shiny drone can carry both). opts.around: float around the drone at the
+  // overlay's stage point instead of the details-card area. opts.max / opts.every: density.
+  function attachShinyTwinkles(box, opts) {
     if (!box) return null;
-    const prev = box.querySelector('.shiny-twinkle-layer');
+    opts = opts || {};
+    const kind = opts.golden ? 'g' : 's';
+    const prev = box.querySelector(`.shiny-twinkle-layer[data-k="${kind}"]`);
     if (prev) prev.remove();
     const layer = document.createElement('div');
-    layer.className = 'shiny-twinkle-layer';
+    layer.className = 'shiny-twinkle-layer' + (opts.golden ? ' golden' : '');
+    layer.dataset.k = kind;
     box.appendChild(layer);
+    const maxN = opts.max || 6;
     const spawnStar = () => {
       if (!layer.isConnected) return;
-      if (layer.children.length >= 6) return;
+      if (layer.children.length >= maxN) return;
       const st = document.createElement('span');
       st.className = 'shiny-twinkle-star';
-      const x = 18 + Math.random() * 64;
-      const y = 12 + Math.random() * 54;
-      const sz = 11 + Math.round(Math.random() * 12);
+      const x = opts.around ? 50 + (Math.random() * 2 - 1) * 38 : 18 + Math.random() * 64;
+      const y = opts.around ? 44 + (Math.random() * 2 - 1) * 24 : 12 + Math.random() * 54;
+      const sz = 11 + Math.round(Math.random() * (opts.around ? 18 : 12));
       const dur = (1.05 + Math.random() * 0.65).toFixed(2) + 's';
       st.style.left = x.toFixed(1) + '%';
       st.style.top = y.toFixed(1) + '%';
@@ -7017,7 +7208,7 @@
     const iv = setInterval(() => {
       if (!layer.isConnected) { clearInterval(iv); return; }
       spawnStar();
-    }, 380);
+    }, opts.every || 380);
     return () => { clearInterval(iv); layer.remove(); };
   }
   // ------------------------------------------------------------------ CA-24 evolution (player action)
@@ -7070,12 +7261,13 @@
   function playEvolution(from, to, done) {
     const freeze = params.get('evofreeze');
     const el = document.createElement('div'); el.id = 'evo-anim'; el.className = 'evo-anim st-start';
-    el.innerHTML = `<div class="evo-stage"><div class="evo-glow"></div><img class="evo-img" src="${monSrc(from.mon, from.sex, from.shiny, false, from.xmasVariant)}" alt="">
+    el.innerHTML = `<div class="evo-stage"><div class="evo-glow"></div><img class="evo-img" src="${(() => { const b = monSrc(from.mon, from.sex, from.shiny, false, from.xmasVariant); return (to.golden && goldUrlOf(b)) || b; })()}" alt="">
       <div class="evo-ball"></div></div><div class="evo-text">What? ${esc(from.name)} is evolving!</div>`;
     document.body.appendChild(el);
     const img = $('.evo-img', el), txt = $('.evo-text', el);
     const newSrc = monSrc(to.mon, to.sex, to.shiny, true, to.xmasVariant);
     const pre = new Image(); pre.src = newSrc;
+    if (to.golden) { goldPrepare(newSrc); goldPrepare(monSrc(from.mon, from.sex, from.shiny, false, from.xmasVariant)); }   // golden stays golden: art ready before the swap
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const T = reduced ? { shake: 300, cover: 300, hold: 200, fade: 400, fill: 400, end: 900 } : { shake: 1800, cover: 650, hold: 450, fade: 1500, fill: 1100, end: 1600 };
     let t = 0; const at = [];
@@ -7083,7 +7275,7 @@
     const stage = name => { el.className = 'evo-anim st-' + name; el.dataset.stage = name; };
     stage('shake');
     step(T.shake, 'light', () => stage('light'));
-    step(T.cover, 'swap', () => { img.src = newSrc; img.classList.add('sil'); stage('covered'); });
+    step(T.cover, 'swap', () => { img.src = (to.golden && goldUrlOf(newSrc)) || newSrc; img.classList.add('sil'); stage('covered'); });
     step(T.hold, 'sil', () => stage('sil'));
     step(T.fade, 'reveal', () => { stage('reveal'); img.classList.remove('sil'); });
     step(T.fill, 'done', () => { stage('done'); playSfx('levelup'); txt.innerHTML = `${esc(from.name)} evolved into <b>${esc(speciesLabel(to))}</b>!`; });
@@ -7183,7 +7375,7 @@
             <div class="dd-rarity r-${esc(rar.id)}" id="dd-rarity-lbl">${esc(rar.label)}</div>
             ${partsTl}
           </div>
-          ${curD.shiny ? '<span class="shiny-corner-logo" title="Shiny">✦</span>' : ''}
+          ${curD.shiny ? '<span class="shiny-corner-logo' + (curD.golden ? ' with-golden' : '') + '" title="Shiny">✦</span>' : ''}${curD.golden ? '<span class="golden-corner-logo" title="Golden">★</span>' : ''}
           ${navArrows}
           ${droneArt(curD, 196, crashed)}
           <div class="dd-namebox">
@@ -7253,6 +7445,7 @@
         const ddBox = $('#dd-hero-box', el);
         hydrate(ddBox);
         if (curD.shiny) attachShinyTwinkles(ddBox);
+        if (curD.golden) attachShinyTwinkles(ddBox, { golden: true });
         const pBtn = $('#dd-prev', el), nBtn = $('#dd-next', el);
         if (pBtn) pBtn.onclick = ev => { ev.stopPropagation(); stepDrone(-1); };
         if (nBtn) nBtn.onclick = ev => { ev.stopPropagation(); stepDrone(1); };
@@ -7427,7 +7620,7 @@
       <div class="screen-pad" style="gap:10px;">
         ${tp && tp.incoming ? `<div class="trade-offer-card" id="trade-their-offer">
           <div class="friends-me-label">They offered</div>
-          <div class="trade-offer-row">${droneArt(tp.incoming, 56)}<div class="grow"><div class="friends-name">${esc(tp.incoming.name || 'Whoop')}${tp.incoming.shiny ? shinyPill(tp.incoming) : ''}</div>
+          <div class="trade-offer-row">${droneArt(tp.incoming, 56)}<div class="grow"><div class="friends-name">${esc(tp.incoming.name || 'Whoop')}${variantPills(tp.incoming)}</div>
             <div class="friends-sub">${esc(tradeLabel(tp.incoming))}</div></div></div>
         </div>` : ''}
         ${!bSwap && !repairKey && !pickBuddy && !tp ? '<div class="db-team-bar" id="db-team-bar"></div>' : ''}
@@ -7616,12 +7809,12 @@
         if (tp) tpBlock = tp.blockFor ? tp.blockFor(d) : null;
         const unSelCls = (selectMode && !eligible) || tpBlock ? 'unselectable' : '';
         const blockWhy = tp ? (tpBlock ? tpBlock.message : '') : (selectMode && !eligible ? tearDownBlockReason(d) : '');
-        const whyShort = tp ? ({ team: 'On Team', locked: 'Locked', last: 'Last drone', pending: 'Pending', shiny: 'Shiny', mythic: 'Mythic', active: 'Active' }[tpBlock && tpBlock.code] || 'Blocked')
+        const whyShort = tp ? ({ team: 'On Team', locked: 'Locked', last: 'Last drone', pending: 'Pending', shiny: 'Shiny', golden: 'Golden', mythic: 'Mythic', active: 'Active' }[tpBlock && tpBlock.code] || 'Blocked')
           : (/Battle Team/.test(blockWhy) ? 'On Team' : /Locked/.test(blockWhy) ? 'Locked' : 'Active');
-        const corner = d.shiny || selectMode || (onT && !bSwap);   // t505: corner badge present -> keep the name clear of it
+        const corner = d.shiny || d.golden || selectMode || (onT && !bSwap);   // t505: corner badge present -> keep the name clear of it
         return `<button type="button" class="drone-tile ${corner ? 'has-corner' : ''} ${active ? 'active' : ''} ${onT ? 'on-team' : ''} ${crashed ? 'crashed' : ''} ${isSel ? 'selected' : ''} ${unSelCls}" data-tile="${d.id}" ${swapAttr} ${fixAttr}${tp && tpBlock ? ' disabled aria-disabled="true"' : ''}${blockWhy ? ` title="${esc(blockWhy)}"` : ''}>
           ${selectMode ? `<span class="dt-check">${isSel ? '✓' : (eligible ? '' : '🔒')}</span>` : (onT && !bSwap ? `<span class="dt-team-badge">T${teamIdx}</span>` : '')}
-          ${d.shiny ? '<span class="shiny-corner-logo" title="Shiny">✦</span>' : ''}
+          ${d.shiny ? '<span class="shiny-corner-logo' + (d.golden ? ' with-golden' : '') + '" title="Shiny">✦</span>' : ''}${d.golden ? '<span class="golden-corner-logo" title="Golden">★</span>' : ''}
           <div class="dt-name">${isDroneLocked(d) ? '<span class="dt-lock" title="Locked">🔒</span>' : ''}<span class="dt-name-tx">${esc(d.name || 'Whoop')}</span></div>
           <div class="dt-art">${droneArt(d, 58, crashed, false, true)}</div>
           ${blockWhy ? `<span class="dt-why">${whyShort}</span>` : ''}
@@ -8145,7 +8338,7 @@
 
   // ------------------------------------------------------------------ friends (t344u)
   function tradingConfig() {
-    return Object.assign({ blockShiny: false, blockMythic: false, blockLastDrone: true, serverless: true, expireDays: 7 }, (D && D.TRADING) || {});
+    return Object.assign({ blockShiny: false, blockGolden: false, blockMythic: false, blockLastDrone: true, serverless: true, expireDays: 7 }, (D && D.TRADING) || {});
   }
   function tradeExpireMs() {
     const days = Number(tradingConfig().expireDays);
@@ -8196,6 +8389,7 @@
     if (isDroneLocked(d)) return { code: 'locked', message: 'Locked. Unlock it first' };
     if (isOnTeam(d.id)) return { code: 'team', message: 'Remove from your Battle Team first' };
     if (cfg.blockShiny && d.shiny) return { code: 'shiny', message: "Shiny drones can't be traded." };
+    if (cfg.blockGolden && d.golden) return { code: 'golden', message: "Golden drones can't be traded." };
     if (cfg.blockMythic && isMythicDrone(d)) return { code: 'mythic', message: "Mythic drones can't be traded." };
     return null;
   }
@@ -8208,6 +8402,7 @@
     const iv = Array.isArray(d.ivs) ? `IVs ${d.ivs.join('/')}` : '';
     const bits = [d.name || 'Whoop'];
     if (d.shiny) bits.push('Shiny');
+    if (d.golden) bits.push('Golden');
     if (isMythicDrone(d)) bits.push('Mythic');
     else if (d.rarity) bits.push(String(d.rarity));
     if (iv) bits.push(iv);
@@ -8304,6 +8499,7 @@
     d.name = typeof d.name === 'string' && d.name.trim() ? d.name.slice(0, 24) : sp.name;
     d.sex = d.sex === 'f' ? 'f' : 'm';
     d.shiny = !!d.shiny;
+    if (d.golden) d.golden = true; else delete d.golden;
     d.evolved = !!d.evolved && !!evoOf(sp.num);
     if (!d.evolved) delete d.evolved;
     if (d.xmasVariant && isXmasSpecies(sp.num)) d.xmasVariant = true; else delete d.xmasVariant;
@@ -8402,15 +8598,15 @@
   function tradeDroneCardHtml(d, size) {
     if (!d) return '';
     try {
-      const flair = (d.shiny ? ' shiny' : '') + (isMythicDrone(d) ? ' mythic' : '');
-      return `<div class="trade-done-col${flair}">${droneArt(d, size || 72)}<div class="friends-name">${esc(tradeLabel(d))}${d.shiny ? shinyPill(d) : ''}</div></div>`;
+      const flair = (d.shiny ? ' shiny' : '') + (d.golden ? ' golden' : '') + (isMythicDrone(d) ? ' mythic' : '');
+      return `<div class="trade-done-col${flair}">${droneArt(d, size || 72)}<div class="friends-name">${esc(tradeLabel(d))}${variantPills(d)}</div></div>`;
     } catch (e) {
       return `<div class="trade-done-col"><div class="friends-name">${esc((d && (d.name || 'a whoop')) || 'a whoop')}</div></div>`;
     }
   }
   function tradeSparkleHtml(d) {
     if (!d) return '';
-    const kind = isMythicDrone(d) ? ' mythic' : (d.shiny ? ' shiny' : '');
+    const kind = isMythicDrone(d) ? ' mythic' : (d.golden ? ' golden' : (d.shiny ? ' shiny' : ''));
     return `<span class="trade-sparkles${kind}" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>`;
   }
   function confirmCompletedTrade(info) {
@@ -8459,10 +8655,10 @@
       if (tradeId) wrap.setAttribute('data-trade-id', tradeId);
       wrap.setAttribute('data-phase', reduced ? 'done' : 'anim');
       if (gift) wrap.setAttribute('data-gift', giftRecv ? 'recv' : (giftSend ? 'send' : '1'));
-      const givenActor = given ? `<div class="trade-complete-actor is-given${given.shiny ? ' shiny' : ''}${isMythicDrone(given) ? ' mythic' : ''}" id="trade-done-given-actor">${tradeDroneCardHtml(given, 88)}</div>` : '';
-      const gotActor = received ? `<div class="trade-complete-actor is-received${received.shiny ? ' shiny' : ''}${isMythicDrone(received) ? ' mythic' : ''}" id="trade-done-got-actor">${tradeDroneCardHtml(received, 88)}${tradeSparkleHtml(received)}</div>` : '';
-      const summaryGiven = given ? `<div class="trade-done-col${given.shiny ? ' shiny' : ''}${isMythicDrone(given) ? ' mythic' : ''}"><div class="friends-me-label">${giftSend ? 'You gifted' : 'You gave'}</div>${droneArt(given, 72)}<div class="friends-name">${esc(tradeLabel(given))}</div>${giftSend ? `<div class="trade-done-to">to ${esc(friend)}</div>` : ''}</div>` : '';
-      const summaryGot = received ? `<div class="trade-done-col${received.shiny ? ' shiny' : ''}${isMythicDrone(received) ? ' mythic' : ''}"><div class="friends-me-label">${giftRecv ? 'You received' : 'You received'}</div>${droneArt(received, 72)}<div class="friends-name">${esc(tradeLabel(received))}</div>${giftRecv ? `<div class="trade-done-to">from ${esc(friend)}</div>` : ''}</div>` : '';
+      const givenActor = given ? `<div class="trade-complete-actor is-given${given.shiny ? ' shiny' : ''}${given.golden ? ' golden' : ''}${isMythicDrone(given) ? ' mythic' : ''}" id="trade-done-given-actor">${tradeDroneCardHtml(given, 88)}</div>` : '';
+      const gotActor = received ? `<div class="trade-complete-actor is-received${received.shiny ? ' shiny' : ''}${received.golden ? ' golden' : ''}${isMythicDrone(received) ? ' mythic' : ''}" id="trade-done-got-actor">${tradeDroneCardHtml(received, 88)}${tradeSparkleHtml(received)}</div>` : '';
+      const summaryGiven = given ? `<div class="trade-done-col${given.shiny ? ' shiny' : ''}${given.golden ? ' golden' : ''}${isMythicDrone(given) ? ' mythic' : ''}"><div class="friends-me-label">${giftSend ? 'You gifted' : 'You gave'}</div>${droneArt(given, 72)}<div class="friends-name">${esc(tradeLabel(given))}</div>${giftSend ? `<div class="trade-done-to">to ${esc(friend)}</div>` : ''}</div>` : '';
+      const summaryGot = received ? `<div class="trade-done-col${received.shiny ? ' shiny' : ''}${received.golden ? ' golden' : ''}${isMythicDrone(received) ? ' mythic' : ''}"><div class="friends-me-label">${giftRecv ? 'You received' : 'You received'}</div>${droneArt(received, 72)}<div class="friends-name">${esc(tradeLabel(received))}</div>${giftRecv ? `<div class="trade-done-to">from ${esc(friend)}</div>` : ''}</div>` : '';
       const arrow = (given && received) ? '<div class="trade-done-arrow">⇄</div>' : '';
       wrap.innerHTML = `<div class="ws-modal-card trade-complete" role="dialog" aria-labelledby="trade-done-title" aria-modal="true">
       <div class="ws-modal-title" id="trade-done-title">${esc(title)}</div>
@@ -8862,7 +9058,7 @@
     let buddy = null;
     try {
       const ad = activeDrone();
-      if (ad && ad.mon) buddy = { mon: Number(ad.mon) || 0, name: String(ad.name || '').slice(0, 24), shiny: !!ad.shiny, evolved: !!ad.evolved, rarity: String(ad.rarity || '').slice(0, 12), sex: ad.sex === 'f' ? 'f' : 'm' };
+      if (ad && ad.mon) buddy = { mon: Number(ad.mon) || 0, name: String(ad.name || '').slice(0, 24), shiny: !!ad.shiny, ...(ad.golden ? { golden: true } : {}), evolved: !!ad.evolved, rarity: String(ad.rarity || '').slice(0, 12), sex: ad.sex === 'f' ? 'f' : 'm' };
     } catch (e) { buddy = null; }
     const look = { v: 1, avatar: Object.assign({}, save.avatar || {}), gear, badges: Object.keys(save.badges || {}).length };
     if (buddy) look.buddy = buddy;
@@ -8957,7 +9153,7 @@
     const giveD = mine || offered;
     const card = (label, d) => `<div class="trade-offer-card trade-confirm-card">
         <div class="friends-me-label">${label}</div>
-        <div class="trade-offer-row">${droneArt(d, 72)}<div class="grow"><div class="friends-name">${esc(d.name || 'Whoop')}${d.shiny ? shinyPill(d) : ''}</div>
+        <div class="trade-offer-row">${droneArt(d, 72)}<div class="grow"><div class="friends-name">${esc(d.name || 'Whoop')}${variantPills(d)}</div>
           <div class="friends-sub">${esc(tradeLabel(d))}</div></div></div>
       </div>`;
     const html = `${header(ICON_FRIENDS, 'Confirm trade', `${esc(friendName)} chose a whoop to send you`, '', 'linear-gradient(135deg,#8B5CF6,#F97316)')}
@@ -9083,7 +9279,7 @@
     let buddy = null;
     const b = lk.buddy;
     if (b && typeof b === 'object' && Number(b.mon) > 0 && monByNum(Number(b.mon))) {
-      buddy = { id: 'friend-buddy', mon: Number(b.mon), name: String(b.name || '').slice(0, 24) || monByNum(Number(b.mon)).name, shiny: !!b.shiny, evolved: !!b.evolved, rarity: String(b.rarity || ''), sex: b.sex === 'f' ? 'f' : 'm' };
+      buddy = { id: 'friend-buddy', mon: Number(b.mon), name: String(b.name || '').slice(0, 24) || monByNum(Number(b.mon)).name, shiny: !!b.shiny, ...(b.golden ? { golden: true } : {}), evolved: !!b.evolved, rarity: String(b.rarity || ''), sex: b.sex === 'f' ? 'f' : 'm' };
     }
     return { avatar, gear: safeGear, buddy, badges: Math.max(0, Number(lk.badges) || 0) };
   }
@@ -9892,7 +10088,7 @@
     const rows = save.drones.map(d => {
       const st = droneStats(d), crashed = st.hp <= 0, full = st.hp >= st.maxHp;
       return `<div class="item-row drone-row ${crashed ? 'crashed' : ''}">${droneArt(d, 50, crashed)}
-        <div class="grow"><div style="font-size:13px;font-weight:900;">${esc(d.name)}${sexGlyph(d)}${shinyPill(d)}</div>
+        <div class="grow"><div style="font-size:13px;font-weight:900;">${esc(d.name)}${sexGlyph(d)}${variantPills(d)}</div>
           <div style="font-size:11px;font-weight:800;color:${crashed ? '#C2410C' : full ? '#15803D' : '#B45309'};">${crashed ? 'Crashed · ' : ''}HP ${st.hp}/${st.maxHp}</div>
           <div class="hp-track" style="margin-top:4px;"><div class="hp-fill-player" style="width:${100 * st.hp / st.maxHp}%"></div></div></div>
         <div style="display:flex;flex-direction:column;gap:4px;">
@@ -10622,7 +10818,7 @@
   window.__ws = { xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
     // v0.7 hooks
     MON, monSrc, movesFor, makeMonDrone, pickStarter, openStarterPicker, needsStarter, startWildFight, shinyOdds, playShinyIntro, enemyTurn, applyMove, afterPlayerAction,
-    forceShiny: (on = true) => { forceShinyNext = !!on; return forceShinyNext; }, get shinyIntro() { return shinyIntroEl; }, get radio() { return window.WhoopRadio; }, get sfx() { return window.WhoopSfx; }, wildRewards, updateSpawnScales, isNaturalShiny, swapDroneIntoFight, spotVisibleSpawns, openDexEntry, renderSpawns,
+    forceShiny: (on = true) => { forceShinyNext = !!on; return forceShinyNext; }, sanitizeIncomingDrone, deliverGiftOrder, goldenDayCtx, goldenRoll, goldenRollKey, goldenOdds, goldPrepare, goldUrlOf, playGoldenIntro, localDayCtx, forceGolden: (on = true) => { forceGoldenNext = !!on; return forceGoldenNext; }, get goldCacheSize() { return Object.keys(goldCache).length; }, get goldFailCount() { return Object.keys(goldFail).length; }, get shinyIntro() { return shinyIntroEl; }, get radio() { return window.WhoopRadio; }, get sfx() { return window.WhoopSfx; }, wildRewards, updateSpawnScales, isNaturalShiny, swapDroneIntoFight, spotVisibleSpawns, openDexEntry, renderSpawns,
     // v0.9.2 hooks
     awardWalkDistance, partsCount, addSpeciesParts, partsColorFor, bagTierFor, syncBagGear, normalizeSave, drawHudPortrait, gymLeaderFor, gymCooldownLeftMs, localDateKey, gymSlotOf, gymNaturalLeader, gymRespawnAt, bossGroupOf, canTearDownDrone, openDexUnlockReveal, renderSpots, get markers() { return markers; }, pruneTileCache, get tileCachePruneResult() { return tileCachePruneResult; },
     // v0.9.3 hooks
@@ -10854,16 +11050,20 @@
     if (params.get('xmasday') !== '1') return false;
     return !NATIVE || (!!window.WS_CHANNEL && window.WS_CHANNEL !== 'live');
   }
+  // Shared "single local calendar day" gate (Xmas Day, Golden Day): ON only on cfg.month/day of the pilot's local calendar, judged with
+  // the server-checked trustedNow(); hard OFF when the phone has no server time (CLOCK_GUARD). Returns { year, dayStart, dayEnd } or null.
+  function localDayCtx(cfg, now, ov) {
+    now = now == null ? trustedNow() : now;
+    if (!ov && CLOCK_GUARD && serverClockOffset() == null) return null;      // unknown server time: hard off
+    const d = new Date(now);
+    if (!ov && !((d.getMonth() + 1) === cfg.month && d.getDate() === cfg.day)) return null;
+    const y = d.getFullYear(), m = d.getMonth(), dd = d.getDate();
+    return { year: String(y), dayStart: new Date(y, m, dd).getTime(), dayEnd: new Date(y, m, dd + 1).getTime() };
+  }
   function xmasDayCtx(now) {
     const X = D.XMAS_DAY;
     if (!X || X.enabled === false) return null;
-    now = now == null ? trustedNow() : now;
-    const ov = xmasDayOverride();
-    if (!ov && CLOCK_GUARD && serverClockOffset() == null) return null;      // unknown server time: hard off
-    const d = new Date(now);
-    if (!ov && !((d.getMonth() + 1) === X.month && d.getDate() === X.day)) return null;
-    const y = d.getFullYear(), m = d.getMonth(), dd = d.getDate();
-    return { year: String(y), dayStart: new Date(y, m, dd).getTime(), dayEnd: new Date(y, m, dd + 1).getTime() };
+    return localDayCtx(X, now, xmasDayOverride());
   }
   const xdFlag = (ctx, k) => !!(save && save.xmasDay && save.xmasDay[ctx.year] && save.xmasDay[ctx.year][k]);
   function xdSetFlag(ctx, k) {
@@ -11117,7 +11317,9 @@
       xmasFlipGyms();
     } catch (e) { }
   }
-  setInterval(() => { try { xmasDayTick(); xmasFlipWatch(); } catch (e) { } }, 1000);
+  let goldWarmed = false;
+  function goldenTick() { if (!goldWarmed && gameStarted && save) { goldWarmed = true; setTimeout(goldPrewarm, 800); } }   // pre-warm golden art once (cache; no jank in lists)
+  setInterval(() => { try { xmasDayTick(); xmasFlipWatch(); goldenTick(); } catch (e) { } }, 1000);
   function openIconLegend() {
     const items = [
       ['battle', 'Battle Ground', 'NPC pilots'],
