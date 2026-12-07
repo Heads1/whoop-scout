@@ -412,6 +412,145 @@
     } catch (e) { /* ignore */ }
   }
 
+  const KO_SRC = 'img/nwc/webleedman-ko.webp';
+  let koDecoded = null;
+  function reducedMotion() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+  function preloadKoImage() {
+    if (koDecoded) return koDecoded;
+    koDecoded = new Promise(resolve => {
+      const im = new Image();
+      const done = () => {
+        if (im.decode) im.decode().then(() => resolve(im)).catch(() => resolve(im));
+        else resolve(im);
+      };
+      im.onload = done;
+      im.onerror = () => resolve(im);
+      im.src = KO_SRC;
+    });
+    return koDecoded;
+  }
+  function hideFightMan(root) {
+    const man = root && root.querySelector && root.querySelector('#nwc-man');
+    if (!man) return;
+    man.classList.add('nwc-man-hidden');
+    man.style.opacity = '0';
+    man.style.visibility = 'hidden';
+    man.style.pointerEvents = 'none';
+  }
+  function applyKoFit(img, host) {
+    if (!img) return;
+    const vw = Math.max(1, window.innerWidth || 360);
+    const vh = Math.max(1, window.innerHeight || 640);
+    const hostW = (host && host.clientWidth) || vw;
+    const maxW = Math.max(1, Math.min(Math.round(hostW * 0.92), vw));
+    const maxH = Math.max(1, Math.min(Math.round(vh * 0.72), vh));
+    img.style.maxWidth = maxW + 'px';
+    img.style.maxHeight = maxH + 'px';
+    img.style.width = 'auto';
+    img.style.height = 'auto';
+    img.style.objectFit = 'contain';
+    img.style.objectPosition = 'center';
+    img.style.opacity = '0';
+    img.style.visibility = 'hidden';
+  }
+  function fadeKoIn(img) {
+    if (!img) return;
+    img.classList.add('nwc-ko-ready');
+    img.style.visibility = 'visible';
+    if (reducedMotion()) { img.style.opacity = '1'; return; }
+    img.style.opacity = '0';
+    let shown = false;
+    const show = () => { if (shown || !img) return; shown = true; img.style.opacity = '1'; };
+    requestAnimationFrame(() => { requestAnimationFrame(show); });
+    setTimeout(show, 80);
+  }
+  function dropRarityLabel(d) {
+    if (!d) return '';
+    if (d.red && d.shiny) return 'Red+Shiny Rare';
+    if (d.shiny) return 'Shiny Uncommon';
+    if (d.red) return 'Red Common';
+    return '';
+  }
+  function playShinySparkleBurst(box) {
+    if (!box || reducedMotion()) return;
+    let cvs = box.querySelector('#nwc-reveal-fx');
+    if (!cvs) {
+      cvs = document.createElement('canvas');
+      cvs.id = 'nwc-reveal-fx';
+      cvs.className = 'nwc-reveal-fx';
+      cvs.setAttribute('aria-hidden', 'true');
+      box.appendChild(cvs);
+    }
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    const W = Math.max(1, box.clientWidth || 160);
+    const H = Math.max(1, box.clientHeight || 160);
+    cvs.width = Math.round(W * dpr);
+    cvs.height = Math.round(H * dpr);
+    cvs.style.width = W + 'px';
+    cvs.style.height = H + 'px';
+    const cx = cvs.getContext('2d');
+    if (!cx) return;
+    cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const ox = W / 2, oy = H / 2, rad = Math.min(W, H) * 0.38;
+    const t0 = performance.now();
+    function star(x, y, r, a) {
+      cx.save(); cx.translate(x, y); cx.rotate(a); cx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const rr = i % 2 ? r * 0.28 : r;
+        const an = i * Math.PI / 4;
+        cx.lineTo(Math.cos(an) * rr, Math.sin(an) * rr);
+      }
+      cx.closePath(); cx.fill(); cx.restore();
+    }
+    function frame(now) {
+      const t = now - t0;
+      cx.clearRect(0, 0, W, H);
+      const rot = t / 1000 * Math.PI / 5;
+      for (let i = 0; i < 16; i++) {
+        const ti = t - (i % 8) * 24;
+        if (ti < 0 || ti >= 460) continue;
+        const sz = ti < 140 ? 1.2 * Math.min(1, ti / 140) : 1.2 * (1 - (ti - 140) / 320);
+        const a = -Math.PI / 2 + i * (Math.PI / 8) + rot;
+        const rOrb = rad + (i % 2 ? 16 : -4);
+        cx.fillStyle = i % 2 ? '#FDE047' : '#FFFFFF';
+        cx.shadowColor = 'rgba(251,191,36,0.75)';
+        cx.shadowBlur = 8;
+        star(ox + Math.cos(a) * rOrb, oy + Math.sin(a) * rOrb, (i % 2 ? 9 : 7) * Math.max(0, sz), rot);
+      }
+      if (t < 560) requestAnimationFrame(frame);
+      else { cx.clearRect(0, 0, W, H); cx.shadowBlur = 0; }
+    }
+    requestAnimationFrame(frame);
+  }
+  function burstBloodDrops(box) {
+    if (!box) return;
+    const n = reducedMotion() ? 3 : 7;
+    for (let i = 0; i < n; i++) {
+      const d = document.createElement('span');
+      d.className = 'nwc-blood-drop';
+      const ang = (-90 + (i - (n - 1) / 2) * (140 / Math.max(1, n - 1))) * Math.PI / 180;
+      const dist = 36 + (i % 3) * 10;
+      d.style.setProperty('--dx', Math.cos(ang) * dist + 'px');
+      d.style.setProperty('--dy', Math.sin(ang) * dist + 'px');
+      d.style.animationDelay = (i * 18) + 'ms';
+      box.appendChild(d);
+      d.addEventListener('animationend', () => d.remove(), { once: true });
+    }
+  }
+  function playDropShinyFx(box) {
+    try {
+      if (api.playSfx) api.playSfx('shiny');
+      else if (window.WhoopSfx) window.WhoopSfx.play('shiny');
+    } catch (e) { /* ignore */ }
+    playShinySparkleBurst(box);
+    if (api.attachShinyTwinkles) {
+      try { api.attachShinyTwinkles(box, { around: true, max: reducedMotion() ? 3 : 6, every: reducedMotion() ? 700 : 380 }); }
+      catch (e) { /* ignore */ }
+    }
+  }
+
   function originOf() { return isTest() ? 'NWC test preview' : 'Northeast Whoop Champs 2027'; }
 
   function rollDrop(rng) {
@@ -797,6 +936,7 @@
     const stats = (api.droneStats && api.droneStats(active)) || { dmg: 22, maxHp: 100 };
     let myHp = stats.maxHp || 100;
     raid = { win, st, drone: active, moves, stats, myHp, pose: 'idle', busy: false, ending: false, startedAt: now() };
+    preloadKoImage();
 
     const html = `<div class="nwc-raid" id="nwc-raid">
       <div class="nwc-raid-top">
@@ -913,9 +1053,10 @@
     const next = await applyDamage(win, hit);
     raid.st = next;
     if (next.cleared || next.hp <= 0) {
-      if (man) man.src = 'img/nwc/webleedman-ko.webp';
+      hideFightMan(el);
       playNwcSfx('koImpact');
       stopRaidTick();
+      preloadKoImage();
       setTimeout(() => { if (raid) raid.busy = false; winRaid(el, next); }, 500);
       return;
     }
@@ -1004,20 +1145,39 @@
     showKoScene(el, st, drop, cloth, badgeNew);
   }
 
-  function showKoScene(el, st, drop, cloth, badgeNew) {
+  function beginKoFromFight(el, st, drop, cloth, badgeNew) {
+    hideFightMan(el);
+    return showKoScene(el, st, drop, cloth, badgeNew);
+  }
+
+  async function showKoScene(el, st, drop, cloth, badgeNew) {
+    hideFightMan(el);
+    await preloadKoImage();
     const html = `<div class="nwc-ko" id="nwc-ko">
       <div class="nwc-fx" aria-hidden="true">${fxBits()}</div>
-      <img class="nwc-man nwc-man-ko" src="img/nwc/webleedman-ko.webp" alt="WeBleedMan knocked out">
+      <img class="nwc-man nwc-man-ko" id="nwc-man-ko" alt="WeBleedMan knocked out" style="max-width:92%;max-height:72vh;width:auto;height:auto;object-fit:contain;opacity:0;visibility:hidden;">
       <div class="nwc-ko-caption">WE BLEED…</div>
     </div>`;
     const host = fillRaid(el, html) || el;
+    const img = host.querySelector('#nwc-man-ko');
+    if (img) {
+      applyKoFit(img, host);
+      void img.offsetWidth;
+      const show = () => fadeKoIn(img);
+      img.src = KO_SRC;
+      if (img.decode) img.decode().then(show).catch(show);
+      else if (img.complete && img.naturalWidth) show();
+      else img.onload = show;
+    }
     const stillKo = () => !!(host && host.querySelector && host.querySelector('#nwc-ko'));
-    const hold = setTimeout(() => { if (stillKo()) showTotals(host, st, drop, cloth, badgeNew); }, 3500);
+    const holdMs = Number.isFinite(window.__nwcKoHoldMs) ? window.__nwcKoHoldMs : 3500;
+    const hold = setTimeout(() => { if (stillKo()) showTotals(host, st, drop, cloth, badgeNew); }, holdMs);
     // Tap to skip after a short beat so it still feels like a hold.
     setTimeout(() => {
       const go = () => { if (!stillKo()) return; clearTimeout(hold); showTotals(host, st, drop, cloth, badgeNew); };
       host.addEventListener('click', go, { once: true });
     }, 900);
+    return host;
   }
 
   function showTotals(el, st, drop, cloth, badgeNew) {
@@ -1049,21 +1209,71 @@
     bindButton(host, '#nwc-totals-next', () => showCleared(host, st, drop, cloth, badgeNew));
   }
 
+  function armDropReveal(host, drop) {
+    const art = host.querySelector('#nwc-drop-art');
+    const name = host.querySelector('#nwc-drop-name');
+    const btn = host.querySelector('#nwc-cleared-ok');
+    const reduced = reducedMotion();
+    const chargeMs = reduced ? 160 : 1700;
+    const flashMs = reduced ? 40 : 200;
+    let finished = false, revealing = false;
+    const enableNice = () => {
+      if (finished) return;
+      finished = true;
+      if (!btn) return;
+      btn.disabled = false;
+      btn.removeAttribute('aria-disabled');
+      bindButton(host, '#nwc-cleared-ok', () => { if (api.closeTop) api.closeTop(); });
+    };
+    const reveal = () => {
+      if (revealing || finished) return;
+      revealing = true;
+      if (art) art.dataset.reveal = 'flash';
+      const go = () => {
+        if (art) art.dataset.reveal = 'shown';
+        if (name) name.classList.add('on');
+        if (drop && drop.shiny) playDropShinyFx(art);
+        if (drop && drop.red) burstBloodDrops(art);
+        enableNice();
+      };
+      setTimeout(go, flashMs);
+    };
+    const chargeTimer = setTimeout(reveal, chargeMs);
+    const skip = ev => {
+      if (finished || revealing) return;
+      if (ev) ev.stopPropagation();
+      clearTimeout(chargeTimer);
+      reveal();
+    };
+    host.addEventListener('click', skip);
+    if (btn) btn.addEventListener('click', skip);
+  }
+
   function showCleared(layerEl, st, drop, cloth, badgeNew) {
     const art = drop && api.droneArt ? api.droneArt(drop, 140) : '';
+    const rarity = dropRarityLabel(drop);
+    const isShiny = !!(drop && drop.shiny);
+    const isRed = !!(drop && drop.red);
+    const rarityCls = (isRed && isShiny) ? 'rare' : isShiny ? 'uncommon' : isRed ? 'common' : '';
     const html = `<div class="nwc-cleared" id="nwc-cleared">
       <div class="nwc-cleared-kicker">RAID CLEARED</div>
       <div class="nwc-cleared-title">Items received</div>
-      <div class="nwc-drop-art">${art}${drop ? cornerBadges(drop) : ''}</div>
-      <div class="nwc-drop-name">${drop ? esc(drop.name) : ''} ${drop ? pills(drop) : ''}</div>
+      <div class="nwc-drop-art nwc-reveal${isRed ? ' is-red' : ''}${isShiny ? ' is-shiny' : ''}" id="nwc-drop-art" data-reveal="charge">
+        <div class="nwc-reveal-charge" aria-hidden="true"></div>
+        <div class="nwc-reveal-flash" aria-hidden="true"></div>
+        <div class="nwc-reveal-sprite" id="nwc-reveal-sprite">${art}${drop ? cornerBadges(drop) : ''}</div>
+        <canvas class="nwc-reveal-fx" id="nwc-reveal-fx" aria-hidden="true"></canvas>
+      </div>
+      <div class="nwc-drop-name" id="nwc-drop-name">${drop ? esc(drop.name) : ''}${rarity ? ` <span class="nwc-rarity-tag ${rarityCls}">${esc(rarity)}</span>` : ''} ${drop ? pills(drop) : ''}</div>
       <div class="muted" style="text-align:center;line-height:1.4;">${drop && drop.preview ? 'Saved to your <b>real cloud save</b> and tagged NWC TEST.' : 'Added to your Drone Bag.'}
         ${cloth ? '<br>Clothing drop: <b>' + esc(cloth.name) + '</b> is in Outfit Changer.' : ''}
         ${badgeNew ? '<br>Event badge unlocked on your pilot card.' : ''}
       </div>
-      <button class="btn-primary" id="nwc-cleared-ok">Nice</button>
+      <button class="btn-primary" id="nwc-cleared-ok" disabled aria-disabled="true">Nice</button>
     </div>`;
     const host = fillRaid(layerEl, html) || layerEl;
-    bindButton(host, '#nwc-cleared-ok', () => { if (api.closeTop) api.closeTop(); });
+    armDropReveal(host, drop);
+    return host;
   }
 
   function fmtMs(ms) {
@@ -1128,7 +1338,8 @@
         nwcShinyOdds: shinyOdds, nwcMonSrc: monSrc, nwcRollDrop: rollDrop, nwcRaidMaxHp: raidMaxHp,
         nwcQuorum: quorumNeeded, nwcDbPath: dbPath, nwcCornerBadges: cornerBadges,
         nwcInRaidZone: inRaidZone, nwcOpenGym: openGym, nwcDropWeights: () => ({ red: TIER_W.red / TIER_SUM, shiny: TIER_W.shiny / TIER_SUM, redshiny: TIER_W.redshiny / TIER_SUM }),
-        nwcGymCoolingMs: gymCoolingMs, nwcSetGymCooldown: setGymCooldown, nwcShowKo: showKoScene, nwcShowTotals: showTotals, nwcShowCleared: showCleared, nwcFillRaid: fillRaid
+        nwcGymCoolingMs: gymCoolingMs, nwcSetGymCooldown: setGymCooldown, nwcShowKo: showKoScene, nwcShowTotals: showTotals, nwcShowCleared: showCleared, nwcFillRaid: fillRaid,
+        nwcBeginKoFromFight: beginKoFromFight, nwcPreloadKo: preloadKoImage
       });
     }
   }
@@ -1138,6 +1349,7 @@
     venue, currentWindow, nextWindow, monSrc, shinyOdds, decorateSpawns, injectSpots,
     shopInventory, settingsHtml, wireSettings, wireShop, openGym, openRaid, showRespawn,
     gymCoolingMs, setGymCooldown, clearGymCooldown, showKoScene, showTotals, showCleared, fillRaid, bindButton, openNwcTiming, nwcTimingConfig,
+    preloadKoImage, hideFightMan, beginKoFromFight, dropRarityLabel,
     isEventGym, isEventShop, inRaidZone, inRing, cornerBadges, pills,
     speciesName, isWebleedNum, rollDrop, dbPath, raidMaxHp, quorumNeeded,
     dropWeights: { red: TIER_W.red / TIER_SUM, shiny: TIER_W.shiny / TIER_SUM, redshiny: TIER_W.redshiny / TIER_SUM },

@@ -10964,7 +10964,8 @@
     account: () => account,
     clockTrusted: () => !CLOCK_GUARD || (typeof serverClockOffset === 'function' && serverClockOffset() != null),
     formatCooldownPill, gymCooldownLeftMs, updateGymMarkerPills,
-    timingPosAt, evalTimingOverlap, timingPatternForMove, TIMING_CFG
+    timingPosAt, evalTimingOverlap, timingPatternForMove, TIMING_CFG,
+    playSfx, attachShinyTwinkles
   });
 
 

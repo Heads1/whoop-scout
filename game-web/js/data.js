@@ -501,13 +501,12 @@ window.WS_DATA = {
 
   // 1.0.3b: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.0.3b-test-nwc3',
+    version: '1.0.3b-test-nwc4',
     sections: [
       { icon: '🔴', title: "What's New", bullets: [
-        'TEST BUILD (b89): Northeast Whoop Champs preview — Settings → Test events → Start test event here.',
-        'Raid timing taps now land — the HIT target stays on the screen and actually hits.',
-        'WeBleed Cap matches the snapback, Red Crocs stay red, and Socks plus the Sweatband show up in your closet.',
-        'The Sweatband wraps your forehead under your hair, and it is hats or the band — not both.',
+        'TEST BUILD (b90): Northeast Whoop Champs preview — Settings → Test events → Start test event here.',
+        'WeBleedMan fits the KO screen from the very first frame — no more giant flash.',
+        'The drop reveal builds up, then flashes in with a shiny sparkle or a red blood-drop burst.',
         'Rewards from this preview are saved to your real cloud save and tagged NWC TEST.'
       ] },
       { icon: '🔍', title: 'Also in 1.0.3b', bullets: [

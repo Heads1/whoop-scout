@@ -198,7 +198,7 @@ const { launch, check, w, at } = require('./xmas_smoke_lib');
     wrap('Nice stays inside .gscreen after a double fill, and the first tap closes the layer',
       nice.firstGs && nice.stillGs && !nice.wipedGscreen && nice.taps === 1 && nice.closed, JSON.stringify(nice));
 
-    const nextBtn = await q.evaluate(() => {
+    const nextBtn = await q.evaluate(async () => {
       const layer = document.createElement('div');
       layer.className = 'layer-item';
       layer.innerHTML = '<div class="gscreen"><div class="nwc-raid" id="nwc-raid">raid</div></div>';
@@ -209,13 +209,20 @@ const { launch, check, w, at } = require('./xmas_smoke_lib');
       layer.querySelector('#nwc-totals-next').click();
       const cleared = !!layer.querySelector('#nwc-cleared-ok') && !!layer.querySelector('.gscreen');
       const btn = layer.querySelector('#nwc-cleared-ok');
+      const locked = !!(btn && btn.disabled);
+      // Nice must stay inert until the reveal finishes or is skipped.
+      btn.click();
+      const ignoredWhileLocked = btn.dataset.armed !== 'done';
+      layer.querySelector('#nwc-cleared').click();
+      await new Promise(r => setTimeout(r, 280));
+      const enabled = !btn.disabled;
       btn.click();
       const armed = btn.dataset.armed === 'done';
       try { btn.click(); } catch (e) {}
-      return { has, cleared, armed, stillGs: !!layer.querySelector('.gscreen'), stillArmed: btn.dataset.armed === 'done' };
+      return { has, cleared, locked, ignoredWhileLocked, enabled, armed, stillGs: !!layer.querySelector('.gscreen'), stillArmed: btn.dataset.armed === 'done' };
     });
     wrap('NEXT and Nice both work on the first tap and keep .gscreen',
-      nextBtn.has && nextBtn.cleared && nextBtn.armed && nextBtn.stillGs && nextBtn.stillArmed, JSON.stringify(nextBtn));
+      nextBtn.has && nextBtn.cleared && nextBtn.locked && nextBtn.ignoredWhileLocked && nextBtn.enabled && nextBtn.armed && nextBtn.stillGs && nextBtn.stillArmed, JSON.stringify(nextBtn));
 
     const cd = await q.evaluate(() => {
       const win = NWC.currentWindow() || { start: Date.now() - 1000, end: Date.now() + 1000 };
@@ -411,6 +418,112 @@ const { launch, check, w, at } = require('./xmas_smoke_lib');
     wrap('360px raid: HIT stays on-screen and a tap drops WeBleedMan HP',
       at360.overlay && at360.boxesOn && at360.dropped && at360.hint && at360.vw === 360,
       JSON.stringify(at360));
+    const koFitAt = async (width, height) => {
+      await q.setViewport({ width, height });
+      return q.evaluate(async (ms) => {
+        if (NWC.preloadKoImage) await NWC.preloadKoImage();
+        const layer = document.createElement('div');
+        layer.className = 'layer-item';
+        layer.style.cssText = 'position:fixed;inset:0;z-index:80;background:#140408;';
+        layer.innerHTML = '<div class="gscreen" style="width:100%;height:100%;"><div class="nwc-raid" id="nwc-raid" style="min-height:100%;"><div class="nwc-raid-stage"><img id="nwc-man" class="nwc-man" src="img/nwc/webleedman-idle.webp" alt=""></div></div></div>';
+        document.body.appendChild(layer);
+        const frames = [];
+        const t0 = performance.now();
+        const rec = () => {
+          const vw = window.innerWidth, vh = window.innerHeight;
+          const imgs = layer.querySelectorAll('#nwc-man, #nwc-man-ko, .nwc-man, .nwc-man-ko');
+          let overflow = false;
+          const boxes = [];
+          imgs.forEach(im => {
+            const cs = getComputedStyle(im);
+            if (cs.display === 'none') return;
+            const r = im.getBoundingClientRect();
+            const hasArt = ((im.currentSrc || im.getAttribute('src') || '') && im.naturalWidth > 0) || (r.width > 1 && r.height > 1);
+            if (!hasArt) return;
+            if (r.width > vw + 1 || r.height > vh + 1) overflow = true;
+            boxes.push({ w: Math.round(r.width), h: Math.round(r.height), op: Number(cs.opacity) });
+          });
+          frames.push({ t: Math.round(performance.now() - t0), vw, vh, overflow, boxes });
+        };
+        rec();
+        const iv = setInterval(rec, 16);
+        const started = NWC.beginKoFromFight
+          ? NWC.beginKoFromFight(layer, { id: 'ko-fit', maxHp: 880, hp: 0, pilots: {}, board: [] })
+          : NWC.showKoScene(layer, { id: 'ko-fit', maxHp: 880, hp: 0, pilots: {}, board: [] }, null, null, false);
+        await Promise.resolve(started);
+        await new Promise(r => setTimeout(r, ms + 40));
+        clearInterval(iv);
+        rec();
+        const vis = frames.flatMap(f => f.boxes);
+        const out = {
+          vw: window.innerWidth, vh: window.innerHeight, n: frames.length,
+          overflow: frames.some(f => f.overflow),
+          maxW: vis.length ? Math.max(...vis.map(b => b.w)) : 0,
+          maxH: vis.length ? Math.max(...vis.map(b => b.h)) : 0,
+          sawKo: !!layer.querySelector('#nwc-ko, #nwc-man-ko')
+        };
+        layer.remove();
+        return out;
+      }, 500);
+    };
+    const ko412 = await koFitAt(412, 915);
+    wrap('412px KO: no frame of the sprite is wider or taller than the viewport',
+      ko412.n >= 8 && ko412.sawKo && !ko412.overflow && ko412.maxW > 40 && ko412.maxH > 40 && ko412.maxW <= 412 && ko412.maxH <= 915 && ko412.vw === 412,
+      JSON.stringify(ko412));
+    const ko360 = await koFitAt(360, 800);
+    wrap('360px KO: no frame of the sprite is wider or taller than the viewport',
+      ko360.n >= 8 && ko360.sawKo && !ko360.overflow && ko360.maxW > 40 && ko360.maxH > 40 && ko360.maxW <= 360 && ko360.maxH <= 800 && ko360.vw === 360,
+      JSON.stringify(ko360));
+
+    const reveal = await q.evaluate(async () => {
+      const mk = (opts) => {
+        const d = {
+          mon: 26, name: opts.shiny && opts.red ? 'Blood Milliant' : opts.shiny ? 'Gleam Propula' : 'WeBleed Milliant',
+          sex: 'm', shiny: !!opts.shiny, red: !!opts.red, nwcVariant: true, preview: true
+        };
+        if (window.NWC && NWC.speciesName) d.name = NWC.speciesName(d.mon, true);
+        return d;
+      };
+      const run = async (opts) => {
+        const layer = document.createElement('div');
+        layer.className = 'layer-item';
+        layer.innerHTML = '<div class="gscreen"></div>';
+        document.body.appendChild(layer);
+        NWC.showCleared(layer, { id: 'rev', maxHp: 10, hp: 0, pilots: {}, board: [] }, mk(opts), null, false);
+        const art = layer.querySelector('#nwc-drop-art');
+        const btn = layer.querySelector('#nwc-cleared-ok');
+        const tag = (layer.querySelector('.nwc-rarity-tag') || {}).textContent || '';
+        const charging = art && art.dataset.reveal === 'charge';
+        const locked = !!(btn && btn.disabled);
+        btn.click();
+        const stillLocked = btn.dataset.armed !== 'done';
+        layer.querySelector('#nwc-cleared').click();
+        await new Promise(r => setTimeout(r, 280));
+        const shown = art && art.dataset.reveal === 'shown';
+        const nameOn = !!(layer.querySelector('#nwc-drop-name') && layer.querySelector('#nwc-drop-name').classList.contains('on'));
+        const enabled = !btn.disabled;
+        const blood = layer.querySelectorAll('.nwc-blood-drop').length;
+        const twinkle = !!layer.querySelector('.shiny-twinkle-layer, #nwc-reveal-fx');
+        btn.click();
+        const armed = btn.dataset.armed === 'done';
+        try { btn.click(); } catch (e) {}
+        const once = btn.dataset.armed === 'done';
+        layer.remove();
+        return { tag, charging, locked, stillLocked, shown, nameOn, enabled, blood, twinkle, armed, once };
+      };
+      const red = await run({ red: true, shiny: false });
+      const shiny = await run({ red: false, shiny: true });
+      const both = await run({ red: true, shiny: true });
+      return { red, shiny, both, labels: { red: NWC.dropRarityLabel({ red: true }), shiny: NWC.dropRarityLabel({ shiny: true }), both: NWC.dropRarityLabel({ red: true, shiny: true }) } };
+    });
+    wrap('Drop reveal: charge then skip, rarity tags, Nice stays one-shot, red burst and shiny FX',
+      reveal.labels.red === 'Red Common' && reveal.labels.shiny === 'Shiny Uncommon' && reveal.labels.both === 'Red+Shiny Rare'
+      && reveal.red.tag === 'Red Common' && reveal.shiny.tag === 'Shiny Uncommon' && reveal.both.tag === 'Red+Shiny Rare'
+      && reveal.red.charging && reveal.red.locked && reveal.red.stillLocked && reveal.red.shown && reveal.red.nameOn && reveal.red.enabled && reveal.red.armed && reveal.red.once
+      && reveal.red.blood > 0 && reveal.shiny.twinkle && reveal.both.blood > 0 && reveal.both.twinkle
+      && reveal.shiny.armed && reveal.both.armed,
+      JSON.stringify(reveal));
+
     await q.setViewport({ width: 412, height: 915 });
 
     if (L.errs.length) wrap('no page errors', L.errs.length === 0, L.errs.slice(0, 3).join(' | '));
