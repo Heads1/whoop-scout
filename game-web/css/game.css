@@ -2453,7 +2453,7 @@ html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backd
 .nwc-reveal-title { position: relative; font-weight: 900; font-size: 42px; letter-spacing: .08em; color: #F8FAFC; text-shadow: 0 2px 0 #7F1D1D, 0 8px 24px rgba(0,0,0,.6); margin-top: 8px; }
 .nwc-reveal-sub { position: relative; font-weight: 800; color: #FCA5A5; margin-top: 4px; }
 @keyframes nwc-pop { from { transform: translateY(40px) scale(.92); opacity: 0; } to { transform: none; opacity: 1; } }
-.nwc-raid { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 16px; min-height: 100%; background: linear-gradient(180deg, #1c0b0e 0%, #3b1016 50%, #1c0b0e 100%); color: #F8FAFC; }
+.nwc-raid { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 16px; min-height: 100%; background: linear-gradient(180deg, #1c0b0e 0%, #3b1016 50%, #1c0b0e 100%); color: #F8FAFC; }
 .nwc-raid-top { display: flex; justify-content: space-between; align-items: baseline; font-weight: 900; }
 .nwc-raid-timer { font-variant-numeric: tabular-nums; color: #FDE68A; }
 .nwc-hp { height: 14px; border-radius: 99px; background: #3f1d22; overflow: hidden; border: 1px solid #7F1D1D; }
@@ -2470,6 +2470,7 @@ html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backd
 .nwc-move { border: 0; border-radius: 12px; padding: 10px 8px; font-weight: 900; background: #7F1D1D; color: #FFF; }
 .nwc-move span { display: block; font-size: 10px; font-weight: 800; color: #FECACA; }
 .nwc-leave { margin-top: 4px; }
+.nwc-fight-hint { text-align: center; font-size: 12px; font-weight: 800; color: #FDE68A; padding: 2px 8px 0; line-height: 1.35; }
 .nwc-cleared { padding: 16px 14px 24px; display: flex; flex-direction: column; align-items: center; gap: 8px; background: #140408; color: #F8FAFC; min-height: 100%; }
 .nwc-cleared-kicker { font-size: 11px; font-weight: 900; letter-spacing: .14em; color: #FCA5A5; }
 .nwc-cleared-title { font-size: 22px; font-weight: 900; }
@@ -2490,8 +2491,45 @@ html.ws-night :is(#layer, #hud) .merch-banner.nwc-banner { filter: none; }
 html.ws-night #layer .merch-banner.nwc-banner img { filter: drop-shadow(0 2px 8px rgba(0,0,0,.55)); }
 
 .nwc-raid-stage { position: relative; }
-.nwc-timing-host { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 4; pointer-events: auto; }
-.nwc-timing { background: rgba(15, 8, 10, .72); border-radius: 16px; padding: 8px; }
+/* Full-raid overlay (not a 0×0 anchor). inset:0 lets taps register like the regular boss timing game. */
+.nwc-timing-host {
+  position: absolute;
+  inset: 0;
+  left: 0; right: 0; top: 0; bottom: 0;
+  transform: none;
+  z-index: 8;
+  pointer-events: none;
+  width: auto;
+  height: auto;
+}
+.nwc-timing-host.is-on,
+.nwc-timing-host:has(.nwc-timing) { pointer-events: auto; }
+.nwc-timing.f2-timing {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  box-sizing: border-box;
+  background: rgba(15, 8, 10, .62);
+  border-radius: 0;
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 9;
+  pointer-events: auto;
+}
+.nwc-timing .f2-timing-stage {
+  width: min(280px, calc(100% - 8px));
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.nwc-timing .f2-timing-foot {
+  opacity: 1;
+  background: rgba(15, 23, 42, .72);
+  color: #F8FAFC;
+}
 
 .nwc-ko, .nwc-totals, .nwc-respawn {
   position: relative; min-height: 100%; display: flex; flex-direction: column;

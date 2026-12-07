@@ -130,7 +130,7 @@
     { id: 'hightops', label: 'High-Tops' },
     { id: 'boots',    label: 'Field Boots' },
     { id: 'slipons',  label: 'Slip-Ons' },
-    { id: 'crocs',    label: 'Red Crocs', nwc: true }
+    { id: 'crocs',    label: 'Red Crocs', nwc: true, tintable: false }
   ];
 
   const HATS = [
@@ -309,6 +309,7 @@
     const hairObj = HAIRSTYLES.find(h => h.id === a.hair);
     const topObj = TOPS.find(t => t.id === a.top);
     const hatObj = HATS.find(h => h.id === a.hat);
+    const shoeObj = SHOES.find(s => s.id === a.shoe);
     const isBack = ang === "back" || ang === "back34";
     const push = (key, color = null, meta = null) => layers.push(Object.assign({ key: layerSrcKey(key, ang), color }, meta || {}));
 
@@ -330,8 +331,8 @@
     // only leave a cuff in the hem-to-shoe gap; shorts show the full crew sock.
     if (a.nwcSocks) push('acc_nwc_socks', null);
 
-    // 4. Shoes (under pants cuffs)
-    push(`shoe_${g}_${a.shoe}`, a.shoeColor);
+    // 4. Shoes (under pants cuffs). Fixed-color event shoes (Red Crocs) keep their own art.
+    push(`shoe_${g}_${a.shoe}`, (shoeObj && shoeObj.tintable === false) ? null : a.shoeColor);
 
     // 5. Bottoms (under shirt hem)
     push(`bot_${g}_${a.bottom}`, a.bottomColor);

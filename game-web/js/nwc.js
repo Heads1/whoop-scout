@@ -584,15 +584,49 @@
 
   const NWC_TIMING = { w: 280, h: 150, cx: 140, cy: 75, rT: 22, rM: 24 };
 
+  function clampNum(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  // Size the weave stage to the raid width so the HIT target stays on-screen
+  // on narrow phones (360–412px CSS viewports), then scale the pattern to fit.
+  function nwcTimingConfig(root) {
+    const width = Math.max(200, (root && root.clientWidth) || 360);
+    const w = Math.max(200, Math.min(280, width - 32));
+    const scale = w / 280;
+    const h = Math.max(120, Math.round(150 * Math.max(0.8, scale)));
+    return {
+      w, h,
+      cx: w / 2,
+      cy: h / 2,
+      rT: Math.max(18, Math.round(22 * Math.max(0.85, scale))),
+      rM: Math.max(20, Math.round(24 * Math.max(0.85, scale))),
+      scale
+    };
+  }
+
   function openNwcTiming(el, mv, onLock) {
-    const host = el.querySelector('#nwc-timing-host') || el.querySelector('.nwc-raid-stage') || raidHost(el);
+    const raid = (el && el.querySelector && el.querySelector('.nwc-raid')) || el;
+    let host = el && el.querySelector && el.querySelector('#nwc-timing-host');
+    if (!host && raid && raid.appendChild) {
+      host = document.createElement('div');
+      host.id = 'nwc-timing-host';
+      host.className = 'nwc-timing-host';
+      raid.appendChild(host);
+    }
+    if (!host) host = (el && el.querySelector && el.querySelector('.nwc-raid-stage')) || raidHost(el);
     if (!host) { onLock({ tier: 'full', mult: 1, label: 'FULL HIT!', overlap: 1 }); return; }
     const prev = el.querySelector('#nwc-timing');
     if (prev) prev.remove();
-    const cfg = NWC_TIMING;
+    const cfg = nwcTimingConfig(raid || host);
     const base = (api.timingPatternForMove && api.timingPatternForMove(mv)) || { tier: 'weave', speed: 3.55, rx: 104, ry: 42, kind: 'weave' };
-    // Harder than the usual Pro Weave: faster, and the HIT target drifts.
-    const pat = Object.assign({}, base, { speed: Math.max(base.speed || 3.55, 4.15), rx: 96, ry: 40, kind: 'weave' });
+    // Harder than the usual Pro Weave: faster, and the HIT target drifts — but stays inside the stage.
+    const maxRx = Math.max(40, cfg.w / 2 - cfg.rM - 6);
+    const maxRy = Math.max(20, cfg.h / 2 - cfg.rM - 6);
+    const pat = Object.assign({}, base, {
+      speed: Math.max(base.speed || 3.55, 4.15),
+      rx: Math.min((base.rx || 96) * cfg.scale, maxRx),
+      ry: Math.min((base.ry || 40) * cfg.scale, maxRy),
+      kind: 'weave'
+    });
     const posAt = api.timingPosAt || function (p, t, c) {
       const ph = t * p.speed, wph = ph + 0.9;
       const dx = Math.sin(wph) * p.rx * 0.74 + Math.sin(2 * wph) * p.rx * 0.26;
@@ -619,15 +653,20 @@
     const foot = ov.querySelector('#nwc-timing-foot');
     let raf = 0, locked = false, curPos = posAt(pat, 0, cfg);
     let tgt = { x: cfg.cx, y: cfg.cy };
+    const clampX = (x, r) => clampNum(x, r + 2, cfg.w - r - 2);
+    const clampY = (y, r) => clampNum(y, r + 2, cfg.h - r - 2);
+    const driftX = Math.min(28 * cfg.scale, maxRx * 0.4);
+    const driftY = Math.min(16 * cfg.scale, maxRy * 0.45);
     const t0 = performance.now();
     const tick = ts => {
       if (locked || !ov.isConnected) return;
       const tSec = (ts - t0) / 1000;
-      curPos = posAt(pat, tSec, cfg);
-      // Drifting HIT target — still stays in the stage.
+      const raw = posAt(pat, tSec, cfg);
+      curPos = { x: clampX(raw.x, cfg.rM), y: clampY(raw.y, cfg.rM) };
+      // Drifting HIT target — clamped so the whole ring stays in the stage.
       tgt = {
-        x: cfg.cx + Math.sin(tSec * 1.35) * 28,
-        y: cfg.cy + Math.cos(tSec * 1.7) * 16
+        x: clampX(cfg.cx + Math.sin(tSec * 1.35) * driftX, cfg.rT),
+        y: clampY(cfg.cy + Math.cos(tSec * 1.7) * driftY, cfg.rT)
       };
       mover.style.left = curPos.x.toFixed(1) + 'px';
       mover.style.top = curPos.y.toFixed(1) + 'px';
@@ -636,6 +675,7 @@
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
+    host.classList.add('is-on');
     const lockTap = ev => {
       if (ev) ev.stopPropagation();
       if (locked) return;
@@ -647,10 +687,22 @@
       mover.classList.add(res.tier);
       foot.className = 'f2-timing-foot ' + res.tier;
       foot.textContent = res.tier === 'miss' ? 'MISS!' : `${res.label} (${pct}%)`;
-      setTimeout(() => { if (ov && ov.remove) ov.remove(); onLock(res); }, 360);
+      setTimeout(() => {
+        if (ov && ov.remove) ov.remove();
+        host.classList.remove('is-on');
+        onLock(res);
+      }, 360);
     };
     ov.addEventListener('pointerdown', lockTap);
     ov.addEventListener('click', lockTap);
+    host.addEventListener('pointerdown', lockTap);
+    host.addEventListener('click', lockTap);
+    // Test hook: dispatch CustomEvent('nwc-test-lock', { detail: { snap: true } }) to land a hit.
+    ov.addEventListener('nwc-test-lock', ev => {
+      const d = (ev && ev.detail) || {};
+      if (d.snap) { curPos = { x: tgt.x, y: tgt.y }; }
+      lockTap();
+    });
   }
 
   function openGym() {
@@ -755,15 +807,16 @@
       <div class="nwc-hp-label" id="nwc-hp-label"></div>
       <div class="nwc-raid-stage">
         <img id="nwc-man" class="nwc-man" src="img/nwc/webleedman-idle.webp" alt="WeBleedMan">
-        <div id="nwc-timing-host" class="nwc-timing-host"></div>
       </div>
       <div class="nwc-quorum" id="nwc-quorum"></div>
       <div class="nwc-me">
         <div class="nwc-me-art" id="nwc-me-art"></div>
         <div class="nwc-me-hp"><div class="nwc-me-hp-fill" id="nwc-me-fill"></div></div>
       </div>
+      <div class="nwc-fight-hint" id="nwc-fight-hint">Choose a move to attack, then tap when the rings overlap.</div>
       <div class="nwc-moves" id="nwc-moves"></div>
       <button class="btn-ghost nwc-leave" id="nwc-leave">Leave raid</button>
+      <div id="nwc-timing-host" class="nwc-timing-host"></div>
     </div>`;
     if (api.openLayer) {
       const layer = api.openLayer(html, { bags: false });
@@ -1084,7 +1137,7 @@
     attach, on: nwcOn, isTest, startTestHere, endTest, spawnRaidNow,
     venue, currentWindow, nextWindow, monSrc, shinyOdds, decorateSpawns, injectSpots,
     shopInventory, settingsHtml, wireSettings, wireShop, openGym, openRaid, showRespawn,
-    gymCoolingMs, setGymCooldown, clearGymCooldown, showKoScene, showTotals, showCleared, fillRaid, bindButton, openNwcTiming,
+    gymCoolingMs, setGymCooldown, clearGymCooldown, showKoScene, showTotals, showCleared, fillRaid, bindButton, openNwcTiming, nwcTimingConfig,
     isEventGym, isEventShop, inRaidZone, inRing, cornerBadges, pills,
     speciesName, isWebleedNum, rollDrop, dbPath, raidMaxHp, quorumNeeded,
     dropWeights: { red: TIER_W.red / TIER_SUM, shiny: TIER_W.shiny / TIER_SUM, redshiny: TIER_W.redshiny / TIER_SUM },

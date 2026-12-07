@@ -958,6 +958,8 @@
         }
       }
     }
+    const NWC_ACC_ALIASES = { 'acc:nwc_socks': 'acc:nwcSocks', 'acc:nwc-socks': 'acc:nwcSocks', 'acc:nwc_sweatband': 'acc:nwcSweatband', 'acc:nwc-sweatband': 'acc:nwcSweatband' };
+    s.ownedClothes = s.ownedClothes.map(k => NWC_ACC_ALIASES[k] || k);
     s.ownedClothes = Array.from(new Set(s.ownedClothes.filter(k => catalogKeys.has(k))));
 
     // v0.9.5 leader & cosmetic migration (map both legacy pilot-leader IDs and older boss IDs to 11 Celebrity Bosses)
@@ -10047,20 +10049,23 @@
               `<button type="button" class="cust-item ${a.bottom === b.id ? 'on' : ''}" data-set="bottom" data-v="${b.id}"><img class="cust-thumb" src="${clothingIconUrl('bottom', b.id)}" alt="${esc(b.label)}"><span class="cust-item-lbl">${esc(b.label)}</span></button>`).join('')}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more bottoms at Clothing Stores!</div></div>`;
         } else if (clothCat === 'shoe') {
           const shoes = P.SHOES.filter(sh => isClothOwned('shoe', sh.id));
+          // Keep the Shoe Color picker for other shoes; fixed-color event shoes simply ignore the tint.
+          const sockTile = isClothOwned('acc', 'nwcSocks') ? `<button type="button" class="cust-item ${a.nwcSocks ? 'on' : ''}" data-tog="nwcSocks"><img class="cust-thumb" src="${clothingIconUrl('acc', 'nwcSocks')}" alt="WeBleed Socks"><span class="cust-item-lbl">WeBleed Socks</span></button>` : '';
           out += `<div class="card"><div class="card-title">Shoe Color</div>${swatchRow('shoeColor', P.CLOTHING_COLORS.shoe)}</div>
             <div class="card"><div class="card-title">Footwear</div><div class="cust-grid">${shoes.map(sh =>
-              `<button type="button" class="cust-item ${a.shoe === sh.id ? 'on' : ''}" data-set="shoe" data-v="${sh.id}"><img class="cust-thumb" src="${clothingIconUrl('shoe', sh.id)}" alt="${esc(sh.label)}"><span class="cust-item-lbl">${esc(sh.label)}</span></button>`).join('')}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more shoes at Clothing Stores!</div></div>`;
+              `<button type="button" class="cust-item ${a.shoe === sh.id ? 'on' : ''}" data-set="shoe" data-v="${sh.id}"><img class="cust-thumb" src="${clothingIconUrl('shoe', sh.id)}" alt="${esc(sh.label)}"><span class="cust-item-lbl">${esc(sh.label)}</span></button>`).join('')}${sockTile}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more shoes at Clothing Stores!</div></div>`;
         } else if (clothCat === 'hat') {
           const curHat = P.HATS.find(h => h.id === a.hat);
           const hats = P.HATS.filter(h => (h.cosmetic && (!h.bossOnly || save.cosmetics.includes(h.cosmetic))) || isClothOwned('hat', h.id));
           if (curHat && curHat.tintable) out += `<div class="card"><div class="card-title">Hat Color</div>${swatchRow('hatColor', P.CLOTHING_COLORS.hat)}</div>`;
+          const sweatTile = isClothOwned('acc', 'nwcSweatband') ? `<button type="button" class="cust-item ${a.nwcSweatband ? 'on' : ''}" data-tog="nwcSweatband"><img class="cust-thumb" src="${clothingIconUrl('acc', 'nwcSweatband')}" alt="WeBleed Sweatband"><span class="cust-item-lbl">WeBleed Sweatband</span></button>` : '';
           out += `<div class="card"><div class="card-title">Hats &amp; Boss Headwear</div><div class="cust-grid">${hats.map(h => {
             const locked = h.cosmetic && !save.cosmetics.includes(h.cosmetic);
             return `<button type="button" class="cust-item ${h.cosmetic ? `leader cosmetic-btn ${locked ? '' : 'unlocked'} ${a.hat === h.id ? 'equipped' : ''}` : ''} ${a.hat === h.id ? 'on' : ''}" ${h.cosmetic ? `data-cos="${esc(h.cosmetic)}"` : ''} data-set="hat" data-v="${h.id}" ${locked ? 'disabled' : ''}>
               ${h.cosmetic ? `<span class="cust-badge">${locked ? '🔒' : '★'}</span>` : ''}
               ${h.id === 'none' ? `<span style="font-size:20px;line-height:50px;">🚫</span>` : `<img class="cust-thumb" src="${clothingIconUrl('hat', h.id)}" alt="${esc(h.label)}">`}
               <span class="cust-item-lbl">${esc(h.label)}</span></button>`;
-          }).join('')}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more hats at Clothing Stores!</div></div>`;
+          }).join('')}${sweatTile}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more hats at Clothing Stores!</div></div>`;
         } else if (clothCat === 'pack') {
           if (a.pack === 'default') out += `<div class="card"><div class="card-title">Backpack Color</div>${swatchRow('packColor', P.CLOTHING_COLORS.pack)}</div>`;
           out += `<div class="card"><div class="card-title">Backpacks</div><div class="cust-grid">${P.PACKS.map(pk => {

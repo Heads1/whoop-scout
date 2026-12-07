@@ -262,6 +262,100 @@ const { launch, check, w, at } = require('./xmas_smoke_lib');
     wrap('WeBleedMan fight opens the target + shrinking/moving circle overlay',
       timing.ok, JSON.stringify(timing));
 
+    const closet = await q.evaluate(() => {
+      const catalog = (window.WS_DATA && WS_DATA.CLOTHES_CATALOG) || [];
+      const keys = catalog.map(i => i.key);
+      const save = __ws.save;
+      save.ownedClothes = save.ownedClothes || [];
+      const aliases = { 'acc:nwc_socks': 'acc:nwcSocks', 'acc:nwc-socks': 'acc:nwcSocks', 'acc:nwc_sweatband': 'acc:nwcSweatband', 'acc:nwc-sweatband': 'acc:nwcSweatband' };
+      const mixed = ['acc:nwcSocks', 'acc:nwc_sweatband'];
+      const remapped = Array.from(new Set(mixed.map(k => aliases[k] || k)));
+      for (const k of ['hat:nwc_cap', 'hat:nwc_bucket', 'shoe:crocs', 'top:nwc_hoodie', 'acc:nwcSocks', 'acc:nwcSweatband']) {
+        if (!save.ownedClothes.includes(k)) save.ownedClothes.push(k);
+      }
+      if (__ws.closeAll) __ws.closeAll();
+      __ws.openCustomizer({ tab: 'clothes', clothCat: 'shoe' });
+      const sock = document.querySelector('[data-tog="nwcSocks"]');
+      const shoeColor = Array.from(document.querySelectorAll('.card-title')).some(el => el.textContent.includes('Shoe Color'));
+      if (__ws.closeAll) __ws.closeAll();
+      __ws.openCustomizer({ tab: 'clothes', clothCat: 'hat' });
+      const sweat = document.querySelector('[data-tog="nwcSweatband"]');
+      const cap = document.querySelector('[data-v="nwc_cap"]');
+      const bucket = document.querySelector('[data-v="nwc_bucket"]');
+      if (__ws.closeAll) __ws.closeAll();
+      return {
+        hasSockKey: keys.includes('acc:nwcSocks'),
+        hasSweatKey: keys.includes('acc:nwcSweatband'),
+        remapped: remapped.join(','),
+        sockTile: !!(sock && sock.textContent.includes('WeBleed Socks')),
+        sweatTile: !!(sweat && sweat.textContent.includes('WeBleed Sweatband')),
+        capTile: !!cap,
+        bucketTile: !!bucket,
+        shoeColor
+      };
+    });
+    wrap('b88 sock/sweatband keys stay in the catalog and show as Footwear/Hats tiles when owned',
+      closet.hasSockKey && closet.hasSweatKey && closet.remapped === 'acc:nwcSocks,acc:nwcSweatband' && closet.sockTile && closet.sweatTile && closet.capTile && closet.bucketTile && closet.shoeColor,
+      JSON.stringify(closet));
+
+    const raidTapAt = async (width, height) => {
+      await q.setViewport({ width, height });
+      const setup = await q.evaluate(async (vw, vh) => {
+        if (__ws.closeAll) __ws.closeAll();
+        NWC.spawnRaidNow();
+        const win = NWC.currentWindow();
+        await NWC.openRaid(win);
+        await new Promise(r => setTimeout(r, 500));
+        const hint = document.querySelector('#nwc-fight-hint');
+        const lab = document.querySelector('#nwc-hp-label');
+        const hp0 = lab ? parseInt(lab.textContent, 10) : -1;
+        const move = document.querySelector('.nwc-move');
+        if (move) move.click();
+        const ov = document.querySelector('#nwc-timing');
+        const target = document.querySelector('#nwc-timing-target');
+        const mover = document.querySelector('#nwc-timing-mover');
+        const stage = document.querySelector('.nwc-timing .f2-timing-stage');
+        const pad = 1;
+        const fullyOn = (el) => {
+          if (!el) return false;
+          const b = el.getBoundingClientRect();
+          return b.width > 8 && b.height > 8 && b.left >= -pad && b.top >= -pad && b.right <= vw + pad && b.bottom <= vh + pad;
+        };
+        return {
+          hint: !!(hint && /Choose a move/i.test(hint.textContent)),
+          hp0, overlay: !!ov,
+          boxesOn: !!(fullyOn(target) && fullyOn(mover) && fullyOn(stage)),
+          vw: window.innerWidth, vh: window.innerHeight
+        };
+      }, width, height);
+      await w(200);
+      const fired = await q.evaluate(() => {
+        const ov = document.querySelector('#nwc-timing');
+        if (!ov) return { ok: false, foot: '' };
+        ov.dispatchEvent(new CustomEvent('nwc-test-lock', { detail: { snap: true } }));
+        const foot = document.querySelector('#nwc-timing-foot');
+        return { ok: true, foot: foot ? foot.textContent : '' };
+      });
+      await w(1600);
+      const after = await q.evaluate(() => {
+        const lab = document.querySelector('#nwc-hp-label');
+        return { hp1: lab ? parseInt(lab.textContent, 10) : -1 };
+      });
+      return {
+        ...setup, ...after, foot: fired.foot,
+        dropped: after.hp1 >= 0 && setup.hp0 >= 0 && after.hp1 < setup.hp0
+      };
+    };
+    const at412 = await raidTapAt(412, 915);
+    wrap('412px raid: HIT stays on-screen and a tap drops WeBleedMan HP',
+      at412.overlay && at412.boxesOn && at412.dropped && at412.hint && at412.vw === 412,
+      JSON.stringify(at412));
+    const at360 = await raidTapAt(360, 800);
+    wrap('360px raid: HIT stays on-screen and a tap drops WeBleedMan HP',
+      at360.overlay && at360.boxesOn && at360.dropped && at360.hint && at360.vw === 360,
+      JSON.stringify(at360));
+    await q.setViewport({ width: 412, height: 915 });
+
     if (L.errs.length) wrap('no page errors', L.errs.length === 0, L.errs.slice(0, 3).join(' | '));
   } catch (e) {
     wrap('test_nwc ran without throwing', false, String(e && e.stack || e));
