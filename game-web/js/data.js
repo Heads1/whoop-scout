@@ -54,6 +54,17 @@ window.WS_DATA = {
   //    unless Firebase config/xmasEvent.enabled forces it on or off (Android.xmasEventFlag).
   //  - variants: #048 Peep, #083 Teepug-u, #034 Rahlie spawn as Xmas forms while the event is on. A caught
   //    Xmas drone keeps its art after the event. Same art for male and female (no -f/-fs files).
+  // Hidden Xmas Day surprise (NOT in the patch notes). Active only on Dec 25 (pilot's local calendar day, judged with the
+  // server-checked trustedNow(); hard-off when the phone has no server time). One gift box + one Spirit drone per account per year
+  // (save.xmasDay[year]). The Spirit (golden light) is out for one 15-min window inside every clock hour until it is tapped or local
+  // midnight; the window start is a seeded hash of uid + year + hour, so restarts don't reroll it.
+  XMAS_DAY: {
+    enabled: true, month: 12, day: 25,
+    windowMs: 15 * 60 * 1000, hourMs: 60 * 60 * 1000,
+    species: [48, 83, 34],      // Peep, Teepug-u, Rahlie (random one, shiny Xmas variant, full HP)
+    ivMin: 12, ivMax: 15,
+    items: { props: 1, lipo: 1, glue: 1, iron: 1, vtx: 1, beacon: 1, sciencewall: 1, stick: 1, giftcard: 1, karen: 1 }
+  },
   XMAS_EVENT: {
     enabled: true,
     ignoreWindow: false,        // live: December window + Firebase (unset remote => window). Test used true (year-round).

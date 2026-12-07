@@ -536,6 +536,7 @@
       stickTimeUntil: 0,
       giftOrders: [],
       beaconGiftClaimed: false,
+      xmasDay: {},
       drones: [starterDrone()], activeDroneId: 'd-starter',
       battleTeam: ['d-starter'],
       droneBag: { owned: false, cap: 0 },
@@ -581,6 +582,9 @@
     s.giftOrders = sanitizeGiftOrders(s.giftOrders);
     if (!s.snowmen || typeof s.snowmen !== 'object' || Array.isArray(s.snowmen)) s.snowmen = {};   // Xmas: { snowmanId: collectedAt }
     s.beaconGiftClaimed = !!s.beaconGiftClaimed;
+    // hidden Xmas Day surprise claims: { "2026": { gift: true, spirit: true } } (never reset)
+    if (!s.xmasDay || typeof s.xmasDay !== 'object' || Array.isArray(s.xmasDay)) s.xmasDay = {};
+    for (const yk of Object.keys(s.xmasDay)) { const e = s.xmasDay[yk]; s.xmasDay[yk] = (e && typeof e === 'object') ? { gift: !!e.gift, spirit: !!e.spirit } : { gift: false, spirit: false }; }
     s.journal = Object.assign(defaultSave().journal, s.journal || {});
     if (!s.journal.pilotsMet || typeof s.journal.pilotsMet !== 'object') s.journal.pilotsMet = {};
     ['catches', 'wildBeacons', 'karenCalls', 'merchBuys', 'evolves'].forEach(k => { const v = Number(s.journal[k]); s.journal[k] = Number.isFinite(v) && v > 0 ? v : 0; });
@@ -3639,24 +3643,26 @@
     persist();
     return n;
   }
-  function openGiftArrival(d, isNew) {
+  function openGiftArrival(d, isNew, opts) {
+    opts = opts || {};
     const prev = document.getElementById('gb-arrival');
     if (prev) prev.remove();
     const rar = rarityById(d.rarity), sp = monByNum(d.mon);
     const wrap = document.createElement('div');
-    wrap.className = 'gb-arrive-wrap' + (d.shiny ? ' shiny' : '');
+    wrap.className = 'gb-arrive-wrap' + (d.shiny ? ' shiny' : '') + (opts.spirit ? ' spirit' : '');
     wrap.id = 'gb-arrival';
     wrap.innerHTML = `<div class="gb-arrive-sun"></div>
-      <div class="gb-arrive-kicker">✈️ GoodBang delivery</div>
-      <div class="gb-arrive-title">Your GoodBang package arrived!</div>
+      <div class="gb-arrive-kicker">${opts.spirit ? '✨ Christmas Spirit delivery' : '✈️ GoodBang delivery'}</div>
+      <div class="gb-arrive-title">${opts.spirit ? 'The Christmas Spirit left you a gift!' : 'Your GoodBang package arrived!'}</div>
       <div class="gb-arrive-stage" id="gb-stage">
-        <img class="gb-arrive-box" src="img/items/giftcard.webp" alt="" draggable="false">
+        ${opts.spirit ? '<div class="gb-arrive-box gb-spirit-orb"></div>' : '<img class="gb-arrive-box" src="img/items/giftcard.webp" alt="" draggable="false">'}
         <div class="gb-arrive-mon" id="gb-mon">${droneArt(d, 190)}</div>
       </div>
       <div class="gb-arrive-banner" id="gb-banner">
         ${d.shiny ? '<div class="gb-arrive-shiny">✦ SHINY! ✦</div>' : ''}
         <div class="gb-arrive-name">${esc(d.name)}${sexGlyph(d)}${shinyPill(d)}${xmasPill(d)}${isNew ? '<span class="new-dex-badge">NEW</span>' : ''}</div>
         <div class="gb-arrive-sub"><span class="rarity-pill rarity-${esc(d.rarity)}">${esc(rar.label)}</span>${sp ? ` ${esc(sp.icon + ' ' + sp.type)}` : ''}</div>
+        ${opts.spirit && Array.isArray(d.ivs) ? `<div class="gb-arrive-ivs">⭐ Christmas Spirit quality · IVs ${d.ivs.join(' · ')}</div>` : ''}
         <div class="gb-arrive-hp ${d.hp > 0 ? 'ok' : 'hurt'}">${d.hp > 0 ? '📦✨ Arrived in perfect shape! Full HP' : '📦💥 Took a beating in shipping. Repair before flying'}</div>
         <div class="gb-arrive-note">Added to your Drone Bag</div>
       </div>
@@ -10578,7 +10584,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
     // v0.7 hooks
     MON, monSrc, movesFor, makeMonDrone, pickStarter, openStarterPicker, needsStarter, startWildFight, shinyOdds, playShinyIntro, enemyTurn, applyMove, afterPlayerAction,
     forceShiny: (on = true) => { forceShinyNext = !!on; return forceShinyNext; }, get shinyIntro() { return shinyIntroEl; }, get radio() { return window.WhoopRadio; }, get sfx() { return window.WhoopSfx; }, wildRewards, updateSpawnScales, isNaturalShiny, swapDroneIntoFight, spotVisibleSpawns, openDexEntry, renderSpawns,
@@ -10725,6 +10731,7 @@
       playSfx('super');
       closeTop();
       toast('Claimed +1 Beacon! Open your Item Bag to use it.', 'good', 'beacon-gift-claimed');
+      setTimeout(() => maybePromptXmasGift(), 400);
     };
     return el;
   }
@@ -10795,13 +10802,267 @@
   }
   function maybePromptBeaconGift() {
     if (maybePromptPatchNotes(() => setTimeout(() => maybePromptBeaconGift(), 250))) return true;
-    if (!gameStarted || !save || save.beaconGiftClaimed) return false;
+    if (!gameStarted || !save) return false;
+    if (save.beaconGiftClaimed) return maybePromptXmasGift();   // hidden Xmas Day gift box comes after the patch notes and the Beacon gift
     const suppressed = params.get('shot') || params.get('starter') || params.get('fresh') || params.get('seedlegacy') || params.get('autologin');
-    if (suppressed && params.get('beacongift') !== '1') return false;
+    if (suppressed && params.get('beacongift') !== '1') return maybePromptXmasGift();
     if (stack.length || (fight && !fight.over) || needsStarter()) return false;
     openBeaconGift();
     return true;
   }
+  // ------------------------------------------------------------------ Xmas Day surprise (hidden; not in the patch notes)
+  // Dec 25 only (the pilot's local calendar day, judged with trustedNow()). Strict: with the clock guard on (the phone) and no
+  // server time known, it is OFF. One gift box + one Spirit drone per account per year: save.xmasDay[year] = { gift, spirit }.
+  // The Spirit (a golden light) is out for one 15-min window inside every clock hour (start = seeded hash of uid+year+hour, so a
+  // restart can't reroll it) until it is tapped or local midnight. ?xmasday=1 forces the day on (browser and test builds only).
+  function xmasDayOverride() {
+    if (params.get('xmasday') !== '1') return false;
+    return !NATIVE || (!!window.WS_CHANNEL && window.WS_CHANNEL !== 'live');
+  }
+  function xmasDayCtx(now) {
+    const X = D.XMAS_DAY;
+    if (!X || X.enabled === false) return null;
+    now = now == null ? trustedNow() : now;
+    const ov = xmasDayOverride();
+    if (!ov && CLOCK_GUARD && serverClockOffset() == null) return null;      // unknown server time: hard off
+    const d = new Date(now);
+    if (!ov && !((d.getMonth() + 1) === X.month && d.getDate() === X.day)) return null;
+    const y = d.getFullYear(), m = d.getMonth(), dd = d.getDate();
+    return { year: String(y), dayStart: new Date(y, m, dd).getTime(), dayEnd: new Date(y, m, dd + 1).getTime() };
+  }
+  const xdFlag = (ctx, k) => !!(save && save.xmasDay && save.xmasDay[ctx.year] && save.xmasDay[ctx.year][k]);
+  function xdSetFlag(ctx, k) {
+    if (!save.xmasDay || typeof save.xmasDay !== 'object') save.xmasDay = {};
+    if (!save.xmasDay[ctx.year] || typeof save.xmasDay[ctx.year] !== 'object') save.xmasDay[ctx.year] = {};
+    save.xmasDay[ctx.year][k] = true;
+    persist();
+  }
+  const xdUid = () => (account && account.uid) || (save && save.playerId) || 'anon';
+  // The Spirit window of the clock hour containing `now`: 15 min that starts at a seeded point inside the hour (so it fits in
+  // the hour) and is clamped to local midnight.
+  function xmasDayWindow(now, ctx, uid) {
+    const X = D.XMAS_DAY;
+    now = now == null ? trustedNow() : now;
+    ctx = ctx || xmasDayCtx(now);
+    if (!ctx) return null;
+    const d = new Date(now);
+    const hs = new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()).getTime();
+    const he = new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() + 1).getTime();
+    const slackS = Math.max(0, Math.floor((he - hs - X.windowMs) / 1000));
+    const off = hash32(`xmasday|${uid || xdUid()}|${ctx.year}|${d.getHours()}`) % (slackS + 1);
+    const start = hs + off * 1000, end = Math.min(start + X.windowMs, he, ctx.dayEnd);
+    return { hour: d.getHours(), start, end, active: now >= start && now < end };
+  }
+  function xmasDayRollDrone(rng = rand) {
+    const X = D.XMAS_DAY, sp = X.species;
+    const mon = sp[Math.min(sp.length - 1, Math.floor(rng() * sp.length))];
+    const m = monByNum(mon);
+    return { mon, sex: rng() < 0.5 ? 'f' : 'm', shiny: true, xmasVariant: true, rarity: m.rarity, fullHp: true,
+      ivs: [randInt(X.ivMin, X.ivMax, rng), randInt(X.ivMin, X.ivMax, rng), randInt(X.ivMin, X.ivMax, rng)] };
+  }
+  function deliverXmasSpirit(dd, ctx, now = trustedNow()) {
+    const d = makeMonDrone(dd.mon, { id: `d-xmas-spirit-${ctx.year}`, rarity: dd.rarity, sex: dd.sex, shiny: true, ivs: dd.ivs, origin: 'Christmas Spirit', caughtAt: now, caughtPlace: 'The Christmas Spirit (Dec 25)' });
+    d.xmasVariant = true;
+    setDroneHp(d, droneStats(d).maxHp);
+    if (save.drones.some(x => x.id === d.id)) d.id += '-' + Date.now().toString(36);
+    save.drones.push(d);
+    const isNew = dexStateOf(dexKey(d.mon, false)) < 2;
+    markDex(d.mon, true, true);
+    markDexXmas(d.mon, true, false);
+    refreshDroneViews();
+    return { drone: d, isNew };
+  }
+  const xdBagFull = () => !!(save.droneBag && save.droneBag.owned && bagCount() >= save.droneBag.cap);   // no bag at all: deliver anyway
+  function xdBlocked() {
+    return !!(stack.length || (fight && !fight.over) || levelUpShowing || xdBusy || giftArrivalEl
+      || document.getElementById('dex-reveal') || document.getElementById('shiny-intro') || document.getElementById('gb-arrival'));
+  }
+  // ---- the golden light: a canvas over the map sky (trail + glowing star) and a big invisible tap target that follows it
+  let xdBusy = false, xdLight = null, xdLaunchAt = performance.now();
+  function xdPos(t, W, H) {
+    const yMin = Math.max(112, H * 0.13), yMax = Math.max(yMin + 60, H * 0.34);
+    const x = W * (0.5 + 0.43 * Math.sin(t * 0.36 + 0.6) + 0.04 * Math.sin(t * 1.3));
+    const y = yMin + (yMax - yMin) * (0.5 + 0.5 * Math.sin(t * 0.83 + 1.2) * 0.8 + 0.12 * Math.sin(t * 2.1));
+    return { x, y: Math.min(yMax, Math.max(yMin, y)) };
+  }
+  function xdStarPath(c, r, spikes, inner) {
+    c.beginPath();
+    for (let i = 0; i < spikes * 2; i++) { const rr = i % 2 ? r * inner : r, a = i * Math.PI / spikes - Math.PI / 2; c.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    c.closePath();
+  }
+  function startXmasLight() {
+    if (xdLight) return;
+    const host = $('#hud') && $('#hud').parentNode; if (!host) return;
+    const W = window.innerWidth, H = window.innerHeight, bandH = Math.round(H * 0.46), dpr = Math.min(2, window.devicePixelRatio || 1);
+    const wrap = document.createElement('div'); wrap.id = 'xd-light'; wrap.className = 'xd-light';
+    const cvs = document.createElement('canvas'); cvs.width = Math.round(W * dpr); cvs.height = Math.round(bandH * dpr); cvs.style.height = bandH + 'px';
+    const tap = document.createElement('div'); tap.className = 'xd-tap'; tap.setAttribute('role', 'button'); tap.setAttribute('aria-label', 'Golden light');
+    wrap.appendChild(cvs); wrap.appendChild(tap); host.appendChild(wrap);
+    const c = cvs.getContext('2d'); c.scale(dpr, dpr);
+    const L = { wrap, tap, trail: [], sparks: [], t0: performance.now(), raf: 0, alive: true, last: 0 };
+    xdLight = L;
+    requestAnimationFrame(() => wrap.classList.add('on'));
+    const onTap = ev => { if (ev) { ev.preventDefault(); ev.stopPropagation(); } xmasDayTap(); };
+    tap.addEventListener('pointerdown', onTap);
+    const frame = now => {
+      if (!L.alive) return;
+      L.raf = requestAnimationFrame(frame);
+      const t = (now - L.t0) / 1000, p = xdPos(t, W, H);
+      tap.style.transform = `translate(${(p.x - 52).toFixed(1)}px, ${(p.y - 52).toFixed(1)}px)`;
+      L.trail.push({ x: p.x, y: p.y, t });
+      while (L.trail.length && t - L.trail[0].t > 1.9) L.trail.shift();
+      if (now - L.last > 70 && L.sparks.length < 26) { L.last = now; L.sparks.push({ x: p.x + (Math.random() - 0.5) * 16, y: p.y + (Math.random() - 0.5) * 16, vx: (Math.random() - 0.5) * 14, vy: 6 + Math.random() * 16, t, life: 0.9 + Math.random() * 0.9, s: 2.2 + Math.random() * 3.6 }); }
+      c.clearRect(0, 0, W, bandH);
+      c.globalCompositeOperation = 'lighter';
+      // tapered, fading ribbon
+      const tr = L.trail;
+      for (let i = 1; i < tr.length; i++) {
+        const a = tr[i - 1], b = tr[i], k = i / tr.length;
+        c.lineCap = 'round';
+        c.strokeStyle = `rgba(255,196,60,${(0.07 + 0.2 * k * k).toFixed(3)})`; c.lineWidth = 4 + 18 * k;
+        c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
+        c.strokeStyle = `rgba(255,243,176,${(0.1 + 0.8 * k * k).toFixed(3)})`; c.lineWidth = 1 + 4.4 * k;
+        c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
+      }
+      // drifting sparkles shed by the light
+      L.sparks = L.sparks.filter(s => t - s.t < s.life);
+      for (const s of L.sparks) {
+        const age = (t - s.t) / s.life, x = s.x + s.vx * (t - s.t), y = s.y + s.vy * (t - s.t);
+        c.save(); c.translate(x, y); c.rotate(age * 3); c.fillStyle = `rgba(255,240,170,${(1 - age).toFixed(2)})`;
+        xdStarPath(c, s.s * (1 - age * 0.4), 4, 0.25); c.fill(); c.restore();
+      }
+      // the light: soft halo, hot core, slow-turning rays, pulsing
+      const pulse = 1 + 0.12 * Math.sin(t * 5.2), R = 15 * pulse;
+      const halo = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, R * 4.2);
+      halo.addColorStop(0, 'rgba(255,236,150,.95)'); halo.addColorStop(0.28, 'rgba(255,196,60,.5)'); halo.addColorStop(1, 'rgba(255,170,30,0)');
+      c.fillStyle = halo; c.beginPath(); c.arc(p.x, p.y, R * 4.2, 0, 7); c.fill();
+      c.save(); c.translate(p.x, p.y); c.rotate(t * 0.5);
+      c.fillStyle = 'rgba(255,226,120,.85)'; xdStarPath(c, R * 2.7, 4, 0.13); c.fill();
+      c.rotate(Math.PI / 4); c.fillStyle = 'rgba(255,240,170,.55)'; xdStarPath(c, R * 1.9, 4, 0.16); c.fill();
+      c.restore();
+      const core = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, R);
+      core.addColorStop(0, '#fff'); core.addColorStop(0.55, '#FFF3B0'); core.addColorStop(1, 'rgba(255,200,61,.9)');
+      c.fillStyle = core; c.beginPath(); c.arc(p.x, p.y, R, 0, 7); c.fill();
+      c.globalCompositeOperation = 'source-over';
+    };
+    L.raf = requestAnimationFrame(frame);
+  }
+  function stopXmasLight(fast) {
+    const L = xdLight; if (!L) return;
+    xdLight = null; L.alive = false; cancelAnimationFrame(L.raf);
+    L.wrap.classList.remove('on');
+    if (fast) L.wrap.remove(); else setTimeout(() => L.wrap.remove(), 450);
+  }
+  function xmasDayTap() {
+    if (!gameStarted || !save || xdBusy) return false;
+    const now = trustedNow(), ctx = xmasDayCtx(now);
+    if (!ctx || xdFlag(ctx, 'spirit')) { stopXmasLight(); return false; }
+    const w = xmasDayWindow(now, ctx);
+    if (!w || !w.active) { stopXmasLight(); return false; }
+    if (xdBagFull()) { toast(`🎄 Your Drone Bag is full (${bagCount()}/${save.droneBag.cap}). Make room, then tap the golden light again!`, 'warn', 'xd-full'); return false; }
+    xdBusy = true;
+    const L = xdLight, r = L && L.tap.getBoundingClientRect();
+    const flash = document.createElement('div'); flash.className = 'xd-flash';
+    flash.style.setProperty('--fx', (r ? r.left + r.width / 2 : window.innerWidth / 2) + 'px'); flash.style.setProperty('--fy', (r ? r.top + r.height / 2 : 150) + 'px');
+    ($('#hud').parentNode).appendChild(flash);
+    try { playSfx('super'); } catch (e) { }
+    stopXmasLight();
+    setTimeout(() => {
+      try {
+        const cx = xmasDayCtx();
+        if (!cx || xdFlag(cx, 'spirit')) return;
+        xdSetFlag(cx, 'spirit');
+        const res = deliverXmasSpirit(xmasDayRollDrone(), cx);
+        persist();
+        openGiftArrival(res.drone, res.isNew, { spirit: true });
+      } finally { xdBusy = false; setTimeout(() => flash.remove(), 400); }
+    }, 650 * SLOWMO);
+    return true;
+  }
+  // ---- the gift box (first launch on Dec 25; offered again until claimed or local midnight)
+  let xdGiftEl = null;
+  function openXmasGift(ctx) {
+    ctx = ctx || xmasDayCtx(); if (!ctx) return null;
+    const X = D.XMAS_DAY, items = Object.entries(X.items).filter(([k, q]) => D.ITEMS[k] && q > 0);
+    const box = `<svg class="xg-box" viewBox="0 0 190 150" aria-hidden="true"><defs><radialGradient id="xg-g"><stop offset="0" stop-color="#FFF3B0" stop-opacity=".9"/><stop offset="1" stop-color="#FFC83D" stop-opacity="0"/></radialGradient></defs>
+      <ellipse cx="95" cy="70" rx="92" ry="66" fill="url(#xg-g)"/>
+      <rect x="38" y="62" width="114" height="76" rx="8" fill="#DC2626" stroke="#7F1D1D" stroke-width="3"/><rect x="86" y="62" width="18" height="76" fill="#FACC15"/>
+      <rect x="30" y="44" width="130" height="26" rx="8" fill="#EF4444" stroke="#7F1D1D" stroke-width="3"/><rect x="86" y="44" width="18" height="26" fill="#FDE047"/>
+      <path d="M95 44 C70 8 40 22 62 40 C74 48 90 46 95 44Z" fill="#FACC15" stroke="#B45309" stroke-width="2.5"/><path d="M95 44 C120 8 150 22 128 40 C116 48 100 46 95 44Z" fill="#FACC15" stroke="#B45309" stroke-width="2.5"/><circle cx="95" cy="44" r="7" fill="#F59E0B" stroke="#B45309" stroke-width="2"/>
+      <g fill="#FFF7CC"><path d="M22 30 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2z"/><path d="M166 20 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2z"/><path d="M158 96 l1.5 4 4 1.5 -4 1.5 -1.5 4 -1.5 -4 -4 -1.5 4 -1.5z"/></g></svg>`;
+    const nm = save && save.pilotName ? esc(String(save.pilotName)) : 'pilot';
+    const html = `<div class="xg-wrap" id="xmasday-gift">
+      <div class="xg-badge">🎄 Christmas Day gift</div>
+      <div class="xg-title">Merry Christmas, ${nm}!</div>
+      <div class="xg-sub">Heads packed you one of everything. Hope your bag has room!</div>
+      <div class="xg-stage">${box}</div>
+      <div class="xg-card"><div class="xg-grid">${items.map(([k, q]) => `<div class="xg-tile">${itemIcon(k, 36)}<div class="xg-name">${esc(D.ITEMS[k].name)}</div><div class="xg-qty">×${q}</div></div>`).join('')}</div>
+        <div class="xg-note">${items.length} items · one of each · one gift per pilot, only on Dec 25</div></div>
+      <button class="xg-claim" id="xg-claim"><span>🎁 Open my gift (+1 of everything)</span></button>
+    </div>`;
+    const el = openLayer(html, { locked: true, bags: false });
+    xdGiftEl = el;
+    $('#xg-claim', el).onclick = () => {
+      const cx = xmasDayCtx();
+      if (!cx) { xdGiftEl = null; closeTop(); return; }      // local midnight passed while it was open: the offer is over
+      if (xdFlag(cx, 'gift')) { xdGiftEl = null; closeTop(); return; }
+      xdSetFlag(cx, 'gift');
+      awardItems(Object.fromEntries(items));
+      try { playSfx('super'); } catch (e) { }
+      xdGiftEl = null; closeTop();
+      toast('Merry Christmas! +1 of every item. Check your Item Bag 🎁', 'good', 'xd-gift-claimed');
+    };
+    return el;
+  }
+  function maybePromptXmasGift() {
+    if (!gameStarted || !save) return false;
+    const ctx = xmasDayCtx();
+    if (!ctx || xdFlag(ctx, 'gift')) return false;
+    if (stack.length || (fight && !fight.over) || needsStarter()) return false;
+    const suppressed = params.get('shot') || params.get('starter') || params.get('fresh') || params.get('seedlegacy') || params.get('autologin');
+    if (suppressed && params.get('xmasday') !== '1' && params.get('xmasgift') !== '1') return false;
+    openXmasGift(ctx);
+    return true;
+  }
+  // 1 Hz: show/hide the light, re-offer the gift box, end everything at local midnight.
+  function xmasDayTick() {
+    if (!gameStarted || !save) return;
+    const now = trustedNow(), ctx = xmasDayCtx(now);
+    if (!ctx) {
+      if (xdLight) stopXmasLight();
+      if (xdGiftEl && xdGiftEl.isConnected) { closeLayerEl(xdGiftEl); xdGiftEl = null; }
+      return;
+    }
+    if (!xdFlag(ctx, 'gift') && performance.now() - xdLaunchAt > 4000 && !(xdGiftEl && xdGiftEl.isConnected)) {
+      const sup = params.get('shot') || params.get('starter') || params.get('fresh') || params.get('seedlegacy') || params.get('autologin');
+      if ((sup || !patchNotesPending()) && (sup || save.beaconGiftClaimed)) maybePromptXmasGift();
+    }
+    const w = !xdFlag(ctx, 'spirit') ? xmasDayWindow(now, ctx) : null;
+    const want = !!(w && w.active && mapReady && document.visibilityState !== 'hidden' && !xdBlocked());
+    if (want) startXmasLight(); else if (xdLight) stopXmasLight(!w || !w.active);
+  }
+  // Event end/start while the app stays open (e.g. Dec 31 -> Jan 1 at local midnight): the Xmas class (loading screen CSS, map pin
+  // art), the pin twinkles, snowmen and snow weather follow xmasOn() without a restart. Owned Xmas drones/clothing are untouched.
+  let xdXmasState = null;
+  function xmasFlipWatch() {
+    if (!gameStarted) return;
+    const on = xmasOn();
+    if (xdXmasState === null) { xdXmasState = on; return; }
+    if (on === xdXmasState) return;
+    xdXmasState = on;
+    syncXmasClass();
+    try {
+      for (const [, m] of markers) {
+        const el = m.getElement && m.getElement(); if (!el) continue;
+        if (!on) el.querySelectorAll('.xmas-twinkle').forEach(n => n.remove());
+        const cv = el.querySelector('canvas[data-draw="mappin"]');
+        if (cv && S.drawMapPin) S.drawMapPin(cv, cv.getAttribute('data-kind'), { cooling: el.dataset.cooling === '1' });
+      }
+      if (mapReady) { renderSnowmen(true); renderSpawns(); }
+      syncEnv();
+    } catch (e) { }
+  }
+  setInterval(() => { try { xmasDayTick(); xmasFlipWatch(); } catch (e) { } }, 1000);
   function openIconLegend() {
     const items = [
       ['battle', 'Battle Ground', 'NPC pilots'],
