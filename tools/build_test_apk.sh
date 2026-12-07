@@ -16,12 +16,12 @@ if [ -d "$ROOT/game-web/audio" ]; then cp -r "$ROOT/game-web/audio" "$WWW/"; fi
 printf "// Written by tools/web/stage_www.sh. Do not edit.\nwindow.WS_CHANNEL = '%s';\n" "$CHANNEL" > "$WWW/js/channel.js"
 echo "web channel: $CHANNEL"
 
-# In-app patch notes come from game-web/js/data.js (1.0.3b-test-nwc2 What's New).
-if ! grep -q "version: '1.0.3b-test-nwc2'" "$WWW/js/data.js"; then
-  echo 'staged data.js is missing the 1.0.3b-test-nwc2 patch notes' >&2
+# In-app patch notes come from game-web/js/data.js (1.0.3b-test-nwc3 What's New).
+if ! grep -q "version: '1.0.3b-test-nwc3'" "$WWW/js/data.js"; then
+  echo 'staged data.js is missing the 1.0.3b-test-nwc3 patch notes' >&2
   exit 1
 fi
-echo 'staged patch notes: 1.0.3b-test-nwc2'
+echo 'staged patch notes: 1.0.3b-test-nwc3'
 
 node "$LIVE_TOOLS/web/build_legacy.mjs" "$WWW"
 

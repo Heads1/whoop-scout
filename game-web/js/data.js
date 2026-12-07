@@ -501,13 +501,13 @@ window.WS_DATA = {
 
   // 1.0.3b: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.0.3b-test-nwc2',
+    version: '1.0.3b-test-nwc3',
     sections: [
       { icon: '🔴', title: "What's New", bullets: [
-        'TEST BUILD (b88): Northeast Whoop Champs preview — Settings → Test events → Start test event here.',
-        'WeBleedMan now uses the tap-timing fight, then an end scene, battle totals, and the drops screen.',
-        'Beaten red gym greys out with a respawn timer, like other big boss gyms.',
-        'Pop-up shop wears the weBLEEDfpv logo and sells a Hoodie, Cap, Socks, and Sweatband alongside the Champs Tee.',
+        'TEST BUILD (b89): Northeast Whoop Champs preview — Settings → Test events → Start test event here.',
+        'Raid timing taps now land — the HIT target stays on the screen and actually hits.',
+        'WeBleed Cap matches the snapback, Red Crocs stay red, and Socks plus the Sweatband show up in your closet.',
+        'The Sweatband wraps your forehead under your hair, and it is hats or the band — not both.',
         'Rewards from this preview are saved to your real cloud save and tagged NWC TEST.'
       ] },
       { icon: '🔍', title: 'Also in 1.0.3b', bullets: [
