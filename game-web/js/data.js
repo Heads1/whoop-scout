@@ -473,9 +473,9 @@ window.WS_DATA = {
     ]
   },
 
-  // 1.0.3b-test-events: in-game patch notes (this test build; shown once after updating, and from Settings).
+  // 1.0.3b-test-darkfix: in-game patch notes (this test build; shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.0.3b-test-events',
+    version: '1.0.3b-test-darkfix',
     sections: [
       { icon: '🧪', title: "What's New", bullets: [
         'Settings has a Test events section (this test build only) so you can preview Xmas Day and New Year\'s Day.',
