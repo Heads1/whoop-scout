@@ -473,11 +473,12 @@ window.WS_DATA = {
     ]
   },
 
-  // 1.0.3b-test-zoom4: in-game patch notes (this test build; shown once after updating, and from Settings).
+  // 1.0.3b-test-events: in-game patch notes (this test build; shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.0.3b-test-zoom4',
+    version: '1.0.3b-test-events',
     sections: [
-      { icon: '🔍', title: "What's New", bullets: [
+      { icon: '🧪', title: "What's New", bullets: [
+        'Settings has a Test events section (this test build only) so you can preview Xmas Day and New Year\'s Day.',
         'Double-tap, hold and slide to zoom the overworld in and out.',
         'Things in front of you stay visible when you zoom all the way in.',
         'The Christmas loading screen is there from the very first moment of launch.',

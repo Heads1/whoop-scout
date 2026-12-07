@@ -21,6 +21,20 @@
   function applyNightMode() { try { document.documentElement.classList.toggle('ws-night', nightModeOn()); } catch (e) { /* ignore */ } }
   function setNightMode(on) { try { localStorage.setItem(NIGHT_KEY, on ? '1' : '0'); } catch (e) { /* ignore */ } applyNightMode(); }
   applyNightMode();
+  // Test-build event previews (Settings → Test events). Stored on this phone only (not in the cloud save), off by default.
+  // Hidden and inert in live builds — same channel check as ?xmasday=1 and ?forcegolden=1.
+  const TEST_EVENT_KEY = 'whoopscout.testEvent';
+  function testHooksAllowed() { return !!window.WS_CHANNEL && window.WS_CHANNEL !== 'live'; }
+  function testEventPreview() {
+    if (!testHooksAllowed()) return '';
+    try { const v = localStorage.getItem(TEST_EVENT_KEY) || ''; return (v === 'xmasday' || v === 'golden') ? v : ''; }
+    catch (e) { return ''; }
+  }
+  function setTestEventPreview(v) {
+    const next = testHooksAllowed() && (v === 'xmasday' || v === 'golden') ? v : '';
+    try { localStorage.setItem(TEST_EVENT_KEY, next); } catch (e) { /* ignore */ }
+    return testEventPreview();
+  }
   // 1.0.0: the build's version (native versionName; web/smoke tests use the patch-notes version or ?appver=)
   const APP_VERSION = (() => {
     if (params.get('appver')) return params.get('appver');
@@ -315,15 +329,17 @@
   // Day gate: Jan 1 (pilot's local calendar day) judged by trustedNow(); hard-off when the server offset is unknown
   // (CLOCK_GUARD) like the Xmas Day surprise. ?forcegolden=1 forces it on (browser and test builds only, never live).
   function goldenOverride() {
+    if (testEventPreview() === 'golden') return true;
     if (params.get('forcegolden') !== '1') return false;
-    return !NATIVE || (!!window.WS_CHANNEL && window.WS_CHANNEL !== 'live');
+    return !NATIVE || testHooksAllowed();
   }
   function goldenDayCtx(now) {
     const G = D.GOLDEN_DAY;
     if (!G || G.enabled === false) return null;
     return localDayCtx(G, now, goldenOverride());
   }
-  const goldenOdds = () => (D.GOLDEN_DAY && D.GOLDEN_DAY.odds) || 200;
+  // Preview New Year's Day raises the roll to 1 in 3 so a golden can actually be seen; live / off is 1 in 200.
+  const goldenOdds = () => (testEventPreview() === 'golden') ? 3 : ((D.GOLDEN_DAY && D.GOLDEN_DAY.odds) || 200);
   // Pure + deterministic: same encounter + pilot + year => same answer, so re-opening an encounter never rerolls it.
   function goldenRollKey(spKey, uid, year) { return hash32(`${D.WORLD_SEED}|${spKey}|${uid}|golden|${year}`) % goldenOdds() === 0; }
   let forceGoldenNext = params.get('forcegolden') === '1' && goldenOverride();
@@ -3402,6 +3418,9 @@
   }
   function setXmasRemote(v) { window.__xmasRemote = v == null ? '' : String(v); return syncXmasClass(); }
   function xmasOn() {
+    const prev = testEventPreview();
+    if (prev === 'golden') return false;     // Preview New Year's Day: the Xmas event has ended
+    if (prev === 'xmasday') return true;     // Preview Xmas Day: Dec 25, event is on
     const remote = xmasRemoteFlag();
     const now = (typeof trustedNow === 'function') ? trustedNow() : Date.now();
     return window.wsXmasEventOn ? window.wsXmasEventOn({ remote, now }) : !!(D.XMAS_EVENT && D.XMAS_EVENT.enabled);
@@ -10369,6 +10388,11 @@
           <div class="row" style="margin-top:12px;" id="st-night-row"><div class="grow"><div style="font-size:13px;font-weight:900;">🌙 Night mode</div><div class="muted">Dark screens, popups and menus. Art and the map stay the same. Saved on this phone.</div></div>${tg('st-night', nightModeOn())}</div>
           <div class="row" style="margin-top:12px;" id="st-any-row"><div class="grow"><div style="font-size:13px;font-weight:900;">Tap anything at any distance</div><div class="muted" id="st-any-desc">Couch testing: ignore the ${fmtDist(D.REACH_M)} range</div></div>${tg('st-any', save.settings.anyDistance)}</div>
           <div class="muted" style="margin-top:10px;line-height:1.4;">Map: drag with one finger (or twist two fingers) to rotate · pinch to zoom · tap the compass for north-up.</div></div>
+        ${testHooksAllowed() ? `<div class="card" id="st-test-events-card"><div class="card-title">🧪 Test events</div>
+          <div class="muted" style="margin-top:4px;line-height:1.4;">This test build only — never shown in a live release. Rewards (the gift items, the Spirit drone, golden drones) are saved to your <b>real cloud save</b>.</div>
+          <div class="row" style="margin-top:12px;" id="st-preview-xmas-row"><div class="grow"><div style="font-size:13px;font-weight:900;">Preview Xmas Day</div><div class="muted">Pretend today is Dec 25. The golden light stays out so you can tap it, and the gift box can appear.</div></div>${tg('st-preview-xmas', testEventPreview() === 'xmasday')}</div>
+          <div class="row" style="margin-top:12px;" id="st-preview-nyd-row"><div class="grow"><div style="font-size:13px;font-weight:900;">Preview New Year's Day</div><div class="muted">Pretend today is Jan 1. Golden drones can appear; odds are raised to 1 in 3 while this preview is on so you can actually see one.</div></div>${tg('st-preview-nyd', testEventPreview() === 'golden')}</div>
+        </div>` : ''}
         <div class="card"><div class="card-title">Safety</div><div class="muted" style="line-height:1.4;margin-top:4px;">Never play while driving — play only on foot or as a passenger. Watch where you walk; public places only.</div></div>
         <div class="card"><div class="card-title">Credits &amp; map data</div><div class="muted" style="line-height:1.5;margin-top:4px;">
           Map data © <b>OpenStreetMap contributors</b>, available under the Open Database License (ODbL) — openstreetmap.org/copyright<br/>
@@ -10403,6 +10427,21 @@
     const anyBtn = $('#st-any', el);
     const nightBtn = $('#st-night', el);
     if (nightBtn) nightBtn.onclick = e => { const on = !nightModeOn(); setNightMode(on); e.currentTarget.classList.toggle('on', on); };
+    const previewXmasBtn = $('#st-preview-xmas', el), previewNydBtn = $('#st-preview-nyd', el);
+    const bindPreview = (btn, kind) => {
+      if (!btn) return;
+      btn.onclick = e => {
+        const on = testEventPreview() !== kind;
+        setTestEventPreview(on ? kind : '');
+        if (previewXmasBtn) previewXmasBtn.classList.toggle('on', testEventPreview() === 'xmasday');
+        if (previewNydBtn) previewNydBtn.classList.toggle('on', testEventPreview() === 'golden');
+        const msg = !on ? 'Event preview off — reloading…' : (kind === 'xmasday' ? 'Xmas Day preview on — reloading…' : "New Year's Day preview on — reloading…");
+        toast(msg, 'good', 'test-event');
+        setTimeout(() => location.reload(), 450);
+      };
+    };
+    bindPreview(previewXmasBtn, 'xmasday');
+    bindPreview(previewNydBtn, 'golden');
     if (anyBtn) anyBtn.onclick = e => { save.settings.anyDistance = !save.settings.anyDistance; e.target.classList.toggle('on', save.settings.anyDistance); persist(); };
     $('#st-screensaver', el).onclick = e => { save.settings.screensaver = !save.settings.screensaver; e.target.classList.toggle('on', save.settings.screensaver); persist(); updateHud(); };
     const paintRadio = () => {
@@ -10755,6 +10794,7 @@
     $('#hud').classList.remove('hidden');
     checkBeaconExpiry(); checkStickTimeExpiry(); setTimeout(() => checkGiftOrders(), 1500); updateHud(); updateBeaconHud(); updateStickHud(); refreshBagBar(); syncEnv();
     if (pos) onFirstFix(); else startLocation();
+    if (testEventPreview() === 'xmasday') setTimeout(() => { try { xmasDayTick(); } catch (e) {} }, 700);
     if (!NATIVE && !navigator.onLine) setBanner('Whoop Scout needs internet');
     if (NATIVE && !window.Android.isOnline()) setBanner('Whoop Scout needs internet');
   }
@@ -10815,7 +10855,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
     // v0.7 hooks
     MON, monSrc, movesFor, makeMonDrone, pickStarter, openStarterPicker, needsStarter, startWildFight, shinyOdds, playShinyIntro, enemyTurn, applyMove, afterPlayerAction,
     forceShiny: (on = true) => { forceShinyNext = !!on; return forceShinyNext; }, sanitizeIncomingDrone, deliverGiftOrder, goldenDayCtx, goldenRoll, goldenRollKey, goldenOdds, goldPrepare, goldUrlOf, playGoldenIntro, localDayCtx, forceGolden: (on = true) => { forceGoldenNext = !!on; return forceGoldenNext; }, get goldCacheSize() { return Object.keys(goldCache).length; }, get goldFailCount() { return Object.keys(goldFail).length; }, get shinyIntro() { return shinyIntroEl; }, get radio() { return window.WhoopRadio; }, get sfx() { return window.WhoopSfx; }, wildRewards, updateSpawnScales, isNaturalShiny, swapDroneIntoFight, spotVisibleSpawns, openDexEntry, renderSpawns,
@@ -11047,8 +11087,9 @@
   // The Spirit (a golden light) is out for one 15-min window inside every clock hour (start = seeded hash of uid+year+hour, so a
   // restart can't reroll it) until it is tapped or local midnight. ?xmasday=1 forces the day on (browser and test builds only).
   function xmasDayOverride() {
+    if (testEventPreview() === 'xmasday') return true;
     if (params.get('xmasday') !== '1') return false;
-    return !NATIVE || (!!window.WS_CHANNEL && window.WS_CHANNEL !== 'live');
+    return !NATIVE || testHooksAllowed();
   }
   // Shared "single local calendar day" gate (Xmas Day, Golden Day): ON only on cfg.month/day of the pilot's local calendar, judged with
   // the server-checked trustedNow(); hard OFF when the phone has no server time (CLOCK_GUARD). Returns { year, dayStart, dayEnd } or null.
@@ -11081,6 +11122,8 @@
     ctx = ctx || xmasDayCtx(now);
     if (!ctx) return null;
     const d = new Date(now);
+    // Settings preview: skip the hourly 15-min windows and keep the light out all day so it can be tapped immediately.
+    if (testEventPreview() === 'xmasday') return { hour: d.getHours(), start: ctx.dayStart, end: ctx.dayEnd, active: now >= ctx.dayStart && now < ctx.dayEnd };
     const hs = new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()).getTime();
     const he = new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() + 1).getTime();
     const slackS = Math.max(0, Math.floor((he - hs - X.windowMs) / 1000));
@@ -11255,7 +11298,7 @@
     if (!ctx || xdFlag(ctx, 'gift')) return false;
     if (stack.length || (fight && !fight.over) || needsStarter()) return false;
     const suppressed = params.get('shot') || params.get('starter') || params.get('fresh') || params.get('seedlegacy') || params.get('autologin');
-    if (suppressed && params.get('xmasday') !== '1' && params.get('xmasgift') !== '1') return false;
+    if (suppressed && params.get('xmasday') !== '1' && params.get('xmasgift') !== '1' && testEventPreview() !== 'xmasday') return false;
     openXmasGift(ctx);
     return true;
   }

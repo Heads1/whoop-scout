@@ -6,7 +6,7 @@ LIVE_TOOLS=/workspace/fpv-gps-game/tools
 export JAVA_HOME=/workspace/android/jdk17 ANDROID_HOME=/workspace/android/sdk
 export PATH=$JAVA_HOME/bin:/workspace/android/gradle-8.7/bin:$PATH
 WWW=$ROOT/android/app/src/main/assets/www
-CHANNEL=live
+CHANNEL=test
 
 rm -rf "$WWW"
 mkdir -p "$WWW"
@@ -15,13 +15,12 @@ cp -r "$ROOT/game-web/img" "$WWW/"
 printf "// Written by tools/web/stage_www.sh. Do not edit.\nwindow.WS_CHANNEL = '%s';\n" "$CHANNEL" > "$WWW/js/channel.js"
 echo "web channel: $CHANNEL"
 
-# In-app patch notes come from game-web/js/data.js (1.0.3b-test-zoom4 What's New).
-# Confirm the staged copy has that version so we never ship the old notes by mistake.
-if ! grep -q "version: '1.0.3b-test-zoom4'" "$WWW/js/data.js" || ! grep -q 'zoom the overworld' "$WWW/js/data.js"; then
-  echo 'staged data.js is missing the 1.0.3b-test-zoom4 patch notes' >&2
+# In-app patch notes come from game-web/js/data.js (1.0.3b-test-events What's New).
+if ! grep -q "version: '1.0.3b-test-events'" "$WWW/js/data.js"; then
+  echo 'staged data.js is missing the 1.0.3b-test-events patch notes' >&2
   exit 1
 fi
-echo 'staged patch notes: 1.0.3b-test-zoom4'
+echo 'staged patch notes: 1.0.3b-test-events'
 
 node "$LIVE_TOOLS/web/build_legacy.mjs" "$WWW"
 
@@ -33,7 +32,7 @@ install -m 600 "$JKS" "$ROOT/android/keystore/whoopscout-release.jks"
 test -f "$ROOT/android/keystore/whoopscout-release.jks" || { echo "missing jks"; exit 1; }
 cp "$ROOT/android/firebase/google-services.json" "$ROOT/android/app/google-services.json"
 cd "$ROOT/android"
-gradle --no-daemon assembleRelease 2>&1 | tee /tmp/stick-apk-build.log | tail -30
+gradle --no-daemon assembleRelease -PwhoopChannel=test 2>&1 | tee /tmp/stick-apk-build.log | tail -30
 test -f app/build/outputs/apk/release/app-release.apk
 VER=$(grep versionName app/build.gradle | head -1 | sed -E "s/.*'(.*)'.*/\\1/")
 mkdir -p "$ROOT/apk"
