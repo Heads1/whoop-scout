@@ -1359,7 +1359,7 @@ window.WhoopSprites.drawHeroFront = function (ctx, cx, cy, size, gear = {}, avat
     ctx.restore();
   }
   const PIN_ART = {};
-  const PIN_KINDS = ['shop', 'gym', 'battle', 'propstop', 'bando', 'merch'];
+  const PIN_KINDS = ['shop', 'gym', 'battle', 'propstop', 'bando', 'merch', 'nwcgym', 'nwcshop'];
   function repaintPinCanvases(kind) {
     if (typeof document === 'undefined') return;
     const cvs = document.querySelectorAll('canvas[data-draw="mappin"][data-kind="' + kind + '"]');
@@ -1398,7 +1398,7 @@ window.WhoopSprites.drawHeroFront = function (ctx, cx, cy, size, gear = {}, avat
       const im = new Image();
       im.decoding = 'async';
       im.onload = () => repaintPinCanvases(kind);
-      im.src = 'img/locations/' + kind + '.webp';
+      im.src = kind === 'nwcgym' ? 'img/locations/gym_nwc.webp' : kind === 'nwcshop' ? 'img/locations/nwcshop.webp' : ('img/locations/' + kind + '.webp');
       PIN_ART[kind] = im;
     }
     const im = PIN_ART[kind];
@@ -1416,7 +1416,7 @@ window.WhoopSprites.drawHeroFront = function (ctx, cx, cy, size, gear = {}, avat
     ctx.save();
     if (img) {
       // Grounded drop shadow ellipse at bottom center
-      const shRx = kind === 'gym' ? W * 0.30 : W * 0.34;
+      const shRx = (kind === 'gym' || kind === 'nwcgym') ? W * 0.30 : W * 0.34;
       const shRy = Math.max(4, H * 0.055);
       const shY = H - shRy - 2;
       ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';

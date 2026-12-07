@@ -277,7 +277,15 @@ window.WS_DATA = {
 
     { key: 'acc:noseRing',       slot: 'acc',     id: 'noseRing',       cat: 'Gear',      name: 'Nose Ring',      price: 65,  desc: 'Minimalist metallic nose ring.' },
     { key: 'acc:headphones',     slot: 'acc',     id: 'headphones',     cat: 'Gear',      name: 'Headphones',     price: 135, desc: 'Over-ear wireless studio headphones.' },
-    { key: 'acc:neckGoggles',    slot: 'acc',     id: 'neckGoggles',    cat: 'Gear',      name: 'Neck Goggles',   price: 150, desc: 'Spare FPV goggles slung around your neck.' }
+    { key: 'acc:neckGoggles',    slot: 'acc',     id: 'neckGoggles',    cat: 'Gear',      name: 'Neck Goggles',   price: 150, desc: 'Spare FPV goggles slung around your neck.' },
+
+    // Northeast Whoop Champs 2027 (front-only). Raid drops + Champs Tee in the pop-up shop.
+    { key: 'top:nwc_jersey',      slot: 'top',     id: 'nwc_jersey',      cat: 'NWC', nwc: true, name: 'weBLEED Jersey',       price: 0,   desc: 'Official weBLEEDfpv race jersey. Raid drop during Northeast Whoop Champs.' },
+    { key: 'top:nwc_champs_tee',  slot: 'top',     id: 'nwc_champs_tee',  cat: 'NWC', nwc: true, tintable: true, name: 'Champs Tee', price: 120, desc: 'Official Northeast Whoop Champs tee. Buying it unlocks a fabric color picker (default Sky Blue). Navy print stays; light print on dark fabrics.' },
+    { key: 'hat:nwc_bucket',      slot: 'hat',     id: 'nwc_bucket',      cat: 'NWC', nwc: true, name: 'Champs Bucket Hat',    price: 0,   desc: 'Short weBLEED bucket hat. Raid drop during Northeast Whoop Champs.' },
+    { key: 'shoe:crocs',          slot: 'shoe',    id: 'crocs',           cat: 'NWC', nwc: true, name: 'Red Crocs',            price: 0,   desc: "Heads' red Crocs. Raid drop during Northeast Whoop Champs." },
+    { key: 'eyewear:nwc_shades',  slot: 'eyewear', id: 'nwc_shades',      cat: 'NWC', nwc: true, name: 'Mascot Shades',        price: 0,   desc: 'WeBleedMan mascot shades. Raid drop during Northeast Whoop Champs.' },
+    { key: 'acc:foamFinger',      slot: 'acc',     id: 'foamFinger',      cat: 'NWC', nwc: true, name: 'Foam Finger',          price: 0,   desc: "We're #1 foam finger. Raid drop during Northeast Whoop Champs." }
   ],
 
   ITEMS: {
@@ -325,6 +333,20 @@ window.WS_DATA = {
   ],
   // 1.0.0 notes, kept for reference. Players wiped on their first 1.0.x launch (coming from 0.9.x) see these
   // after the 1.0.1 notes, so they still get the full 1.0 rundown.
+
+  NWC_EVENT: {
+    enabled: true,
+    name: 'Northeast Whoop Champs 2027',
+    venue: { lat: 43.02852, lon: -76.01872, name: 'The Craftsman Inn', city: 'Fayetteville, NY' },
+    startMs: Date.parse('2027-03-05T00:00:00-05:00'),
+    endMs: Date.parse('2027-03-08T00:00:00-05:00'),
+    joinM: 300,
+    ringM: 1000,
+    fightMs: 25 * 60 * 1000,
+    intervalMs: 2 * 60 * 60 * 1000,
+    redWildOdds: 200,
+    species: [16, 26, 29, 101]
+  },
   PATCH_NOTES_1_0_0: {
     version: '1.0.0',
     sections: [
@@ -475,13 +497,16 @@ window.WS_DATA = {
 
   // 1.0.3b: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.0.3b',
+    version: '1.0.3b-test-nwc',
     sections: [
-      { icon: '🔍', title: "What's New", bullets: [
-        'Double-tap, hold and slide to zoom the overworld in and out.',
-        'Things in front of you stay visible when you zoom all the way in.'
+      { icon: '🔴', title: "What's New", bullets: [
+        'TEST BUILD: Northeast Whoop Champs event preview (Settings → Test events → Start test event here).',
+        'Rewards from this preview are saved to your real cloud save and tagged NWC TEST.',
+        'Champs Tee ($H 120) with a fabric color picker in the pop-up shop.'
       ] },
-      { icon: '🔧', title: 'Hotfix', bullets: [
+      { icon: '🔍', title: 'Also in 1.0.3b', bullets: [
+        'Double-tap, hold and slide to zoom the overworld in and out.',
+        'Things in front of you stay visible when you zoom all the way in.',
         'Spotted drone silhouettes now show up in Night mode.'
       ] }
     ]

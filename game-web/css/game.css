@@ -2431,3 +2431,56 @@ html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backd
 .gb-arrive-golden { color: #8A5A00; }
 .trade-card.golden { border-color: #E8A317; background: linear-gradient(180deg, #FFF8DC, #FFFFFF); }
 .trade-sparkles.golden i { background: #E8A317; }
+
+/* ---- Northeast Whoop Champs 2027 ---- */
+.spot-marker.kind-nwcgym { z-index: 50 !important; }
+.spot-marker.kind-nwcgym .sm-dist { transform-origin: bottom center; }
+.red-corner-logo {
+  position: absolute; top: 4px; right: 4px; width: 20px; height: 20px;
+  display: inline-flex; align-items: center; justify-content: center;
+  pointer-events: none; z-index: 2;
+}
+.red-corner-logo img { width: 18px; height: 18px; display: block; }
+.shiny-corner-logo.with-red { right: 4px; top: 26px; }
+.drone-tile .red-corner-logo { top: 4px; right: 4px; width: 20px; height: 20px; }
+.drone-tile .shiny-corner-logo.with-red { right: 4px; top: 26px; }
+.red-pill { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: #7F1D1D; color: #FEE2E2; font-size: 9px; font-weight: 900; letter-spacing: .04em; }
+.nwc-pill { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: #1E293B; color: #F8FAFC; font-size: 9px; font-weight: 900; }
+.nwc-preview-pill { background: #9A3412; }
+#nwc-reveal { position: fixed; inset: 0; z-index: 80; background: #140408; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; }
+.nwc-reveal-bg { position: absolute; inset: 0; background: url('../img/nwc/hall.webp') center/cover no-repeat; opacity: .35; }
+.nwc-reveal-man { position: relative; height: min(62vh, 520px); width: auto; object-fit: contain; filter: drop-shadow(0 12px 24px rgba(0,0,0,.55)); animation: nwc-pop .45s ease-out; }
+.nwc-reveal-title { position: relative; font-weight: 900; font-size: 42px; letter-spacing: .08em; color: #F8FAFC; text-shadow: 0 2px 0 #7F1D1D, 0 8px 24px rgba(0,0,0,.6); margin-top: 8px; }
+.nwc-reveal-sub { position: relative; font-weight: 800; color: #FCA5A5; margin-top: 4px; }
+@keyframes nwc-pop { from { transform: translateY(40px) scale(.92); opacity: 0; } to { transform: none; opacity: 1; } }
+.nwc-raid { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 16px; min-height: 100%; background: linear-gradient(180deg, #1c0b0e 0%, #3b1016 50%, #1c0b0e 100%); color: #F8FAFC; }
+.nwc-raid-top { display: flex; justify-content: space-between; align-items: baseline; font-weight: 900; }
+.nwc-raid-timer { font-variant-numeric: tabular-nums; color: #FDE68A; }
+.nwc-hp { height: 14px; border-radius: 99px; background: #3f1d22; overflow: hidden; border: 1px solid #7F1D1D; }
+.nwc-hp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #DC2626, #F87171); }
+.nwc-hp-label { font-size: 11px; font-weight: 800; text-align: center; color: #FECACA; }
+.nwc-raid-stage { flex: 1; min-height: 260px; display: flex; align-items: flex-end; justify-content: center; }
+.nwc-man { height: min(48vh, 420px); width: auto; object-fit: contain; filter: drop-shadow(0 10px 18px rgba(0,0,0,.5)); }
+.nwc-quorum { text-align: center; font-size: 12px; font-weight: 800; color: #FECACA; }
+.nwc-me { display: flex; align-items: center; gap: 8px; }
+.nwc-me-art { width: 64px; height: 64px; }
+.nwc-me-hp { flex: 1; height: 8px; background: #1E293B; border-radius: 99px; overflow: hidden; }
+.nwc-me-hp-fill { height: 100%; width: 100%; background: #22C55E; }
+.nwc-moves { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.nwc-move { border: 0; border-radius: 12px; padding: 10px 8px; font-weight: 900; background: #7F1D1D; color: #FFF; }
+.nwc-move span { display: block; font-size: 10px; font-weight: 800; color: #FECACA; }
+.nwc-leave { margin-top: 4px; }
+.nwc-cleared { padding: 16px 14px 24px; display: flex; flex-direction: column; align-items: center; gap: 8px; background: #140408; color: #F8FAFC; min-height: 100%; }
+.nwc-cleared-kicker { font-size: 11px; font-weight: 900; letter-spacing: .14em; color: #FCA5A5; }
+.nwc-cleared-title { font-size: 22px; font-weight: 900; }
+.nwc-drop-art { position: relative; width: 160px; height: 160px; display: flex; align-items: center; justify-content: center; }
+.nwc-drop-name { font-weight: 900; text-align: center; }
+.nwc-board { width: 100%; background: #1c0b0e; border: 1px solid #7F1D1D; border-radius: 12px; padding: 8px 10px; }
+.nwc-board-h { font-size: 11px; font-weight: 900; letter-spacing: .08em; color: #FCA5A5; margin-bottom: 6px; }
+.nwc-board-row { display: flex; justify-content: space-between; font-weight: 800; font-size: 13px; padding: 3px 0; }
+.nwc-tee-picker { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 4px 12px; align-items: center; }
+.nwc-swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #E2E8F0; padding: 0; }
+.nwc-swatch.on { border-color: #0F172A; box-shadow: 0 0 0 2px #F8FAFC, 0 0 0 4px #DC2626; }
+.nwc-banner { display: flex; align-items: center; gap: 10px; background: #7F1D1D; color: #fff; border-radius: 14px; padding: 10px 12px; }
+.nwc-banner img { width: 42px; height: 42px; }
+.nwc-badge { width: 28px; height: 28px; vertical-align: middle; }

@@ -75,14 +75,16 @@
     { id: 'square_glasses', label: 'Square Glasses',     cosmetic: null },
     { id: 'shades',         label: 'Pilot Shades',       cosmetic: null },
     { id: 'cosmic_specs',   label: 'Professor Specs',    cosmetic: 'Professor Specs' },
-    { id: 'crimson_shades', label: 'Skate-Spot Shades',  cosmetic: 'Skate-Spot Shades' }
+    { id: 'crimson_shades', label: 'Skate-Spot Shades',  cosmetic: 'Skate-Spot Shades' },
+    { id: 'nwc_shades',     label: 'Mascot Shades',      cosmetic: null, nwc: true }
   ];
 
   const TOGGLE_ACCESSORIES = [
     { key: 'fpvGoggles',  layer: 'acc_fpv_goggles',  label: 'FPV Goggles' },
     { key: 'headphones',  layer: 'acc_headphones',   label: 'Headphones' },
     { key: 'neckGoggles', layer: 'acc_neck_goggles', label: 'Neck Goggles' },
-    { key: 'noseRing',    layer: 'acc_nose_ring',    label: 'Nose Ring' }
+    { key: 'noseRing',    layer: 'acc_nose_ring',    label: 'Nose Ring' },
+    { key: 'foamFinger',  layer: 'acc_foam_finger',  label: 'Foam Finger', nwc: true }
   ];
 
   const TOPS = [
@@ -107,7 +109,9 @@
     { id: 'merch_90_tee',      label: '90%er Tee',          tintable: false, hoodColor: '#DC2626', cosmetic: null, merch: true },
     // Xmas update I: winter store tops. Pre-coloured body art in img/player/ (top_{m,f}_<id>.webp + angle folders).
     { id: 'hoodie_snowflake',  label: 'Snowflake Hoodie',   tintable: false, hoodColor: '#2A4B8B', cosmetic: null, xmas: true },
-    { id: 'tee_xmastree',      label: 'Xmas Tree Tee',      tintable: false, hoodColor: '#C20C01', cosmetic: null, xmas: true }
+    { id: 'tee_xmastree',      label: 'Xmas Tree Tee',      tintable: false, hoodColor: '#C20C01', cosmetic: null, xmas: true },
+    { id: 'nwc_jersey',        label: 'weBLEED Jersey',     tintable: false, hoodColor: '#1D4ED8', cosmetic: null, nwc: true },
+    { id: 'nwc_champs_tee',    label: 'Champs Tee',         tintable: true,  hoodColor: '#38BDF8', cosmetic: null, nwc: true }
   ];
 
   const BOTTOMS = [
@@ -122,7 +126,8 @@
     { id: 'sneakers', label: 'Low Sneakers' },
     { id: 'hightops', label: 'High-Tops' },
     { id: 'boots',    label: 'Field Boots' },
-    { id: 'slipons',  label: 'Slip-Ons' }
+    { id: 'slipons',  label: 'Slip-Ons' },
+    { id: 'crocs',    label: 'Red Crocs', nwc: true }
   ];
 
   const HATS = [
@@ -139,7 +144,8 @@
     { id: 'beanie_snowflake',  label: 'Snowflake Beanie',   tintable: false, cosmetic: null, xmas: true },
     // Xmas update H: boss-only cosmetic (never sold, awarded by Buff Santa). Pre-coloured, not tintable.
     // Layers: img/player/hat_santa_hat.webp (front) + front34/side/back34/back, same layout as the beanie.
-    { id: 'santa_hat',         label: 'Xmas Santa Hat',     tintable: false, cosmetic: 'Xmas Santa Hat', xmas: true, bossOnly: true }   // bossOnly: hidden in the wardrobe until won
+    { id: 'santa_hat',         label: 'Xmas Santa Hat',     tintable: false, cosmetic: 'Xmas Santa Hat', xmas: true, bossOnly: true },   // bossOnly: hidden in the wardrobe until won
+    { id: 'nwc_bucket',        label: 'Champs Bucket Hat',  tintable: false, cosmetic: null, nwc: true }
   ];
 
   const PACKS = [
@@ -224,6 +230,7 @@
     a.headphones = !!a.headphones;
     a.neckGoggles = !!a.neckGoggles;
     a.noseRing = !!a.noseRing;
+    a.foamFinger = !!a.foamFinger;
     a.top = validId(TOPS, a.top, 'pullover_hoodie');
     a.topColor = validHex(a.topColor, def.topColor);
     const availBots = BOTTOMS.filter(b => b.bodies.includes(a.body));
@@ -322,6 +329,15 @@
 
     // 6. Top
     push(`top_${g}_${(topObj && topObj.layer) || a.top}`, (topObj && topObj.tintable) ? a.topColor : (topObj && topObj.fixedColor) || null);
+    // NWC Champs Tee: navy (or light-on-dark) print sits on top of the tinted fabric.
+    if (a.top === 'nwc_champs_tee') {
+      const c = String(a.topColor || '#38BDF8').replace('#','');
+      const n = c.length === 3 ? c[0]+c[0]+c[1]+c[1]+c[2]+c[2] : c;
+      const r = parseInt(n.slice(0,2),16), gC = parseInt(n.slice(2,4),16), b = parseInt(n.slice(4,6),16);
+      const luma = 0.2126*r + 0.7152*gC + 0.0722*b;
+      const printKey = luma < 90 ? `top_${g}_nwc_champs_tee_print_light` : `top_${g}_nwc_champs_tee_print`;
+      push(printKey, null);
+    }
 
     // 6b. Front / front34 backpack shoulder straps OVER shirt
     if (!isBack && ang !== "side") {
@@ -364,8 +380,8 @@
         const mapped = a.eyewear === "cosmic_specs" ? "round_glasses"
           : a.eyewear === "crimson_shades" ? "shades" : a.eyewear;
         push(`acc_${mapped}`, null);
-      } else if (ang === "back34" && (a.eyewear === "shades" || a.eyewear === "crimson_shades")) {
-        push("acc_shades", null);
+      } else if (ang === "back34" && (a.eyewear === "shades" || a.eyewear === "crimson_shades" || a.eyewear === "nwc_shades")) {
+        push(a.eyewear === "nwc_shades" ? "acc_nwc_shades" : "acc_shades", null);
       }
     }
 
@@ -385,6 +401,7 @@
     // 14. Forehead FPV goggles & Headphones
     if (a.fpvGoggles) push("acc_fpv_goggles", null);
     if (a.headphones) push("acc_headphones", null);
+    if (a.foamFinger) push("acc_foam_finger", null);
 
     return layers;
   }

@@ -1,0 +1,20 @@
+{
+  "rules": {
+    "nwc": {
+      "raids": {
+        "$raidId": {
+          ".read": "auth != null",
+          ".write": "auth != null && $raidId.matches(/^nwc-/)"
+        }
+      },
+      "test": {
+        "raids": {
+          "$raidId": {
+            ".read": "auth != null",
+            ".write": "auth != null && $raidId.matches(/^test-/)"
+          }
+        }
+      }
+    }
+  }
+}

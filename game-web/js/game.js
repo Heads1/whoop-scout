@@ -190,17 +190,21 @@
     return (ev && ev.species) || (g && g.variantSpecies) || [48, 83, 34];
   };
   const isXmasSpecies = num => xmasSpecies().includes(Number(num));
-  const monSrc = (num, sex, shiny, evolved, xmas) => {
+  const monSrc = (num, sex, shiny, evolved, xmas, extra) => {
+    if (window.NWC && NWC.monSrc) {
+      const alt = NWC.monSrc(num, sex, shiny, evolved, xmas, extra);
+      if (alt) return alt;
+    }
     const folder = evolved && evoOf(num) ? 'evo' : 'mon';
     if (xmas && isXmasSpecies(num)) return `img/${folder}/${pad3(num)}-${shiny ? 'xs' : 'xm'}.webp`;
     return `img/${folder}/${pad3(num)}-${shiny ? (sex === 'f' ? 'fs' : 's') : sex === 'f' ? 'f' : 'm'}.webp`;
   };
-  const monSrcOf = (d, ev) => monSrc(d.mon, d.sex, d.shiny, ev != null ? ev : d.evolved, !!(d && d.xmasVariant));
+  const monSrcOf = (d, ev) => monSrc(d.mon, d.sex, d.shiny, ev != null ? ev : d.evolved, !!(d && d.xmasVariant), d);
   const monOf = d => (d && d.mon ? monByNum(d.mon) : null);
   // grounded evolved forms carry their motors: no hover bob anywhere (battle, bag, buddy)
   const isGrounded = d => !!(d && d.evolved && evoOf(d.mon) && evoOf(d.mon).grounded);
   const groundCls = d => (isGrounded(d) ? ' grounded' : '');
-  const speciesLabel = d => { const sp = monOf(d); if (!sp) return (d && d.name) || ''; const ev = d.evolved && evoOf(sp.num); return ev ? ev.name : sp.name; };
+  const speciesLabel = d => { const sp = monOf(d); if (!sp) return (d && d.name) || ''; if (d && (d.nwcVariant || d.red) && window.NWC && NWC.speciesName) return NWC.speciesName(sp.num, true); const ev = d.evolved && evoOf(sp.num); return ev ? ev.name : sp.name; };
   // t316u Dex order: every base species is followed by its evolved form, which is its own Dex entry. Mythics without an
   // evolution (Iso #099, Invertix #100) stay at the end; Infinity #015 just has no follow-up. Internal ids never change:
   // base entries use key "N" (= species num, save.dex), evo entries use key "eN" (save.dexEvo). dexNo = display number.
@@ -370,14 +374,14 @@
     return `<span class="gold-wrap${pend ? ' pending' : ''}${o.back ? ' back' : ''}${o.sad ? ' sad' : ''}"${url ? ` style="--gm:url('${url}')"` : ''}>${img}</span>`;
   }
   function monImg(d, size, o = {}) {
-    const src = monSrc(d.mon, d.sex, d.shiny, d.evolved, d.xmasVariant);
+    const src = monSrc(d.mon, d.sex, d.shiny, d.evolved, d.xmasVariant, d);
     const html = `<img class="mon-img${o.back ? ' back' : ''}${o.sad ? ' sad' : ''}${groundCls(d)}${d.evolved && evoOf(d.mon) ? ' evolved' : ''}${o.cls ? ' ' + o.cls : ''}" src="${src}"${o.lazy ? ' loading="lazy" decoding="async"' : ''} alt="${esc(d.name || '')}" draggable="false" style="width:${size}px;height:${size}px">`;
     return d.golden ? goldWrapHtml(html, src, o) : html;
   }
   // Sprite URL for a drone, with the cached gold-statue art when the drone is golden (falls back to the
   // normal / shiny sprite and kicks off goldPrepare until the gold art is ready).
   function monArtSrc(d) {
-    const src = monSrc(d.mon, d.sex, d.shiny, d.evolved, d.xmasVariant);
+    const src = monSrc(d.mon, d.sex, d.shiny, d.evolved, d.xmasVariant, d);
     if (!d || !d.golden) return src;
     const url = goldUrlOf(src);
     if (url) return url;
@@ -389,7 +393,8 @@
   const sexGlyph = d => (d && d.mon ? `<span class="sexg ${d.sex === 'f' ? 'f' : 'm'}">${d.sex === 'f' ? '♀' : '♂'}</span>` : '');
   const shinyPill = (d, cls = '') => (d && d.shiny ? `<span class="shiny-pill ${cls}">✦ SHINY</span>` : '');
   const goldenPill = (d, cls = '') => (d && d.golden ? `<span class="golden-pill ${cls}">★ GOLDEN</span>` : '');
-  const variantPills = (d, cls = '') => shinyPill(d, cls) + goldenPill(d, cls);
+  const redPill = (d, cls = '') => (d && d.red ? `<span class="red-pill ${cls}">🩸 RED</span>` : '');
+  const variantPills = (d, cls = '') => (window.NWC && NWC.pills ? NWC.pills(d, cls) : (shinyPill(d, cls) + (d && d.red ? redPill(d, cls) : goldenPill(d, cls))));
   const xmasPill = (d, cls = '') => (d && d.xmasVariant ? `<span class="xmas-pill ${cls}">🎄 XMAS</span>` : '');
   const monKf = sp => ({ hp: sp.stats.hp / 86, dmg: sp.stats.dmg / 19, def: sp.stats.def / 15 });
   const baseFromIvs = (iv, rm, k) => ({ hp: Math.round((90 + iv[0]) * rm * k.hp), dmg: Math.round((19 + iv[1] * 0.4) * rm * k.dmg), def: Math.round((12 + iv[2] * 0.3) * rm * k.def) });
@@ -407,6 +412,10 @@
     if (sp.starter) d.starter = true;
     if (o.xmasVariant && isXmasSpecies(sp.num)) d.xmasVariant = true;
     if (o.golden) d.golden = true;   // New Year's Day surprise: cosmetic variant flag, like shiny
+    if (o.nwcVariant) d.nwcVariant = true;
+    if (o.red) d.red = true;
+    if (o.preview) d.preview = true;
+    if (o.name) d.name = o.name;
     return d;
   }
   function markDex(num, owned, shiny) {
@@ -2846,7 +2855,9 @@
         }
       }
       union.sort((a, b) => String(a.id).localeCompare(String(b.id)));
-      return enforceGymSpacing(ensureNearbyMerch(union));
+      const empty = enforceGymSpacing(ensureNearbyMerch(union));
+      if (window.NWC && NWC.injectSpots) NWC.injectSpots(empty);
+      return empty;
     }
     const byTile = new Map();
     for (const raw of list) {
@@ -2870,6 +2881,7 @@
         Object.assign(cands[0], decorateSpot(cands[0]));
       }
     }
+    if (window.NWC && NWC.injectSpots) NWC.injectSpots(out);
     return out;
   }
   function parseOverpass(json, here) {
@@ -2946,7 +2958,9 @@
       if (deduped.some(k => k.kind === s.kind && distM(k, s) < 22)) continue;
       deduped.push(applyDailyMerch(s));
     }
-    return enforceGymSpacing(ensureNearbyMerch(deduped));
+    const unionOut = enforceGymSpacing(ensureNearbyMerch(deduped));
+    if (window.NWC && NWC.injectSpots) NWC.injectSpots(unionOut);
+    return unionOut;
   }
   async function refreshSpots(force) {
     if (!pos || fetchingSpots) return;
@@ -2992,7 +3006,7 @@
       fetchingSpots = false;
     }
   }
-  const PIN_SIZE = { battle: [58, 64], gym: [52, 96], shop: [62, 60], propstop: [56, 62], bando: [56, 58], merch: [62, 60] };
+  const PIN_SIZE = { battle: [58, 64], gym: [52, 96], shop: [62, 60], propstop: [56, 62], bando: [56, 58], merch: [62, 60], nwcgym: [110, 200], nwcshop: [62, 60] };
   // ------------------------------------------------------------------ b43 Bando (t231u)
   // t440u: which clothing stores are Infinity Loops Merch rotates each local calendar day
   // (same layout for everyone on that day). ?storeday=N overrides the seed for tests.
@@ -4329,6 +4343,7 @@
         sp.ivs = sp.ivs.map((v, i) => hash32(`${D.WORLD_SEED}|${sp.key}|evoiv${i}`) % 5);
       }
     }
+    if (window.NWC && NWC.decorateSpawns) NWC.decorateSpawns(out);
     return out;
   }
   const DETECT_RADIUS_M = 225, DETECT_REAR_FLOOR_M = 135, DETECT_HYSTERESIS_M = 25, DETECT_STATIONARY_R_M = 235;
@@ -4447,7 +4462,7 @@
   let lastScaleLat = 0, lastScaleLon = 0, lastScaleZ = 0, lastScaleB = 0, lastScaleP = 0;
   const SPAWN_SHOW_M = 480, SPAWN_HIDE_M = 540;
   const SPOT_MAX_M = 850, SPOT_SHOW_M = 780, SPOT_HIDE_M = 860;
-  const SPOT_PRIO = { gym: 4, shop: 3, battle: 2, propstop: 1 };
+  const SPOT_PRIO = { gym: 4, shop: 3, battle: 2, propstop: 1, nwcgym: 6, nwcshop: 5 };
   // CA-55: nothing on the ground may be drawn in the sky. MapLibre's project() mirrors points that are behind the
   // camera (w <= 0) to the upper half of the screen, and anything at or above the horizon line has no ground to stand on.
   // camSky() reads the camera once per update; skyVis() is 0 for those points (hide) and 1 for everything in front of
@@ -4545,8 +4560,9 @@
       const minS = (STOP_LOOK === 'A' && s.kind === 'propstop') ? 0.50 : 0.36;
       const scale = clamp((1.0 - t * shrink) * zoomK, minS, 1.15) * zoomInBoost(z);
       const wasCulled = el.dataset.culled === '1';
-      const farCulled = wasCulled ? (dist > SPOT_SHOW_M) : (dist > SPOT_HIDE_M);
-      const vis = skyVis(sky, s.lon, s.lat, el.dataset.sky === '1');
+      const nwcGym = s && s.kind === 'nwcgym';
+      const farCulled = nwcGym ? false : (wasCulled ? (dist > SPOT_SHOW_M) : (dist > SPOT_HIDE_M));
+      const vis = nwcGym ? 1 : skyVis(sky, s.lon, s.lat, el.dataset.sky === '1');
       const culled = farCulled || vis <= 0;
       el.dataset.culled = farCulled ? '1' : '0';
       el.dataset.sky = vis <= 0 ? '1' : '0';
@@ -4645,7 +4661,14 @@
   }
   function interactSpot(id) {
     const s = spots.find(x => x.id === id);
-    if (!s || justDragged() || stack.length || !reachable(s.lat, s.lon)) return;
+    if (!s || justDragged() || stack.length) return;
+    if (window.NWC && NWC.isEventGym(s)) { NWC.openGym(s); return; }
+    if (window.NWC && NWC.isEventShop(s)) {
+      if (!reachable(s.lat, s.lon)) return;
+      enterTarget(s.lat, s.lon, () => openShop(s));
+      return;
+    }
+    if (!reachable(s.lat, s.lon)) return;
     enterTarget(s.lat, s.lon, () => ((s.kind === 'shop' || s.kind === 'merch') ? openShop(s) : s.kind === 'propstop' ? openPropStop(s) : s.kind === 'gym' ? openGym(s) : s.kind === 'bando' ? openBando(s) : openBattleGround(s)));
   }
   const pilotSignature = name => (D.PILOT_SIGNATURES && name && D.PILOT_SIGNATURES[name]) || null;
@@ -4773,7 +4796,10 @@
   }
   // Shiny: personal roll per pilot when the encounter opens. 1/4096, or 1/2048 on a 10+ wild-win streak ("Hot Pack").
   let forceShinyNext = params.get('forceshiny') === '1';
-  function shinyOdds() { return (save.journal.streak || 0) >= 10 ? 2048 : 4096; }
+  function shinyOdds() {
+    const base = (save.journal.streak || 0) >= 10 ? 2048 : 4096;
+    return (window.NWC && NWC.shinyOdds) ? NWC.shinyOdds(base) : base;
+  }
   const isNaturalShiny = sp => hash32(`${D.WORLD_SEED}|${sp.key}|${account ? account.uid : 'anon'}|shiny`) % shinyOdds() === 0;
   function shinyRoll(sp) {
     if (forceShinyNext) { forceShinyNext = params.get('forceshiny') === 'all'; return true; }
@@ -4784,6 +4810,8 @@
     const e = enemyStats(lvl, rm, { hp: k.hp * (mult ? mult.hp : 1), dmg: k.dmg * (mult ? mult.dmg : 1), def: k.def * (mult ? mult.def : 1) });
     const en = Object.assign({ name: o.name || m.name, lvl, rarity: o.rarity || m.rarity, mon: m.num, sex: o.sex || 'm', shiny: !!o.shiny, type: m.type }, e, { hp: e.maxHp });
     if (o.xmasVariant && isXmasSpecies(m.num)) en.xmasVariant = true;
+    if (o.nwcVariant) { en.nwcVariant = true; en.name = (window.NWC && NWC.speciesName) ? NWC.speciesName(m.num, true) : en.name; }
+    if (o.red) en.red = true;
     if (o.golden) en.golden = true;
     if (o.evolved && evoOf(m.num)) {   // CA-24: spawns flagged evolved:true use the evolved form (+stats unless the caller already scaled them)
       en.evolved = true;
@@ -4800,7 +4828,7 @@
     const rm = rarityById(sp.rarity).m;
     const m = monByNum(sp.mon) || MON[0];
     if (sp.shiny == null) sp.shiny = shinyRoll(sp);
-    const enemy = monEnemy(m, lvl, rm, null, { rarity: sp.rarity, sex: sp.sex, shiny: sp.shiny, evolved: !!sp.evolved, xmasVariant: !!sp.xmasVariant, golden: goldenRoll(sp) });
+    const enemy = monEnemy(m, lvl, rm, null, { rarity: sp.rarity, sex: sp.sex, shiny: sp.shiny, evolved: !!sp.evolved, xmasVariant: !!sp.xmasVariant, nwcVariant: !!sp.nwcVariant, red: !!sp.red, golden: (sp.nwcVariant || sp.red) ? false : goldenRoll(sp) });
     // t387u: wild mythics and wild evolved forms are tankier in the fight (extra HP only; damage, defense and caught stats unchanged).
     const toughK = (sp.evolved ? ((D.EVOLUTION && D.EVOLUTION.wildHpMult) || 1.4) : 1) * (sp.rarity === 'mythic' ? ((D.EVOLUTION && D.EVOLUTION.wildMythicHpMult) || 1.6) : 1);
     if (toughK !== 1) { enemy.maxHp = Math.round(enemy.maxHp * toughK); enemy.hp = enemy.maxHp; }
@@ -6003,7 +6031,7 @@
     const cPlace = nearPlace ? nearPlace.label : (f.spawn ? `${f.spawn.lat.toFixed(3)}°, ${f.spawn.lon.toFixed(3)}°` : 'Wild field');
     const isNewDex = !!(e.mon && dexStateOf(dexKey(e.mon, e.evolved)) < 2);
     save.journal.catches = (save.journal.catches || 0) + 1;
-    save.drones.push(makeMonDrone(e.mon, { id: 'd-' + f.spawn.key.replace(/:/g, '-'), rarity: e.rarity, sex: e.sex, shiny: e.shiny, ivs: iv, hp: 0, origin: f.pilot, caughtAt: Date.now(), caughtPlace: cPlace, xmasVariant: !!(e.xmasVariant || (f.spawn && f.spawn.xmasVariant)), golden: !!e.golden }));
+    save.drones.push(makeMonDrone(e.mon, { id: 'd-' + f.spawn.key.replace(/:/g, '-'), rarity: e.rarity, sex: e.sex, shiny: e.shiny, ivs: iv, hp: 0, origin: f.pilot, caughtAt: Date.now(), caughtPlace: cPlace, xmasVariant: !!(e.xmasVariant || (f.spawn && f.spawn.xmasVariant)), golden: !!e.golden, nwcVariant: !!(e.nwcVariant || (f.spawn && f.spawn.nwcVariant)), red: !!(e.red || (f.spawn && f.spawn.red)), preview: !!(window.NWC && NWC.isTest && NWC.isTest()), name: (e.nwcVariant || (f.spawn && f.spawn.nwcVariant)) && window.NWC && NWC.speciesName ? NWC.speciesName(e.mon, true) : undefined }));
     if (e.xmasVariant || (f.spawn && f.spawn.xmasVariant)) markDexXmas(e.mon, true, !!(e.evolved && evoOf(e.mon)));
     if (e.evolved && evoOf(e.mon)) { const nd = save.drones[save.drones.length - 1]; nd.evolved = true; nd.name = evoOf(e.mon).name; markDexEvo(e.mon, true, e.shiny); }
     else markDex(e.mon, true, e.shiny);
@@ -6731,6 +6759,7 @@
   }
   // Fix E: stock is seeded by store id + the pilot's local date and only changes at local midnight (was every 3 hours).
   function shopInventory(s, now = Date.now()) {
+    if (window.NWC && NWC.isEventShop(s)) return NWC.shopInventory(s, now);
     const day = new Date(now);
     const winId = params.get('storeday') ? storeDayId() : localDateKey(day);
     const midnight = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1, 0, 0, 0, 0).getTime();
@@ -6821,6 +6850,7 @@
     const el = openLayer(html, { bags: false });
     wireClose(el);
     if (inv.merch) { const gs = el.querySelector('.gscreen'); if (gs) gs.classList.add('merch-shop'); }
+    if (window.NWC && NWC.wireShop) NWC.wireShop(el, s);
 
     const wireBagBtn = () => {
       const bb = el.querySelector('[data-bag]');
@@ -6846,6 +6876,7 @@
       }
       const bagSlot = $('#shop-bag-slot', el);
       if (bagSlot) { bagSlot.innerHTML = bagHtml(); hydrate(bagSlot); wireBagBtn(); }
+      if (window.NWC && NWC.wireShop) NWC.wireShop(el, s);
     };
     el.querySelectorAll('[data-buy-cloth]').forEach(b => b.onclick = () => {
       const key = b.dataset.buyCloth;
@@ -7423,7 +7454,7 @@
             <div class="dd-rarity r-${esc(rar.id)}" id="dd-rarity-lbl">${esc(rar.label)}</div>
             ${partsTl}
           </div>
-          ${curD.shiny ? '<span class="shiny-corner-logo' + (curD.golden ? ' with-golden' : '') + '" title="Shiny">✦</span>' : ''}${curD.golden ? '<span class="golden-corner-logo" title="Golden">★</span>' : ''}
+          ${(window.NWC && NWC.cornerBadges) ? NWC.cornerBadges(curD) : (curD.shiny ? '<span class="shiny-corner-logo' + (curD.golden ? ' with-golden' : '') + '" title="Shiny">✦</span>' : '') + (curD.golden ? '<span class="golden-corner-logo" title="Golden">★</span>' : '')}
           ${navArrows}
           ${droneArt(curD, 196, crashed)}
           <div class="dd-namebox">
@@ -7862,7 +7893,7 @@
         const corner = d.shiny || d.golden || selectMode || (onT && !bSwap);   // t505: corner badge present -> keep the name clear of it
         return `<button type="button" class="drone-tile ${corner ? 'has-corner' : ''} ${active ? 'active' : ''} ${onT ? 'on-team' : ''} ${crashed ? 'crashed' : ''} ${isSel ? 'selected' : ''} ${unSelCls}" data-tile="${d.id}" ${swapAttr} ${fixAttr}${tp && tpBlock ? ' disabled aria-disabled="true"' : ''}${blockWhy ? ` title="${esc(blockWhy)}"` : ''}>
           ${selectMode ? `<span class="dt-check">${isSel ? '✓' : (eligible ? '' : '🔒')}</span>` : (onT && !bSwap ? `<span class="dt-team-badge">T${teamIdx}</span>` : '')}
-          ${d.shiny ? '<span class="shiny-corner-logo' + (d.golden ? ' with-golden' : '') + '" title="Shiny">✦</span>' : ''}${d.golden ? '<span class="golden-corner-logo" title="Golden">★</span>' : ''}
+          ${(window.NWC && NWC.cornerBadges) ? NWC.cornerBadges(d) : (d.shiny ? '<span class="shiny-corner-logo' + (d.golden ? ' with-golden' : '') + '" title="Shiny">✦</span>' : '') + (d.golden ? '<span class="golden-corner-logo" title="Golden">★</span>' : '')}
           <div class="dt-name">${isDroneLocked(d) ? '<span class="dt-lock" title="Locked">🔒</span>' : ''}<span class="dt-name-tx">${esc(d.name || 'Whoop')}</span></div>
           <div class="dt-art">${droneArt(d, 58, crashed, false, true)}</div>
           ${blockWhy ? `<span class="dt-why">${whyShort}</span>` : ''}
@@ -9757,7 +9788,8 @@
       const crashed = droneStats(ad).hp <= 0;
       return `${droneArt(ad, 56, crashed)}<span class="pilot-buddy-lbl">${esc(ad.name)}</span>`;
     };
-    const html = `${header('🧢', pilotDisplayName(), `Pilot · Lv.${save.level}/90 · <span class="bux-text">$H ${fmt(save.bux)}</span>`, `<span class="soft-chip bux">${Object.keys(save.badges).length}/${listedLeaders().length} badges</span>`, 'linear-gradient(135deg,#0EA5E9,#22C55E)')}
+    const nwcBadge = (save.badges && save.badges.nwc2027) ? '<img class="nwc-badge" src="img/nwc/badge-event.webp" alt="Northeast Whoop Champs" title="Northeast Whoop Champs 2027">' : '';
+    const html = `${header('🧢', pilotDisplayName(), `Pilot · Lv.${save.level}/90 · <span class="bux-text">$H ${fmt(save.bux)}</span>`, `${nwcBadge}<span class="soft-chip bux">${Object.keys(save.badges).length}/${listedLeaders().length} badges</span>`, 'linear-gradient(135deg,#0EA5E9,#22C55E)')}
       <div class="screen-pad" style="gap:10px;">
         <div class="pilot-stage" id="pilot-stage">
           <div class="pilot-buddy${isGrounded(activeDrone()) ? ' grounded' : ''}" id="pilot-buddy">${renderBuddyHtml()}</div>
@@ -10421,6 +10453,7 @@
           <div class="muted" style="margin-top:4px;line-height:1.4;">This test build only — never shown in a live release. Rewards (the gift items, the Spirit drone, golden drones) are saved to your <b>real cloud save</b>.</div>
           <div class="row" style="margin-top:12px;" id="st-preview-xmas-row"><div class="grow"><div style="font-size:13px;font-weight:900;">Preview Xmas Day</div><div class="muted">Pretend today is Dec 25. The golden light stays out so you can tap it, and the gift box can appear.</div></div>${tg('st-preview-xmas', testEventPreview() === 'xmasday')}</div>
           <div class="row" style="margin-top:12px;" id="st-preview-nyd-row"><div class="grow"><div style="font-size:13px;font-weight:900;">Preview New Year's Day</div><div class="muted">Pretend today is Jan 1. Golden drones can appear; odds are raised to 1 in 3 while this preview is on so you can actually see one.</div></div>${tg('st-preview-nyd', testEventPreview() === 'golden')}</div>
+          ${(window.NWC && NWC.settingsHtml) ? NWC.settingsHtml() : ''}
         </div>` : ''}
         <div class="card"><div class="card-title">Safety</div><div class="muted" style="line-height:1.4;margin-top:4px;">Never play while driving — play only on foot or as a passenger. Watch where you walk; public places only.</div></div>
         <div class="card"><div class="card-title">Credits &amp; map data</div><div class="muted" style="line-height:1.5;margin-top:4px;">
@@ -10471,6 +10504,7 @@
     };
     bindPreview(previewXmasBtn, 'xmasday');
     bindPreview(previewNydBtn, 'golden');
+    if (window.NWC && NWC.wireSettings) NWC.wireSettings(el);
     if (anyBtn) anyBtn.onclick = e => { save.settings.anyDistance = !save.settings.anyDistance; e.target.classList.toggle('on', save.settings.anyDistance); persist(); };
     $('#st-screensaver', el).onclick = e => { save.settings.screensaver = !save.settings.screensaver; e.target.classList.toggle('on', save.settings.screensaver); persist(); updateHud(); };
     const paintRadio = () => {
@@ -10885,6 +10919,8 @@
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
   window.__ws = { testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+
+
     // v0.7 hooks
     MON, monSrc, movesFor, makeMonDrone, pickStarter, openStarterPicker, needsStarter, startWildFight, shinyOdds, playShinyIntro, enemyTurn, applyMove, afterPlayerAction,
     forceShiny: (on = true) => { forceShinyNext = !!on; return forceShinyNext; }, sanitizeIncomingDrone, deliverGiftOrder, goldenDayCtx, goldenRoll, goldenRollKey, goldenOdds, goldPrepare, goldUrlOf, playGoldenIntro, localDayCtx, forceGolden: (on = true) => { forceGoldenNext = !!on; return forceGoldenNext; }, get goldCacheSize() { return Object.keys(goldCache).length; }, get goldFailCount() { return Object.keys(goldFail).length; }, get shinyIntro() { return shinyIntroEl; }, get radio() { return window.WhoopRadio; }, get sfx() { return window.WhoopSfx; }, wildRewards, updateSpawnScales, isNaturalShiny, swapDroneIntoFight, spotVisibleSpawns, openDexEntry, renderSpawns,
@@ -10912,6 +10948,16 @@
     openTradePicker, openTradeConfirm, isDronePendingTrade, pendingTradeDroneIds, noticeDeclinedTrades, toggleTeamMember, tradeLabel, tradeBlockReason, canTradeDrone, tradeBlockNote, isMythicDrone, tradingConfig,
     simulatePeerAccept: (tradeId, drone) => friendsApi && friendsApi.simulatePeerAccept && friendsApi.simulatePeerAccept(tradeId, drone, (save && save.drones) || []),
     STOP_LOOK, STOP_LOOK_DEFAULT };
+
+  if (window.NWC && NWC.attach) NWC.attach({
+    testHooksAllowed, trustedNow, toast, persist, openLayer, closeTop, closeAll,
+    getPos: () => pos, getSave: () => save, distM, hash32,
+    makeMonDrone, markDex, refreshDroneViews, refreshSpots, renderSpawns, renderSpots,
+    droneArt, droneStats, movesFor, pilotDisplayName, isClothOwned, drawHudPortrait: typeof drawHudPortrait === 'function' ? drawHudPortrait : null,
+    account: () => account,
+    clockTrusted: () => !CLOCK_GUARD || (typeof serverClockOffset === 'function' && serverClockOffset() != null)
+  });
+
 
   // t342u: first-run Robot Lady welcome + Beginner Bundle (once). ?welcome=1 forces the screen for tests.
   function beginnerBundleItems() {

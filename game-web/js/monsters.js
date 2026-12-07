@@ -9284,4 +9284,79 @@ window.WS_MONSTERS = [
    "minLvl": 20
   }
  }
+ ,
+ {
+  "num": 101,
+  "slug": "bleedwing",
+  "name": "Bleedwing",
+  "type": "Carbon",
+  "icon": "🩸",
+  "rarity": "rare",
+  "rarityLabel": "Rare",
+  "starter": false,
+  "evo": "Event · does not evolve",
+  "creature": "crimson whoop moth with blood-drop markings",
+  "desc": "The WeBleed moth of Northeast Whoop Champs. It only shows up around the event grounds.",
+  "stats": {
+   "hp": 88,
+   "dmg": 23,
+   "def": 15,
+   "spd": 24
+  },
+  "partsColor": {
+   "p": "#7F1D1D",
+   "a": "#F87171"
+  },
+  "moves": [
+   {
+    "name": "Blood Loop",
+    "short": "Blood Loop",
+    "pow": 55,
+    "text": "A tight crimson loop, 94% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": { "acc": 0.94 }
+   },
+   {
+    "name": "Vein Dive",
+    "short": "Vein Dive",
+    "pow": 88,
+    "text": "Steep send through the gate, 90% accuracy.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": { "acc": 0.9 }
+   },
+   {
+    "name": "Mascot Shout",
+    "short": "Shout",
+    "pow": 0,
+    "text": "WE BLEED: raise this drone's damage 25% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": { "acc": 1.0, "selfUp": { "dmg": 0.25 }, "selfUpT": 2 }
+   },
+   {
+    "name": "Crimson Gate",
+    "short": "Crimson Gate",
+    "pow": 105,
+    "text": "Signature event dive, 88% accuracy; 20% chance to flinch.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": false,
+    "fx": { "acc": 0.88, "stun": 0.2, "stunT": 1 }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": ["dawn", "day", "dusk", "night"],
+   "timeBoost": 1.0,
+   "spawnWeather": ["clear", "cloudy", "wind"],
+   "weatherBoost": 1.0,
+   "w": 0,
+   "why": "Northeast Whoop Champs event only. Never in the regular worldwide spawn pool.",
+   "minLvl": 1
+  }
+ }
 ];

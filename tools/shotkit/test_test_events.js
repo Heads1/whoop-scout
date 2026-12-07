@@ -20,12 +20,18 @@ const { launch, check, w, at } = require('./xmas_smoke_lib');
         odds: __ws.goldenOdds(),
         xmasOn: __ws.xmasOn(),
         xmasDay: !!__ws.xmasDayCtx(),
-        goldenDay: !!__ws.goldenDayCtx()
+        goldenDay: !!__ws.goldenDayCtx(),
+        nwcStart: !!document.getElementById('st-nwc-start'),
+        nwcEnd: !!document.getElementById('st-nwc-end'),
+        nwcNow: !!document.getElementById('st-nwc-now')
       };
     });
     check('dev/test channel: Test events section is present with both toggles; existing settings remain',
       off.allowed && off.card && off.xmas && off.nyd && off.night && off.any && off.preview === '' && off.channel !== 'live',
       JSON.stringify(off));
+    check('dev/test channel: Northeast Whoop Champs test controls are added without hiding Xmas/NYD toggles',
+      off.nwcStart && off.nwcEnd && off.nwcNow && off.xmas && off.nyd && off.any,
+      JSON.stringify({ nwcStart: off.nwcStart, nwcEnd: off.nwcEnd, nwcNow: off.nwcNow, xmas: off.xmas, nyd: off.nyd }));
     check('toggles off: golden odds stay 1 in 200 and date gates follow the real calendar',
       off.odds === 200 && off.goldenDay === false, JSON.stringify({ odds: off.odds, goldenDay: off.goldenDay, xmasDay: off.xmasDay }));
 
@@ -42,14 +48,16 @@ const { launch, check, w, at } = require('./xmas_smoke_lib');
         card: !!document.getElementById('st-test-events-card'),
         night: !!document.getElementById('st-night'),
         ctx: !!__ws.xmasDayCtx(),
-        odds: __ws.goldenOdds()
+        odds: __ws.goldenOdds(),
+        nwcStart: !!document.getElementById('st-nwc-start'),
+        nwcOn: !!(window.NWC && NWC.on())
       };
       window.WS_CHANNEL = prev;
       localStorage.removeItem('whoopscout.testEvent');
       return out;
     });
     check('Test events section is absent in live builds, and a stored preview is ignored (odds stay 200)',
-      live.allowed === false && live.preview === '' && live.card === false && live.night === true && live.odds === 200,
+      live.allowed === false && live.preview === '' && live.card === false && live.night === true && live.odds === 200 && live.nwcStart === false && live.nwcOn === false,
       JSON.stringify(live));
 
     // URL test hooks must also be inert on the live channel (mid-year, so calendar gates are off)
