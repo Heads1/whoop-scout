@@ -285,7 +285,11 @@ window.WS_DATA = {
     { key: 'hat:nwc_bucket',      slot: 'hat',     id: 'nwc_bucket',      cat: 'NWC', nwc: true, name: 'Champs Bucket Hat',    price: 0,   desc: 'Short weBLEED bucket hat. Raid drop during Northeast Whoop Champs.' },
     { key: 'shoe:crocs',          slot: 'shoe',    id: 'crocs',           cat: 'NWC', nwc: true, name: 'Red Crocs',            price: 0,   desc: "Heads' red Crocs. Raid drop during Northeast Whoop Champs." },
     { key: 'eyewear:nwc_shades',  slot: 'eyewear', id: 'nwc_shades',      cat: 'NWC', nwc: true, name: 'Mascot Shades',        price: 0,   desc: 'WeBleedMan mascot shades. Raid drop during Northeast Whoop Champs.' },
-    { key: 'acc:foamFinger',      slot: 'acc',     id: 'foamFinger',      cat: 'NWC', nwc: true, name: 'Foam Finger',          price: 0,   desc: "We're #1 foam finger. Raid drop during Northeast Whoop Champs." }
+    { key: 'acc:foamFinger',      slot: 'acc',     id: 'foamFinger',      cat: 'NWC', nwc: true, name: 'Foam Finger',          price: 0,   desc: "We're #1 foam finger. Raid drop during Northeast Whoop Champs." },
+    { key: 'top:nwc_hoodie',      slot: 'top',     id: 'nwc_hoodie',      cat: 'NWC', nwc: true, name: 'WeBleed Hoodie',       price: 220, desc: 'Navy pullover with the full weBLEEDfpv logo on the chest and a red hem. Pop-up shop only.' },
+    { key: 'hat:nwc_cap',         slot: 'hat',     id: 'nwc_cap',         cat: 'NWC', nwc: true, name: 'WeBleed Cap',          price: 110, desc: 'Red snapback with a blood-drop mark on the front. Pop-up shop only.' },
+    { key: 'acc:nwcSocks',        slot: 'acc',     id: 'nwcSocks',        cat: 'NWC', nwc: true, name: 'WeBleed Socks',        price: 70,  desc: 'Red crew socks with a navy cuff and a small blood-drop mark. Pop-up shop only.' },
+    { key: 'acc:nwcSweatband',    slot: 'acc',     id: 'nwcSweatband',    cat: 'NWC', nwc: true, name: 'WeBleed Sweatband',    price: 55,  desc: 'Red forehead sweatband with a blood-drop mark. Pop-up shop only.' }
   ],
 
   ITEMS: {
@@ -497,12 +501,14 @@ window.WS_DATA = {
 
   // 1.0.3b: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.0.3b-test-nwc',
+    version: '1.0.3b-test-nwc2',
     sections: [
       { icon: '🔴', title: "What's New", bullets: [
-        'TEST BUILD: Northeast Whoop Champs event preview (Settings → Test events → Start test event here).',
-        'Rewards from this preview are saved to your real cloud save and tagged NWC TEST.',
-        'Champs Tee ($H 120) with a fabric color picker in the pop-up shop.'
+        'TEST BUILD (b88): Northeast Whoop Champs preview — Settings → Test events → Start test event here.',
+        'WeBleedMan now uses the tap-timing fight, then an end scene, battle totals, and the drops screen.',
+        'Beaten red gym greys out with a respawn timer, like other big boss gyms.',
+        'Pop-up shop wears the weBLEEDfpv logo and sells a Hoodie, Cap, Socks, and Sweatband alongside the Champs Tee.',
+        'Rewards from this preview are saved to your real cloud save and tagged NWC TEST.'
       ] },
       { icon: '🔍', title: 'Also in 1.0.3b', bullets: [
         'Double-tap, hold and slide to zoom the overworld in and out.',

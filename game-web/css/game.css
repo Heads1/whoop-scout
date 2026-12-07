@@ -2481,6 +2481,62 @@ html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backd
 .nwc-tee-picker { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 4px 12px; align-items: center; }
 .nwc-swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #E2E8F0; padding: 0; }
 .nwc-swatch.on { border-color: #0F172A; box-shadow: 0 0 0 2px #F8FAFC, 0 0 0 4px #DC2626; }
-.nwc-banner { display: flex; align-items: center; gap: 10px; background: #7F1D1D; color: #fff; border-radius: 14px; padding: 10px 12px; }
-.nwc-banner img { width: 42px; height: 42px; }
+.nwc-banner { display: flex; flex-direction: column; align-items: center; gap: 8px; background: #12080c; color: #fff; border-radius: 16px; padding: 14px 14px 12px; }
+.nwc-banner img, .nwc-banner img.nwc-shop-logo { width: 86%; max-width: 320px; height: auto; object-fit: contain; }
 .nwc-badge { width: 28px; height: 28px; vertical-align: middle; }
+/* Night merch invert would wash out the WeBleed logo — keep the real colors. */
+html.ws-night #layer .merch-banner.nwc-banner,
+html.ws-night :is(#layer, #hud) .merch-banner.nwc-banner { filter: none; }
+html.ws-night #layer .merch-banner.nwc-banner img { filter: drop-shadow(0 2px 8px rgba(0,0,0,.55)); }
+
+.nwc-raid-stage { position: relative; }
+.nwc-timing-host { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 4; pointer-events: auto; }
+.nwc-timing { background: rgba(15, 8, 10, .72); border-radius: 16px; padding: 8px; }
+
+.nwc-ko, .nwc-totals, .nwc-respawn {
+  position: relative; min-height: 100%; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 12px; padding: 16px 14px 24px;
+  background: #140408; color: #F8FAFC; overflow: hidden; text-align: center;
+}
+.nwc-man-ko {
+  height: auto; width: auto; max-width: 92%; max-height: 72vh;
+  object-fit: contain; object-position: center;
+  filter: drop-shadow(0 12px 18px rgba(0,0,0,.55)); /* no yellow glow */
+}
+.nwc-ko-caption { position: relative; z-index: 2; font-weight: 1000; letter-spacing: .18em; font-size: 18px; color: #FCA5A5; }
+.nwc-fx { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
+.nwc-confetti {
+  position: absolute; top: -12px; width: 8px; height: 14px; border-radius: 2px;
+  animation: nwc-fall 2.4s linear infinite;
+}
+@keyframes nwc-fall {
+  0% { transform: translateY(-10px) rotate(0deg); opacity: 1; }
+  100% { transform: translateY(110vh) rotate(360deg); opacity: .2; }
+}
+.nwc-fw {
+  position: absolute; bottom: 38%; width: 8px; height: 8px; border-radius: 50%;
+  background: #FDE68A; box-shadow: 0 0 0 0 rgba(253, 230, 138, .8);
+  animation: nwc-burst 1.4s ease-out infinite;
+}
+@keyframes nwc-burst {
+  0% { transform: scale(.4); box-shadow: 0 0 0 0 rgba(233,22,13,.8), 0 0 0 0 rgba(255,115,7,.7), 0 0 0 0 rgba(253,230,138,.7); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: scale(1.2); box-shadow: 0 -28px 0 2px rgba(233,22,13,0), 22px 16px 0 2px rgba(255,115,7,0), -22px 16px 0 2px rgba(253,230,138,0); opacity: 0; }
+}
+.nwc-totals-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+.nwc-totals-grid div { background: #1c0b0e; border: 1px solid #7F1D1D; border-radius: 12px; padding: 10px 8px; }
+.nwc-totals-grid span { display: block; font-size: 10px; font-weight: 800; letter-spacing: .08em; color: #FCA5A5; text-transform: uppercase; }
+.nwc-totals-grid b { font-size: 18px; }
+.nwc-totals-grid small { font-size: 12px; color: #FDE68A; }
+.nwc-respawn-man { width: min(70vw, 280px); height: auto; object-fit: contain; filter: grayscale(1) brightness(.85); opacity: .8; }
+
+.spot-marker.kind-nwcgym .gym-cd-pill { bottom: -18px; font-size: 11px; padding: 2px 8px; z-index: 5; }
+.spot-marker.kind-nwcgym.cooldown canvas {
+  filter: grayscale(1) brightness(0.82) drop-shadow(0 3px 4px rgba(15,23,42,.25));
+  opacity: .62;
+}
+#app.env-night .spot-marker.kind-nwcgym.cooldown canvas,
+html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
+  filter: grayscale(0.9) brightness(0.7) drop-shadow(0 0 4px rgba(148,163,184,.35));
+  opacity: .6;
+}

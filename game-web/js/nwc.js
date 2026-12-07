@@ -291,10 +291,20 @@
     return list;
   }
 
+  const SHOP_KEYS = ['top:nwc_champs_tee', 'top:nwc_hoodie', 'hat:nwc_cap', 'acc:nwcSocks', 'acc:nwcSweatband'];
   function shopInventory() {
-    const tee = ((window.WS_DATA && WS_DATA.CLOTHES_CATALOG) || []).find(x => x.key === 'top:nwc_champs_tee');
-    const item = tee || { key: 'top:nwc_champs_tee', slot: 'top', id: 'nwc_champs_tee', cat: 'Merch', merch: true, nwc: true, name: 'Champs Tee', price: 120, desc: 'Official Northeast Whoop Champs tee. Buy it to unlock a fabric color picker (navy print stays put; light print on dark fabrics). Default: Sky Blue.' };
-    return { winId: 'nwc', nextInMs: 86400000, items: [item], stock: { 'top:nwc_champs_tee': 1 }, profile: 'nwc', profileName: 'Northeast Whoop Champs Shop', merch: true, nwc: true };
+    const cat = (window.WS_DATA && WS_DATA.CLOTHES_CATALOG) || [];
+    const fallback = {
+      'top:nwc_champs_tee': { key: 'top:nwc_champs_tee', slot: 'top', id: 'nwc_champs_tee', cat: 'NWC', nwc: true, name: 'Champs Tee', price: 120, desc: 'Official Northeast Whoop Champs tee. Buy it to unlock a fabric color picker (navy print stays put; light print on dark fabrics). Default: Sky Blue.' },
+      'top:nwc_hoodie': { key: 'top:nwc_hoodie', slot: 'top', id: 'nwc_hoodie', cat: 'NWC', nwc: true, name: 'WeBleed Hoodie', price: 220, desc: 'Navy pullover with the full weBLEEDfpv logo on the chest and a red hem.' },
+      'hat:nwc_cap': { key: 'hat:nwc_cap', slot: 'hat', id: 'nwc_cap', cat: 'NWC', nwc: true, name: 'WeBleed Cap', price: 110, desc: 'Red snapback with a blood-drop mark on the front.' },
+      'acc:nwcSocks': { key: 'acc:nwcSocks', slot: 'acc', id: 'nwcSocks', cat: 'NWC', nwc: true, name: 'WeBleed Socks', price: 70, desc: 'Red crew socks with a navy cuff and a small blood-drop mark.' },
+      'acc:nwcSweatband': { key: 'acc:nwcSweatband', slot: 'acc', id: 'nwcSweatband', cat: 'NWC', nwc: true, name: 'WeBleed Sweatband', price: 55, desc: 'Red forehead sweatband with a blood-drop mark.' }
+    };
+    const items = SHOP_KEYS.map(k => cat.find(x => x.key === k) || fallback[k]);
+    const stock = {};
+    for (const it of items) stock[it.key] = 1;
+    return { winId: 'nwc', nextInMs: 86400000, items, stock, profile: 'nwc', profileName: 'Northeast Whoop Champs Shop', merch: true, nwc: true };
   }
 
   function startTestHere() {
@@ -341,6 +351,7 @@
       if (api.toast) api.toast('Start the test event first.', 'warn');
       return false;
     }
+    clearGymCooldown();
     const t = readTest() || {};
     t.forceAt = Date.now();
     writeTest(t);
@@ -504,8 +515,150 @@
     return st;
   }
 
+  function gymId() { return 'nwc-gym'; }
+  function gymCoolingMs() {
+    const save = api.getSave && api.getSave();
+    if (!save) return 0;
+    const until = (save.gymCooldowns && save.gymCooldowns[gymId()]) || 0;
+    return Math.max(0, until - now());
+  }
+  function nextSlotAfter(win) {
+    const t = (win && win.end) ? win.end : now();
+    if (isTest()) {
+      const st = readTest() || {};
+      const iv = Math.max(60 * 1000, (Number(st.intervalMin) || 10) * 60 * 1000);
+      // Next interval bucket after this window — not the window we just cleared.
+      const start = Math.ceil((t + 1) / iv) * iv;
+      return start;
+    }
+    if (win && Number.isFinite(win.start)) return win.start + INTERVAL_LIVE_MS;
+    const nx = nextWindow(t);
+    return nx ? nx.start : t;
+  }
+  function setGymCooldown(win) {
+    const save = api.getSave && api.getSave();
+    if (!save) return 0;
+    save.gymCooldowns = save.gymCooldowns || {};
+    const until = nextSlotAfter(win);
+    save.gymCooldowns[gymId()] = until;
+    if (api.persist) api.persist();
+    if (api.refreshSpots) api.refreshSpots(true);
+    else if (api.updateGymMarkerPills) api.updateGymMarkerPills();
+    return until;
+  }
+  function clearGymCooldown() {
+    const save = api.getSave && api.getSave();
+    if (!save || !save.gymCooldowns) return;
+    if (save.gymCooldowns[gymId()]) {
+      delete save.gymCooldowns[gymId()];
+      if (api.persist) api.persist();
+    }
+  }
+
+  function raidHost(el) {
+    if (!el) return null;
+    if (el.classList && el.classList.contains('gscreen')) return el;
+    const gs = el.querySelector && el.querySelector('.gscreen');
+    return gs || el;
+  }
+  function fillRaid(el, html) {
+    const host = raidHost(el) || el;
+    if (!host) return null;
+    host.innerHTML = html;
+    return host;
+  }
+  function bindButton(root, sel, fn) {
+    const b = root && root.querySelector && root.querySelector(sel);
+    if (!b) return;
+    const go = ev => {
+      if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+      if (b.dataset.armed === 'done') return;
+      b.dataset.armed = 'done';
+      fn();
+    };
+    b.addEventListener('click', go);
+    b.addEventListener('pointerup', e => {
+      if (e.button === 0 || e.pointerType === 'touch' || e.pointerType === 'pen') go(e);
+    });
+  }
+
+  const NWC_TIMING = { w: 280, h: 150, cx: 140, cy: 75, rT: 22, rM: 24 };
+
+  function openNwcTiming(el, mv, onLock) {
+    const host = el.querySelector('#nwc-timing-host') || el.querySelector('.nwc-raid-stage') || raidHost(el);
+    if (!host) { onLock({ tier: 'full', mult: 1, label: 'FULL HIT!', overlap: 1 }); return; }
+    const prev = el.querySelector('#nwc-timing');
+    if (prev) prev.remove();
+    const cfg = NWC_TIMING;
+    const base = (api.timingPatternForMove && api.timingPatternForMove(mv)) || { tier: 'weave', speed: 3.55, rx: 104, ry: 42, kind: 'weave' };
+    // Harder than the usual Pro Weave: faster, and the HIT target drifts.
+    const pat = Object.assign({}, base, { speed: Math.max(base.speed || 3.55, 4.15), rx: 96, ry: 40, kind: 'weave' });
+    const posAt = api.timingPosAt || function (p, t, c) {
+      const ph = t * p.speed, wph = ph + 0.9;
+      const dx = Math.sin(wph) * p.rx * 0.74 + Math.sin(2 * wph) * p.rx * 0.26;
+      const dy = Math.sin(2 * wph) * p.ry * 0.68 + Math.sin(3 * wph) * p.ry * 0.32;
+      return { x: c.cx + dx, y: c.cy + dy };
+    };
+    const evalOv = api.evalTimingOverlap || function (dist, rT, rM) {
+      if (dist > rT + rM) return { tier: 'miss', mult: 0, label: 'MISS!', overlap: 0 };
+      if (dist < 6) return { tier: 'perfect', mult: 1.5, label: 'PERFECT!', overlap: 1 };
+      if (dist < rT) return { tier: 'full', mult: 1, label: 'FULL HIT!', overlap: 0.7 };
+      return { tier: 'half', mult: 0.5, label: 'HALF HIT!', overlap: 0.3 };
+    };
+    const ov = document.createElement('div');
+    ov.className = 'f2-timing nwc-timing';
+    ov.id = 'nwc-timing';
+    ov.innerHTML = `<div class="f2-timing-stage" style="width:${cfg.w}px;height:${cfg.h}px;">
+      <div class="f2-timing-target" id="nwc-timing-target" style="left:${cfg.cx}px;top:${cfg.cy}px;width:${cfg.rT * 2}px;height:${cfg.rT * 2}px;">HIT</div>
+      <div class="f2-timing-mover" id="nwc-timing-mover" style="left:${cfg.cx + pat.rx}px;top:${cfg.cy}px;width:${cfg.rM * 2}px;height:${cfg.rM * 2}px;"></div>
+    </div>
+    <div class="f2-timing-foot" id="nwc-timing-foot">Tap when the rings overlap</div>`;
+    host.appendChild(ov);
+    const mover = ov.querySelector('#nwc-timing-mover');
+    const target = ov.querySelector('#nwc-timing-target');
+    const foot = ov.querySelector('#nwc-timing-foot');
+    let raf = 0, locked = false, curPos = posAt(pat, 0, cfg);
+    let tgt = { x: cfg.cx, y: cfg.cy };
+    const t0 = performance.now();
+    const tick = ts => {
+      if (locked || !ov.isConnected) return;
+      const tSec = (ts - t0) / 1000;
+      curPos = posAt(pat, tSec, cfg);
+      // Drifting HIT target — still stays in the stage.
+      tgt = {
+        x: cfg.cx + Math.sin(tSec * 1.35) * 28,
+        y: cfg.cy + Math.cos(tSec * 1.7) * 16
+      };
+      mover.style.left = curPos.x.toFixed(1) + 'px';
+      mover.style.top = curPos.y.toFixed(1) + 'px';
+      target.style.left = tgt.x.toFixed(1) + 'px';
+      target.style.top = tgt.y.toFixed(1) + 'px';
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    const lockTap = ev => {
+      if (ev) ev.stopPropagation();
+      if (locked) return;
+      locked = true;
+      if (raf) cancelAnimationFrame(raf);
+      const dist = Math.hypot(curPos.x - tgt.x, curPos.y - tgt.y);
+      const res = evalOv(dist, cfg.rT, cfg.rM);
+      const pct = Math.round((res.overlap || 0) * 100);
+      mover.classList.add(res.tier);
+      foot.className = 'f2-timing-foot ' + res.tier;
+      foot.textContent = res.tier === 'miss' ? 'MISS!' : `${res.label} (${pct}%)`;
+      setTimeout(() => { if (ov && ov.remove) ov.remove(); onLock(res); }, 360);
+    };
+    ov.addEventListener('pointerdown', lockTap);
+    ov.addEventListener('click', lockTap);
+  }
+
   function openGym() {
     if (!nwcOn()) return;
+    if (gymCoolingMs() > 0) {
+      showRespawn();
+      return;
+    }
     if (!inRaidZone()) {
       if (api.toast) api.toast('Walk closer to the gym to join the raid. (Distance cheats are ignored here.)', 'warn');
       return;
@@ -519,6 +672,40 @@
       return;
     }
     startReveal(win);
+  }
+
+  function showRespawn() {
+    const left = gymCoolingMs();
+    const fmt = api.formatCooldownPill || function (ms) {
+      const t = Math.max(0, Math.ceil(ms / 1000));
+      const m = Math.floor(t / 60), s = t % 60;
+      return m > 0 ? `${m}m ${String(s).padStart(2, '0')}s` : `${s}s`;
+    };
+    const html = `<div class="nwc-respawn" id="nwc-respawn">
+      <img class="nwc-respawn-man" src="img/locations/gym_nwc.webp" alt="">
+      <div class="card gym-respawn-card" id="gym-respawn-card">
+        <div class="gym-respawn-label">New Raid Approaching In:</div>
+        <div class="gym-respawn-timer" id="gym-respawn-timer">${esc(fmt(left))}</div>
+      </div>
+      <button class="btn-ghost" id="nwc-respawn-back">Back to map</button>
+    </div>`;
+    if (!api.openLayer) return;
+    const layer = api.openLayer(html, { bags: false });
+    const tick = () => {
+      const tEl = layer.querySelector('#gym-respawn-timer');
+      const ms = gymCoolingMs();
+      if (tEl) tEl.textContent = fmt(ms);
+      if (ms <= 0) {
+        clearInterval(id);
+        if (api.closeTop) api.closeTop();
+        if (api.toast) api.toast('The raid is back up — tap the red gym.', 'good', 'nwc-raid');
+      }
+    };
+    const id = setInterval(tick, 250);
+    bindButton(layer, '#nwc-respawn-back', () => {
+      clearInterval(id);
+      if (api.closeTop) api.closeTop();
+    });
   }
 
   function startReveal(win) {
@@ -557,7 +744,7 @@
     ];
     const stats = (api.droneStats && api.droneStats(active)) || { dmg: 22, maxHp: 100 };
     let myHp = stats.maxHp || 100;
-    raid = { win, st, drone: active, moves, stats, myHp, pose: 'idle', busy: false };
+    raid = { win, st, drone: active, moves, stats, myHp, pose: 'idle', busy: false, ending: false, startedAt: now() };
 
     const html = `<div class="nwc-raid" id="nwc-raid">
       <div class="nwc-raid-top">
@@ -568,6 +755,7 @@
       <div class="nwc-hp-label" id="nwc-hp-label"></div>
       <div class="nwc-raid-stage">
         <img id="nwc-man" class="nwc-man" src="img/nwc/webleedman-idle.webp" alt="WeBleedMan">
+        <div id="nwc-timing-host" class="nwc-timing-host"></div>
       </div>
       <div class="nwc-quorum" id="nwc-quorum"></div>
       <div class="nwc-me">
@@ -582,7 +770,8 @@
       wireRaid(layer, win, need, n);
     } else {
       const wrap = document.createElement('div');
-      wrap.innerHTML = html;
+      wrap.className = 'layer-item';
+      wrap.innerHTML = `<div class="gscreen">${html}</div>`;
       document.body.appendChild(wrap);
       wireRaid(wrap, win, need, n);
     }
@@ -622,7 +811,7 @@
     paint();
     stopRaidTick();
     raidTimer = setInterval(async () => {
-      if (!raid) return;
+      if (!raid || raid.ending) return;
       const fresh = await net.load(win.id);
       if (fresh) raid.st = fresh;
       paint();
@@ -639,7 +828,7 @@
   function stopRaidTick() { if (raidTimer) { clearInterval(raidTimer); raidTimer = null; } }
 
   async function useMove(i, el, win, need) {
-    if (!raid || raid.busy) return;
+    if (!raid || raid.busy || raid.ending) return;
     const st = raid.st;
     const n = Object.keys(st.pilots || {}).length;
     if (n < need) { if (api.toast) api.toast(`Need ${need} pilots to start dealing damage.`, 'warn'); return; }
@@ -647,9 +836,25 @@
     if (now() >= win.end) return;
     raid.busy = true;
     const mv = raid.moves[i] || { pow: 50 };
+    openNwcTiming(el, mv, timing => {
+      finishMove(i, el, win, need, timing || { mult: 1, tier: 'full' });
+    });
+  }
+
+  async function finishMove(i, el, win, need, timing) {
+    if (!raid || raid.ending) return;
+    const st = raid.st;
+    if (!st || st.cleared || st.hp <= 0) { raid.busy = false; return; }
+    const mv = raid.moves[i] || { pow: 50 };
     const dmgStat = (raid.stats && raid.stats.dmg) || 22;
-    const hit = Math.max(8, Math.round((mv.pow || 50) * (0.35 + dmgStat / 80) * (0.85 + Math.random() * 0.3)));
+    const base = Math.max(8, Math.round((mv.pow || 50) * (0.35 + dmgStat / 80) * (0.85 + Math.random() * 0.3)));
+    const hit = Math.max(0, Math.round(base * (timing && Number.isFinite(timing.mult) ? timing.mult : 1)));
     const man = el.querySelector('#nwc-man');
+    if (hit <= 0) {
+      if (api.toast) api.toast('Miss!', 'warn');
+      raid.busy = false;
+      return;
+    }
     if (man) man.src = 'img/nwc/webleedman-flinch.webp';
     playNwcSfx('impact');
     const next = await applyDamage(win, hit);
@@ -657,18 +862,19 @@
     if (next.cleared || next.hp <= 0) {
       if (man) man.src = 'img/nwc/webleedman-ko.webp';
       playNwcSfx('koImpact');
-      setTimeout(() => { raid.busy = false; stopRaidTick(); winRaid(el, next); }, 600);
+      stopRaidTick();
+      setTimeout(() => { if (raid) raid.busy = false; winRaid(el, next); }, 500);
       return;
     }
-    // light counter for flavor
     setTimeout(() => {
+      if (!raid || raid.ending) return;
       if (man) man.src = 'img/nwc/webleedman-punch.webp';
       playNwcSfx('oof');
       const back = Math.round(6 + Math.random() * 10);
       raid.myHp = Math.max(1, raid.myHp - back);
       const fill = el.querySelector('#nwc-me-fill');
       if (fill) fill.style.width = Math.max(0, 100 * raid.myHp / (raid.stats.maxHp || 100)) + '%';
-      setTimeout(() => { if (man) man.src = 'img/nwc/webleedman-idle.webp'; raid.busy = false; }, 350);
+      setTimeout(() => { if (man) man.src = 'img/nwc/webleedman-idle.webp'; if (raid) raid.busy = false; }, 350);
     }, 280);
   }
 
@@ -681,9 +887,30 @@
     }
   }
 
+  function fxBits() {
+    const bits = [];
+    for (let i = 0; i < 36; i++) {
+      const x = Math.round(Math.random() * 100);
+      const delay = (Math.random() * 1.6).toFixed(2);
+      const dur = (1.8 + Math.random() * 1.6).toFixed(2);
+      const c = ['#E9160D', '#FF7307', '#FDE68A', '#F8FAFC', '#1E64EB', '#FCA5A5'][i % 6];
+      bits.push(`<i class="nwc-confetti" style="left:${x}%;background:${c};animation-delay:${delay}s;animation-duration:${dur}s"></i>`);
+    }
+    for (let i = 0; i < 6; i++) {
+      const x = 12 + i * 15 + Math.round(Math.random() * 6);
+      const delay = (0.2 + i * 0.35).toFixed(2);
+      bits.push(`<i class="nwc-fw" style="left:${x}%;animation-delay:${delay}s"></i>`);
+    }
+    return bits.join('');
+  }
+
   async function winRaid(el, st) {
+    if (raid && raid.ending) return;
+    if (raid) raid.ending = true;
+    stopRaidTick();
     const save = api.getSave && api.getSave();
     if (!save) return;
+    setGymCooldown(raid && raid.win);
     const claimedKey = 'nwcClaim:' + (st && st.id) + ':' + uid();
     save.nwcClaims = save.nwcClaims || {};
     let drop = null, cloth = null, badgeNew = false;
@@ -721,32 +948,69 @@
       cloth = CLOTHES_DROPS.find(x => x.key === c.cloth) || CLOTHES_DROPS[0];
     }
     playNwcSfx('celebrate');
-    showCleared(el, st, drop, cloth, badgeNew);
+    showKoScene(el, st, drop, cloth, badgeNew);
+  }
+
+  function showKoScene(el, st, drop, cloth, badgeNew) {
+    const html = `<div class="nwc-ko" id="nwc-ko">
+      <div class="nwc-fx" aria-hidden="true">${fxBits()}</div>
+      <img class="nwc-man nwc-man-ko" src="img/nwc/webleedman-ko.webp" alt="WeBleedMan knocked out">
+      <div class="nwc-ko-caption">WE BLEED…</div>
+    </div>`;
+    const host = fillRaid(el, html) || el;
+    const stillKo = () => !!(host && host.querySelector && host.querySelector('#nwc-ko'));
+    const hold = setTimeout(() => { if (stillKo()) showTotals(host, st, drop, cloth, badgeNew); }, 3500);
+    // Tap to skip after a short beat so it still feels like a hold.
+    setTimeout(() => {
+      const go = () => { if (!stillKo()) return; clearTimeout(hold); showTotals(host, st, drop, cloth, badgeNew); };
+      host.addEventListener('click', go, { once: true });
+    }, 900);
+  }
+
+  function showTotals(el, st, drop, cloth, badgeNew) {
+    const boardRows = (st && st.board) || [];
+    const me = uid();
+    const mine = boardRows.find(r => r.uid === me) || boardRows[0] || { name: pilotName(), dmg: 0 };
+    const rank = Math.max(1, boardRows.findIndex(r => r.uid === me) + 1 || 1);
+    const team = Math.max(1, Object.keys((st && st.pilots) || {}).length || boardRows.length || 1);
+    const totalDmg = Math.round((st && Number.isFinite(st.maxHp) ? (st.maxHp - Math.max(0, st.hp || 0)) : boardRows.reduce((s, r) => s + (r.dmg || 0), 0)));
+    const myDmg = Math.round(mine.dmg || 0);
+    const started = (raid && raid.startedAt) || (st && st.start) || now();
+    const elapsed = Math.max(0, now() - started);
+    const board = boardRows.slice(0, 8).map((r, i) =>
+      `<div class="nwc-board-row"><span>${i + 1}. ${esc(r.name)}</span><span>${Math.round(r.dmg)}</span></div>`
+    ).join('') || `<div class="nwc-board-row"><span>1. ${esc(pilotName())}</span><span>${myDmg}</span></div>`;
+    const html = `<div class="nwc-totals" id="nwc-totals">
+      <div class="nwc-cleared-kicker">BATTLE TOTALS</div>
+      <div class="nwc-cleared-title">WeBleedMan is down!</div>
+      <div class="nwc-totals-grid">
+        <div><span>Team</span><b>${team}</b></div>
+        <div><span>Time</span><b>${esc(fmtMs(elapsed))}</b></div>
+        <div><span>Total dmg</span><b>${totalDmg}</b></div>
+        <div><span>Your dmg</span><b>${myDmg} <small>#${rank}</small></b></div>
+      </div>
+      <div class="nwc-board"><div class="nwc-board-h">Top damage</div>${board}</div>
+      <button class="btn-primary" id="nwc-totals-next">Next</button>
+    </div>`;
+    const host = fillRaid(el, html) || el;
+    bindButton(host, '#nwc-totals-next', () => showCleared(host, st, drop, cloth, badgeNew));
   }
 
   function showCleared(layerEl, st, drop, cloth, badgeNew) {
-    const board = (st.board || []).slice(0, 8).map((r, i) =>
-      `<div class="nwc-board-row"><span>${i + 1}. ${esc(r.name)}</span><span>${Math.round(r.dmg)}</span></div>`
-    ).join('') || `<div class="nwc-board-row"><span>1. ${esc(pilotName())}</span><span>—</span></div>`;
     const art = drop && api.droneArt ? api.droneArt(drop, 140) : '';
     const html = `<div class="nwc-cleared" id="nwc-cleared">
       <div class="nwc-cleared-kicker">RAID CLEARED</div>
-      <div class="nwc-cleared-title">WeBleedMan is down!</div>
+      <div class="nwc-cleared-title">Items received</div>
       <div class="nwc-drop-art">${art}${drop ? cornerBadges(drop) : ''}</div>
       <div class="nwc-drop-name">${drop ? esc(drop.name) : ''} ${drop ? pills(drop) : ''}</div>
       <div class="muted" style="text-align:center;line-height:1.4;">${drop && drop.preview ? 'Saved to your <b>real cloud save</b> and tagged NWC TEST.' : 'Added to your Drone Bag.'}
         ${cloth ? '<br>Clothing drop: <b>' + esc(cloth.name) + '</b> is in Outfit Changer.' : ''}
         ${badgeNew ? '<br>Event badge unlocked on your pilot card.' : ''}
       </div>
-      <div class="nwc-board"><div class="nwc-board-h">Top damage</div>${board}</div>
       <button class="btn-primary" id="nwc-cleared-ok">Nice</button>
     </div>`;
-    const host = (layerEl && layerEl.querySelector && (layerEl.querySelector('.screen-pad') || layerEl.querySelector('.nwc-raid') || layerEl)) || layerEl;
-    if (host && host.classList && host.classList.contains('nwc-raid')) host.outerHTML = html;
-    else if (host) host.innerHTML = html;
-    const root = document.getElementById('nwc-cleared') || layerEl;
-    const ok = root && root.querySelector('#nwc-cleared-ok');
-    if (ok) ok.onclick = () => { if (api.closeTop) api.closeTop(); };
+    const host = fillRaid(layerEl, html) || layerEl;
+    bindButton(host, '#nwc-cleared-ok', () => { if (api.closeTop) api.closeTop(); });
   }
 
   function fmtMs(ms) {
@@ -762,10 +1026,10 @@
     const banner = el.querySelector('.merch-banner');
     if (banner) {
       banner.classList.add('nwc-banner');
-      banner.innerHTML = `<img src="img/nwc/badge-event.webp" alt=""><div class="merch-banner-sub">NORTHEAST WHOOP CHAMPS · POP-UP SHOP</div>`;
+      banner.innerHTML = `<img class="nwc-shop-logo" src="img/nwc/logo-webleed.webp" alt="weBLEEDfpv"><div class="merch-banner-sub">NORTHEAST WHOOP CHAMPS · POP-UP SHOP</div>`;
     }
     const meta = el.querySelector('.shop-meta');
-    if (meta) meta.textContent = 'Champs Tee $H 120 · buying unlocks a fabric color picker (default Sky Blue). Navy print stays; light print on dark fabrics.';
+    if (meta) meta.textContent = 'WeBleed pop-up shop · Champs Tee $H 120 (color picker) · Hoodie $H 220 · Cap $H 110 · Socks $H 70 · Sweatband $H 55.';
     paintTeePicker(el);
   }
   function paintTeePicker(el) {
@@ -810,7 +1074,8 @@
         nwcSpawnRaidNow: spawnRaidNow, nwcVenue: venue, nwcWindow: currentWindow, nwcNextWindow: nextWindow,
         nwcShinyOdds: shinyOdds, nwcMonSrc: monSrc, nwcRollDrop: rollDrop, nwcRaidMaxHp: raidMaxHp,
         nwcQuorum: quorumNeeded, nwcDbPath: dbPath, nwcCornerBadges: cornerBadges,
-        nwcInRaidZone: inRaidZone, nwcOpenGym: openGym, nwcDropWeights: () => ({ red: TIER_W.red / TIER_SUM, shiny: TIER_W.shiny / TIER_SUM, redshiny: TIER_W.redshiny / TIER_SUM })
+        nwcInRaidZone: inRaidZone, nwcOpenGym: openGym, nwcDropWeights: () => ({ red: TIER_W.red / TIER_SUM, shiny: TIER_W.shiny / TIER_SUM, redshiny: TIER_W.redshiny / TIER_SUM }),
+        nwcGymCoolingMs: gymCoolingMs, nwcSetGymCooldown: setGymCooldown, nwcShowKo: showKoScene, nwcShowTotals: showTotals, nwcShowCleared: showCleared, nwcFillRaid: fillRaid
       });
     }
   }
@@ -818,7 +1083,8 @@
   window.NWC = {
     attach, on: nwcOn, isTest, startTestHere, endTest, spawnRaidNow,
     venue, currentWindow, nextWindow, monSrc, shinyOdds, decorateSpawns, injectSpots,
-    shopInventory, settingsHtml, wireSettings, wireShop, openGym,
+    shopInventory, settingsHtml, wireSettings, wireShop, openGym, openRaid, showRespawn,
+    gymCoolingMs, setGymCooldown, clearGymCooldown, showKoScene, showTotals, showCleared, fillRaid, bindButton, openNwcTiming,
     isEventGym, isEventShop, inRaidZone, inRing, cornerBadges, pills,
     speciesName, isWebleedNum, rollDrop, dbPath, raidMaxHp, quorumNeeded,
     dropWeights: { red: TIER_W.red / TIER_SUM, shiny: TIER_W.shiny / TIER_SUM, redshiny: TIER_W.redshiny / TIER_SUM },

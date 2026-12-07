@@ -3191,7 +3191,7 @@
   function spotCooling(s) {
     if (s.kind === 'propstop') return (save.spinCooldowns[s.id] || 0) > Date.now();
     if (s.kind === 'battle') return (save.parkCooldowns[s.id] || 0) > Date.now();
-    if (s.kind === 'gym') return gymCooldownLeftMs(s) > 0;
+    if (s.kind === 'gym' || s.kind === 'nwcgym') return gymCooldownLeftMs(s) > 0;
     if (s.kind === 'bando') return bandoSearchedNow(s);
     return false;
   }
@@ -3207,7 +3207,7 @@
   }
   function updateGymMarkerPills() {
     for (const s of spots) {
-      if (s.kind !== 'gym') continue;
+      if (s.kind !== 'gym' && s.kind !== 'nwcgym') continue;
       const m = markers.get(s.id);
       if (!m) continue;
       const el = m.getElement();
@@ -3237,7 +3237,7 @@
         el.style.width = w + 'px'; el.style.height = h + 'px';
         // Xmas update M: a few twinkling light dots over shops / merch / gyms during the event (CSS opacity only).
         const twinkle = (xmasOn() && (s.kind === 'shop' || s.kind === 'merch' || s.kind === 'gym')) ? '<span class="xmas-twinkle" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' : '';
-        el.innerHTML = `<div class="sm-dist"><canvas data-draw="mappin" data-kind="${s.kind}" width="${w * 2}" height="${h * 2}" style="width:${w}px;height:${h}px"></canvas>${twinkle}${s.kind === 'gym' ? '<div class="gym-cd-pill hidden"></div>' : ''}</div>`;
+        el.innerHTML = `<div class="sm-dist"><canvas data-draw="mappin" data-kind="${s.kind}" width="${w * 2}" height="${h * 2}" style="width:${w}px;height:${h}px"></canvas>${twinkle}${(s.kind === 'gym' || s.kind === 'nwcgym') ? '<div class="gym-cd-pill hidden"></div>' : ''}</div>`;
         el.dataset.cooling = spotCooling(s) ? '1' : '0';
         const pinCv = el.querySelector('canvas');
         if (pinCv && S.drawMapPin) S.drawMapPin(pinCv, s.kind, { cooling: spotCooling(s) });
@@ -10955,7 +10955,9 @@
     makeMonDrone, markDex, refreshDroneViews, refreshSpots, renderSpawns, renderSpots,
     droneArt, droneStats, movesFor, pilotDisplayName, isClothOwned, drawHudPortrait: typeof drawHudPortrait === 'function' ? drawHudPortrait : null,
     account: () => account,
-    clockTrusted: () => !CLOCK_GUARD || (typeof serverClockOffset === 'function' && serverClockOffset() != null)
+    clockTrusted: () => !CLOCK_GUARD || (typeof serverClockOffset === 'function' && serverClockOffset() != null),
+    formatCooldownPill, gymCooldownLeftMs, updateGymMarkerPills,
+    timingPosAt, evalTimingOverlap, timingPatternForMove, TIMING_CFG
   });
 
 

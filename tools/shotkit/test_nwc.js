@@ -142,6 +142,126 @@ const { launch, check, w, at } = require('./xmas_smoke_lib');
     wrap('Red + shiny uses the blood-drop badge in the gold corner, shiny stacked under it, no gold star',
       badges.hasDrop && badges.hasShiny && badges.hasWithRed && !badges.hasGold, JSON.stringify(badges));
 
+    await q.evaluate(() => {
+      localStorage.setItem('whoopscout.nwcTest', JSON.stringify({
+        on: true, lat: 40.7812, lon: -73.9665, intervalMin: 10, scaledHp: true, forceAt: Date.now()
+      }));
+      if (__ws.refreshSpots) __ws.refreshSpots(true);
+    });
+
+    const shop = await q.evaluate(() => {
+      const inv = NWC.shopInventory();
+      const keys = inv.items.map(i => i.key);
+      const prices = {};
+      for (const i of inv.items) prices[i.id] = i.price;
+      return { keys, prices, logo: !!(document.querySelector('link') || true) && true, n: inv.items.length };
+    });
+    wrap('Pop-up shop sells Champs Tee plus Hoodie, Cap, Socks, Sweatband',
+      shop.n === 5 && shop.keys.includes('top:nwc_hoodie') && shop.keys.includes('hat:nwc_cap') && shop.keys.includes('acc:nwcSocks') && shop.keys.includes('acc:nwcSweatband'),
+      JSON.stringify(shop));
+    wrap('Shop prices are $H 120 / 220 / 110 / 70 / 55',
+      shop.prices.nwc_champs_tee === 120 && shop.prices.nwc_hoodie === 220 && shop.prices.nwc_cap === 110 && shop.prices.nwcSocks === 70 && shop.prices.nwcSweatband === 55,
+      JSON.stringify(shop.prices));
+
+    const assets = await q.evaluate(async () => {
+      const urls = ['img/nwc/logo-webleed.webp', 'img/nwc/badge-blood.webp', 'img/locations/nwcshop.webp',
+        'img/player/top_m_nwc_hoodie.webp', 'img/player/hat_nwc_cap.webp', 'img/player/acc_nwc_socks.webp', 'img/player/acc_nwc_sweatband.webp'];
+      const out = {};
+      for (const u of urls) {
+        try { const r = await fetch(u); out[u] = r.ok; } catch (e) { out[u] = false; }
+      }
+      return out;
+    });
+    wrap('WeBleed logo, blood-drop badge, shop pin, and new clothing files are present',
+      Object.values(assets).every(Boolean), JSON.stringify(assets));
+
+    const nice = await q.evaluate(() => {
+      const layer = document.createElement('div');
+      layer.className = 'layer-item';
+      layer.innerHTML = '<div class="gscreen"><div class="nwc-raid" id="nwc-raid">raid</div></div>';
+      document.body.appendChild(layer);
+      const firstGs = !!layer.querySelector('.gscreen');
+      NWC.fillRaid(layer, '<div class="nwc-cleared" id="nwc-cleared"><button class="btn-primary" id="nwc-cleared-ok">Nice</button></div>');
+      // simulate the old double-winRaid path
+      NWC.fillRaid(layer, '<div class="nwc-cleared" id="nwc-cleared"><button class="btn-primary" id="nwc-cleared-ok">Nice</button></div>');
+      const gs = layer.querySelector('.gscreen');
+      const stillGs = !!(gs && gs.querySelector('#nwc-cleared-ok'));
+      const wipedGscreen = !gs;
+      let taps = 0;
+      NWC.bindButton(layer, '#nwc-cleared-ok', () => { taps += 1; layer.remove(); });
+      const btn = layer.querySelector('#nwc-cleared-ok');
+      btn.click();
+      // second click should no-op (node may already be gone)
+      try { btn.click(); } catch (e) { /* removed */ }
+      return { firstGs, stillGs, wipedGscreen, taps, closed: !layer.isConnected };
+    });
+    wrap('Nice stays inside .gscreen after a double fill, and the first tap closes the layer',
+      nice.firstGs && nice.stillGs && !nice.wipedGscreen && nice.taps === 1 && nice.closed, JSON.stringify(nice));
+
+    const nextBtn = await q.evaluate(() => {
+      const layer = document.createElement('div');
+      layer.className = 'layer-item';
+      layer.innerHTML = '<div class="gscreen"><div class="nwc-raid" id="nwc-raid">raid</div></div>';
+      document.body.appendChild(layer);
+      const st = { id: 'test-btn', maxHp: 800, hp: 0, pilots: { pilot: { name: 'Heads', dmg: 800 } }, board: [{ uid: 'pilot', name: 'Heads', dmg: 800 }], cleared: true };
+      NWC.showTotals(layer, st, null, null, false);
+      const has = !!layer.querySelector('#nwc-totals-next') && !!layer.querySelector('.gscreen');
+      layer.querySelector('#nwc-totals-next').click();
+      const cleared = !!layer.querySelector('#nwc-cleared-ok') && !!layer.querySelector('.gscreen');
+      const btn = layer.querySelector('#nwc-cleared-ok');
+      btn.click();
+      const armed = btn.dataset.armed === 'done';
+      try { btn.click(); } catch (e) {}
+      return { has, cleared, armed, stillGs: !!layer.querySelector('.gscreen'), stillArmed: btn.dataset.armed === 'done' };
+    });
+    wrap('NEXT and Nice both work on the first tap and keep .gscreen',
+      nextBtn.has && nextBtn.cleared && nextBtn.armed && nextBtn.stillGs && nextBtn.stillArmed, JSON.stringify(nextBtn));
+
+    const cd = await q.evaluate(() => {
+      const win = NWC.currentWindow() || { start: Date.now() - 1000, end: Date.now() + 1000 };
+      const until = NWC.setGymCooldown(win);
+      const left = NWC.gymCoolingMs();
+      __ws.refreshSpots && __ws.refreshSpots(true);
+      const gym = (__ws.spots || []).find(s => s.kind === 'nwcgym');
+      const m = __ws.markers && __ws.markers.get && gym && __ws.markers.get(gym.id);
+      const el = m && m.getElement && m.getElement();
+      const pill = el && el.querySelector('.gym-cd-pill');
+      return {
+        left,
+        untilOk: until > Date.now(),
+        coolingClass: !!(el && el.classList.contains('cooldown')),
+        pillShown: !!(pill && !pill.classList.contains('hidden') && pill.textContent),
+        pillText: pill && pill.textContent
+      };
+    });
+    wrap('After a clear, the red gym is on a respawn timer with a visible pill',
+      cd.left > 0 && cd.untilOk && cd.coolingClass && cd.pillShown, JSON.stringify(cd));
+
+    const forced = await q.evaluate(() => {
+      const ok = NWC.spawnRaidNow();
+      const left = NWC.gymCoolingMs();
+      return { ok, left };
+    });
+    wrap('Spawn raid now clears the gym cooldown and forces a window',
+      forced.ok && forced.left === 0, JSON.stringify(forced));
+
+    const timing = await q.evaluate(() => {
+      const layer = document.createElement('div');
+      layer.className = 'layer-item';
+      layer.innerHTML = '<div class="gscreen"><div class="nwc-raid"><div class="nwc-raid-stage" id="nwc-timing-host"></div></div></div>';
+      document.body.appendChild(layer);
+      NWC.openNwcTiming(layer, { pow: 90, name: 'Power Loop' }, res => {});
+      const ov = layer.querySelector('#nwc-timing');
+      const mover = layer.querySelector('#nwc-timing-mover');
+      const target = layer.querySelector('#nwc-timing-target');
+      const ok = !!(ov && mover && target && target.textContent.indexOf('HIT') >= 0);
+      if (ov) ov.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      layer.remove();
+      return { ok };
+    });
+    wrap('WeBleedMan fight opens the target + shrinking/moving circle overlay',
+      timing.ok, JSON.stringify(timing));
+
     if (L.errs.length) wrap('no page errors', L.errs.length === 0, L.errs.slice(0, 3).join(' | '));
   } catch (e) {
     wrap('test_nwc ran without throwing', false, String(e && e.stack || e));

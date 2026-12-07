@@ -84,7 +84,9 @@
     { key: 'headphones',  layer: 'acc_headphones',   label: 'Headphones' },
     { key: 'neckGoggles', layer: 'acc_neck_goggles', label: 'Neck Goggles' },
     { key: 'noseRing',    layer: 'acc_nose_ring',    label: 'Nose Ring' },
-    { key: 'foamFinger',  layer: 'acc_foam_finger',  label: 'Foam Finger', nwc: true }
+    { key: 'foamFinger',  layer: 'acc_foam_finger',  label: 'Foam Finger', nwc: true },
+    { key: 'nwcSocks',     layer: 'acc_nwc_socks',    label: 'WeBleed Socks', nwc: true },
+    { key: 'nwcSweatband', layer: 'acc_nwc_sweatband', label: 'WeBleed Sweatband', nwc: true }
   ];
 
   const TOPS = [
@@ -111,7 +113,8 @@
     { id: 'hoodie_snowflake',  label: 'Snowflake Hoodie',   tintable: false, hoodColor: '#2A4B8B', cosmetic: null, xmas: true },
     { id: 'tee_xmastree',      label: 'Xmas Tree Tee',      tintable: false, hoodColor: '#C20C01', cosmetic: null, xmas: true },
     { id: 'nwc_jersey',        label: 'weBLEED Jersey',     tintable: false, hoodColor: '#1D4ED8', cosmetic: null, nwc: true },
-    { id: 'nwc_champs_tee',    label: 'Champs Tee',         tintable: true,  hoodColor: '#38BDF8', cosmetic: null, nwc: true }
+    { id: 'nwc_champs_tee',    label: 'Champs Tee',         tintable: true,  hoodColor: '#38BDF8', cosmetic: null, nwc: true },
+    { id: 'nwc_hoodie',        label: 'WeBleed Hoodie',     tintable: false, hoodColor: '#121630', cosmetic: null, nwc: true }
   ];
 
   const BOTTOMS = [
@@ -145,7 +148,8 @@
     // Xmas update H: boss-only cosmetic (never sold, awarded by Buff Santa). Pre-coloured, not tintable.
     // Layers: img/player/hat_santa_hat.webp (front) + front34/side/back34/back, same layout as the beanie.
     { id: 'santa_hat',         label: 'Xmas Santa Hat',     tintable: false, cosmetic: 'Xmas Santa Hat', xmas: true, bossOnly: true },   // bossOnly: hidden in the wardrobe until won
-    { id: 'nwc_bucket',        label: 'Champs Bucket Hat',  tintable: false, cosmetic: null, nwc: true }
+    { id: 'nwc_bucket',        label: 'Champs Bucket Hat',  tintable: false, cosmetic: null, nwc: true },
+    { id: 'nwc_cap',           label: 'WeBleed Cap',        tintable: false, cosmetic: null, nwc: true }
   ];
 
   const PACKS = [
@@ -231,6 +235,8 @@
     a.neckGoggles = !!a.neckGoggles;
     a.noseRing = !!a.noseRing;
     a.foamFinger = !!a.foamFinger;
+    a.nwcSocks = !!a.nwcSocks;
+    a.nwcSweatband = !!a.nwcSweatband;
     a.top = validId(TOPS, a.top, 'pullover_hoodie');
     a.topColor = validHex(a.topColor, def.topColor);
     const availBots = BOTTOMS.filter(b => b.bodies.includes(a.body));
@@ -326,6 +332,7 @@
 
     // 5. Bottoms (under shirt hem)
     push(`bot_${g}_${a.bottom}`, a.bottomColor);
+    if (a.nwcSocks) push('acc_nwc_socks', null);
 
     // 6. Top
     push(`top_${g}_${(topObj && topObj.layer) || a.top}`, (topObj && topObj.tintable) ? a.topColor : (topObj && topObj.fixedColor) || null);
@@ -399,6 +406,7 @@
     }
 
     // 14. Forehead FPV goggles & Headphones
+    if (a.nwcSweatband) push("acc_nwc_sweatband", null);
     if (a.fpvGoggles) push("acc_fpv_goggles", null);
     if (a.headphones) push("acc_headphones", null);
     if (a.foamFinger) push("acc_foam_finger", null);
