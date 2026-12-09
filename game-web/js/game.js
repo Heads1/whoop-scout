@@ -179,6 +179,21 @@
   // ------------------------------------------------------------------ v0.7 monsters (25-species roster with real art)
   const MON = window.WS_MONSTERS || [];
   const monByNum = n => MON.find(m => m.num === Number(n)) || null;
+  // Bleedwing (#101) is a Northeast Whoop Champs species ("The WeBleed moth of Northeast Whoop Champs"). It joined the
+  // shared species list with the NWC test event, and the rarity-tier spawn balance overrides its spawn weight of 0, so it
+  // leaked into regular wild spawns, gym squads, NPC duels, GiftCards, Bandos and snowman parts. Keep it out of every
+  // regular pool. The event's own ring spawns (nwc.js decorateSpawns) are unaffected, so it only shows up while NWC is on.
+  const NWC_ONLY_SPECIES = new Set([101]);
+  const isNwcOnlySpecies = m => NWC_ONLY_SPECIES.has(Number(m && typeof m === 'object' ? m.num : m));
+  const regularSpecies = list => list.filter(m => !isNwcOnlySpecies(m));
+  // Index-picked pools (gym squads, NPC duels): if the slot landed on an NWC-only species, swap in another member of the
+  // same pool, picked by the same hash. Every other slot keeps exactly the species it had before.
+  function swapNwcOnly(m, pool, salt) {
+    if (!m || !isNwcOnlySpecies(m)) return m;
+    const alt = regularSpecies(pool.filter(Boolean));
+    if (!alt.length) return m;
+    return alt[hash32('nwc-only-swap|' + String(salt == null ? '' : salt)) % alt.length];
+  }
   const pad3 = n => String(n).padStart(3, '0');
   // CA-24 evolutions: evolved forms use img/evo/NNN-{m,f,s}.webp (shiny female uses -fs).
   // Xmas variants (#048/#083/#034) use img/{mon,evo}/NNN-xm.webp and NNN-xs.webp (same art for both sexes; no -f/-fs).
@@ -211,6 +226,12 @@
   const DEX_LIST = [], DEX_BY_KEY = {};
   MON.forEach(m => { DEX_LIST.push({ key: String(m.num), num: m.num, evo: false }); if (evoOf(m.num)) DEX_LIST.push({ key: 'e' + m.num, num: m.num, evo: true }); });
   DEX_LIST.forEach((e, i) => { e.dexNo = i + 1; DEX_BY_KEY[e.key] = e; });
+  // WhoopDex entries shown to this pilot. An NWC-only species (Bleedwing #101) stays hidden until the event is on, unless
+  // this pilot already spotted or owns it (e.g. from the test event), so nothing they earned disappears. Numbers unchanged.
+  function visibleDexList() {
+    const nwcOn = !!(window.NWC && NWC.on && NWC.on());
+    return DEX_LIST.filter(e => !isNwcOnlySpecies(e.num) || nwcOn || dexStateOf(e.key) >= 1);
+  }
   const dexKey = (num, evolved) => (evolved && evoOf(num) ? 'e' : '') + Number(num);
   const dexKeyOf = x => (typeof x === 'string' && /^e\d+$/.test(x)) ? x : String(Number(x));
   const dexNoOf = (num, evolved) => { const e = DEX_BY_KEY[dexKey(num, evolved)]; return e ? e.dexNo : Number(num); };
@@ -3339,7 +3360,7 @@
     let parts = null;
     if (r() < (C.partsChance == null ? 0.6 : C.partsChance)) {
       const pool = MON.filter(m => !m.starter && (m.rarity === 'common' || m.rarity === 'uncommon' || m.rarity === 'rare'));
-      const m = pool[Math.floor(r() * pool.length) % pool.length];
+      const m = swapNwcOnly(pool[Math.floor(r() * pool.length) % pool.length], pool, 'snow|' + sm.id);
       const [p0, p1] = C.parts || [2, 5];
       if (m) parts = { num: m.num, name: m.name, qty: p0 + Math.floor(r() * (p1 - p0 + 1)) };
     }
@@ -3627,7 +3648,7 @@
     const sameType = elig.filter(e => e.m.type === worldMon.type);
     const subPool = sameType.length ? sameType : elig;
     const sr = rngFrom(`${key}|sub`);
-    return pickWeighted(subPool, sr).m;
+    return swapNwcOnly(pickWeighted(subPool, sr).m, subPool.map(e => e.m), key);
   }
   const BEACON_BUBBLE_STEP_M = 30;
   // t477u: Beacon drones arrive in small waves every BEACON_WAVE_MS instead of one big crowd per 10-minute spawn
@@ -3805,7 +3826,7 @@
     // Xmas: the variant species join their tier (a common one joins the uncommon tier) with extra weight.
     const pool = MON.filter(m => !m.starter && (m.rarity === tier || (tier === 'uncommon' && m.rarity === 'common' && variants.includes(m.num))))
       .map(m => ({ k: m, w: variants.includes(m.num) ? (Number(X.variantWeight) || 1) : 1 }));
-    const m = (pool.length ? pickWeighted(pool, rng).k : null) || MON.find(x => !x.starter && x.rarity === tier);
+    const m = swapNwcOnly((pool.length ? pickWeighted(pool, rng).k : null) || MON.find(x => !x.starter && x.rarity === tier), pool.map(e => e.k), 'giftcard|' + tier);
     const isVariant = variants.includes(m.num);
     const baseOdds = Number(D.GIFTCARD && D.GIFTCARD.shinyOdds) || shinyOdds();
     const odds = xm ? baseOdds / (isVariant ? (Number(X.variantShinyMult) || 1) : (Number(X.shinyMult) || 1)) : baseOdds;
@@ -4349,6 +4370,16 @@
       if (sp.evolved && Array.isArray(sp.ivs) && hash32(`${D.WORLD_SEED}|${sp.key}|evoiv`) % 10 !== 0) {
         sp.ivs = sp.ivs.map((v, i) => hash32(`${D.WORLD_SEED}|${sp.key}|evoiv${i}`) % 5);
       }
+    }
+    // Bleedwing (#101) can be rolled by the regular wild pool (its spawn weight of 0 is overridden by the rare-tier
+    // weight). Swap it for another species of the same rarity here, after every roll is made, so no other spawn moves.
+    // The event's own ring spawns are added by NWC.decorateSpawns below, so they are untouched.
+    for (const sp of out) {
+      if (!sp || !isNwcOnlySpecies(sp.mon) || sp.nwcInject) continue;
+      const alt = regularSpecies(MON.filter(m => !m.starter && m.rarity === sp.rarity));
+      if (!alt.length) continue;
+      const m = alt[hash32(`${D.WORLD_SEED}|${sp.key}|nwc-only-swap`) % alt.length];
+      sp.mon = m.num; sp.species = m.name; sp.rarity = m.rarity;
     }
     if (window.NWC && NWC.decorateSpawns) NWC.decorateSpawns(out);
     return out;
@@ -6232,7 +6263,7 @@
   // Drone parts find (fix #8): 2-4 Parts of a random species. Old saves may still list 'drone' finds, which render below.
   function grantBandoDrone(s, r) {
     const pool = bandoDronePool();
-    const m = pool[Math.floor(r() * pool.length)] || MON.find(x => !x.starter);
+    const m = swapNwcOnly(pool[Math.floor(r() * pool.length)] || MON.find(x => !x.starter), pool, 'bando|' + ((s && s.id) || ''));
     // Fix #8 (Xmas update): Bandos never hand out whole drones any more, only Drone Parts of a random species
     // (2-4 Parts, enough to matter). This also removes the old duplicate-drone-id problem.
     const n = 2 + Math.floor(r() * 3);
@@ -6350,7 +6381,8 @@
     // pt298u: pilots with a signature team (Windchill) duel with one of their own species
     const sig = pilotSignature(parkPilot);
     const sigTeam = sig ? (sig.team || []).map(monByNum).filter(Boolean) : [];
-    const m = sigTeam.length ? sigTeam[hash32(s.id + 'duel' + bucket) % sigTeam.length] : pool[hash32(s.id + 'duel' + bucket) % pool.length];
+    const duelKey = s.id + 'duel' + bucket;
+    const m = swapNwcOnly(sigTeam.length ? sigTeam[hash32(duelKey) % sigTeam.length] : pool[hash32(duelKey) % pool.length], pool, duelKey);
     return { parkPilot, m };
   }
   function buildBossSquad(leader, s) {
@@ -6365,6 +6397,8 @@
     if (m1.num === m0.num) m1 = epicPool[(h + 4) % epicPool.length] || MON[2];
     let m2 = epicPool[(h + 7) % epicPool.length] || MON[3];
     if (m2.num === m0.num || m2.num === m1.num) m2 = epicPool.find(x => x.num !== m0.num && x.num !== m1.num) || m2;
+    // Bleedwing (#101) is rare, so the first squad slot could land on it. Swap it out without moving any other slot.
+    m0 = swapNwcOnly(m0, rarePool, leader.id + '|' + ((s && s.id) || 'gym') + '|m0');
     // t277: bosses with a signature `team` always field the same three species (none use it since pt298u)
     if (Array.isArray(leader.team) && leader.team.length === 3) {
       const fixed = leader.team.map(n => MON.find(x => x.num === n));
@@ -7546,7 +7580,7 @@
             const item = save.drones.find(x => x.id === id);
             return item && item.mon ? dexKey(item.mon, item.evolved) : null;
           }).filter(Boolean);
-          openDexEntry(dexKey(curD.mon, curD.evolved), bagMonOrder.length ? bagMonOrder : DEX_LIST.map(x => x.key));
+          openDexEntry(dexKey(curD.mon, curD.evolved), bagMonOrder.length ? bagMonOrder : visibleDexList().map(x => x.key));
         };
       }
       const teamBtn = $('#dd-team', el);
@@ -10372,10 +10406,11 @@
     return `<div class="dex-xmas-wrap" style="position:relative;text-align:center;padding:4px 8px;">${monImg({ mon: num, sex: 'm', shiny: !!shiny, evolved: !!evolved, name: '', xmasVariant: true }, size)}<div class="xmas-pill" style="position:static;display:inline-block;margin-top:2px;">🎄 ${shiny ? 'XMAS SHINY' : 'XMAS'}</div></div>`;
   }
   function dexCard() {
-    const owned = DEX_LIST.filter(e => dexStateOf(e.key) >= 2).length, seen = DEX_LIST.filter(e => dexStateOf(e.key) >= 1).length;
-    const shinies = DEX_LIST.filter(e => dexStateOf(e.key) >= 2 && dexShinyOf(e.key)).length;
-    const xmasN = DEX_LIST.filter(e => dexXmasOf(e.key) >= 2).length;
-    const cells = DEX_LIST.map(e => {
+    const dexShown = visibleDexList();
+    const owned = dexShown.filter(e => dexStateOf(e.key) >= 2).length, seen = dexShown.filter(e => dexStateOf(e.key) >= 1).length;
+    const shinies = dexShown.filter(e => dexStateOf(e.key) >= 2 && dexShinyOf(e.key)).length;
+    const xmasN = dexShown.filter(e => dexXmasOf(e.key) >= 2).length;
+    const cells = dexShown.map(e => {
       const st = dexStateOf(e.key), cls = (st >= 2 ? 'owned' : st === 1 ? 'seen' : 'unseen') + (e.evo ? ' evo' : '');
       const nm = dexNameOf(e), no = pad3(e.dexNo);
       const hasX = dexXmasOf(e.key) >= 1;
@@ -10385,7 +10420,7 @@
         : monImg({ mon: e.num, sex: 'm', shiny: false, evolved: e.evo, name: st >= 2 ? nm : '', xmasVariant: hasX }, 48);
       return `<button type="button" class="dex-cell ${cls}" data-dex="${e.key}" title="${esc(title)}"><span class="dex-n">${no}</span>${st >= 2 && dexShinyOf(e.key) ? '<span class="dex-s">✦</span>' : ''}${dexXmasOf(e.key) >= 2 ? '<span class="dex-x">🎄</span>' : ''}${body}</button>`;
     }).join('');
-    return `<div class="card" id="whoopdex"><div class="card-title-row"><span class="card-title">WhoopDex</span><span class="muted">${owned}/${DEX_LIST.length} owned · ${seen} spotted · ✦ ${shinies}${xmasN ? ' · 🎄 ' + xmasN : ''}</span></div><div class="dex-grid">${cells}</div></div>`;
+    return `<div class="card" id="whoopdex"><div class="card-title-row"><span class="card-title">WhoopDex</span><span class="muted">${owned}/${dexShown.length} owned · ${seen} spotted · ✦ ${shinies}${xmasN ? ' · 🎄 ' + xmasN : ''}</span></div><div class="dex-grid">${cells}</div></div>`;
   }
   function dexEvoRow(m) {
     const ev = evoOf(m.num), E = D.EVOLUTION || {};
@@ -10444,7 +10479,7 @@
   }
   function openDexEntry(num, listOrder, opts = {}) {
     // t316u: entries are Dex keys ("N" base, "eN" evolved form); plain species numbers still work.
-    const order = ((Array.isArray(listOrder) && listOrder.length) ? listOrder : DEX_LIST.map(x => x.key)).map(dexKeyOf).filter(k => DEX_BY_KEY[k]);
+    const order = ((Array.isArray(listOrder) && listOrder.length) ? listOrder : visibleDexList().map(x => x.key)).map(dexKeyOf).filter(k => DEX_BY_KEY[k]);
     const el = opts.inPlaceEl || openLayer('<div class="dex-host"></div>', { bags: false });
     const gscreen = el.querySelector('.gscreen');
 
@@ -10565,7 +10600,7 @@
     };
     paintJournalWalk();
     el._refresh = paintJournalWalk;
-    el.querySelectorAll('[data-dex]').forEach(b => b.onclick = () => openDexEntry(b.dataset.dex, DEX_LIST.map(e => e.key)));
+    el.querySelectorAll('[data-dex]').forEach(b => b.onclick = () => openDexEntry(b.dataset.dex, visibleDexList().map(e => e.key)));
   }
   function markLeaderMet(L) {
     if (!L || !L.id) return;

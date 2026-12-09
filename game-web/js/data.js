@@ -499,8 +499,18 @@ window.WS_DATA = {
     ]
   },
 
-  // 1.0.3c: in-game patch notes (shown once after updating, and from Settings).
+  // 1.0.3d: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
+    version: '1.0.3d',
+    sections: [
+      { icon: '🛠️', title: "What's New", bullets: [
+        'One visiting drone packed its bucket hat and flew home. Gym battles, NPC duels and wild spots are back to the usual crew.'
+      ] }
+    ]
+  },
+
+  // 1.0.3c kept for reference; the in-game screen reads PATCH_NOTES only.
+  PATCH_NOTES_1_0_3C: {
     version: '1.0.3c',
     sections: [
       { icon: '🎒', title: "What's New", bullets: [
