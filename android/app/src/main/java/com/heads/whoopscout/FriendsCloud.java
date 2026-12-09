@@ -48,6 +48,18 @@ public class FriendsCloud {
     private ListenerRegistration reqReg, friendReg, outReg, resultsReg, declinedReg, presentsReg, presentSentReg;
     private JSONObject lastProfile = new JSONObject();
     private final List<JSONObject> friends = new ArrayList<>();
+    // Friends-list perf: public profile fields (name, level, look, photo, handle, lastSeen) are remembered per friend,
+    // so a list refresh never blanks a friend's outfit and unchanged friends are not re-read. Profile reads are batched
+    // into one update to the page instead of one update per friend.
+    private final Map<String, JSONObject> profileCache = new HashMap<>();
+    private final Map<String, Long> profileFetchedAt = new HashMap<>();
+    private String profileCacheOwner = null;
+    private int hydrateOutstanding = 0;
+    private boolean hydrateChanged = false;
+    private boolean emitScheduled = false;
+    private static final long EMIT_COALESCE_MS = 150;
+    private static final long PROFILE_FRESH_MS = 30000;
+    private final Runnable flushEmit = new Runnable() { @Override public void run() { emitScheduled = false; emitUpdate(); } };
     private final List<JSONObject> requests = new ArrayList<>();
     private final List<JSONObject> outgoingTrades = new ArrayList<>();
     private final List<JSONObject> completedTrades = new ArrayList<>();
@@ -90,7 +102,15 @@ public class FriendsCloud {
         js.run("window.onNativeFriendsResult && window.onNativeFriendsResult(" + q(opId) + "," + (ok ? "true" : "false") + "," + q(body) + ")");
     }
 
+    // At most one update per EMIT_COALESCE_MS for bursts (profile reads); other callers still use emitUpdate() directly.
+    private void emitUpdateSoon() {
+        if (emitScheduled) return;
+        emitScheduled = true;
+        main.postDelayed(flushEmit, EMIT_COALESCE_MS);
+    }
+
     private void emitUpdate() {
+        if (emitScheduled) { main.removeCallbacks(flushEmit); emitScheduled = false; }
         try {
             JSONObject o = new JSONObject();
             o.put("status", status);
@@ -145,6 +165,11 @@ public class FriendsCloud {
         resultsLoaded = false;
         declinedLoaded = false;
         status = "loading";
+        if (profileCacheOwner == null || !profileCacheOwner.equals(u.getUid())) {   // different account: forget the other one's friends
+            profileCache.clear();
+            profileFetchedAt.clear();
+            profileCacheOwner = u.getUid();
+        }
         ensureProfileAndCode(u.getUid());
         pausedUid = null;
         removeListeners();
@@ -302,9 +327,11 @@ public class FriendsCloud {
                     final List<String> uids = new ArrayList<>();
                     for (QueryDocumentSnapshot d : snap) {
                         uids.add(d.getId());
-                        friends.add(friendJson(d));
+                        JSONObject f = friendJson(d);
+                        applyCachedProfile(f);   // keep the outfit/name we already know, so nothing flashes blank
+                        friends.add(f);
                     }
-                    hydrateFriends(uids);
+                    hydrateFriends(uids, false);   // only friends we have never read; known ones are kept
                 }
                 friendsLoaded = true;
                 maybeMarkReady();
@@ -471,27 +498,78 @@ public class FriendsCloud {
             .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
     }
 
-    private void hydrateFriends(List<String> uids) {
-        for (int i = 0; i < uids.size(); i++) {
-            final int idx = i;
-            final String id = uids.get(i);
-            db.collection("profiles").document(id).get().addOnSuccessListener(mainExec, snap -> {
-                if (!snap.exists() || idx >= friends.size()) return;
+    // Copy the remembered public-profile fields onto a freshly built friend entry.
+    private void applyCachedProfile(JSONObject f) {
+        try {
+            JSONObject c = profileCache.get(f.optString("uid"));
+            if (c == null) return;
+            java.util.Iterator<String> it = c.keys();
+            while (it.hasNext()) { String k = it.next(); f.put(k, c.get(k)); }
+        } catch (Exception ignored) { }
+    }
+
+    // Reads each friend's public profile once, all in parallel, and sends ONE update to the page when they have all
+    // arrived (or one per 150 ms at most while they trickle in). force=false skips friends already read.
+    private void hydrateFriends(List<String> uids, boolean force) {
+        final long now = System.currentTimeMillis();
+        final List<String> todo = new ArrayList<>();
+        for (String id : uids) {
+            if (id == null || id.isEmpty() || todo.contains(id)) continue;
+            Long at = profileFetchedAt.get(id);
+            if (at != null && (!force || now - at < PROFILE_FRESH_MS)) continue;
+            todo.add(id);
+        }
+        if (todo.isEmpty()) return;
+        hydrateOutstanding += todo.size();
+        for (final String id : todo) {
+            profileFetchedAt.put(id, now);   // also stops a second list refresh re-reading it while this read is in flight
+            db.collection("profiles").document(id).get().addOnCompleteListener(mainExec, task -> {
+                hydrateOutstanding = Math.max(0, hydrateOutstanding - 1);
                 try {
-                    JSONObject f = friends.get(idx);
-                    if (!id.equals(f.optString("uid"))) return;
-                    if (snap.getString("displayName") != null) f.put("name", snap.getString("displayName"));
-                    if (snap.get("level") != null) { f.put("level", snap.getLong("level")); f.put("profileLevel", snap.getLong("level")); }
-                    if (snap.get("lastSeenAtMs") != null) f.put("lastSeenAtMs", snap.getLong("lastSeenAtMs"));
-                    if (snap.getString("photo") != null) f.put("photo", snap.getString("photo"));
-                    if (snap.getString("handle") != null) f.put("handle", snap.getString("handle"));
-                    // t477u: friend's published look (headshot + read-only Character screen)
-                    Object lk = snap.get("look");
-                    if (lk instanceof Map) f.put("look", mapToJson((Map<?, ?>) lk));
-                    emitUpdate();
+                    if (task.isSuccessful() && task.getResult() != null && task.getResult().exists()) {
+                        if (mergeProfile(id, task.getResult())) hydrateChanged = true;
+                    } else if (!task.isSuccessful()) {
+                        profileFetchedAt.remove(id);   // let the next refresh try again
+                    }
                 } catch (Exception ignored) { }
+                if (hydrateOutstanding == 0) {
+                    if (hydrateChanged) { hydrateChanged = false; emitUpdate(); }
+                } else if (hydrateChanged) {
+                    emitUpdateSoon();
+                }
             });
         }
+    }
+
+    // Stores the profile's public fields and applies them to the current friend entry. Returns true if anything changed.
+    private boolean mergeProfile(String id, DocumentSnapshot snap) {
+        JSONObject c = profileCache.get(id);
+        if (c == null) { c = new JSONObject(); profileCache.put(id, c); }
+        boolean changed = false;
+        try {
+            JSONObject fresh = new JSONObject();
+            if (snap.getString("displayName") != null) fresh.put("name", snap.getString("displayName"));
+            if (snap.get("level") != null) { fresh.put("level", snap.getLong("level")); fresh.put("profileLevel", snap.getLong("level")); }
+            if (snap.get("lastSeenAtMs") != null) fresh.put("lastSeenAtMs", snap.getLong("lastSeenAtMs"));
+            if (snap.getString("photo") != null) fresh.put("photo", snap.getString("photo"));
+            if (snap.getString("handle") != null) fresh.put("handle", snap.getString("handle"));
+            // t477u: friend's published look (headshot + read-only Character screen)
+            Object lk = snap.get("look");
+            if (lk instanceof Map) fresh.put("look", mapToJson((Map<?, ?>) lk));
+            java.util.Iterator<String> it = fresh.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                Object nv = fresh.get(k);
+                Object ov = c.opt(k);
+                if (ov == null || !ov.toString().equals(nv.toString())) { c.put(k, nv); changed = true; }
+            }
+            if (changed) {
+                for (JSONObject f : friends) {
+                    if (id.equals(f.optString("uid"))) { applyCachedProfile(f); break; }
+                }
+            }
+        } catch (Exception ignored) { }
+        return changed;
     }
 
     private static JSONObject requestJson(QueryDocumentSnapshot d) {
@@ -592,6 +670,13 @@ public class FriendsCloud {
                     if (o.has("lastSeenAtMs")) f.put("lastSeenAtMs", o.getLong("lastSeenAtMs"));
                     if (o.has("look")) f.put("look", o.getJSONObject("look"));
                 }
+                JSONObject pc = profileCache.get(uid);
+                if (pc == null) { pc = new JSONObject(); profileCache.put(uid, pc); }
+                if (o.has("level")) { pc.put("level", o.getLong("level")); pc.put("profileLevel", o.getLong("level")); }
+                if (o.has("name")) pc.put("name", o.getString("name"));
+                if (o.has("lastSeenAtMs")) pc.put("lastSeenAtMs", o.getLong("lastSeenAtMs"));
+                if (o.has("look")) pc.put("look", o.getJSONObject("look"));
+                profileFetchedAt.put(uid, System.currentTimeMillis());
             }
         } catch (Exception ignored) { }
         return o;
@@ -602,7 +687,7 @@ public class FriendsCloud {
         if (db == null || friends.isEmpty()) return;
         List<String> uids = new ArrayList<>();
         for (JSONObject f : friends) uids.add(f.optString("uid"));
-        hydrateFriends(uids);
+        hydrateFriends(uids, true);   // skips anyone read in the last 30 s; one update when they have all arrived
     }
 
     void claimHandle(final String opId, final String raw) {

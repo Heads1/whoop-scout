@@ -785,6 +785,168 @@
     return allLoaded;
   }
 
+  // ------------------------------------------------------------------ friend-list icons
+  // The Friends list draws many small head icons. composeBust() builds a full 600x800 composite per icon, tints
+  // whole layers, and paints a bare body first while clothing images are still loading. These helpers do the same
+  // drawing (identical pixels) but: wait until every layer is loaded AND decoded, tint only the head/shoulder area
+  // the icon uses, and reuse one scratch canvas instead of making a new 600x800 canvas per friend.
+  const BUST_CROP = { x: 136, y: 4, w: 328, h: 328 };
+  const BUST_RX = 120, BUST_RY = 0, BUST_RW = 360, BUST_RH = 348;   // crop + a safety margin
+  const bustTintCache = new Map();
+  let bustScratch = null;
+  let bustHairScratch = null;
+
+  function getTintedBustRegion(key, img, hexColor) {
+    const ck = key + '|' + hexColor.toUpperCase();
+    const cached = bustTintCache.get(ck);
+    if (cached) return cached;
+    const c = document.createElement('canvas');
+    c.width = BUST_RW;
+    c.height = BUST_RH;
+    const cx = c.getContext('2d', { willReadFrequently: true });   // pixels are read back right away; a CPU canvas avoids a slow GPU read
+    cx.drawImage(img, BUST_RX, BUST_RY, BUST_RW, BUST_RH, 0, 0, BUST_RW, BUST_RH);
+    const id = cx.getImageData(0, 0, BUST_RW, BUST_RH);
+    const d = id.data;
+    const [rt, gt, bt] = hexToRgb(hexColor);
+    // Same maths as getTintedCanvas(), just over the icon's region.
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] === 0) continue;
+      const lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+      let w = (lum - 0.16) / 0.18;
+      if (w <= 0) continue;
+      if (w > 1) w = 1;
+      let scale = lum / 0.80;
+      if (scale > 1.15) scale = 1.15;
+      const tr = Math.min(255, rt * 255 * scale);
+      const tg = Math.min(255, gt * 255 * scale);
+      const tb = Math.min(255, bt * 255 * scale);
+      d[i]     = Math.round(d[i]     * (1 - w) + tr * w);
+      d[i + 1] = Math.round(d[i + 1] * (1 - w) + tg * w);
+      d[i + 2] = Math.round(d[i + 2] * (1 - w) + tb * w);
+    }
+    cx.putImageData(id, 0, 0);
+    if (bustTintCache.size > 96) bustTintCache.delete(bustTintCache.keys().next().value);
+    bustTintCache.set(ck, c);
+    return c;
+  }
+
+  // True once every layer an icon needs is loaded and decoded (a layer that failed to load counts as done, like composeBust).
+  function bustReady(avatar, gear) {
+    const a = resolveAvatar(avatar, gear);
+    const layers = listLayers(a, gear);
+    let ready = true;
+    for (const l of layers) {
+      const rec = loadLayer(l.key);
+      if (rec.failed) continue;
+      if (!rec.loaded) { ready = false; continue; }
+      if (!rec.decodeP) {
+        const done = () => { rec.decoded = true; listeners.forEach(fn => { try { fn(l.key); } catch (e) {} }); };
+        rec.decodeP = (rec.img.decode ? rec.img.decode() : Promise.resolve()).then(done, done);
+      }
+      if (!rec.decoded) ready = false;
+    }
+    return ready;
+  }
+
+  // Draws the round head icon into `canvas` (any square size). Call only when bustReady() is true.
+  function renderBustIcon(canvas, avatar, gear, opts = {}) {
+    const a = resolveAvatar(avatar, gear);
+    const layers = listLayers(a, gear);
+    const items = [];
+    let hatReady = null;
+    for (const l of layers) {
+      const rec = loadLayer(l.key);
+      if (!rec.loaded) continue;
+      items.push({ layer: l, img: rec.img });
+      if (l.isHat) hatReady = { key: l.key, img: rec.img };
+    }
+    if (!bustScratch) { bustScratch = document.createElement('canvas'); bustScratch.width = W; bustScratch.height = H; }
+    const ox = bustScratch.getContext('2d');
+    ox.setTransform(1, 0, 0, 1, 0, 0);
+    ox.clearRect(0, 0, W, H);
+    ox.imageSmoothingEnabled = true;
+    ox.imageSmoothingQuality = 'high';
+    for (const { layer, img } of items) {
+      const moved = layer.dx || layer.dy || (layer.sx && layer.sx !== 1);
+      let src = img, rx = 0, ry = 0, region = false;
+      if (layer.color) {
+        if (moved) src = getTintedCanvas(layer.key, img, layer.color);
+        else { src = getTintedBustRegion(layer.key, img, layer.color); rx = BUST_RX; ry = BUST_RY; region = true; }
+      }
+      if (hatReady && layer.isHair) {
+        const tuckMode = layer.key.includes('ponytail')
+          ? (layer.key.includes('_back') ? 'pt_back' : 'pt')
+          : (layer.key.includes('twintails')
+            ? (layer.key.includes('_back') ? 'twin_back' : 'twin')
+            : (layer.isLongHair ? (layer.key.includes('_back') ? 'long_back' : 'long') : 'short'));
+        const hatMask = getHatCrownMask(hatReady.key, hatReady.img, tuckMode);
+        if (!bustHairScratch) { bustHairScratch = document.createElement('canvas'); bustHairScratch.width = W; bustHairScratch.height = H; }
+        const hx = bustHairScratch.getContext('2d');
+        hx.globalCompositeOperation = 'source-over';
+        hx.clearRect(0, 0, W, H);
+        if (region) hx.drawImage(src, rx, ry); else hx.drawImage(src, 0, 0, W, H);
+        hx.globalCompositeOperation = 'destination-out';
+        hx.drawImage(hatMask, 0, 0, W, H);
+        hx.globalCompositeOperation = 'source-over';
+        ox.drawImage(bustHairScratch, 0, 0, W, H);
+      } else if (moved) {
+        const sx = layer.sx || 1;
+        const dw = W * sx;
+        const dx = (W - dw) * 0.5 + (layer.dx || 0);
+        ox.drawImage(src, dx, layer.dy || 0, dw, H);
+      } else if (region) {
+        ox.drawImage(src, rx, ry);
+      } else {
+        ox.drawImage(src, 0, 0, W, H);
+      }
+    }
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    const r = Math.min(w, h) / 2 - 1;
+    const cx = w / 2, cy = h / 2;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = a.bg || '#BAE6FD';
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bustScratch, BUST_CROP.x, BUST_CROP.y, BUST_CROP.w, BUST_CROP.h, cx - r, cy - r, r * 2, r * 2);
+    ctx.restore();
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 1, 0, Math.PI * 2);
+    ctx.strokeStyle = opts.borderColor || '#FFFFFF';
+    ctx.lineWidth = opts.borderWidth || Math.max(2, r * 0.06);
+    ctx.stroke();
+    ctx.restore();
+    return true;
+  }
+
+  // Empty round icon in the pilot's background colour, shown while the clothes are still loading (never a bare body).
+  function paintBustPlaceholder(canvas, avatar, gear) {
+    const a = resolveAvatar(avatar, gear);
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    const r = Math.min(w, h) / 2 - 1;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, r, 0, Math.PI * 2);
+    ctx.fillStyle = a.bg || '#BAE6FD';
+    ctx.fill();
+    ctx.lineWidth = Math.max(2, r * 0.06);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, r - 1, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function composeBust(ctx, cx, cy, r, avatar, gear, onReady, opts = {}) {
     const a = resolveAvatar(avatar, gear);
     const layers = listLayers(a, gear);
@@ -849,8 +1011,22 @@
     if (!ownedSet) return true;
     return DEFAULT_CLOTHES_SET.has(slot + ':' + id) || ownedSet.has(slot + ':' + id);
   }
-  function randomAvatar(keepBody, ownedClothes, cosmetics) {
+  // Northeast Whoop Champs clothing is kept out of Randomize until the event starts (Mar 5, 2027). From the event start
+  // on (and for the test preview) Randomize may use event clothes the player actually owns.
+  const NWC_START_MS = Date.parse('2027-03-05T00:00:00-05:00');
+  function nwcRandomizeAllowed() {
+    const N = window.NWC;
+    try {
+      if (N && typeof N.on === 'function' && N.on()) return true;   // live event window or test preview
+      const t = (typeof window.wsTrustedNow === 'function') ? window.wsTrustedNow() : Date.now();   // game.js exposes its trusted clock
+      const end = (N && Number.isFinite(N.LIVE_END)) ? N.LIVE_END : Date.parse('2027-03-08T00:00:00-05:00');
+      return t >= end;                                              // after the event: owned event clothes stay usable
+    } catch (e) { return false; }
+  }
+  function randomAvatar(keepBody, ownedClothes, cosmetics, opts) {
     const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+    const nwcOk = !!(opts && typeof opts.nwcAllowed === 'boolean') ? opts.nwcAllowed : nwcRandomizeAllowed();
+    const notBlockedNwc = item => nwcOk || !item.nwc;
     const ownedSet = ownedClothes ? new Set(ownedClothes) : null;
     const cosSet = cosmetics ? new Set(cosmetics) : null;
     const allow = (slot, item) => item.cosmetic
@@ -858,12 +1034,12 @@
       : isItemOwned(slot, item.id, ownedSet, cosSet);
     const body = keepBody || pick(BODIES).id;
     const bots = BOTTOMS.filter(b => b.bodies.includes(body) && isItemOwned('bottom', b.id, ownedSet, cosSet));
-    const baseTops = TOPS.filter(t => allow('top', t));
-    const baseShoes = SHOES.filter(sh => isItemOwned('shoe', sh.id, ownedSet, cosSet));
-    const baseHats = HATS.filter(h => allow('hat', h));
-    const baseEyes = EYEWEAR.filter(e => allow('eyewear', e));
+    const baseTops = TOPS.filter(t => allow('top', t) && notBlockedNwc(t));
+    const baseShoes = SHOES.filter(sh => isItemOwned('shoe', sh.id, ownedSet, cosSet) && notBlockedNwc(sh));
+    const baseHats = HATS.filter(h => allow('hat', h) && notBlockedNwc(h));
+    const baseEyes = EYEWEAR.filter(e => allow('eyewear', e) && notBlockedNwc(e));
     const basePacks = PACKS.filter(pk => allow('pack', pk));
-    const wantBand = isItemOwned('acc', 'nwcSweatband', ownedSet, cosSet) && Math.random() < 0.22;
+    const wantBand = nwcOk && isItemOwned('acc', 'nwcSweatband', ownedSet, cosSet) && Math.random() < 0.22;
     const hatId = wantBand ? 'none' : (baseHats.length && Math.random() < 0.55 ? pick(baseHats).id : 'none');
     return normalizeAvatar({
       body,
@@ -923,7 +1099,7 @@
     defaultAvatar, normalizeAvatar, resolveAvatar, resolveHoodColor, listLayers,
     syncHatAndSweatband, SWEATBAND_FIT,
     ANGLES, angleForRelDeg, layerSrcKey,
-    loadLayer, composeOffscreen, composeFull, composeBust, renderThumbnail,
+    loadLayer, composeOffscreen, composeFull, composeBust, renderThumbnail, bustReady, renderBustIcon, paintBustPlaceholder,
     preloadCommon, preloadAngles, randomAvatar, allExpectedLayerFiles,
     onLoadAny: fn => { listeners.add(fn); return () => listeners.delete(fn); }
   };

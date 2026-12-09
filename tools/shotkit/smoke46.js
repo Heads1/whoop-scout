@@ -1,5 +1,5 @@
 // Smoke test 46 (t342u): first-run Robot Lady welcome + Beginner Bundle.
-// Shows once, grants the bundle exactly once (20-slot bag, 1 LiPo, 2 E6000, 1 iron, 1 Beacon),
+// Shows once, grants the bundle exactly once (70-slot bag, 1 LiPo, 2 E6000, 1 iron, 1 Beacon),
 // existing saves are migrated so they do not receive it, beginner cap is not snapped up to 45.
 // Screenshots: dex/t342_welcome.png, dex/t342_bundle.png
 const http = require('http'), fs = require('fs'), path = require('path'), puppeteer = require('puppeteer-core');
@@ -84,14 +84,14 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     && bundle.items.glue === (welcome.items.glue || 0) + 2
     && bundle.items.iron === (welcome.items.iron || 0) + 1
     && bundle.items.beacon === (welcome.items.beacon || 0) + 1;
-  check('Claim grants the bundle exactly once: 20-slot bag, 1 LiPo, 2 E6000, 1 Soldering Iron, 1 Beacon',
-    bundle.visible && bundle.claimed && bundle.welcomed && bundle.bag.owned && bundle.bag.cap === 20
-      && countsOk && bundle.second === false && bundle.capAfterSecond === 20
+  check('Claim grants the bundle exactly once: 70-slot bag, 1 LiPo, 2 E6000, 1 Soldering Iron, 1 Beacon',
+    bundle.visible && bundle.claimed && bundle.welcomed && bundle.bag.owned && bundle.bag.cap === 70
+      && countsOk && bundle.second === false && bundle.capAfterSecond === 70
       && bundle.itemsAfterSecond.lipo === bundle.items.lipo
       && bundle.itemsAfterSecond.glue === bundle.items.glue
       && bundle.itemsAfterSecond.iron === bundle.items.iron
       && bundle.itemsAfterSecond.beacon === bundle.items.beacon
-      && /Beginner Bag/i.test(lootText) && /20 slots/.test(lootText)
+      && /Beginner Bag/i.test(lootText) && /70 slots/.test(lootText)
       && /LiPo/i.test(lootText) && /E6000/i.test(lootText)
       && /Soldering Iron/i.test(lootText) && /Beacon/i.test(lootText),
     JSON.stringify({ rows: bundle.rows, items: bundle.items, bag: bundle.bag, second: bundle.second }));
@@ -118,12 +118,12 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
       freshBagOwned: !!(fresh.droneBag && fresh.droneBag.owned)
     };
   });
-  check('Beginner bag stays 20 slots after save normalize (not snapped up to 45)',
-    persist.cap === 20 && persist.owned && persist.againFlags.claimed,
+  check('Beginner bag stays 70 slots after save normalize (not snapped up to 95)',
+    persist.cap === 70 && persist.owned && persist.againFlags.claimed,
     JSON.stringify(persist));
   check('Old save with progress is migrated: skips welcome and does not get the bundle or a smaller bag',
     persist.oldFlags.welcomed && persist.oldFlags.claimed
-      && persist.oldBag.owned && persist.oldBag.cap === 45
+      && persist.oldBag.owned && persist.oldBag.cap === 95
       && persist.oldItems.iron === 0 && persist.oldItems.beacon === 0
       && persist.freshFlags.welcomed === false && persist.freshFlags.claimed === false
       && persist.freshBagOwned === false,

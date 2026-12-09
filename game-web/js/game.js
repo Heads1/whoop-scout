@@ -520,8 +520,8 @@
     if (!sv || !sv.droneBag || !sv.droneBag.owned) return null;
     const ladder = D.BAG_LADDER || [];
     const cap = Number(sv.droneBag.cap) || 0;
-    const firstPaid = (ladder[0] && ladder[0].cap) || 45;
-    // t342u: 20-slot Beginner Bag sits below the paid ladder and must not look like Tier 1
+    const firstPaid = (ladder[0] && ladder[0].cap) || 95;
+    // t342u: Beginner Bag (20 slots, 70 since Dec 2026) sits below the paid ladder and must not look like Tier 1
     if (cap > 0 && cap < firstPaid && D.BEGINNER_BAG) return D.BEGINNER_BAG;
     if (!ladder.length) return null;
     let best = ladder[0];
@@ -740,7 +740,7 @@
       badges: {}, cosmetics: [], ownedClothes: [],
       recentPilots: [], cleared: {}, spinCooldowns: {}, parkCooldowns: {}, gymCooldowns: {}, gymLastBeaten: {},
       lastMove: {},            // v0.7: remembered move index per drone id
-      starterPicked: false, dex: {}, dexShiny: {}, dexEvo: {}, dexEvoShiny: {}, dexXmas: {}, dexEvoXmas: {}, leadersMet: {}, walkXpM: 0, walkPartM: 0, parts: {}, bagMigratedV092: true, bagMigratedV095B35: true, bagPlus20T324: true, lastRewardedLevel: 1, shopBought: {}, welcomed: false, beginnerBundleClaimed: false,
+      starterPicked: false, dex: {}, dexShiny: {}, dexEvo: {}, dexEvoShiny: {}, dexXmas: {}, dexEvoXmas: {}, leadersMet: {}, walkXpM: 0, walkPartM: 0, parts: {}, bagMigratedV092: true, bagMigratedV095B35: true, bagPlus20T324: true, bagPlus50: true, lastRewardedLevel: 1, shopBought: {}, welcomed: false, beginnerBundleClaimed: false,
       friends: { code: '', handle: '', handleClaimed: false, seenRequestIds: [], appliedTradeIds: [], confirmedTradeIds: [], outgoingOffers: {} },
       tradeRevision: 0,
       settings: { anyDistance: false, weatherFx: true, demoTime: 'auto', demoWeather: 'auto', radio: true, radioVol: 0.5, sfx: true, sfxVol: 0.7, screensaver: false, droneSort: 'recent', units: 'freedom' },
@@ -754,6 +754,7 @@
     const d = defaultSave();
     const hadV095B35Flag = !!(obj && obj.bagMigratedV095B35);
     const hadBagPlus20 = !!(obj && obj.bagPlus20T324);
+    const hadBagPlus50 = !!(obj && obj.bagPlus50);
     const hasLastRewarded = !!(obj && obj.lastRewardedLevel != null && Number.isFinite(Number(obj.lastRewardedLevel)));
     const hadBattleTeam = !!(obj && Array.isArray(obj.battleTeam));
     const s = Object.assign(d, obj || {});
@@ -808,10 +809,14 @@
     // t324u: every bag tier got +20 slots. Owned bags from before get +20 once (tier stays the same, nothing resets).
     if (s.droneBag.owned && !hadBagPlus20) s.droneBag.cap = Math.max(0, Number(s.droneBag.cap) || 0) + 20;
     s.bagPlus20T324 = true;
+    // Dec 2026: every bag got +50 slots (Beginner 20 -> 70, shop tiers 45..300 -> 95..350). Owned bags from before get +50 once
+    // (tier stays the same, never lowered). Runs after the +20 step, so very old saves get both, then are matched to the new ladder.
+    if (s.droneBag.owned && !hadBagPlus50) s.droneBag.cap = Math.max(0, Number(s.droneBag.cap) || 0) + 50;
+    s.bagPlus50 = true;
     if (s.droneBag.owned) {
       const oldCap = Math.max(0, Number(s.droneBag.cap) || 0);
-      const firstPaid = (D.BAG_LADDER && D.BAG_LADDER[0] && D.BAG_LADDER[0].cap) || 45;
-      // t342u: keep the 20-slot Beginner Bag; never snap a below-ladder cap up to Tier 1
+      const firstPaid = (D.BAG_LADDER && D.BAG_LADDER[0] && D.BAG_LADDER[0].cap) || 95;
+      // t342u: keep the Beginner Bag (20 slots, 70 since Dec 2026); never snap a below-ladder cap up to Tier 1
       if (oldCap > 0 && oldCap < firstPaid) {
         s.droneBag.cap = oldCap;
       } else {
@@ -1830,7 +1835,7 @@
         else if (t === 'friendhero' || t === 'friendfull') {
           const lk = friendLookOf(friendByUid(c.dataset.uid));
           if (lk) {
-            if (t === 'friendhero') S.drawPilotPortrait(c, lk.gear, lk.avatar, () => S.drawPilotPortrait(c, lk.gear, lk.avatar));
+            if (t === 'friendhero') drawFriendHeadshot(c, lk);
             else {
               const paintF = () => {
                 const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
@@ -6751,7 +6756,7 @@
   function storeCarried(s) {
     const cat = D.CLOTHES_CATALOG || [];
     const bySlot = {};
-    for (const item of cat) { if (item.merch || item.xmas) continue; (bySlot[item.slot] = bySlot[item.slot] || []).push(item); }
+    for (const item of cat) { if (item.merch || item.xmas || item.nwc) continue; (bySlot[item.slot] = bySlot[item.slot] || []).push(item); }   // Northeast Whoop Champs items are sold only in the event pop-up shop
     const out = {};
     for (const sl of Object.keys(bySlot)) {
       const list = bySlot[sl].slice().sort((a, b) => (hash32(s.id + '|carry|' + a.key) - hash32(s.id + '|carry|' + b.key)) || a.key.localeCompare(b.key));
@@ -9050,7 +9055,9 @@
     const prof = friendsSnap.profile;
     if (prof && prof.code && !fs.code) { fs.code = prof.code; persistLocal(); }
     if (prof && prof.handle && fs.handleClaimed && !fs.handle) fs.handle = sanitizePilotName(prof.handle);
-    try { if (friendsApi.sweepExpired) friendsApi.sweepExpired(); } catch (e) { /* ignore */ }
+    // Native: the sweep is two server queries, so it runs once per start / screen open (sweepFriendsOnce), not on every update.
+    // The in-memory mock sweeps locally and cheaply, so it keeps sweeping on every snapshot.
+    if (friendsApi.kind !== 'native') { try { if (friendsApi.sweepExpired) friendsApi.sweepExpired(); } catch (e) { /* ignore */ } }
     try { absorbPreResetTrades(); } catch (e) { console.warn('absorbPreResetTrades', e); }
     const done = friendsSnap.completedTrades || [];
     // Fix #11: a trade that finishes while you are in a fight waits until the fight is over (it could pull the
@@ -9185,7 +9192,9 @@
       return;
     }
     applyFriendsSnapshot();
-    try { friendsUnsub = friendsApi.onChange(() => applyFriendsSnapshot()); } catch (e) { friendsUnsub = null; }
+    try { friendsUnsub = friendsApi.onChange(() => { applyFriendsSnapshot(); warmFriendIcons(); }); } catch (e) { friendsUnsub = null; }
+    sweepFriendsOnce(true);
+    warmFriendIcons();
     const prof = friendsSnap.profile;
     if (prof && prof.code) { ensureFriendsSave().code = prof.code; persistLocal(); }
     maybeAutoClaimHandle();
@@ -9364,6 +9373,125 @@
     }
     return { avatar, gear: safeGear, buddy, badges: Math.max(0, Number(lk.badges) || 0) };
   }
+  // ---- Friends list perf: sweep once, draw head icons one at a time from a cache
+  let lastFriendsSweepAt = 0;
+  function sweepFriendsOnce(force) {
+    if (!friendsApi || !friendsApi.sweepExpired) return;
+    const now = Date.now();
+    if (!force && now - lastFriendsSweepAt < 20000) return;
+    lastFriendsSweepAt = now;
+    try { friendsApi.sweepExpired(); } catch (e) { /* ignore */ }
+  }
+  // Finished icons are kept (key = look + size), so reopening the list or a re-paint costs one cheap copy per friend.
+  const friendIconCache = new Map();
+  const friendIconQueue = [];   // { c: canvas|null, lk, sig, size } - c null = pre-render only
+  let friendIconTimer = 0;
+  const FRIEND_ICON_CACHE_MAX = 240;
+  function friendIconSig(lk, size) { return size + '|' + JSON.stringify(lk.avatar) + '|' + JSON.stringify(lk.gear); }
+  function blitFriendIcon(c, icon) {
+    const x = c.getContext('2d');
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.clearRect(0, 0, c.width, c.height);
+    x.drawImage(icon, 0, 0);
+  }
+  function drawFriendHeadshot(c, lk) {
+    const P = window.WS_PLAYER;
+    if (!P || !P.renderBustIcon) { S.drawPilotPortrait(c, lk.gear, lk.avatar, () => S.drawPilotPortrait(c, lk.gear, lk.avatar)); return; }
+    const sig = friendIconSig(lk, c.width);
+    if (c._iconSig === sig && c._iconDone) return;   // this canvas already shows exactly this outfit
+    c._iconSig = sig; c._iconDone = false;
+    const cached = friendIconCache.get(sig);
+    if (cached) {
+      friendIconCache.delete(sig); friendIconCache.set(sig, cached);   // keep it fresh in the LRU
+      blitFriendIcon(c, cached); c._iconDone = true; c._iconHas = true;
+      return;
+    }
+    // Not ready yet: keep whatever the canvas already shows; a brand-new canvas gets an empty round icon, never a bare body.
+    if (!c._iconHas) { try { P.paintBustPlaceholder(c, lk.avatar, lk.gear); } catch (e) { /* ignore */ } c._iconHas = true; }
+    const q = friendIconQueue.find(e => e.c === c);
+    if (q) { q.lk = lk; q.sig = sig; q.size = c.width; } else friendIconQueue.push({ c, lk, sig, size: c.width });
+    kickFriendIcons(0);
+  }
+  function warmFriendIcons() {
+    // Prepare icons for every friend whose look is known, in the background, so the list is already dressed when opened.
+    const P = window.WS_PLAYER;
+    if (!P || !P.renderBustIcon || !friendsSnap) return;
+    const list = (friendsSnap.friends || []).slice(0, 60);
+    let added = 0;
+    for (const f of list) {
+      let lk = null;
+      try { lk = friendLookOf(f); } catch (e) { lk = null; }
+      if (!lk) continue;
+      const sig = friendIconSig(lk, 88);
+      if (friendIconCache.has(sig) || friendIconQueue.some(e => e.sig === sig)) continue;
+      friendIconQueue.push({ c: null, lk, sig, size: 88 });
+      added++;
+    }
+    if (added) kickFriendIcons(400);
+  }
+  function kickFriendIcons(delay) {
+    if (friendIconTimer) return;
+    friendIconTimer = setTimeout(pumpFriendIcons, delay);
+  }
+  function pumpFriendIcons() {
+    friendIconTimer = 0;
+    const P = window.WS_PLAYER;
+    if (!P || !friendIconQueue.length) return;
+    // Visible rows first, then off-screen rows, then background pre-renders.
+    const vh = window.innerHeight || 800;
+    const rank = e => {
+      if (!e.c) return 2;
+      if (!e.c.isConnected) return 3;
+      const r = e.c.getBoundingClientRect();
+      return (r.bottom > -60 && r.top < vh + 60) ? 0 : 1;
+    };
+    const t0 = performance.now();
+    let did = 0, waiting = false, foregroundWaiting = false;
+    for (let guard = 0; guard < 200 && friendIconQueue.length; guard++) {
+      if (did && performance.now() - t0 > 10) break;   // a few at a time; let taps and animation through
+      const ranked = friendIconQueue.map(e => ({ e, r: rank(e) })).sort((a, b) => a.r - b.r);
+      // dead canvases (screen closed / row replaced) are dropped; their icons will be requested again by the new canvas
+      let dropped = false;
+      for (const x of ranked) if (x.r === 3) { friendIconQueue.splice(friendIconQueue.indexOf(x.e), 1); dropped = true; }
+      if (dropped) continue;
+      let pick = null;
+      for (const x of ranked) {
+        let ready = false;
+        try { ready = P.bustReady(x.e.lk.avatar, x.e.lk.gear); } catch (err) { friendIconQueue.splice(friendIconQueue.indexOf(x.e), 1); dropped = true; break; }
+        if (ready) { pick = x.e; break; }
+        waiting = true;
+        if (x.r < 2) foregroundWaiting = true;
+      }
+      if (dropped) continue;
+      if (!pick) break;
+      // Background pre-renders only run when nothing visible is waiting and the game is not busy.
+      if (!pick.c && (foregroundWaiting || (fight && !fight.over))) { waiting = true; break; }
+      try {
+        let icon = friendIconCache.get(pick.sig);
+        if (!icon) {
+          icon = document.createElement('canvas');
+          icon.width = icon.height = pick.size;
+          P.renderBustIcon(icon, pick.lk.avatar, pick.lk.gear);
+          friendIconCache.set(pick.sig, icon);
+          while (friendIconCache.size > FRIEND_ICON_CACHE_MAX) friendIconCache.delete(friendIconCache.keys().next().value);
+        }
+        // everyone waiting for this exact outfit gets it now
+        for (let i = friendIconQueue.length - 1; i >= 0; i--) {
+          const e = friendIconQueue[i];
+          if (e.sig !== pick.sig) continue;
+          friendIconQueue.splice(i, 1);
+          if (e.c && e.c.isConnected && e.c._iconSig === e.sig) { blitFriendIcon(e.c, icon); e.c._iconDone = true; e.c._iconHas = true; }
+        }
+        did++;
+        if (!pick.c) break;   // background pre-render: one per slot
+      } catch (err) {
+        console.warn('friend icon', err);
+        const i = friendIconQueue.indexOf(pick); if (i >= 0) friendIconQueue.splice(i, 1);
+      }
+    }
+    if (friendIconQueue.length) kickFriendIcons(did ? (friendIconQueue.every(e => !e.c) ? 140 : 16) : (waiting ? 90 : 16));
+  }
+  if (window.WS_PLAYER && window.WS_PLAYER.onLoadAny) window.WS_PLAYER.onLoadAny(() => { if (friendIconQueue.length && !friendIconTimer) kickFriendIcons(30); });
   function friendByUid(uid) { return (friendsSnap.friends || []).find(x => x && x.uid === uid) || null; }
   function friendAvatarHtml(f, size = 44) {
     const lk = friendLookOf(f);
@@ -9516,9 +9644,54 @@
     lastFriendLookRefreshAt = Date.now();
     try { friendsApi.syncProfile({ name: pilotDisplayName(), level: save.level, photo: (account && account.photo) || '', look: friendLookPayload() }); } catch (e) { /* ignore */ }
   }
+  // Updates the Friends screen in place: rows (and sections) whose markup did not change keep their DOM node, so their
+  // painted head icons stay on screen and nothing flickers. Returns true when nothing changed at all.
+  function morphKey(n) {
+    const d = n.dataset || {};
+    if (d.friend) return 'f:' + d.friend;
+    if (d.req) return 'r:' + d.req;
+    if (d.out) return 'o:' + d.out;
+    return n.id ? '#' + n.id : null;
+  }
+  function morphChildren(dst, src) {
+    const olds = Array.from(dst.children);
+    const byKey = new Map();
+    const keyless = [];
+    for (const o of olds) { const k = morphKey(o); if (k) byKey.set(k, o); else keyless.push(o); }
+    const next = [];
+    const used = new Set();
+    for (const n of Array.from(src.children)) {
+      const html = n.outerHTML;
+      const k = morphKey(n);
+      let hit = null;
+      if (k) hit = byKey.get(k) || null;
+      else hit = keyless.find(o => !used.has(o) && o._srcHtml === html) || null;
+      if (hit && !used.has(hit)) {
+        if (hit._srcHtml === html) { used.add(hit); next.push(hit); continue; }
+        if (k && (k === '#friends-list' || k === '#friends-requests' || k === '#friends-outgoing')) {
+          morphChildren(hit, n); hit._srcHtml = html; used.add(hit); next.push(hit); continue;
+        }
+      }
+      n._srcHtml = html;
+      next.push(n);
+    }
+    next.forEach((n, i) => { if (dst.children[i] !== n) dst.insertBefore(n, dst.children[i] || null); });
+    while (dst.children.length > next.length) dst.removeChild(dst.lastElementChild);
+    // whitespace-only text nodes between elements are not needed (the containers are flex/block)
+    Array.from(dst.childNodes).forEach(x => { if (x.nodeType === 3) dst.removeChild(x); });
+  }
+  function morphFriendsPad(pad, html) {
+    if (pad._lastHtml === html) return true;
+    pad._lastHtml = html;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    morphChildren(pad, tmp);
+    return false;
+  }
   function openFriends(opts) {
     opts = opts || {};
     startFriendsService();
+    sweepFriendsOnce(true);
     refreshFriendLooks();
     let pendingOpen = opts.openRequest || (opts.openRequestId ? { id: opts.openRequestId } : null);
     const myCode = () => (friendsSnap.profile && friendsSnap.profile.code) || (save.friends && save.friends.code) || '';
@@ -9533,6 +9706,7 @@
       pad._painting = true;
       const count = $('#friends-count', el);
       let meName = '';
+      let same = false;   // nothing on screen changed since the last paint
       try {
         try { applyFriendsSnapshot(); } catch (e) { console.warn('friends snapshot', e); }
         const loaded = friendsListsLoaded();
@@ -9603,16 +9777,17 @@
           body += `<button type="button" class="btn-primary" id="fr-add">Add Friend</button>`;
         }
         body += `<button type="button" class="btn-ghost" data-close>Back</button>`;
-        pad.innerHTML = body;
+        same = morphFriendsPad(pad, body);
       } catch (e) {
         console.warn('friends paint', e);
+        pad._lastHtml = null;
         if (count && !friendsListsLoaded()) count.textContent = '…';
         pad.innerHTML = `<div class="friends-me"><div class="friends-me-row"><div class="grow"><div class="friends-me-label">Friends</div><div class="friends-me-val">Couldn't show everything just now.</div></div></div></div>
           <div class="friends-offline" id="friends-unavailable">Your friends are still here. Close this screen and try again, or add a friend below.</div>
           <button type="button" class="btn-primary" id="fr-add">Add Friend</button>
           <button type="button" class="btn-ghost" data-close>Back</button>`;
       }
-      try {
+      if (!same) try {
         hydrate(pad);
         wireClose(el);
         const copyName = $('#fr-copy-name', pad);
@@ -10956,6 +11131,7 @@
     simulatePeerAccept: (tradeId, drone) => friendsApi && friendsApi.simulatePeerAccept && friendsApi.simulatePeerAccept(tradeId, drone, (save && save.drones) || []),
     STOP_LOOK, STOP_LOOK_DEFAULT };
 
+  if (typeof window.wsTrustedNow !== 'function') window.wsTrustedNow = () => trustedNow();
   if (window.NWC && NWC.attach) NWC.attach({
     testHooksAllowed, trustedNow, toast, persist, openLayer, closeTop, closeAll,
     getPos: () => pos, getSave: () => save, distM, hash32,
@@ -10982,7 +11158,7 @@
   }
   function grantBeginnerBundle() {
     if (!save || save.beginnerBundleClaimed) return false;
-    const bag = D.BEGINNER_BAG || { cap: 20, name: 'Beginner Bag' };
+    const bag = D.BEGINNER_BAG || { cap: 70, name: 'Beginner Bag' };
     save.droneBag = save.droneBag || { owned: false, cap: 0 };
     if (!save.droneBag.owned) {
       save.droneBag.owned = true;
@@ -10991,6 +11167,7 @@
       save.droneBag.cap = Math.max(Number(save.droneBag.cap) || 0, bag.cap);
     }
     save.bagPlus20T324 = true;
+    save.bagPlus50 = true;
     syncBagGear(save);
     addItems(beginnerBundleItems());
     save.beginnerBundleClaimed = true;
@@ -11004,7 +11181,7 @@
     return true;
   }
   function welcomeLootHtml() {
-    const bag = D.BEGINNER_BAG || { cap: 20, name: 'Beginner Bag', packColor: '#94A3B8', packAccent: '#E2E8F0', fx: 'solid' };
+    const bag = D.BEGINNER_BAG || { cap: 70, name: 'Beginner Bag', packColor: '#94A3B8', packAccent: '#E2E8F0', fx: 'solid' };
     const items = beginnerBundleItems();
     const rows = [
       { icon: iconCanvas('dronebag', bag.packColor || '#94A3B8', bag.packAccent || '#E2E8F0', 34, bag.fx || ''), name: bag.name || 'Beginner Bag', qty: bag.cap + ' slots' }

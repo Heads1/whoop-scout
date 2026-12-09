@@ -56,13 +56,13 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     __ws.closeAll(); __ws.save.level = 22; __ws.save.droneBag = { owned: true, cap: 85 }; __ws.syncBagGear(__ws.save);
     __ws.openBagUpgrades(); await new Promise(r => setTimeout(r, 700));
     const t = document.querySelector('#layer > :last-child').innerText;
-    return { caps, migr, once, fresh, has45: /45 slots/.test(t), has300: /300 slots/.test(t), now: /85 drones stored|\/85/.test(t) };
+    return { caps, migr, once, fresh, has45: /95 slots/.test(t), has300: /350 slots/.test(t), now: /85 drones stored|\/85/.test(t) };
   });
   await p.evaluate(() => document.querySelectorAll('#toasts .toast').forEach(e => e.remove()));
   await p.screenshot({ path: path.join(DEX, 't324_bag_sizes.png') });
-  const exp = [45, 55, 70, 85, 100, 115, 130, 145, 160, 175, 190, 205, 220, 235, 250, 265, 280, 300];
-  check('3. Every bag tier +20 (45..300); each old tier cap migrates to its +20 cap once; Bag Tiers screen shows new sizes',
-    JSON.stringify(bag.caps) === JSON.stringify(exp) && JSON.stringify(bag.migr) === JSON.stringify(exp) && bag.once === 85 && bag.fresh === 0 && bag.has45 && bag.has300 && bag.now, JSON.stringify(bag));
+  const exp = [95, 105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270, 285, 300, 315, 330, 350];
+  check('3. Every bag tier +50 (95..350); each old tier cap migrates to its +50 cap once; Bag Tiers screen shows new sizes',
+    JSON.stringify(bag.caps) === JSON.stringify(exp) && JSON.stringify(bag.migr) === JSON.stringify(exp) && bag.once === 135 && bag.fresh === 0 && bag.has45 && bag.has300 && bag.now, JSON.stringify(bag));
   check('4. No page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
   await b.close(); srv.close();
   const passed = results.filter(r => r[1]).length;

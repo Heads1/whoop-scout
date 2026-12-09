@@ -115,9 +115,9 @@ window.WS_DATA = {
   // Small reward rolled on the receiver's phone from the present id: some $H + 1-2 common/uncommon items, small rare chance.
   FRIEND_PRESENT: { cooldownMs: 24 * 3600 * 1000, bux: [15, 45], itemRolls: [{ n: 1, w: 60 }, { n: 2, w: 40 }],
     itemPool: [{ k: 'lipo', w: 45 }, { k: 'glue', w: 45 }, { k: 'props', w: 4 }, { k: 'iron', w: 3 }, { k: 'vtx', w: 2 }, { k: 'stick', w: 1 }, { k: 'sciencewall', w: 0.5 }] },
-  // t342u: first-run Beginner Bundle. The 20-slot bag is tier 0 and is NOT on the paid BAG_LADDER
+  // t342u: first-run Beginner Bundle. The Beginner Bag (20 slots, 70 since Dec 2026) is tier 0 and is NOT on the paid BAG_LADDER
   // (18 shop tiers, prices and unlock levels stay the same). Item ids: lipo, glue (E6000), iron, beacon.
-  BEGINNER_BAG: { tier: 0, level: 1, cap: 20, price: 0, name: "Beginner Bag", packColor: "#94A3B8", packAccent: "#E2E8F0", fx: "solid", tierLabel: "Beginner" },
+  BEGINNER_BAG: { tier: 0, level: 1, cap: 70, price: 0, name: "Beginner Bag", packColor: "#94A3B8", packAccent: "#E2E8F0", fx: "solid", tierLabel: "Beginner" },
   BEGINNER_BUNDLE: { items: { lipo: 1, glue: 2, iron: 1, beacon: 1 } },
   // CA-24 evolutions (player action on the drone detail screen; names/art in js/evolutions.js)
   EVOLUTION: {
@@ -226,7 +226,7 @@ window.WS_DATA = {
     "Fresh fits just dropped. Try a varsity jacket or pilot shades.",
     "Boss gear stays exclusive — beat the Gym Leaders to unlock theirs.",
     "Looking sharp on the sticks starts with the right hoodie.",
-    "First Drone Bag is forty-five slots. Hit level five, then talk to me.",
+    "First Drone Bag is ninety-five slots. Hit level five, then talk to me.",
     "Racks rotate every three hours — swing by later for new styles.",
     "Buy what you like once and keep it forever in Customize Pilot."
   ],
@@ -499,19 +499,26 @@ window.WS_DATA = {
     ]
   },
 
-  // 1.0.3b: in-game patch notes (shown once after updating, and from Settings).
+  // 1.0.3c: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.0.3b-test-nwc4',
+    version: '1.0.3c',
     sections: [
-      { icon: '🔴', title: "What's New", bullets: [
-        'TEST BUILD (b90): Northeast Whoop Champs preview — Settings → Test events → Start test event here.',
-        'WeBleedMan fits the KO screen from the very first frame — no more giant flash.',
-        'The drop reveal builds up, then flashes in with a shiny sparkle or a red blood-drop burst.',
-        'Rewards from this preview are saved to your real cloud save and tagged NWC TEST.'
-      ] },
-      { icon: '🔍', title: 'Also in 1.0.3b', bullets: [
+      { icon: '🎒', title: "What's New", bullets: [
+        'Every drone bag got 50 more slots, including the bags you already own.',
+        'The friends list loads smoother, with no more bare outfits or freezes.'
+      ] }
+    ]
+  },
+
+  // 1.0.3b kept for reference; the in-game screen reads PATCH_NOTES only.
+  PATCH_NOTES_1_0_3B: {
+    version: '1.0.3b',
+    sections: [
+      { icon: '🔍', title: "What's New", bullets: [
         'Double-tap, hold and slide to zoom the overworld in and out.',
-        'Things in front of you stay visible when you zoom all the way in.',
+        'Things in front of you stay visible when you zoom all the way in.'
+      ] },
+      { icon: '🔧', title: 'Hotfix', bullets: [
         'Spotted drone silhouettes now show up in Night mode.'
       ] }
     ]
@@ -574,25 +581,25 @@ window.WS_DATA = {
   },
 
   DRONE_BAG_PRICE: 180,
-  BAG_LADDER: [ // 18 tiers (Lv.5..90): level -> capacity (t324u: every tier +20 slots, 45..300), escalating $H price, distinct color + finish
-    { tier: 1,  level: 5,  cap: 45,  price: 180,  name: "White Starter Bag",    packColor: "#F8FAFC", packAccent: "#94A3B8", fx: "solid",    tierLabel: "White" },
-    { tier: 2,  level: 10, cap: 55,  price: 300,  name: "Green Field Bag",      packColor: "#22C55E", packAccent: "#86EFAC", fx: "solid",    tierLabel: "Green" },
-    { tier: 3,  level: 15, cap: 70,  price: 460,  name: "Blue Sky Bag",         packColor: "#0EA5E9", packAccent: "#7DD3FC", fx: "solid",    tierLabel: "Blue" },
-    { tier: 4,  level: 20, cap: 85,  price: 650,  name: "Purple Pro Bag",       packColor: "#8B5CF6", packAccent: "#C4B5FD", fx: "solid",    tierLabel: "Purple" },
-    { tier: 5,  level: 25, cap: 100,  price: 880,  name: "Orange Blaze Bag",     packColor: "#F97316", packAccent: "#FDBA74", fx: "solid",    tierLabel: "Orange" },
-    { tier: 6,  level: 30, cap: 115,  price: 1150, name: "Red Crimson Bag",      packColor: "#EF4444", packAccent: "#FCA5A5", fx: "solid",    tierLabel: "Red" },
-    { tier: 7,  level: 35, cap: 130, price: 1450, name: "Gold Ace Bag",         packColor: "#F59E0B", packAccent: "#FEF08A", fx: "solid",    tierLabel: "Gold" },
-    { tier: 8,  level: 40, cap: 145, price: 1800, name: "Teal Carbon Bag",      packColor: "#14B8A6", packAccent: "#5EEAD4", fx: "solid",    tierLabel: "Teal" },
-    { tier: 9,  level: 45, cap: 160, price: 2200, name: "Indigo Night Bag",     packColor: "#4F46E5", packAccent: "#A5B4FC", fx: "solid",    tierLabel: "Indigo" },
-    { tier: 10, level: 50, cap: 175, price: 2650, name: "Magenta Pulse Bag",    packColor: "#EC4899", packAccent: "#F9A8D4", fx: "solid",    tierLabel: "Magenta" },
-    { tier: 11, level: 55, cap: 190, price: 3150, name: "Silver Metallic Bag",  packColor: "#CBD5E1", packAccent: "#F8FAFC", fx: "metallic", tierLabel: "Silver Metallic" },
-    { tier: 12, level: 60, cap: 205, price: 3700, name: "Titanium Gunmetal",    packColor: "#64748B", packAccent: "#E2E8F0", fx: "metallic", tierLabel: "Titanium Metallic" },
-    { tier: 13, level: 65, cap: 220, price: 4300, name: "Rose Gold Metallic",   packColor: "#E11D48", packAccent: "#FDE68A", fx: "metallic", tierLabel: "Rose Gold Metallic" },
-    { tier: 14, level: 70, cap: 235, price: 5000, name: "Neon Lime Bag",        packColor: "#84CC16", packAccent: "#D9F99D", fx: "neon",     tierLabel: "Neon Lime" },
-    { tier: 15, level: 75, cap: 250, price: 5800, name: "Neon Cyan Bag",        packColor: "#06B6D4", packAccent: "#67E8F9", fx: "neon",     tierLabel: "Neon Cyan" },
-    { tier: 16, level: 80, cap: 265, price: 6700, name: "Neon Violet Bag",      packColor: "#D946EF", packAccent: "#F5D0FE", fx: "neon",     tierLabel: "Neon Violet" },
-    { tier: 17, level: 85, cap: 280, price: 7700, name: "Prism Holo Bag",       packColor: "#38BDF8", packAccent: "#F472B6", fx: "prism",    tierLabel: "Holo Prism" },
-    { tier: 18, level: 90, cap: 300, price: 9000, name: "Rainbow Master Bag",   packColor: "#FACC15", packAccent: "#EC4899", fx: "rainbow",  tierLabel: "Rainbow Master" }
+  BAG_LADDER: [ // 18 tiers (Lv.5..90): level -> capacity (t324u: every tier +20 slots, 45..300; Dec 2026: every tier +50 more, 95..350), escalating $H price, distinct color + finish
+    { tier: 1,  level: 5,  cap: 95,  price: 180,  name: "White Starter Bag",    packColor: "#F8FAFC", packAccent: "#94A3B8", fx: "solid",    tierLabel: "White" },
+    { tier: 2,  level: 10, cap: 105,  price: 300,  name: "Green Field Bag",      packColor: "#22C55E", packAccent: "#86EFAC", fx: "solid",    tierLabel: "Green" },
+    { tier: 3,  level: 15, cap: 120,  price: 460,  name: "Blue Sky Bag",         packColor: "#0EA5E9", packAccent: "#7DD3FC", fx: "solid",    tierLabel: "Blue" },
+    { tier: 4,  level: 20, cap: 135,  price: 650,  name: "Purple Pro Bag",       packColor: "#8B5CF6", packAccent: "#C4B5FD", fx: "solid",    tierLabel: "Purple" },
+    { tier: 5,  level: 25, cap: 150,  price: 880,  name: "Orange Blaze Bag",     packColor: "#F97316", packAccent: "#FDBA74", fx: "solid",    tierLabel: "Orange" },
+    { tier: 6,  level: 30, cap: 165,  price: 1150, name: "Red Crimson Bag",      packColor: "#EF4444", packAccent: "#FCA5A5", fx: "solid",    tierLabel: "Red" },
+    { tier: 7,  level: 35, cap: 180, price: 1450, name: "Gold Ace Bag",         packColor: "#F59E0B", packAccent: "#FEF08A", fx: "solid",    tierLabel: "Gold" },
+    { tier: 8,  level: 40, cap: 195, price: 1800, name: "Teal Carbon Bag",      packColor: "#14B8A6", packAccent: "#5EEAD4", fx: "solid",    tierLabel: "Teal" },
+    { tier: 9,  level: 45, cap: 210, price: 2200, name: "Indigo Night Bag",     packColor: "#4F46E5", packAccent: "#A5B4FC", fx: "solid",    tierLabel: "Indigo" },
+    { tier: 10, level: 50, cap: 225, price: 2650, name: "Magenta Pulse Bag",    packColor: "#EC4899", packAccent: "#F9A8D4", fx: "solid",    tierLabel: "Magenta" },
+    { tier: 11, level: 55, cap: 240, price: 3150, name: "Silver Metallic Bag",  packColor: "#CBD5E1", packAccent: "#F8FAFC", fx: "metallic", tierLabel: "Silver Metallic" },
+    { tier: 12, level: 60, cap: 255, price: 3700, name: "Titanium Gunmetal",    packColor: "#64748B", packAccent: "#E2E8F0", fx: "metallic", tierLabel: "Titanium Metallic" },
+    { tier: 13, level: 65, cap: 270, price: 4300, name: "Rose Gold Metallic",   packColor: "#E11D48", packAccent: "#FDE68A", fx: "metallic", tierLabel: "Rose Gold Metallic" },
+    { tier: 14, level: 70, cap: 285, price: 5000, name: "Neon Lime Bag",        packColor: "#84CC16", packAccent: "#D9F99D", fx: "neon",     tierLabel: "Neon Lime" },
+    { tier: 15, level: 75, cap: 300, price: 5800, name: "Neon Cyan Bag",        packColor: "#06B6D4", packAccent: "#67E8F9", fx: "neon",     tierLabel: "Neon Cyan" },
+    { tier: 16, level: 80, cap: 315, price: 6700, name: "Neon Violet Bag",      packColor: "#D946EF", packAccent: "#F5D0FE", fx: "neon",     tierLabel: "Neon Violet" },
+    { tier: 17, level: 85, cap: 330, price: 7700, name: "Prism Holo Bag",       packColor: "#38BDF8", packAccent: "#F472B6", fx: "prism",    tierLabel: "Holo Prism" },
+    { tier: 18, level: 90, cap: 350, price: 9000, name: "Rainbow Master Bag",   packColor: "#FACC15", packAccent: "#EC4899", fx: "rainbow",  tierLabel: "Rainbow Master" }
   ],
 
   levelRewardFor(lvl) {
