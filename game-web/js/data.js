@@ -503,9 +503,7 @@ window.WS_DATA = {
   PATCH_NOTES: {
     version: '1.0.3d',
     sections: [
-      { icon: '🛠️', title: "What's New", bullets: [
-        'One visiting drone packed its bucket hat and flew home. Gym battles, NPC duels and wild spots are back to the usual crew.'
-      ] }
+      { icon: '', title: 'Hotfix', bullets: [] }
     ]
   },
 
