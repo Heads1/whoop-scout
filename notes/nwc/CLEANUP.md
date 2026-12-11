@@ -167,7 +167,7 @@ the test controls (`NWC.settingsHtml`, `allowed()`) are off when `WS_CHANNEL ===
 |---|---|---|---|---|
 | P1 | Event plan, Firebase setup, arena notes, sim results and screenshots | `notes/nwc-event-plan.md`, `notes/nwc-firebase-setup.md`, `notes/nwc-arena/**`, `notes/nwc-test-shots/**`, `notes/webleed-gym-fix/**` | KEEP | History. `nwc-firebase-setup.md` can go once K9/K10 are done. |
 | P2 | This manifest | `notes/nwc/CLEANUP.md` | REMOVE last | |
-| P3 | b93 test-build check screenshots and packaged-smoke log | `notes/nwc/test-build-b93/**` | KEEP | History, not shipped. |
+| P3 | b93 test-build check screenshots and packaged-smoke log | `notes/nwc/test-build-b93/**`, `notes/nwc/test-build-b94/**` | KEEP | History, not shipped. |
 
 ## Decisions for Heads before cleanup
 - **Bleedwing #101 after the event:** this manifest keeps it owned-only and never spawning. If it should become catchable, remove J3/J4/J5 and set a spawn weight in `monsters.js`.
