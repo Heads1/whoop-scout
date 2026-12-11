@@ -27,14 +27,26 @@ const { launch, check, w } = require('./xmas_smoke_lib');
       S.drones = S.drones.filter(d => d.id !== 'd-dc-extra');
       S.daily.friendsN = 0;
       S.level = 5; S.items.props = 0; const low = { rare: __ws.dcEligible(def('beatrare')), gym: __ws.dcEligible(def('gymwin')), evo: __ws.dcEligible(def('evolve')) };
+      // pt719u: Gym / Community Field challenges are never offered, even to a high-level pilot with Props
+      S.level = 30; S.items.props = 5; const retiredOff = ['gymwin', 'gymbattle', 'field3'].every(id => !__ws.dcEligible(def(id)));
+      let retiredPicked = 0; for (let i = 0; i < 400; i++) { const c = __ws.dcPick('p719-' + i, ''); if (c && ['gymwin', 'gymbattle', 'field3'].includes(c.id)) retiredPicked++; }
+      // an unfinished retired challenge already assigned today is swapped for a fresh one; a finished one stays claimable
+      const st0 = __ws.daily; const keepCur = st0.cur;
+      st0.cur = { id: 'field3', day: st0.day, goal: 3, n: 1, done: 0, claimed: 0, look: 'a' }; const sw = __ws.dailyEnsure();
+      const swapped = sw && !['gymwin', 'gymbattle', 'field3'].includes(sw.id);
+      st0.cur = { id: 'gymwin', day: st0.day, goal: 1, n: 1, done: Date.now(), claimed: 0, look: 'a' }; const kept = __ws.dailyEnsure();
+      const doneKept = kept && kept.id === 'gymwin';
+      st0.cur = keepCur;
       S.level = keepLvl; S.items.props = keepProps;
-      return { n: D.pool.length, uniq: new Set(ids).size, xp: D.xp, cur: st.cur, inPool: !!(st.cur && ids.includes(st.cur.id)), same: JSON.stringify(p1) === JSON.stringify(p2), repeats, kinds: Object.keys(seen).length, friendNo, friendYes, low };
+      return { n: D.pool.length, uniq: new Set(ids).size, xp: D.xp, cur: st.cur, inPool: !!(st.cur && ids.includes(st.cur.id)), same: JSON.stringify(p1) === JSON.stringify(p2), repeats, kinds: Object.keys(seen).length, friendNo, friendYes, low, retiredOff, retiredPicked, swapped, doneKept };
     });
     wrap('pool has 15 unique challenges, flat 1000 XP', a.n === 15 && a.uniq === 15 && a.xp === 1000, JSON.stringify({ n: a.n, xp: a.xp }));
     wrap('a challenge is assigned on load, from the pool', a.inPool && a.cur.n === 0 && !a.cur.done && !a.cur.claimed, JSON.stringify(a.cur));
     wrap('pick is deterministic per pilot + day', a.same);
     wrap('never repeats yesterday\'s challenge (60 days) and rotates through the pool', a.repeats === 0 && a.kinds >= 8, JSON.stringify({ repeats: a.repeats, kinds: a.kinds }));
     wrap('gift/trade only offered with a friend; Rare/gym/evolve gated for a Lv.5 pilot with no Props', !a.friendNo && a.friendYes && !a.low.rare && !a.low.gym && !a.low.evo, JSON.stringify(a));
+    wrap('pt719u: Gym / Community Field challenges are never offered or picked', a.retiredOff && a.retiredPicked === 0, JSON.stringify({ retiredOff: a.retiredOff, retiredPicked: a.retiredPicked }));
+    wrap('pt719u: an unfinished Gym/Field challenge assigned today is swapped; a finished one stays claimable', a.swapped && a.doneKept, JSON.stringify({ swapped: a.swapped, doneKept: a.doneKept }));
 
     // ---- 2. midnight reset / replacement
     const r = await p.evaluate(() => {
@@ -71,13 +83,19 @@ const { launch, check, w } = require('./xmas_smoke_lib');
       const N = (k, i) => __ws.dailyNote(k, i);
       const B = (win, type, rarity, etype) => N('battle', { win, type, rarity, etype });
       let c;
-      c = set('perfect5'); for (let i = 0; i < 4; i++) N('hit', { tier: 'perfect' }); N('hit', { tier: 'full' }); const pAfterBreak = c.n; for (let i = 0; i < 5; i++) N('hit', { tier: 'perfect' });
-      res.perfect5 = pAfterBreak === 0 && !!c.done && c.n === 5;
-      c = set('streak10'); for (let i = 0; i < 6; i++) B(true, 'wild'); B(false, 'wild'); const s1 = c.n; for (let i = 0; i < 3; i++) B(true, 'park'); N('flee'); const s2 = c.n; for (let i = 0; i < 10; i++) B(true, i % 2 ? 'boss' : 'wild');
-      res.streak10 = s1 === 0 && s2 === 0 && !!c.done;
-      c = set('gymwin'); B(false, 'boss'); B(true, 'wild'); const g0 = c.n; B(true, 'boss'); res.gymwin = g0 === 0 && !!c.done;
-      c = set('gymbattle'); B(true, 'park'); const gb0 = c.n; B(false, 'boss'); res.gymbattle = gb0 === 0 && !!c.done;
-      c = set('field3'); B(true, 'wild'); B(false, 'park'); B(true, 'park'); B(true, 'park'); const f2 = c.n; B(true, 'park'); res.field3 = f2 === 2 && !!c.done;
+      const H = (tier, type = 'wild') => N('hit', { tier, type });
+      c = set('perfect5'); for (let i = 0; i < 4; i++) H('perfect'); H('full'); const pAfterBreak = c.n; for (let i = 0; i < 4; i++) H('perfect');
+      H('perfect', 'boss'); H('perfect', 'park'); const pGymField = c.n; H('perfect');
+      res.perfect5 = pAfterBreak === 0 && pGymField === 4 && !!c.done && c.n === 5;
+      c = set('streak10'); for (let i = 0; i < 6; i++) B(true, 'wild'); B(false, 'wild'); const s1 = c.n; for (let i = 0; i < 3; i++) B(true, 'park'); N('flee', { type: 'wild' }); const s2 = c.n;
+      for (let i = 0; i < 5; i++) B(true, 'wild'); B(false, 'boss'); B(false, 'park'); N('flee', { type: 'boss' }); B(true, 'boss'); const s5 = c.n; for (let i = 0; i < 5; i++) B(true, 'wild');
+      res.streak10 = s1 === 0 && s2 === 0 && s5 === 5 && !!c.done;
+      res.streakText = D.pool.find(x => x.id === 'streak10').text === 'Win 10 wild battles in a row';
+      // pt719u: retired Gym / Field challenges no longer progress
+      c = set('gymwin'); B(true, 'boss'); res.gymwin = c.n === 0 && !c.done;
+      c = set('gymbattle'); B(false, 'boss'); res.gymbattle = c.n === 0 && !c.done;
+      c = set('field3'); B(true, 'park'); B(true, 'park'); B(true, 'park'); res.field3 = c.n === 0 && !c.done;
+      // real fight path: wins through winFight() in each fight type
       c = set('walk2'); __ws.awardWalkDistance(1000); __ws.awardWalkDistance(1609); const wk = c.n; __ws.awardWalkDistance(700); res.walk2 = wk === 2609 && !!c.done && c.n === 3219;
       c = set('evolve'); N('evolve'); res.evolve = !!c.done;
       c = set('gift'); N('trade'); const gf0 = c.n; N('gift'); res.gift = gf0 === 0 && !!c.done;
@@ -118,12 +136,12 @@ const { launch, check, w } = require('./xmas_smoke_lib');
       let cur = set('spin8'); __ws.dailyRefreshUi(); out.dotOff = dot.hidden;
       for (let i = 0; i < 8; i++) __ws.dailyNote('spin'); out.dotOn = !dot.hidden;
       const r0 = btn.getBoundingClientRect(); out.btn = { x: r0.left, y: r0.top, w: r0.width, h: r0.height, vw: innerWidth, vh: innerHeight };
-      S.stickTimeUntil = Date.now() + 3600000;   // Stick Time on: still exactly 1000
+      S.stickTimeUntil = Date.now() + 3600000;   // pt719u: Stick Time on: the 1000 XP reward is doubled to 2000
       const items0 = JSON.stringify(S.items), x0 = total();
       const g1 = __ws.dailyClaim(cur); const x1 = total();
       const g2 = __ws.dailyClaim(cur); const x2 = total();
       S.stickTimeUntil = 0;
-      out.claim1 = !!g1 && g1.xp === 1000 && x1 - x0 === 1000 && S.items.props >= JSON.parse(items0).props + 1;
+      out.claim1 = !!g1 && g1.xp === 2000 && x1 - x0 === 2000 && S.items.props >= JSON.parse(items0).props + 1;
       out.claimTwice = g2 === null && x2 === x1;
       __ws.dailyRefreshUi(); out.dotAfter = dot.hidden;
       // encounter reward: XP + queued encounter, dot stays on until it's flown
@@ -137,10 +155,57 @@ const { launch, check, w } = require('./xmas_smoke_lib');
     });
     wrap('floating Daily button shown on the map, bottom-right, inside the screen', c.btnShown && c.btn.x + c.btn.w <= c.btn.vw - 8 && c.btn.y + c.btn.h <= c.btn.vh - 20 && c.btn.x > c.btn.vw / 2 && c.btn.y > c.btn.vh * 0.8, JSON.stringify(c.btn));
     wrap('dot: off while in progress, on when complete', c.dotOff && c.dotOn);
-    wrap('claim pays exactly 1000 XP (even with Stick Time) + items', c.claim1);
+    wrap('pt719u: claim during Stick Time pays 2000 XP (1000 doubled once) + items', c.claim1, JSON.stringify(c));
     wrap('claim works only once', c.claimTwice && c.dotAfter);
     wrap('encounter reward: 1000 XP + queued Robot Lady drone, dot stays on until flown', c.enc && c.dotEnc, JSON.stringify(c.encObj));
     wrap('an unfinished challenge cannot be claimed', c.notDone);
+
+    // ---- 4b. pt719u: Stick Time doubles every XP source exactly once; gym/field wins don't count, wild wins do
+    const sx = await p.evaluate(async () => {
+      const S = __ws.save, st = __ws.daily, D = WS_DATA.DAILY_CHALLENGES, out = {};
+      const total = () => { let t = S.xp; for (let l = 1; l < S.level; l++) t += __ws.xpNeed(l); return t; };
+      // keep the pilot far from level-ups / max level so totals are exact
+      S.level = 5; S.xp = 0;
+      const measure = (stick, fn) => { S.stickTimeUntil = stick ? Date.now() + 3600000 : 0; const a = total(); fn(); return total() - a; };
+      const claimDone = () => { const d = D.pool.find(c => c.id === 'spin8'); st.backlog = []; st.cur = { id: 'spin8', day: st.day, goal: d.goal, n: d.goal, done: Date.now(), claimed: 0, look: 'a' }; __ws.dailyClaim(st.cur); };
+      out.claimOff = measure(false, claimDone); out.claimOn = measure(true, claimDone);
+      out.gainOff = measure(false, () => __ws.gainXp(20)); out.gainOn = measure(true, () => __ws.gainXp(20));   // Prop-Stop spins pay 20 via gainXp
+      // walking milestone XP (boostXp + raw)
+      const walk = () => { S.walkXpM = 0; __ws.awardWalkDistance(500); };
+      out.walkOff = measure(false, walk); out.walkOn = measure(true, walk);
+      // achievements
+      out.boostOn = (() => { S.stickTimeUntil = Date.now() + 3600000; return __ws.boostXp(1000); })();
+      out.boostOff = (() => { S.stickTimeUntil = 0; return __ws.boostXp(1000); })();
+      return out;
+    });
+    wrap('pt719u: challenge reward 1000 XP without Stick Time, 2000 with it', sx.claimOff === 1000 && sx.claimOn === 2000, JSON.stringify(sx));
+    wrap('pt719u: plain gainXp (Prop-Stop 20 XP) doubled once during Stick Time', sx.gainOff === 20 && sx.gainOn === 40, JSON.stringify(sx));
+    wrap('pt719u: walking milestone XP doubled once during Stick Time (no double-doubling)', sx.walkOff > 0 && sx.walkOn === sx.walkOff * 2, JSON.stringify(sx));
+    wrap('pt719u: boostXp is x2 during Stick Time, x1 otherwise', sx.boostOn === 2000 && sx.boostOff === 1000, JSON.stringify(sx));
+
+    // real wild fight win on a fresh page: XP doubled once during Stick Time; the wild win counts for Wild Ride
+    const runRealWild = async stick => {
+      const pg = await L.open('&lvl=30'); await w(800);
+      await pg.bringToFront();
+      return pg.evaluate(async stick => {
+        const S = __ws.save, st = __ws.daily, D = WS_DATA.DAILY_CHALLENGES;
+        const total = () => { let t = S.xp; for (let l = 1; l < S.level; l++) t += __ws.xpNeed(l); return t; };
+        const d = D.pool.find(c => c.id === 'wins15');
+        st.cur = { id: 'wins15', day: st.day, goal: d.goal, n: 0, done: 0, claimed: 0, look: 'a' };
+        const e = __ws.dailyRollEncounter(Math.random, 10, null);
+        st.enc = [{ key: 'smoke-fw', day: st.day, mon: e.mon, rarity: e.rarity, sex: 'm', ivs: [5, 5, 5], lvlOff: 0 }];
+        __ws.dailyStartEncounter('smoke-fw');
+        for (let i = 0; i < 40 && !(__ws.fight && __ws.fight.enemy); i++) await new Promise(r => setTimeout(r, 150));
+        const F = __ws.fight; if (!F) return { err: 'no fight' };
+        S.stickTimeUntil = stick ? Date.now() + 3600000 : 0;
+        const a = total(); __ws.winFight(); const got = total() - a;
+        return { got, n: st.cur.n, type: F.type };
+      }, stick);
+    };
+    const fw = { off: await runRealWild(false), on: await runRealWild(true) };
+    await p.bringToFront();
+    wrap('pt719u: real wild fight win XP is doubled once during Stick Time', fw.off.got > 0 && fw.on.got === fw.off.got * 2, JSON.stringify(fw));
+    wrap('pt719u: a real wild win counts for "Win 15 wild battles"', fw.off.n === 1 && fw.on.n === 1, JSON.stringify(fw));
 
     // ---- 5. boosted encounter odds
     const o = await p.evaluate(() => {

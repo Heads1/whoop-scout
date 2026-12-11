@@ -113,7 +113,7 @@ window.WS_DATA = {
   ROBOT_LADY: { chance: 0.005, xp: 5000, items: { props: 2, beacon: 1, iron: 1, vtx: 1 } },
   // Daily Challenges (from Robot Lady). One per pilot per local day, picked from this pool (seeded by pilot + date, never
   // yesterday's). Resets at local midnight: an unfinished one is replaced; a finished-but-unclaimed one stays claimable.
-  // Every challenge pays a flat 1000 XP (Stick Time doesn't change it) plus its items and/or a Robot Lady drone encounter.
+  // Every challenge pays a flat 1000 XP (doubled by Stick Time while it is active, like every other XP gain: pt719u) plus its items and/or a Robot Lady drone encounter.
   // kind = what is counted (see dailyNote() in game.js). need: 'friend' = needs 1+ friend and 2+ drones, 'evolve' = Lv.15+
   // with a drone close to evolving, 'gym' = has a Prop Set or is Lv.10+, minLvl = pilot level gate.
   DAILY_CHALLENGES: {
@@ -124,7 +124,7 @@ window.WS_DATA = {
     maxPendingEncounters: 3,
     pool: [
       { id: 'perfect5',  icon: '🎯', kind: 'perfectRow', goal: 5,  title: 'Perfect Streak',       text: 'Land 5 PERFECT hits in a row',                 reward: { items: { vtx: 1, iron: 1 } } },
-      { id: 'streak10',  icon: '🔥', kind: 'winRow',     goal: 10, title: 'Hot Props',            text: 'Win 10 battles in a row',                      reward: { items: { beacon: 1 }, encounter: true } },
+      { id: 'streak10',  icon: '🔥', kind: 'winRow',     goal: 10, title: 'Hot Props',            text: 'Win 10 wild battles in a row',                      reward: { items: { beacon: 1 }, encounter: true } },
       { id: 'gymwin',    icon: '🏆', kind: 'gymWin',     goal: 1,  title: 'Gym Rat',              text: 'Beat a Gym Boss',                              reward: { items: { props: 2, stick: 1 } }, need: 'gym' },
       { id: 'gymbattle', icon: '🏋️', kind: 'gymBattle',  goal: 1,  title: 'Leg Day',              text: 'Battle at a Community Gym (win or lose)',      reward: { items: { props: 2, lipo: 1 } }, need: 'gym' },
       { id: 'field3',    icon: '🌳', kind: 'fieldWin',   goal: 3,  title: 'Field Day',            text: 'Win 3 Community Field battles',                reward: { encounter: true } },

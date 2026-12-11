@@ -4899,10 +4899,12 @@
     if (friendsSnap && friendsSnap.status === 'ready') st.friendsN = (friendsSnap.friends || []).length;
     return Number(st.friendsN) || 0;
   }
+  const DC_RETIRED = new Set(['gymwin', 'gymbattle', 'field3']);   // pt719u
   function dcEligible(def) {
     if (!def) return false;
     if (def.minLvl && save.level < def.minLvl) return false;
     const drs = save.drones || [];
+    if (DC_RETIRED.has(def.id)) return false;   // pt719u: Gym / Community Field challenges are no longer offered
     if (def.need === 'friend') return dcFriendsN() >= 1 && drs.length >= 2;
     if (def.need === 'gym') return (save.items.props || 0) >= 1 || save.level >= 10;
     if (def.need === 'evolve') {
@@ -4930,7 +4932,13 @@
   function dailyEnsure(now = trustedNow()) {
     if (!save || !gameStarted) return null;
     const st = dcState(), day = dcDayKey(now);
-    if (st.cur && st.day && day <= st.day) return st.cur;
+    if (st.cur && st.day && day <= st.day) {
+      if (!st.cur.done && DC_RETIRED.has(st.cur.id)) {   // pt719u
+        const np = dcPick(st.day, st.prevId || '');
+        if (np) { st.cur = np; persist(); }
+      }
+      return st.cur;
+    }
     if (st.cur && st.cur.done && !st.cur.claimed) {
       st.backlog.push(st.cur);
       if (st.backlog.length > 3) st.backlog = st.backlog.slice(-3);
@@ -4963,11 +4971,11 @@
       const before = cur.n;
       const win = !!info.win, wild = info.type === 'wild';
       switch (def.kind) {
-        case 'perfectRow': if (kind === 'hit') cur.n = info.tier === 'perfect' ? cur.n + 1 : 0; break;
-        case 'winRow': if (kind === 'battle') cur.n = win ? cur.n + 1 : 0; else if (kind === 'flee') cur.n = 0; break;
-        case 'gymWin': if (kind === 'battle' && info.type === 'boss' && win) cur.n++; break;
-        case 'gymBattle': if (kind === 'battle' && info.type === 'boss') cur.n++; break;
-        case 'fieldWin': if (kind === 'battle' && info.type === 'park' && win) cur.n++; break;
+        // pt719u: battle challenges count wild encounters only; Gym and Community Field fights neither add nor break a streak.
+        case 'perfectRow': if (kind === 'hit' && wild) cur.n = info.tier === 'perfect' ? cur.n + 1 : 0; break;
+        case 'winRow': if (kind === 'battle' && wild) cur.n = win ? cur.n + 1 : 0; else if (kind === 'flee' && wild) cur.n = 0; break;
+        // pt719u: the Gym / Community Field challenges are retired (kept in the pool only so old saved entries still resolve)
+        case 'gymWin': case 'gymBattle': case 'fieldWin': break;
         case 'wildWin': if (kind === 'battle' && wild && win) cur.n++; break;
         case 'beatType': if (kind === 'battle' && wild && win && info.etype === cur.type) cur.n++; break;
         case 'beatRare': if (kind === 'battle' && wild && win && D.RARITY.findIndex(r => r.id === info.rarity) >= 2) cur.n++; break;
@@ -5027,8 +5035,10 @@
       else items.beacon = (items.beacon || 0) + 1;   // queue full: a Beacon instead, so the reward is never lost
     }
     save.journal.dailyChallenges = (Number(save.journal.dailyChallenges) || 0) + 1;
-    const xp = Number(DC().xp) || 1000;
-    gainXp(xp, { raw: true });
+    // pt719u: Stick Time doubles every XP gain, including this reward. gainXp applies it once (not raw).
+    const base = Number(DC().xp) || 1000;
+    const xp = boostXp(base);   // the amount actually paid, for the toast
+    gainXp(base);
     if (Object.keys(items).length) awardItems(items);
     persist();
     try { flushCloud('force'); } catch (e) { /* ignore */ }
@@ -5679,7 +5689,7 @@
       mover.classList.add(res.tier);
       foot.className = 'f2-timing-foot ' + res.tier;
       foot.textContent = res.tier === 'miss' ? 'MISS!' : `${res.label} (${pct}%)`;
-      dailyNote('hit', { tier: res.tier });
+      dailyNote('hit', { tier: res.tier, type: fight && fight.type });
       playSfx((res.tier === 'perfect' || res.tier === 'full') ? 'super' : res.tier === 'half' ? 'hit' : 'miss');
       setTimeout(() => {
         ov.remove();
@@ -6681,7 +6691,7 @@
     save.journal.flees++;
     save.journal.streak = 0;
     save.journal.streakHeatPaid = 0;
-    dailyNote('flee');
+    dailyNote('flee', { type: f.type });
     if (f.type === 'wild' && f.spawn && f.spawn.key) save.cleared[f.spawn.key] = Date.now();
     if (f.type === 'bando') bandoAmbushLost(f);
     persist();
