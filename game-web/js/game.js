@@ -11599,7 +11599,8 @@
     formatCooldownPill, gymCooldownLeftMs, updateGymMarkerPills,
     timingPosAt, evalTimingOverlap, timingPatternForMove, TIMING_CFG,
     playSfx, attachShinyTwinkles,
-    openRepairHub, isDronePendingTrade
+    openRepairHub, isDronePendingTrade,
+    openItemBag   // NWC-EVENT (REMOVE-CLAUSE: pt699u raid-lobby Item bag button)
   });
 
 

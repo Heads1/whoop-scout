@@ -2910,3 +2910,184 @@ html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
 .nwc-lost.wipe .nwc-lost-time { color: #EF4444; }
 .nwc-lost-time.win { color: #FDE68A; }
 /* NWC-EVENT END (arena and team rules above) */
+/* NWC-EVENT BEGIN (REMOVE: pt699u victory finale, MVP recap, lobby Item bag, loss polish; down to the matching END) */
+/* Beat 0 (arena): the winning hit */
+.nwc-raid.nwc-finishing .nwc-moves, .nwc-raid.nwc-finishing .nwc-fight-hint, .nwc-raid.nwc-finishing .nwc-leave { opacity: 0; pointer-events: none; transition: opacity 200ms; }
+.nwc-arena.nwc-final-blow .nwc-man.nwc-man-giant { animation: nwc-fb-zoom 1100ms cubic-bezier(.2,.9,.3,1) forwards; }
+@keyframes nwc-fb-zoom {
+  0% { transform: translateX(-50%) scale(1); }
+  10% { transform: translateX(-50%) scale(1.03) rotate(-3deg); }
+  20% { transform: translateX(-47%) rotate(4deg); }
+  30% { transform: translateX(-52%) rotate(-2deg); }
+  100% { transform: translateX(-50%) translateY(2%) scale(.97) rotate(-5deg); }
+}
+.nwc-arena.nwc-final-blow .nwc-arena-bg { animation: nwc-fin-shake 420ms linear 2; }
+.nwc-fb-flash { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 6; background: #fff; opacity: 0; pointer-events: none; animation: nwc-flash 420ms ease-out forwards; }
+.nwc-fb-lines {
+  position: absolute; top: -40%; left: -40%; width: 180%; height: 180%; z-index: 3; pointer-events: none; opacity: 0;
+  background: repeating-conic-gradient(from 0deg, rgba(255,255,255,.0) 0deg 7deg, rgba(255,255,255,.22) 7deg 9deg);
+  animation: nwc-fb-lines 1100ms ease-out forwards;
+}
+@keyframes nwc-fb-lines { 0% { opacity: 0; transform: scale(1.3); } 20% { opacity: 1; } 100% { opacity: 0; transform: scale(1) rotate(8deg); } }
+.nwc-fb-stamp {
+  position: absolute; left: 0; right: 0; top: 30%; z-index: 7; text-align: center; pointer-events: none;
+  font-size: 44px; font-weight: 1000; font-style: italic; letter-spacing: .04em; color: #FDE68A;
+  -webkit-text-stroke: 2px #7F1D1D; text-shadow: 0 4px 0 #000, 0 0 18px rgba(233,22,13,.9);
+  animation: nwc-stamp 1100ms cubic-bezier(.2,1.6,.4,1) forwards;
+}
+@keyframes nwc-stamp { 0% { transform: scale(3); opacity: 0; } 18% { transform: scale(.92); opacity: 1; } 28% { transform: scale(1.04); } 85% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.1); opacity: 0; } }
+@keyframes nwc-flash { 0% { opacity: .95; } 100% { opacity: 0; } }
+@keyframes nwc-fin-shake {
+  0%, 100% { transform: translate(0, 0); }
+  15% { transform: translate(-9px, 4px); } 30% { transform: translate(8px, -5px); } 45% { transform: translate(-6px, -3px); }
+  60% { transform: translate(5px, 4px); } 75% { transform: translate(-3px, 2px); } 90% { transform: translate(2px, -1px); }
+}
+
+/* Finale scene: beats add b-stagger, b-fall, b-ko, b-title, b-trophy to #nwc-ko (cumulative) */
+.nwc-ko.nwc-finale { display: block; position: relative; height: 100vh; min-height: 100%; padding: 0; background: #0b0306; overflow: hidden; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.nwc-fin-shaker { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
+.nwc-fin-bg { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-size: cover; background-position: center 62%; background-repeat: no-repeat; z-index: 0; }
+.nwc-fin-bg::after { content: ''; position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: radial-gradient(ellipse at 50% 70%, rgba(10,4,8,.25), rgba(10,4,8,.85) 75%); transition: background 600ms; }
+.nwc-fin-bg.dim::after { background: linear-gradient(180deg, rgba(10,4,8,.72), rgba(10,4,8,.9)); }
+.b-title .nwc-fin-bg::after { background: radial-gradient(ellipse at 50% 40%, rgba(60,8,12,.55), rgba(6,2,4,.94) 70%); }
+.nwc-fin-rays {
+  position: absolute; left: 50%; top: 34%; width: 150vmax; height: 150vmax; margin: -75vmax 0 0 -75vmax; z-index: 1; opacity: 0; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, rgba(253,230,138,.20) 0deg 9deg, rgba(233,22,13,0) 9deg 22deg);
+  transition: opacity 500ms;
+}
+.b-title .nwc-fin-rays { opacity: 1; animation: nwc-spin 24s linear infinite; }
+@keyframes nwc-spin { to { transform: rotate(360deg); } }
+.nwc-fin-lights { position: absolute; top: -8%; left: 0; right: 0; height: 90%; z-index: 1; pointer-events: none; opacity: 0; transition: opacity 400ms; }
+.b-ko .nwc-fin-lights { opacity: 1; }
+.nwc-fin-lights i {
+  position: absolute; top: 0; width: 34%; height: 100%; transform-origin: 50% 0;
+  background: linear-gradient(180deg, rgba(255,247,214,.55), rgba(255,247,214,0) 92%);
+  -webkit-clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%); clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%);
+  animation: nwc-sweep 2.6s ease-in-out infinite alternate;
+}
+.nwc-fin-lights i:nth-child(1) { left: -6%; animation-delay: -.4s; }
+.nwc-fin-lights i:nth-child(2) { left: 22%; animation-delay: -1.3s; background: linear-gradient(180deg, rgba(248,113,113,.5), rgba(248,113,113,0) 92%); }
+.nwc-fin-lights i:nth-child(3) { left: 44%; animation-delay: -.8s; background: linear-gradient(180deg, rgba(96,165,250,.5), rgba(96,165,250,0) 92%); }
+.nwc-fin-lights i:nth-child(4) { left: 72%; animation-delay: -2s; }
+@keyframes nwc-sweep { 0% { transform: rotate(-22deg); } 100% { transform: rotate(22deg); } }
+
+.nwc-fin-stage { position: absolute; left: 0; right: 0; bottom: 12%; height: 52%; z-index: 2; transition: transform 600ms cubic-bezier(.3,1.2,.4,1), opacity 500ms; transform-origin: 50% 100%; }
+.nwc-fin-man, .nwc-fin-stage .nwc-man-ko, .nwc-fin-stage #nwc-man-ko { position: absolute; left: 0; right: 0; bottom: 0; margin: 0 auto; display: block; }
+.nwc-fin-man { width: auto; max-width: 88vw; opacity: 0; visibility: hidden; filter: drop-shadow(0 12px 16px rgba(0,0,0,.6)); }
+.nwc-fin-stagger { height: 96%; transform-origin: 50% 100%; }
+.nwc-fin-fall { height: 82%; bottom: 8%; }
+.b-stagger .nwc-fin-stagger { opacity: 1; visibility: visible; animation: nwc-stagger 1300ms ease-out forwards; }
+@keyframes nwc-stagger {
+  0% { transform: translateX(0) scale(1.08) rotate(0); }
+  10% { transform: translateX(-14px) rotate(-6deg); } 22% { transform: translateX(12px) rotate(5deg); }
+  36% { transform: translateX(-8px) rotate(-4deg); } 52% { transform: translateX(6px) rotate(3deg); }
+  70% { transform: translateX(-3px) translateY(6px) rotate(-2deg); } 100% { transform: translateY(14px) rotate(-1deg); }
+}
+.b-fall .nwc-fin-stagger { opacity: 0; visibility: hidden; animation: none; }
+.b-fall .nwc-fin-fall { opacity: 1; visibility: visible; animation: nwc-fall-back 560ms cubic-bezier(.5,0,.9,.6) forwards; }
+@keyframes nwc-fall-back { 0% { transform: translate(0, -10px) rotate(-8deg) scale(1); } 100% { transform: translate(6%, 24%) rotate(28deg) scale(.88); } }
+.b-ko .nwc-fin-stagger, .b-ko .nwc-fin-fall { opacity: 0; visibility: hidden; animation: none; }
+.nwc-fin-stage #nwc-man-ko { bottom: 2%; transform-origin: 50% 100%; }
+.b-ko .nwc-fin-stage #nwc-man-ko { animation: nwc-slam 520ms cubic-bezier(.5,0,.6,1.4) both; }
+@keyframes nwc-slam { 0% { transform: translateY(-60%) rotate(-10deg) scale(1.05); } 60% { transform: translateY(0) scaleY(.82) scaleX(1.06); } 80% { transform: translateY(-4%) scaleY(1.04); } 100% { transform: none; } }
+.b-ko .nwc-fin-shaker { animation: nwc-fin-shake 460ms linear 1 160ms; }
+.nwc-fin-dusts { position: absolute; left: 0; right: 0; bottom: 0; height: 30%; pointer-events: none; }
+.nwc-fin-dust { position: absolute; bottom: 4%; width: 46px; height: 46px; border-radius: 50%; opacity: 0; background: radial-gradient(circle, rgba(226,214,200,.85), rgba(226,214,200,0) 70%); }
+.b-ko .nwc-fin-dust { animation: nwc-dust 900ms ease-out 230ms forwards; }
+@keyframes nwc-dust { 0% { opacity: .9; transform: translate(0, 0) scale(.4); } 100% { opacity: 0; transform: translate(var(--dx), -38px) scale(2.2); } }
+.b-title .nwc-fin-stage { transform: translateY(16%) scale(.78); opacity: .55; }
+.b-trophy .nwc-fin-stage { transform: translateY(22%) scale(.7); opacity: .22; }
+
+.nwc-finale .nwc-fx { display: none; z-index: 3; }
+.b-ko .nwc-fx { display: block; }
+.nwc-fin-flash { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: #fff; opacity: 0; z-index: 4; pointer-events: none; }
+.b-ko .nwc-fin-flash { animation: nwc-flash 520ms ease-out 140ms both; }
+.b-trophy .nwc-fin-flash { animation: nwc-flash2 600ms ease-out both; }
+@keyframes nwc-flash2 { 0% { opacity: .7; } 100% { opacity: 0; } }
+
+.nwc-fin-ko {
+  position: absolute; left: 0; right: 0; top: 13%; z-index: 5; text-align: center; opacity: 0; pointer-events: none;
+  font-size: 84px; line-height: 1; font-weight: 1000; font-style: italic; color: #FDE68A; letter-spacing: .02em;
+  -webkit-text-stroke: 3px #7F1D1D; text-shadow: 0 6px 0 #000, 0 0 28px rgba(233,22,13,.95);
+}
+.b-ko .nwc-fin-ko { animation: nwc-stamp-in 520ms cubic-bezier(.2,1.6,.4,1) 180ms both; }
+@keyframes nwc-stamp-in { 0% { transform: scale(3.2) rotate(-8deg); opacity: 0; } 60% { transform: scale(.94) rotate(-4deg); opacity: 1; } 100% { transform: scale(1) rotate(-4deg); opacity: 1; } }
+.b-title .nwc-fin-ko { opacity: 0; animation: none; transition: opacity 200ms; }
+
+.nwc-fin-title { position: absolute; left: 0; right: 0; top: 14%; z-index: 5; text-align: center; opacity: 0; pointer-events: none; transition: transform 600ms cubic-bezier(.3,1.2,.4,1); }
+.b-title .nwc-fin-title { opacity: 1; animation: nwc-drop-in 700ms cubic-bezier(.2,1.5,.4,1) both; }
+.b-trophy .nwc-fin-title { transform: translateY(-11vh) scale(.76); }
+.b-trophy .nwc-fin-sub { opacity: 0; transition: opacity 250ms; }
+@keyframes nwc-drop-in { 0% { transform: translateY(-60px) scale(1.6); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.nwc-fin-name {
+  font-size: 46px; line-height: 1; font-weight: 1000; letter-spacing: .03em; color: #FDE68A;
+  -webkit-text-stroke: 2px #7F1D1D; text-shadow: 0 4px 0 #000, 0 0 20px rgba(233,22,13,.85); margin-bottom: -6px; position: relative; z-index: 1;
+}
+.nwc-fin-banner { position: relative; width: 92vw; max-width: 430px; margin: 0 auto; }
+.nwc-fin-banner img { display: block; width: 100%; height: auto; filter: drop-shadow(0 8px 12px rgba(0,0,0,.6)); }
+.nwc-fin-banner b {
+  position: absolute; left: 14%; right: 14%; top: 37%; height: 30%; display: flex; align-items: center; justify-content: center;
+  font-size: 34px; font-weight: 1000; letter-spacing: .08em; color: #fff; -webkit-text-stroke: 1px #450a0a; text-shadow: 0 3px 0 #450a0a;
+}
+.nwc-fin-sub { margin-top: 4px; font-size: 13px; font-weight: 900; color: #FECACA; text-shadow: 0 2px 0 #000; letter-spacing: .04em; }
+
+.nwc-fin-trophy { position: absolute; left: 0; right: 0; top: 34%; z-index: 5; text-align: center; opacity: 0; visibility: hidden; pointer-events: none; }
+.b-trophy .nwc-fin-trophy { opacity: 1; visibility: visible; }
+.nwc-fin-cup { position: relative; width: 70vw; max-width: 260px; height: 30vh; max-height: 250px; margin: 0 auto; }
+.nwc-fin-cup img { position: relative; z-index: 1; display: block; height: 100%; width: auto; max-width: 100%; margin: 0 auto; object-fit: contain; filter: drop-shadow(0 10px 14px rgba(0,0,0,.65)); }
+.b-trophy .nwc-fin-cup img { animation: nwc-rise 800ms cubic-bezier(.2,1.4,.4,1) both; }
+@keyframes nwc-rise { 0% { transform: translateY(60%) scale(.4); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.nwc-fin-glow { position: absolute; left: 50%; top: 48%; width: 300px; height: 300px; margin: -150px 0 0 -150px; border-radius: 50%; background: radial-gradient(circle, rgba(253,230,138,.75), rgba(251,191,36,.25) 40%, rgba(251,191,36,0) 68%); }
+.b-trophy .nwc-fin-glow { animation: nwc-glow 1.6s ease-in-out infinite alternate; }
+@keyframes nwc-glow { 0% { transform: scale(.85); opacity: .7; } 100% { transform: scale(1.1); opacity: 1; } }
+.nwc-fin-cup .nwc-reveal-fx { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; }
+.nwc-fin-champ { margin-top: 6px; font-size: 30px; font-weight: 1000; letter-spacing: .18em; color: #fff; text-shadow: 0 3px 0 #7F1D1D, 0 0 16px rgba(253,230,138,.8); }
+.b-trophy .nwc-fin-champ { animation: nwc-pop 600ms cubic-bezier(.2,1.5,.4,1) 300ms both; }
+.nwc-fin-pilots { display: flex; flex-wrap: wrap; justify-content: center; max-width: 380px; margin: 6px auto 0; padding: 0 10px; }
+.nwc-fin-pilots span { margin: 3px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 900; background: rgba(30,100,235,.85); border: 1px solid rgba(255,255,255,.35); color: #fff; }
+.nwc-fin-pilots span.me { background: #DC2626; border-color: #FDE68A; }
+.b-trophy .nwc-fin-pilots span { animation: nwc-pop 450ms ease-out both; }
+.b-trophy .nwc-fin-pilots span:nth-child(2) { animation-delay: 80ms; } .b-trophy .nwc-fin-pilots span:nth-child(3) { animation-delay: 160ms; }
+.b-trophy .nwc-fin-pilots span:nth-child(4) { animation-delay: 240ms; } .b-trophy .nwc-fin-pilots span:nth-child(n+5) { animation-delay: 320ms; }
+
+.nwc-finale .nwc-ko-caption { position: absolute; left: 0; right: 0; bottom: 3.5%; z-index: 6; font-size: 12px; letter-spacing: .2em; color: rgba(254,202,202,.8); animation: nwc-blink 1.6s ease-in-out infinite; }
+@keyframes nwc-blink { 50% { opacity: .35; } }
+.nwc-fin-skip { position: absolute; top: 10px; right: 10px; z-index: 8; padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.4); background: rgba(0,0,0,.45); color: #fff; font-size: 12px; font-weight: 900; }
+
+.nwc-finale.reduced *, .nwc-finale.reduced { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition: none !important; }
+.nwc-finale.reduced .nwc-fx { display: none !important; }
+
+/* MVP recap (totals) */
+.nwc-totals.nwc-totals-fin > * { position: relative; z-index: 1; }
+.nwc-totals.nwc-totals-fin > .nwc-fin-bg { position: absolute; z-index: 0; }
+.nwc-mvp { display: flex; align-items: center; width: 100%; max-width: 380px; padding: 8px 12px; border-radius: 14px; text-align: left;
+  background: linear-gradient(135deg, rgba(127,29,29,.92), rgba(30,58,138,.92)); border: 2px solid #FDE68A; box-shadow: 0 0 18px rgba(253,230,138,.35); }
+.nwc-mvp-cup { width: 54px; height: 72px; object-fit: contain; margin-right: 10px; flex: 0 0 auto; filter: drop-shadow(0 4px 6px rgba(0,0,0,.5)); }
+.nwc-mvp-who span { display: block; font-size: 11px; font-weight: 1000; letter-spacing: .12em; color: #FDE68A; }
+.nwc-mvp-who b { display: block; font-size: 20px; font-weight: 1000; }
+.nwc-mvp-who small { font-size: 12px; font-weight: 800; color: #E2E8F0; }
+.nwc-squad-recap { width: 100%; max-width: 380px; background: rgba(28,11,14,.92); border: 1px solid #7F1D1D; border-radius: 12px; padding: 8px 10px; }
+.nwc-sq-row { display: flex; }
+.nwc-sq { flex: 1 1 0; min-width: 0; margin: 0 3px; background: rgba(2,6,23,.6); border-radius: 10px; padding: 4px; display: flex; flex-direction: column; align-items: center; }
+.nwc-sq b { font-size: 10.5px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; margin: 2px 0; }
+.nwc-sq > span { margin-top: 3px; font-size: 9.5px; font-weight: 1000; color: #4ADE80; letter-spacing: .04em; }
+.nwc-sq.down > span { color: #94A3B8; }
+.nwc-sq.down .nwc-sq-art { filter: grayscale(1); opacity: .45; }
+.nwc-sq-art { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
+.nwc-sq-art img, .nwc-sq-art canvas { width: 40px !important; height: 40px !important; object-fit: contain; }
+
+/* Lobby: Change team + Item bag side by side */
+.nwc-team-btns { display: flex; }
+.nwc-team-btns .nwc-team-change { flex: 1 1 0; min-width: 0; }
+.nwc-team-btns .nwc-team-change + .nwc-team-change { margin-left: 6px; }
+.nwc-bag-btn:disabled { opacity: .45; }
+
+/* Loss screens: a little life */
+.nwc-lost .nwc-lost-man { animation: nwc-taunt 1.4s ease-in-out infinite alternate; transform-origin: 50% 100%; }
+@keyframes nwc-taunt { 0% { transform: rotate(-2deg) translateY(0); } 100% { transform: rotate(2deg) translateY(-6px); } }
+@keyframes nwc-stamp-flat { 0% { transform: scale(2.6); opacity: 0; } 60% { transform: scale(.94); opacity: 1; } 100% { transform: none; opacity: 1; } }
+.nwc-lost .nwc-lost-time { animation: nwc-stamp-flat 520ms cubic-bezier(.2,1.6,.4,1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .nwc-arena.nwc-final-blow .nwc-man.nwc-man-giant, .nwc-arena.nwc-final-blow .nwc-arena-bg, .nwc-fb-lines, .nwc-lost .nwc-lost-man, .nwc-lost .nwc-lost-time { animation: none; }
+}
+/* NWC-EVENT END (pt699u finale rules above) */

@@ -1354,7 +1354,7 @@
     return { st, late: false };
   }
   // Lobby: swap your 3 (only before the fight starts).
-  async function setLobbyTeam(ids) {
+  async function setLobbyTeam(ids, quiet) {
     const R = raid;
     if (!R) return;
     const team = teamFromPick(ids);
@@ -1362,7 +1362,7 @@
     R.pick = team.map(s => s.id);
     const st = await net.load(R.win.id);
     const r = st && st.round;
-    if (!r || now() >= r.lobbyEnd || r.maxHp) { if (api.toast) api.toast('The fight already started — your team is locked.', 'warn'); return; }
+    if (!r || now() >= r.lobbyEnd || r.maxHp) { if (!quiet && api.toast) api.toast('The fight already started — your team is locked.', 'warn'); return; }
     const tp = teamPower(team);
     await netPatch(R.win.id, 'round/roster/' + R.me + '/entries/e0', { at: 0, team });
     await netPatch(R.win.id, 'round/roster/' + R.me + '/atk', tp.atk);
@@ -1457,7 +1457,10 @@
         <div class="nwc-team-box">
           <div class="nwc-team-h">Your team <span>KO'd drones stay down for this fight</span></div>
           <div class="nwc-chips" id="nwc-my-team"></div>
-          <button class="btn-ghost nwc-team-change" id="nwc-team-change">Change team</button>
+          <div class="nwc-team-btns">
+            <button class="btn-ghost nwc-team-change" id="nwc-team-change">Change team</button>
+            <button class="btn-ghost nwc-team-change nwc-bag-btn" id="nwc-lobby-bag">🎒 Item bag</button>
+          </div>
         </div>
         <div class="nwc-lobby-count" id="nwc-lobby-count"></div>
         <div class="nwc-lobby-list" id="nwc-lobby-list"></div>
@@ -1466,6 +1469,8 @@
     </div>`;
     const ch = host.querySelector('#nwc-team-change');
     if (ch) ch.onclick = () => openTeamPicker(host, raid && raid.pick, ids => { setLobbyTeam(ids); });
+    const bagBtn = host.querySelector('#nwc-lobby-bag'); // NWC-EVENT pt699u
+    if (bagBtn) bagBtn.onclick = () => openLobbyBag();
     const leave = host.querySelector('#nwc-lobby-leave');
     if (leave) leave.onclick = async () => {
       const r0 = raid;
@@ -1484,10 +1489,47 @@
       if (api.closeTop) api.closeTop();
     };
   }
+  // NWC-EVENT (REMOVE: pt699u lobby Item bag — heal/repair before the fight; the team chips and roster HP refresh after)
+  const BAG_CUTOFF_MS = 2500;
+  function openLobbyBag() {
+    const R = raid;
+    const r = R && R.st && R.st.round;
+    if (!R || R.view !== 'lobby') return;
+    if (r && r.lobbyEnd - now() < BAG_CUTOFF_MS) { if (api.toast) api.toast('WeBleedMan is about to enter — no time to heal!', 'warn'); return; }
+    if (!api.openItemBag) { if (api.toast) api.toast('Item bag is not available here.', 'warn'); return; }
+    api.openItemBag('map');
+  }
+  // game.js refreshDroneViews() calls this after a Glue/Iron repair (or any HP change) while the raid layer is open.
+  function lobbyHealed() {
+    const R = raid;
+    if (!R || R.view !== 'lobby' || !R.host) return;
+    clearTimeout(R.healT);
+    R.healT = setTimeout(async () => {
+      if (raid !== R || R.view !== 'lobby') return;
+      const ids = (R.pick || []).slice(0, 3);
+      for (const id of defaultPick()) if (ids.length < 3 && !ids.includes(id)) ids.push(id); // a repaired Crashed drone fills an empty slot
+      await setLobbyTeam(ids, true);
+      if (raid === R && R.view === 'lobby' && R.st && R.st.round) paintLobby(R.host, R.st, now());
+    }, 120);
+  }
+  // Lobby hit 0 while the Item bag (or a repair screen opened from it) was on top: close them so nobody misses the start.
+  function closeAboveRaid(host) {
+    let n = 0, closed = false;
+    while (!isTopLayer(host) && n++ < 8 && api.closeTop) { if (!api.closeTop()) break; closed = true; }
+    if (closed && api.toast) api.toast('Time! WeBleedMan is in the arena — fight!', 'warn');
+    return closed;
+  }
+
   function paintLobby(host, st, t) {
     const r = st.round;
     const clock = host.querySelector('#nwc-lobby-clock');
     if (clock) clock.textContent = fmtMs(Math.max(0, r.lobbyEnd - t));
+    const bagBtn = host.querySelector('#nwc-lobby-bag'); // NWC-EVENT pt699u
+    if (bagBtn) bagBtn.disabled = r.lobbyEnd - t < BAG_CUTOFF_MS;
+    if (raid && raid.paused && !document.hidden && r.lobbyEnd - t <= 10000 && raid.bagWarn !== r.n) {
+      raid.bagWarn = r.n;
+      if (api.toast) api.toast('The fight starts in 10 s!', 'warn');
+    }
     const order = rosterOrder(r);
     const need = quorumNeeded(raid && raid.win && raid.win.start);
     const cnt = host.querySelector('#nwc-lobby-count');
@@ -1535,6 +1577,7 @@
     raid.movesSig = '';
     // Decode the attack poses up front so the swaps never flash empty.
     ['punch', 'kick', 'flinch', 'idle'].forEach(p => { const im = new Image(); im.src = 'img/nwc/webleedman-' + p + '.webp'; if (im.decode) im.decode().catch(() => {}); });
+    setTimeout(preloadFinaleArt, 2500); // NWC-EVENT pt699u: finale art ready before the last hit
   }
   function myState() { return raid && raid.tracker && raid.tracker.P[raid.me]; }
   function activeSlot(p) { return p && p.present && !p.out && p.active >= 0 ? p.slots[p.active] : null; }
@@ -1838,6 +1881,7 @@
     }
     const host = raidHost(layer) || layer;
     raid.host = host;
+    layer._refresh = lobbyHealed; // NWC-EVENT pt699u: Item bag repairs in the lobby refresh the team
     if (rec) {
       const j = await joinLobby(win, rec);
       raid.st = j.st;
@@ -1894,6 +1938,7 @@
         if (c) c.textContent = fmtMs(Math.max(0, r.fightEnd - t));
         return;
       }
+      if (R.view === 'lobby' && ph !== 'lobby' && closeAboveRaid(host)) R.paused = false; // NWC-EVENT pt699u
       if (ph === 'lobby') {
         if (R.view !== 'lobby') { renderLobby(host); R.view = 'lobby'; R.pick = entriesOf(r.roster[R.me])[0] ? entriesOf(r.roster[R.me])[0].team.map(s => s.id) : R.pick; }
         paintLobby(host, st, t);
@@ -1933,7 +1978,7 @@
         if (R.view === 'arena') { await endWon(host); return; }
         stopRaidTick();
         if ((Number((r.dmg || {})[R.me]) || 0) >= 1) { R.ending = false; await winRaid(host, st); }
-        else { R.view = 'nodrop'; renderNoDrop(host, st); }
+        else { R.view = 'nodrop'; R.ending = true; runFinale(host, st, () => renderNoDrop(host, st)); } // NWC-EVENT pt699u
         return;
       }
       if (R.view !== 'arena' && (ph === 'over' || ph === 'lost')) {
@@ -2097,7 +2142,8 @@
 
   async function endWon(host) {
     const R = raid;
-    if (!R || R.ending) return;
+    if (!R || R.ending || R.finishing) return;
+    R.finishing = true; // NWC-EVENT pt699u: the last hit and the tick can both land here; run the finale once
     stopRaidTick();
     const st = (await net.load(R.win.id)) || R.st;
     const t = now();
@@ -2117,11 +2163,13 @@
     const save = api.getSave && api.getSave();
     if (save && save.nwcRaidLast && save.nwcRaidLast.key === R.win.id + '#' + (st.round && st.round.n)) { save.nwcRaidLast.settled = true; if (api.persist) api.persist(); }
     // Drop rule: every pilot in the fight who landed at least one hit, even if their team was down at the KO.
-    if ((Number(((st.round || {}).dmg || {})[R.me]) || 0) < 1) { R.view = 'nodrop'; renderNoDrop(host, st); return; }
-    hideFightMan(host);
-    playNwcSfx('koImpact');
+    // NWC-EVENT (REMOVE: pt699u final blow → victory finale; pilots with no hits get the finale too, then the no-drop card)
+    const noDrop = (Number(((st.round || {}).dmg || {})[R.me]) || 0) < 1;
     preloadKoImage();
-    await new Promise(res => setTimeout(res, 500));
+    await finalBlow(host);
+    if (raid !== R) return;
+    hideFightMan(host);
+    if (noDrop) { R.view = 'nodrop'; R.ending = true; runFinale(host, st, () => renderNoDrop(host, st)); return; }
     if (raid === R) winRaid(host, st);
   }
   async function endLost(host, why) {
@@ -2210,8 +2258,7 @@
       drop = (save.drones || []).find(x => x && x.origin && x.mon === c.mon && x.shiny === !!c.shiny && !!x.red === !!c.red) || null;
       cloth = CLOTHES_DROPS.find(x => x.key === c.cloth) || CLOTHES_DROPS[0];
     }
-    playNwcSfx('celebrate');
-    showKoScene(el, st, drop, cloth, badgeNew);
+    showKoScene(el, st, drop, cloth, badgeNew); // NWC-EVENT pt699u: the finale plays 'celebrate' on its title beat
   }
 
   function beginKoFromFight(el, st, drop, cloth, badgeNew) {
@@ -2220,32 +2267,153 @@
   }
 
   async function showKoScene(el, st, drop, cloth, badgeNew) {
-    hideFightMan(el);
-    await preloadKoImage();
-    const html = `<div class="nwc-ko" id="nwc-ko">
+    return runFinale(el, st, () => showTotals(raidHost(el) || el, st, drop, cloth, badgeNew));
+  }
+
+  // NWC-EVENT (REMOVE: pt699u victory finale — final blow, stagger, fall, K.O. slam, WEBLEEDMAN DEFEATED title card,
+  // championship trophy, then the MVP recap (showTotals) and the drop reveal (showCleared). Art: img/nwc/webleedman-
+  // {stagger,fall}.webp, trophy.webp, victory-banner.webp. Tap = next beat, Skip = straight to the totals.)
+  const FIN_ART = ['img/nwc/webleedman-stagger.webp', 'img/nwc/webleedman-fall.webp', 'img/nwc/trophy.webp', 'img/nwc/victory-banner.webp', 'img/nwc/webleedman-flinch.webp'];
+  let finArtP = null;
+  function preloadFinaleArt() {
+    if (finArtP) return finArtP;
+    finArtP = Promise.all(FIN_ART.map(src => new Promise(res => {
+      const im = new Image();
+      const done = () => res(im);
+      im.onload = () => { if (im.decode) im.decode().then(done, done); else done(); };
+      im.onerror = done;
+      im.src = src;
+    })));
+    return finArtP;
+  }
+  function buzz(p) { if (navigator.vibrate) try { navigator.vibrate(p); } catch (e) { /* ignore */ } }
+  // Beat 0, still in the arena: the winning hit freezes him in a flinch, white flash, zoom punch, FINAL BLOW! stamp.
+  function finalBlow(host) {
+    return new Promise(res => {
+      preloadFinaleArt();
+      const stage = host && host.querySelector && host.querySelector('#nwc-arena');
+      const man = stage && stage.querySelector('#nwc-man');
+      const root = host && host.querySelector && host.querySelector('#nwc-raid');
+      playNwcSfx('impact');
+      setTimeout(() => playNwcSfx('koImpact'), 90);
+      buzz([60, 40, 140]);
+      if (!stage || !man) { setTimeout(res, 300); return; }
+      if (raid) clearTimeout(raid.poseTimer);
+      const tm = host.querySelector('#nwc-timing-host');
+      if (tm) tm.innerHTML = '';
+      man.src = 'img/nwc/webleedman-flinch.webp';
+      man.classList.remove('flip', 'lunge');
+      if (root) root.classList.add('nwc-finishing');
+      stage.classList.add('nwc-final-blow');
+      stage.insertAdjacentHTML('beforeend', '<div class="nwc-fb-flash" aria-hidden="true"></div><div class="nwc-fb-lines" aria-hidden="true"></div><div class="nwc-fb-stamp">FINAL BLOW!</div>');
+      const fx = stage.querySelector('#nwc-fxl');
+      if (fx) fx.innerHTML = '';
+      setTimeout(res, reducedMotion() ? 350 : 1150);
+    });
+  }
+  function finalePilots(st) {
+    const rows = ((st && st.board) || []).filter(r => r && r.name);
+    const out = rows.map(r => ({ name: r.name, me: r.uid === uid() }));
+    if (!out.length) out.push({ name: pilotName(), me: true });
+    return out.slice(0, 8);
+  }
+  function clearedIn(st) {
+    const r = st && st.round;
+    const s0 = (r && r.fightStart) || (raid && raid.startedAt) || (st && st.start);
+    const e = (r && Number(r.wonAt)) || now();
+    return s0 ? fmtMs(Math.max(0, e - s0)) : '';
+  }
+  function finaleHtml(st) {
+    const t = clearedIn(st);
+    const pilots = finalePilots(st);
+    const dust = [0, 1, 2, 3, 4, 5, 6, 7].map(i => `<i class="nwc-fin-dust" style="left:${8 + i * 12}%;--dx:${(i - 3.5) * 14}px;animation-delay:${(i % 3) * 40}ms"></i>`).join('');
+    const where = isTest() ? 'NWC test raid' : 'Northeast Whoop Champs 2027';
+    return `<div class="nwc-ko nwc-finale" id="nwc-ko" data-beat="">
+      <div class="nwc-fin-shaker">
+        <div class="nwc-fin-bg" style="background-image:url('img/nwc/arena.webp')"></div>
+        <div class="nwc-fin-rays" aria-hidden="true"></div>
+        <div class="nwc-fin-lights" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <div class="nwc-fin-stage">
+          <img class="nwc-fin-man nwc-fin-stagger" src="img/nwc/webleedman-stagger.webp" alt="WeBleedMan staggers">
+          <img class="nwc-fin-man nwc-fin-fall" src="img/nwc/webleedman-fall.webp" alt="WeBleedMan falls">
+          <img class="nwc-man nwc-man-ko" id="nwc-man-ko" alt="WeBleedMan knocked out" style="max-width:92%;max-height:72vh;width:auto;height:auto;object-fit:contain;opacity:0;visibility:hidden;">
+          <div class="nwc-fin-dusts" aria-hidden="true">${dust}</div>
+        </div>
+      </div>
       <div class="nwc-fx" aria-hidden="true">${fxBits()}</div>
-      <img class="nwc-man nwc-man-ko" id="nwc-man-ko" alt="WeBleedMan knocked out" style="max-width:92%;max-height:72vh;width:auto;height:auto;object-fit:contain;opacity:0;visibility:hidden;">
-      <div class="nwc-ko-caption">WE BLEED…</div>
+      <div class="nwc-fin-flash" aria-hidden="true"></div>
+      <div class="nwc-fin-ko">K.O.!</div>
+      <div class="nwc-fin-title">
+        <div class="nwc-fin-name">WEBLEEDMAN</div>
+        <div class="nwc-fin-banner"><img src="img/nwc/victory-banner.webp" alt=""><b>DEFEATED!</b></div>
+        <div class="nwc-fin-sub">${esc(where)}${t ? ' · raid cleared in ' + esc(t) : ''}</div>
+      </div>
+      <div class="nwc-fin-trophy">
+        <div class="nwc-fin-cup" id="nwc-fin-cup"><i class="nwc-fin-glow" aria-hidden="true"></i><img src="img/nwc/trophy.webp" alt="Championship trophy"></div>
+        <div class="nwc-fin-champ">CHAMPIONS</div>
+        <div class="nwc-fin-pilots">${pilots.map(p => `<span class="${p.me ? 'me' : ''}">${esc(p.name)}</span>`).join('')}</div>
+      </div>
+      <div class="nwc-ko-caption">Tap to continue</div>
+      <button type="button" class="nwc-fin-skip" id="nwc-fin-skip">Skip ▸▸</button>
     </div>`;
-    const host = fillRaid(el, html) || el;
-    const img = host.querySelector('#nwc-man-ko');
-    if (img) {
-      applyKoFit(img, host);
-      void img.offsetWidth;
-      const show = () => fadeKoIn(img);
-      img.src = KO_SRC;
-      if (img.decode) img.decode().then(show).catch(show);
-      else if (img.complete && img.naturalWidth) show();
-      else img.onload = show;
+  }
+  function finaleBeat(root, name, img) {
+    root.classList.add('b-' + name);
+    root.setAttribute('data-beat', name);
+    if (name === 'stagger') { playNwcSfx('oof'); buzz(40); }
+    else if (name === 'fall') playNwcSfx('whoosh');
+    else if (name === 'ko') {
+      fadeKoIn(img);
+      playNwcSfx('koImpact');
+      setTimeout(() => playNwcSfx('impact'), 110);
+      setTimeout(() => playNwcSfx('crowd'), 260);
+      buzz([90, 50, 180]);
+    } else if (name === 'title') playNwcSfx('celebrate');
+    else if (name === 'trophy') {
+      try { if (api.playSfx) api.playSfx('levelup'); } catch (e) { /* ignore */ }
+      const cup = root.querySelector('#nwc-fin-cup');
+      setTimeout(() => { if (cup && cup.isConnected) playShinySparkleBurst(cup); }, 380);
     }
-    const stillKo = () => !!(host && host.querySelector && host.querySelector('#nwc-ko'));
-    const holdMs = Number.isFinite(window.__nwcKoHoldMs) ? window.__nwcKoHoldMs : 3500;
-    const hold = setTimeout(() => { if (stillKo()) showTotals(host, st, drop, cloth, badgeNew); }, holdMs);
-    // Tap to skip after a short beat so it still feels like a hold.
-    setTimeout(() => {
-      const go = () => { if (!stillKo()) return; clearTimeout(hold); showTotals(host, st, drop, cloth, badgeNew); };
-      host.addEventListener('click', go, { once: true });
-    }, 900);
+  }
+  async function runFinale(el, st, next) {
+    hideFightMan(el);
+    await Promise.race([Promise.all([preloadFinaleArt(), preloadKoImage()]), new Promise(r => setTimeout(r, 1200))]);
+    const host = fillRaid(el, finaleHtml(st)) || el;
+    const root = host.querySelector('#nwc-ko');
+    const img = host.querySelector('#nwc-man-ko');
+    if (img) { applyKoFit(img, host); void img.offsetWidth; img.src = KO_SRC; }
+    const reduced = reducedMotion();
+    if (reduced) root.classList.add('reduced');
+    const beats = reduced
+      ? [['stagger', 600], ['ko', 1000], ['title', 1600], ['trophy', 2000]]
+      : [['stagger', 1300], ['fall', 560], ['ko', 2100], ['title', 2700], ['trophy', 3200]];
+    const total = beats.reduce((a, b) => a + b[1], 0);
+    // Test hook: __nwcKoHoldMs squeezes (or stretches) the whole finale to that length.
+    const k = Number.isFinite(window.__nwcKoHoldMs) && window.__nwcKoHoldMs > 0 ? window.__nwcKoHoldMs / total : 1;
+    let i = -1, timer = null, done = false;
+    const finish = () => {
+      if (done) return;
+      done = true; clearTimeout(timer);
+      if (root && root.isConnected) next();
+    };
+    const go = n => {
+      if (done || !root || !root.isConnected) return;
+      clearTimeout(timer);
+      i = n;
+      if (i >= beats.length) { finish(); return; }
+      finaleBeat(root, beats[i][0], img);
+      timer = setTimeout(() => go(i + 1), Math.max(60, Math.round(beats[i][1] * k)));
+    };
+    go(0);
+    const t0 = Date.now();
+    if (root) {
+      root.addEventListener('click', ev => {
+        if (ev.target && ev.target.closest && ev.target.closest('#nwc-fin-skip')) return;
+        if (Date.now() - t0 < 700) return; // the winning tap shouldn't skip the first beat
+        go(i + 1);
+      });
+      bindButton(root, '#nwc-fin-skip', finish);
+    }
     return host;
   }
 
@@ -2262,15 +2430,27 @@
     const board = boardRows.slice(0, 8).map((r, i) =>
       `<div class="nwc-board-row"><span>${i + 1}. ${esc(r.name)}</span><span>${Math.round(r.dmg)}</span></div>`
     ).join('') || `<div class="nwc-board-row"><span>1. ${esc(pilotName())}</span><span>${myDmg}</span></div>`;
-    const html = `<div class="nwc-totals" id="nwc-totals">
+    // NWC-EVENT (REMOVE: pt699u MVP card and your-squad recap)
+    const mvp = boardRows[0] || { name: pilotName(), dmg: myDmg, uid: me };
+    const mvpPct = Math.round(100 * (Number(mvp.dmg) || 0) / Math.max(1, totalDmg));
+    const p = raid && raid.tracker && raid.tracker.P && raid.tracker.P[me];
+    const squad = (p && p.slots && p.slots.length) ? p.slots.map(s => `<div class="nwc-sq${s.dead ? ' down' : ''}">
+        <div class="nwc-sq-art">${miniArt(s.look, 40)}</div><b>${esc(lookName(s.look))}</b>
+        <div class="nwc-chip-hp"><i style="width:${Math.round(100 * Math.max(0, s.hp || 0))}%"></i></div>
+        <span>${s.dead ? '✖ DOWN' : '✔ SURVIVED'}</span></div>`).join('') : '';
+    const survived = p && p.slots ? p.slots.filter(s => !s.dead).length : 0;
+    const html = `<div class="nwc-totals nwc-totals-fin" id="nwc-totals">
+      <div class="nwc-fin-bg dim" style="background-image:url('img/nwc/arena.webp')"></div>
       <div class="nwc-cleared-kicker">BATTLE TOTALS</div>
       <div class="nwc-cleared-title">WeBleedMan is down!</div>
+      <div class="nwc-mvp"><img class="nwc-mvp-cup" src="img/nwc/trophy.webp" alt=""><div class="nwc-mvp-who"><span>👑 MVP${mvp.uid === me ? ' · YOU' : ''}</span><b>${esc(mvp.name || 'Pilot')}</b><small>${Math.round(Number(mvp.dmg) || 0).toLocaleString()} dmg · ${mvpPct}% of his HP</small></div></div>
       <div class="nwc-totals-grid">
         <div><span>Team</span><b>${team}</b></div>
         <div><span>Time</span><b>${esc(fmtMs(elapsed))}</b></div>
         <div><span>Total dmg</span><b>${totalDmg}</b></div>
         <div><span>Your dmg</span><b>${myDmg} <small>#${rank}</small></b></div>
       </div>
+      ${squad ? `<div class="nwc-squad-recap"><div class="nwc-board-h">Your squad · ${survived}/${p.slots.length} survived</div><div class="nwc-sq-row">${squad}</div></div>` : ''}
       <div class="nwc-board"><div class="nwc-board-h">Top damage</div>${board}</div>
       <button class="btn-primary" id="nwc-totals-next">Next</button>
     </div>`;

@@ -6,7 +6,8 @@ Smoke: `tools/shotkit/test_nwc_arena.js` (screenshots in `shots/`). Balance sim:
 
 ## Art
 - Arena background: `game-web/img/nwc/arena.webp` (option C, championship hall with the scoreboard cube) — **approved by Heads** (Dec 11, 2026). Source: `option-C-ballroom-stadium.jpg`.
-- No other new art. The fight reuses the existing `webleedman-idle/punch/kick/flinch/shout/ko` poses (punch/kick mirrored with CSS to hit the left side).
+- The fight reuses the existing `webleedman-idle/punch/kick/flinch/shout/ko` poses (punch/kick mirrored with CSS to hit the left side).
+- Finale art (pt699u, Dec 11): `webleedman-stagger.webp` (on one knee, dizzy stars, cracked shades), `webleedman-fall.webp` (knocked backwards, hat and shades flying), `trophy.webp` (gold cup with a whoop on top, red/blue ribbon), `victory-banner.webp` (blank red ribbon + blue crest + laurels; the DEFEATED! text is live CSS). Green-screen sources in `dex/nwc/finale-pt699u/`.
 
 ## Flow
 1. Gym tap → WE BLEED intro → **pre-lobby** (90 s countdown). Your **3 strongest ready drones** are pre-picked (damage
@@ -75,3 +76,21 @@ Settings → Test events → Start test event here → Spawn raid now → tap th
 
 ## Multiplayer
 Shared state is `nwc/(test/)raids/<window>` with `round/{n, lobbyEnd, fightStart, fightEnd, roster/<uid>/{…, entries/eK: {at, team}}, dmg/<uid>, maxHp, result, lostWhy, wonAt}`. Each phone writes only its own roster entry and damage total (`netPatch` → `WhoopNative.nwcRaidUpdate` once the RTDB bridge exists). Boss punches/kicks, drone KOs, switches and outs are a deterministic replay of seed + roster entries, so all phones see the same fight without extra writes. Today it runs solo/offline on localStorage.
+
+## Victory finale (pt699u)
+Tap = next beat (ignored for the first 0.7 s so the winning tap doesn't skip), **Skip ▸▸** = straight to the totals.
+`__nwcKoHoldMs` (test only) squeezes the whole finale to that length. Reduced motion: shorter beats, no fall/confetti.
+0. **Final blow** (arena, 1.15 s): he freezes in the flinch pose, white flash, speed lines, shake, `FINAL BLOW!` stamp, impact + koImpact, phone buzz. Move buttons fade out.
+1. **Stagger** (1.3 s): on one knee wobbling with dizzy stars (oof).
+2. **Fall** (0.56 s): knocked backwards, hat and shades flying (whoosh).
+3. **K.O. slam** (2.1 s): the lying KO pose slams down with squash, dust puffs, screen shake, white flash, giant `K.O.!`, spotlights sweep, confetti + fireworks (koImpact, impact, crowd).
+4. **Title** (2.7 s): rotating gold rays, `WEBLEEDMAN` + DEFEATED! banner drops in, "raid cleared in m:ss" (celebrate).
+5. **Trophy** (3.2 s): banner slides up, the trophy rises in a glow with a sparkle burst, `CHAMPIONS` and every pilot's name (yours in red) (levelup).
+6. **Battle totals**: MVP card (top damage, % of his HP), the old totals grid, **Your squad** (3 drones, SURVIVED / DOWN with HP), top damage → Next → the existing drop reveal.
+Pilots with no hits get the same finale, then the no-drop card.
+
+## Lobby Item bag (pt699u)
+`🎒 Item bag` next to Change team opens the normal Item Bag. A Glue/Iron repair refreshes your team chips and the roster HP
+the fight uses (a repaired Crashed drone fills an empty slot). Disabled in the last 2.5 s. If the lobby hits 0 while the bag
+(or a repair screen opened from it) is up, they close and the fight starts; a "fight starts in 10 s" toast warns first.
+Test: `tools/shotkit/test_nwc_finale.js` (shots 14-24).

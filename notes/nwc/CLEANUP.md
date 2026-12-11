@@ -52,11 +52,13 @@ the test controls (`NWC.settingsHtml`, `allowed()`) are off when `WS_CHANNEL ===
 | J21 | Customizer tiles for WeBleed Socks / Sweatband, hat vs sweatband exclusivity | `game.js` (~10636, 10644, 10684, 10693) | KEEP | Shown only when owned. |
 | J22 | `NWC.settingsHtml()` in the Test events card, `NWC.wireSettings(el)` | `game.js` (~11013 template, ~11098) | REMOVE-CLAUSE | |
 | J23 | `NWC.attach({...})` incl. the `openRepairHub` / `isDronePendingTrade` hooks added for the raid | `game.js` (~11546) | REMOVE-CLAUSE | Keep `openRepairHub` and `isDronePendingTrade` themselves; they are normal game functions. |
+| J23b | `openItemBag` passed to `NWC.attach` for the raid-lobby Item bag button (pt699u) | `game.js` (`NWC.attach` call, marker on the line) | REMOVE-CLAUSE | Remove the one property; `openItemBag` itself is the normal Item Bag and stays. |
 | J24 | Event clothing layers, lists and fit tables: `EYEWEAR nwc_shades`, `TOGGLE_ACCESSORIES foamFinger/nwcSocks/nwcSweatband`, `TOPS nwc_*`, `SHOES crocs`, `HATS nwc_*`, `SWEATBAND_FIT`, layer push code, avatar normalize, preload list | `game-web/js/player.js` (16 markers) | KEEP | Earned clothes must keep drawing. |
 | J25 | Layer alias map (byte-identical copies deduped) | `player.js` top | KEEP | Needed while the clothes stay. |
 | J26 | `nwcRandomizeAllowed` / `NWC_START_MS` | `player.js` (~1077) | KEEP | Already allows owned event clothes in Randomize after `LIVE_END`; the `Date.parse` fallback works without `nwc.js`. |
 | J27 | Pin art branches for `nwcgym` / `nwcshop`, `PIN_KINDS`, shadow width | `game-web/js/sprites.js` (~1362, 1401, 1419) | REMOVE-CLAUSE | |
 | J28 | `<script src="js/nwc.js">` | `game-web/index.html` (~230) | REMOVE | After J2 moved. |
+| J29 | pt699u victory finale (`finalBlow`, `runFinale`, `finaleHtml`, `finaleBeat`, `preloadFinaleArt`, `FIN_ART`), MVP + squad recap in `showTotals`, lobby Item bag (`openLobbyBag`, `lobbyHealed`, `closeAboveRaid`, `BAG_CUTOFF_MS`, `layer._refresh` hook, `setLobbyTeam(ids, quiet)`) | `game-web/js/nwc.js` (markers "pt699u") | REMOVE | Part of J1; goes with the whole file. |
 
 ## 2. CSS
 
@@ -66,6 +68,7 @@ the test controls (`NWC.settingsHtml`, `allowed()`) are off when `WS_CHANNEL ===
 | C2 | `.red-corner-logo`, `.shiny-corner-logo.with-red`, `.red-pill`, `.nwc-pill` | same block, KEEP marker (~2439) | KEEP | Earned Red drones. Uses `img/nwc/badge-blood.webp`. |
 | C3 | `.nwc-badge` | same block, KEEP marker (~2562) | KEEP | Pilot-screen badge. |
 | C4 | Arena, lobby, 3-drone team, picker, out-screen, fight rules | `game.css` between the second `NWC-EVENT BEGIN` (~2762) and the final `NWC-EVENT END` (end of file) | REMOVE | Includes some orphaned older rules (`.nwc-me*`, `.nwc-mini.down`). |
+| C5 | pt699u finale (final blow, beats, rays, spotlights, K.O. stamp, DEFEATED banner, trophy, MVP/squad recap), lobby `.nwc-team-btns` / `.nwc-bag-btn`, loss-screen taunt/stamp | `game.css` third `NWC-EVENT BEGIN (REMOVE: pt699u…)` to its `NWC-EVENT END` (end of file) | REMOVE | |
 
 ## 3. Assets (files and folders)
 
@@ -75,6 +78,7 @@ the test controls (`NWC.settingsHtml`, `allowed()`) are off when `WS_CHANNEL ===
 | A2 | Reveal hall, WeBleed logo | `game-web/img/nwc/hall.webp`, `logo-webleed.webp` | REMOVE | |
 | A3 | WeBleedMan poses: idle, punch, kick, flinch, shout, ko | `game-web/img/nwc/webleedman-{idle,punch,kick,flinch,shout,ko}.webp` | REMOVE | |
 | A4 | WeBleedMan `bust` and `full` | `game-web/img/nwc/webleedman-bust.webp`, `webleedman-full.webp` | REMOVE | Unused by code; kept on purpose by Heads' request. Do not delete before the event. |
+| A4b | Finale art (pt699u): WeBleedMan stagger and fall poses, championship trophy, DEFEATED banner | `game-web/img/nwc/webleedman-{stagger,fall}.webp`, `game-web/img/nwc/{trophy,victory-banner}.webp` | REMOVE | Sources (green-screen JPGs) in `dex/nwc/finale-pt699u/` (untracked, A12). |
 | A5 | Event badge, blood drop badge | `game-web/img/nwc/badge-event.webp`, `badge-blood.webp` | KEEP | Pilot-screen badge and Red corner logo on earned items. This is all that stays in `img/nwc/`. |
 | A6 | Raid sounds (9 FLAC) | `game-web/audio/nwc/*.flac` (`catchphrase, celebrate, crowd, impact, intro, koImpact, koLine, oof, whoosh`) | REMOVE | Delete the `audio/` folder if it ends up empty. `build_test_apk.sh` copies `audio/` only if it exists. |
 | A7 | Giant red gym pin and pop-up shop pin | `game-web/img/locations/gym_nwc.webp`, `nwcshop.webp` | REMOVE | |
@@ -147,6 +151,7 @@ the test controls (`NWC.settingsHtml`, `allowed()`) are off when `WS_CHANNEL ===
 | X2 | Raid balance simulator | `tools/shotkit/sim_nwc_raid.js` | REMOVE | Reads `NWC.model`. |
 | X3 | Raid, shop, KO, drop test | `tools/shotkit/test_nwc.js` | REMOVE | |
 | X4 | Arena, lobby, 3-drone team test | `tools/shotkit/test_nwc_arena.js` | REMOVE | |
+| X4b | Finale + lobby Item bag test (writes `notes/nwc-arena/shots/14-24`) | `tools/shotkit/test_nwc_finale.js` | REMOVE | |
 | X5 | Dormant-drones smoke | `tools/shotkit/smoke_nwc_dormant_drones.js` | KEEP-TRIM | Keep the "#101 stays hidden and out of regular pools" checks; delete the event-window checks. |
 | X6 | Test-events smoke | `tools/shotkit/test_test_events.js` | REMOVE-CLAUSE | Drop the `st-nwc-*` assertions; keep Xmas/New Year ones. |
 | X7 | Event screenshot scripts | `tools/shotkit/shot_nwc.js`, `shot_nwc_followup.js`, `shot_nwc_ko_reveal.js`, `shot_sweatband.js` | REMOVE | |
@@ -162,6 +167,7 @@ the test controls (`NWC.settingsHtml`, `allowed()`) are off when `WS_CHANNEL ===
 |---|---|---|---|---|
 | P1 | Event plan, Firebase setup, arena notes, sim results and screenshots | `notes/nwc-event-plan.md`, `notes/nwc-firebase-setup.md`, `notes/nwc-arena/**`, `notes/nwc-test-shots/**`, `notes/webleed-gym-fix/**` | KEEP | History. `nwc-firebase-setup.md` can go once K9/K10 are done. |
 | P2 | This manifest | `notes/nwc/CLEANUP.md` | REMOVE last | |
+| P3 | b93 test-build check screenshots and packaged-smoke log | `notes/nwc/test-build-b93/**` | KEEP | History, not shipped. |
 
 ## Decisions for Heads before cleanup
 - **Bleedwing #101 after the event:** this manifest keeps it owned-only and never spawning. If it should become catchable, remove J3/J4/J5 and set a spawn weight in `monsters.js`.
