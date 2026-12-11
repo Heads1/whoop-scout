@@ -548,7 +548,7 @@ window.WS_DATA = {
     sections: [
       { icon: '🔴', title: "What's New", bullets: [
         'TEST BUILD (b93): everything coming in the next update, plus the Northeast Whoop Champs preview.',
-        'Robot Lady has a Daily Challenge for you. Tap the DAILY button on the map, finish it, and claim 1,000 XP and goodies.',
+        'Robot Lady has a Challenge for you. Tap the CHALLENGES button on the map, finish it, and claim 1,000 XP and goodies.',
         'Two new drones live in their home countries: Screagle in the USA and Flannelbeaver in Canada.',
         'The Gym Bosses button has a fresh dumbbell icon, and the game runs smoother and easier on your battery.'
       ] },
