@@ -1,3 +1,4 @@
+<!-- NWC-EVENT (KEEP until the RTDB nwc node is deleted in the Firebase console, then REMOVE) -->
 # Firebase Realtime Database — needed for shared raid HP (two or more phones)
 
 The test APK already runs a full solo raid using a local HP bar. Shared HP across phones needs Realtime Database on the existing Spark project `whoop-scout`. This is not enabled today (`google-services.json` has no `firebase_url`, and the app does not depend on `firebase-database` yet).

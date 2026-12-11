@@ -172,6 +172,7 @@
   const isRegionSpecies = m => REGION_NUMS.has(Number(m && typeof m === 'object' ? m.num : m));
   const MON = MON_ALL.filter(m => !isRegionSpecies(m));
   const monByNum = n => MON_ALL.find(m => m.num === Number(n)) || null;
+  // NWC-EVENT (KEEP: Bleedwing #101 must stay out of regular pools after the event) NWC_ONLY_SPECIES, isNwcOnlySpecies, regularSpecies, swapNwcOnly below, plus every swapNwcOnly()/regularSpecies() call. Rename to EVENT_ONLY_SPECIES if you like; do not delete.
   // Bleedwing (#101) is a Northeast Whoop Champs species ("The WeBleed moth of Northeast Whoop Champs"). It joined the
   // shared species list with the NWC test event, and the rarity-tier spawn balance overrides its spawn weight of 0, so it
   // leaked into regular wild spawns, gym squads, NPC duels, GiftCards, Bandos and snowman parts. Keep it out of every
@@ -196,11 +197,13 @@
   // lvl (optional) keeps pools that honor the pilot's level from handing out a drone above it. salt may be a function, so a
   // roll that is not eligible never touches its random stream.
   function regionRareSwap(m, salt, country, lvl) {
+    // NWC-EVENT (KEEP: region swap keeps Bleedwing out of the pool, same helper as above)
     if (!m || m.rarity !== 'rare' || m.starter || isNwcOnlySpecies(m) || isRegionSpecies(m)) return m;
     const c = country === undefined ? regionCountryNow() : country;
     const R = c && REGION_DRONE_OF[c] ? monByNum(REGION_DRONE_OF[c]) : null;
     if (!R) return m;
     if (lvl != null && monMinLvl(R) > lvl) return m;
+    // NWC-EVENT (KEEP: same isNwcOnlySpecies helper, excludes #101 from the rare count)
     if (!regionRareN) regionRareN = Math.max(1, MON.filter(x => !x.starter && x.rarity === 'rare' && !isNwcOnlySpecies(x)).length);
     return hash32(`region-swap|${R.num}|${typeof salt === 'function' ? salt() : salt}`) % regionRareN === 0 ? R : m;
   }
@@ -216,6 +219,7 @@
   };
   const isXmasSpecies = num => xmasSpecies().includes(Number(num));
   const monSrc = (num, sex, shiny, evolved, xmas, extra) => {
+    // NWC-EVENT (KEEP-SLIM: earned WeBleed variant drones keep their art; move NWC.monSrc logic (img/mon/NNN-wb*.webp) into game.js, drop the nwcOn() gate)
     if (window.NWC && NWC.monSrc) {
       const alt = NWC.monSrc(num, sex, shiny, evolved, xmas, extra);
       if (alt) return alt;
@@ -229,6 +233,7 @@
   // grounded evolved forms carry their motors: no hover bob anywhere (battle, bag, buddy)
   const isGrounded = d => !!(d && d.evolved && evoOf(d.mon) && evoOf(d.mon).grounded);
   const groundCls = d => (isGrounded(d) ? ' grounded' : '');
+  // NWC-EVENT (KEEP-SLIM: shows the WeBleed species name on earned variant drones; needs NWC.speciesName moved into game.js)
   const speciesLabel = d => { const sp = monOf(d); if (!sp) return (d && d.name) || ''; if (d && (d.nwcVariant || d.red) && window.NWC && NWC.speciesName) return NWC.speciesName(sp.num, true); const ev = d.evolved && evoOf(sp.num); return ev ? ev.name : sp.name; };
   // t316u Dex order: every base species is followed by its evolved form, which is its own Dex entry. Mythics without an
   // evolution (Iso #099, Invertix #100) stay at the end; Infinity #015 just has no follow-up. Internal ids never change:
@@ -236,6 +241,7 @@
   const DEX_LIST = [], DEX_BY_KEY = {};
   MON_ALL.forEach(m => { DEX_LIST.push({ key: String(m.num), num: m.num, evo: false }); if (evoOf(m.num)) DEX_LIST.push({ key: 'e' + m.num, num: m.num, evo: true }); });
   DEX_LIST.forEach((e, i) => { e.dexNo = i + 1; DEX_BY_KEY[e.key] = e; });
+  // NWC-EVENT (KEEP: Dex hides #101 until owned/seen; after the event NWC is gone so it stays owned-only)
   // WhoopDex entries shown to this pilot. An NWC-only species (Bleedwing #101) stays hidden until the event is on, unless
   // this pilot already spotted or owns it (e.g. from the test event), so nothing they earned disappears. Numbers unchanged.
   function visibleDexList() {
@@ -424,6 +430,7 @@
   const sexGlyph = d => (d && d.mon ? `<span class="sexg ${d.sex === 'f' ? 'f' : 'm'}">${d.sex === 'f' ? '♀' : '♂'}</span>` : '');
   const shinyPill = (d, cls = '') => (d && d.shiny ? `<span class="shiny-pill ${cls}">✦ SHINY</span>` : '');
   const goldenPill = (d, cls = '') => (d && d.golden ? `<span class="golden-pill ${cls}">★ GOLDEN</span>` : '');
+  // NWC-EVENT (KEEP: red pill on earned Red drones; saved flag d.red)
   const redPill = (d, cls = '') => (d && d.red ? `<span class="red-pill ${cls}">🩸 RED</span>` : '');
   const variantPills = (d, cls = '') => (window.NWC && NWC.pills ? NWC.pills(d, cls) : (shinyPill(d, cls) + (d && d.red ? redPill(d, cls) : goldenPill(d, cls))));
   const xmasPill = (d, cls = '') => (d && d.xmasVariant ? `<span class="xmas-pill ${cls}">🎄 XMAS</span>` : '');
@@ -443,6 +450,7 @@
     if (sp.starter) d.starter = true;
     if (o.xmasVariant && isXmasSpecies(sp.num)) d.xmasVariant = true;
     if (o.golden) d.golden = true;   // New Year's Day surprise: cosmetic variant flag, like shiny
+    // NWC-EVENT (KEEP: saved drone flags nwcVariant/red on earned drones; do not strip from saves)
     if (o.nwcVariant) d.nwcVariant = true;
     if (o.red) d.red = true;
     if (o.preview) d.preview = true;
@@ -994,6 +1002,7 @@
         }
       }
     }
+    // NWC-EVENT (KEEP: save-compat reader, maps old accessory ids to acc:nwcSocks/nwcSweatband so old saves still load)
     const NWC_ACC_ALIASES = { 'acc:nwc_socks': 'acc:nwcSocks', 'acc:nwc-socks': 'acc:nwcSocks', 'acc:nwc_sweatband': 'acc:nwcSweatband', 'acc:nwc-sweatband': 'acc:nwcSweatband' };
     s.ownedClothes = s.ownedClothes.map(k => NWC_ACC_ALIASES[k] || k);
     s.ownedClothes = Array.from(new Set(s.ownedClothes.filter(k => catalogKeys.has(k))));
@@ -2907,6 +2916,7 @@
       }
       union.sort((a, b) => String(a.id).localeCompare(String(b.id)));
       const empty = enforceGymSpacing(ensureNearbyMerch(union));
+      // NWC-EVENT (REMOVE-CLAUSE: event gym/shop pins injected into the map, 1 of 3 injectSpots calls)
       if (window.NWC && NWC.injectSpots) NWC.injectSpots(empty);
       return empty;
     }
@@ -2932,6 +2942,7 @@
         Object.assign(cands[0], decorateSpot(cands[0]));
       }
     }
+    // NWC-EVENT (REMOVE-CLAUSE: injectSpots call 2 of 3)
     if (window.NWC && NWC.injectSpots) NWC.injectSpots(out);
     return out;
   }
@@ -3010,6 +3021,7 @@
       deduped.push(applyDailyMerch(s));
     }
     const unionOut = enforceGymSpacing(ensureNearbyMerch(deduped));
+    // NWC-EVENT (REMOVE-CLAUSE: injectSpots call 3 of 3)
     if (window.NWC && NWC.injectSpots) NWC.injectSpots(unionOut);
     return unionOut;
   }
@@ -3057,6 +3069,7 @@
       fetchingSpots = false;
     }
   }
+  // NWC-EVENT (REMOVE-CLAUSE: drop the nwcgym and nwcshop keys)
   const PIN_SIZE = { battle: [58, 64], gym: [52, 96], shop: [62, 60], propstop: [56, 62], bando: [56, 58], merch: [62, 60], nwcgym: [110, 200], nwcshop: [62, 60] };
   // ------------------------------------------------------------------ b43 Bando (t231u)
   // t440u: which clothing stores are Infinity Loops Merch rotates each local calendar day
@@ -3242,6 +3255,7 @@
   function spotCooling(s) {
     if (s.kind === 'propstop') return (save.spinCooldowns[s.id] || 0) > Date.now();
     if (s.kind === 'battle') return (save.parkCooldowns[s.id] || 0) > Date.now();
+    // NWC-EVENT (REMOVE-CLAUSE: 'nwcgym' kind in spotCooling)
     if (s.kind === 'gym' || s.kind === 'nwcgym') return gymCooldownLeftMs(s) > 0;
     if (s.kind === 'bando') return bandoSearchedNow(s);
     return false;
@@ -3258,6 +3272,7 @@
   }
   function updateGymMarkerPills() {
     for (const s of spots) {
+      // NWC-EVENT (REMOVE-CLAUSE: 'nwcgym' kind in the cooldown pill sweep)
       if (s.kind !== 'gym' && s.kind !== 'nwcgym') continue;
       const m = markers.get(s.id);
       if (!m) continue;
@@ -3288,6 +3303,7 @@
         el.style.width = w + 'px'; el.style.height = h + 'px';
         // Xmas update M: a few twinkling light dots over shops / merch / gyms during the event (CSS opacity only).
         const twinkle = (xmasOn() && (s.kind === 'shop' || s.kind === 'merch' || s.kind === 'gym')) ? '<span class="xmas-twinkle" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' : '';
+        // NWC-EVENT (REMOVE-CLAUSE: 'nwcgym' branch of the gym cooldown pill in this marker template)
         el.innerHTML = `<div class="sm-dist"><canvas data-draw="mappin" data-kind="${s.kind}" width="${w * 2}" height="${h * 2}" style="width:${w}px;height:${h}px"></canvas>${twinkle}${(s.kind === 'gym' || s.kind === 'nwcgym') ? '<div class="gym-cd-pill hidden"></div>' : ''}</div>`;
         el.dataset.cooling = spotCooling(s) ? '1' : '0';
         const pinCv = el.querySelector('canvas');
@@ -3383,6 +3399,7 @@
     let parts = null;
     if (r() < (C.partsChance == null ? 0.6 : C.partsChance)) {
       const pool = MON.filter(m => !m.starter && (m.rarity === 'common' || m.rarity === 'uncommon' || m.rarity === 'rare'));
+      // NWC-EVENT (KEEP: swapNwcOnly call, snowman drops)
       const m = regionRareSwap(swapNwcOnly(pool[Math.floor(r() * pool.length) % pool.length], pool, 'snow|' + sm.id), 'snow|' + sm.id);
       const [p0, p1] = C.parts || [2, 5];
       if (m) parts = { num: m.num, name: m.name, qty: p0 + Math.floor(r() * (p1 - p0 + 1)) };
@@ -3667,6 +3684,7 @@
     const sameType = elig.filter(e => e.m.type === worldMon.type);
     const subPool = sameType.length ? sameType : elig;
     const sr = rngFrom(`${key}|sub`);
+    // NWC-EVENT (KEEP: swapNwcOnly call, wild pool)
     return swapNwcOnly(pickWeighted(subPool, sr).m, subPool.map(e => e.m), key);
   }
   const BEACON_BUBBLE_STEP_M = 30;
@@ -3845,6 +3863,7 @@
     // Xmas: the variant species join their tier (a common one joins the uncommon tier) with extra weight.
     const pool = MON.filter(m => !m.starter && (m.rarity === tier || (tier === 'uncommon' && m.rarity === 'common' && variants.includes(m.num))))
       .map(m => ({ k: m, w: variants.includes(m.num) ? (Number(X.variantWeight) || 1) : 1 }));
+    // NWC-EVENT (KEEP: swapNwcOnly call, gift card)
     const m = regionRareSwap(swapNwcOnly((pool.length ? pickWeighted(pool, rng).k : null) || MON.find(x => !x.starter && x.rarity === tier), pool.map(e => e.k), 'giftcard|' + tier), () => 'giftcard|' + Math.random());   // not rng: a swap must never shift the shiny / sex / IV rolls after it
     const isVariant = variants.includes(m.num);
     const baseOdds = Number(D.GIFTCARD && D.GIFTCARD.shinyOdds) || shinyOdds();
@@ -4390,6 +4409,7 @@
         sp.ivs = sp.ivs.map((v, i) => hash32(`${D.WORLD_SEED}|${sp.key}|evoiv${i}`) % 5);
       }
     }
+    // NWC-EVENT (KEEP: post-roll swap keeps #101 out of wild spawns after the event; the sp.nwcInject skips inside are REMOVE-CLAUSE, and the NWC.decorateSpawns call a few lines down is REMOVE-CLAUSE)
     // Bleedwing (#101) can be rolled by the regular wild pool (its spawn weight of 0 is overridden by the rare-tier
     // weight). Swap it for another species of the same rarity here, after every roll is made, so no other spawn moves.
     // The event's own ring spawns are added by NWC.decorateSpawns below, so they are untouched.
@@ -4423,6 +4443,7 @@
         if (m && m !== base) { sp.mon = m.num; sp.species = m.name; sp.rarity = m.rarity; sp.regionDrone = true; }
       }
     }
+    // NWC-EVENT (REMOVE-CLAUSE: adds the event ring spawns, Red and WeBleed variant wild drones)
     if (window.NWC && NWC.decorateSpawns) NWC.decorateSpawns(out);
     return out;
   }
@@ -4542,6 +4563,7 @@
   let lastScaleLat = 0, lastScaleLon = 0, lastScaleZ = 0, lastScaleB = 0, lastScaleP = 0;
   const SPAWN_SHOW_M = 480, SPAWN_HIDE_M = 540;
   const SPOT_MAX_M = 850, SPOT_SHOW_M = 780, SPOT_HIDE_M = 860;
+  // NWC-EVENT (REMOVE-CLAUSE: drop nwcgym and nwcshop priorities)
   const SPOT_PRIO = { gym: 4, shop: 3, battle: 2, propstop: 1, nwcgym: 6, nwcshop: 5 };
   // CA-55: nothing on the ground may be drawn in the sky. MapLibre's project() mirrors points that are behind the
   // camera (w <= 0) to the upper half of the screen, and anything at or above the horizon line has no ground to stand on.
@@ -4640,6 +4662,7 @@
       const minS = (STOP_LOOK === 'A' && s.kind === 'propstop') ? 0.50 : 0.36;
       const scale = clamp((1.0 - t * shrink) * zoomK, minS, 1.15) * zoomInBoost(z);
       const wasCulled = el.dataset.culled === '1';
+      // NWC-EVENT (REMOVE-CLAUSE: the giant red gym is never horizon-culled; delete nwcGym and its two uses on the next lines)
       const nwcGym = s && s.kind === 'nwcgym';
       const farCulled = nwcGym ? false : (wasCulled ? (dist > SPOT_SHOW_M) : (dist > SPOT_HIDE_M));
       const vis = nwcGym ? 1 : skyVis(sky, s.lon, s.lat, el.dataset.sky === '1');
@@ -4742,6 +4765,7 @@
   function interactSpot(id) {
     const s = spots.find(x => x.id === id);
     if (!s || justDragged() || stack.length) return;
+    // NWC-EVENT (REMOVE-CLAUSE: tapping the event gym and the event shop pin, 2 branches)
     if (window.NWC && NWC.isEventGym(s)) { NWC.openGym(s); return; }
     if (window.NWC && NWC.isEventShop(s)) {
       if (!reachable(s.lat, s.lon)) return;
@@ -4958,6 +4982,7 @@
     } catch (e) { /* never break gameplay */ }
   }
   // Robot Lady's drone: boosted rarity (D.DAILY_CHALLENGES.encounterOdds), honoring the pilot-level tier gates,
+  // NWC-EVENT (KEEP: comment about the Bleedwing exclusion in Robot Lady's roll; the code below uses swapNwcOnly/regularSpecies)
   // the NWC-only exclusion (Bleedwing #101) and the region-locked drones (same post-roll swap as everywhere else).
   function dailyRollEncounter(rng, lvl = save.level, country) {
     const O = DC().encounterOdds || { uncommon: 45, rare: 37, epic: 16.5, mythic: 1.5 };
@@ -5196,6 +5221,7 @@
   let forceShinyNext = params.get('forceshiny') === '1';
   function shinyOdds() {
     const base = (save.journal.streak || 0) >= 10 ? 2048 : 4096;
+    // NWC-EVENT (REMOVE-CLAUSE: event-zone shiny multiplier; becomes `return base;`)
     return (window.NWC && NWC.shinyOdds) ? NWC.shinyOdds(base) : base;
   }
   const isNaturalShiny = sp => hash32(`${D.WORLD_SEED}|${sp.key}|${account ? account.uid : 'anon'}|shiny`) % shinyOdds() === 0;
@@ -5208,6 +5234,7 @@
     const e = enemyStats(lvl, rm, { hp: k.hp * (mult ? mult.hp : 1), dmg: k.dmg * (mult ? mult.dmg : 1), def: k.def * (mult ? mult.def : 1) });
     const en = Object.assign({ name: o.name || m.name, lvl, rarity: o.rarity || m.rarity, mon: m.num, sex: o.sex || 'm', shiny: !!o.shiny, type: m.type }, e, { hp: e.maxHp });
     if (o.xmasVariant && isXmasSpecies(m.num)) en.xmasVariant = true;
+    // NWC-EVENT (REMOVE-CLAUSE: event variant wild enemies; red/nwcVariant on enemies exist only during the event)
     if (o.nwcVariant) { en.nwcVariant = true; en.name = (window.NWC && NWC.speciesName) ? NWC.speciesName(m.num, true) : en.name; }
     if (o.red) en.red = true;
     if (o.golden) en.golden = true;
@@ -5226,6 +5253,7 @@
     const rm = rarityById(sp.rarity).m;
     const m = monByNum(sp.mon) || MON[0];
     if (sp.shiny == null) sp.shiny = shinyRoll(sp);
+    // NWC-EVENT (REMOVE-CLAUSE: nwcVariant/red passed from the event spawn into the encounter)
     const enemy = monEnemy(m, lvl, rm, null, { rarity: sp.rarity, sex: sp.sex, shiny: sp.shiny, evolved: !!sp.evolved, xmasVariant: !!sp.xmasVariant, nwcVariant: !!sp.nwcVariant, red: !!sp.red, golden: (sp.nwcVariant || sp.red) ? false : goldenRoll(sp) });
     // t387u: wild mythics and wild evolved forms are tankier in the fight (extra HP only; damage, defense and caught stats unchanged).
     const toughK = (sp.evolved ? ((D.EVOLUTION && D.EVOLUTION.wildHpMult) || 1.4) : 1) * (sp.rarity === 'mythic' ? ((D.EVOLUTION && D.EVOLUTION.wildMythicHpMult) || 1.6) : 1);
@@ -6434,6 +6462,7 @@
     const isNewDex = !!(e.mon && dexStateOf(dexKey(e.mon, e.evolved)) < 2);
     save.journal.catches = (save.journal.catches || 0) + 1;
     dailyNote('catch', { etype: (monByNum(e.mon) || {}).type });
+    // NWC-EVENT (REMOVE-CLAUSE: nwcVariant/red/preview carried onto the caught drone; earned drones keep the saved flags)
     save.drones.push(makeMonDrone(e.mon, { id: 'd-' + f.spawn.key.replace(/:/g, '-'), rarity: e.rarity, sex: e.sex, shiny: e.shiny, ivs: iv, hp: 0, origin: f.pilot, caughtAt: Date.now(), caughtPlace: cPlace, xmasVariant: !!(e.xmasVariant || (f.spawn && f.spawn.xmasVariant)), golden: !!e.golden, nwcVariant: !!(e.nwcVariant || (f.spawn && f.spawn.nwcVariant)), red: !!(e.red || (f.spawn && f.spawn.red)), preview: !!(window.NWC && NWC.isTest && NWC.isTest()), name: (e.nwcVariant || (f.spawn && f.spawn.nwcVariant)) && window.NWC && NWC.speciesName ? NWC.speciesName(e.mon, true) : undefined }));
     if (e.xmasVariant || (f.spawn && f.spawn.xmasVariant)) markDexXmas(e.mon, true, !!(e.evolved && evoOf(e.mon)));
     if (e.evolved && evoOf(e.mon)) { const nd = save.drones[save.drones.length - 1]; nd.evolved = true; nd.name = evoOf(e.mon).name; markDexEvo(e.mon, true, e.shiny); }
@@ -6629,6 +6658,7 @@
   // Drone parts find (fix #8): 2-4 Parts of a random species. Old saves may still list 'drone' finds, which render below.
   function grantBandoDrone(s, r) {
     const pool = bandoDronePool();
+    // NWC-EVENT (KEEP: swapNwcOnly call, Bando)
     const m = regionRareSwap(swapNwcOnly(pool[Math.floor(r() * pool.length)] || MON.find(x => !x.starter), pool, 'bando|' + ((s && s.id) || '')), () => 'bando|' + Math.floor(r() * 1e9), undefined, save.level || 1);
     // Fix #8 (Xmas update): Bandos never hand out whole drones any more, only Drone Parts of a random species
     // (2-4 Parts, enough to matter). This also removes the old duplicate-drone-id problem.
@@ -6749,6 +6779,7 @@
     const sig = pilotSignature(parkPilot);
     const sigTeam = sig ? (sig.team || []).map(monByNum).filter(Boolean) : [];
     const duelKey = s.id + 'duel' + bucket;
+    // NWC-EVENT (KEEP: swapNwcOnly call, NPC duel)
     let m = swapNwcOnly(sigTeam.length ? sigTeam[hash32(duelKey) % sigTeam.length] : pool[hash32(duelKey) % pool.length], pool, duelKey);
     if (!sigTeam.length) m = regionRareSwap(m, duelKey);
     return { parkPilot, m };
@@ -6766,6 +6797,7 @@
     let m2 = epicPool[(h + 7) % epicPool.length] || MON[3];
     if (m2.num === m0.num || m2.num === m1.num) m2 = epicPool.find(x => x.num !== m0.num && x.num !== m1.num) || m2;
     // Bleedwing (#101) is rare, so the first squad slot could land on it. Swap it out without moving any other slot.
+    // NWC-EVENT (KEEP: swapNwcOnly call, gym squad slot 0)
     m0 = swapNwcOnly(m0, rarePool, leader.id + '|' + ((s && s.id) || 'gym') + '|m0');
     // Region drone: in the USA / Canada the first (rare) squad slot is that country's region drone about as often as any other rare.
     m0 = regionRareSwap(m0, leader.id + '|' + ((s && s.id) || 'gym') + '|m0');
@@ -7162,6 +7194,7 @@
   function storeCarried(s) {
     const cat = D.CLOTHES_CATALOG || [];
     const bySlot = {};
+    // NWC-EVENT (KEEP: item.nwc keeps event clothes out of every regular store forever; they only came from raid drops and the pop-up shop)
     for (const item of cat) { if (item.merch || item.xmas || item.nwc) continue; (bySlot[item.slot] = bySlot[item.slot] || []).push(item); }   // Northeast Whoop Champs items are sold only in the event pop-up shop
     const out = {};
     for (const sl of Object.keys(bySlot)) {
@@ -7172,6 +7205,7 @@
   }
   // Fix E: stock is seeded by store id + the pilot's local date and only changes at local midnight (was every 3 hours).
   function shopInventory(s, now = Date.now()) {
+    // NWC-EVENT (REMOVE-CLAUSE: the pop-up shop's stock)
     if (window.NWC && NWC.isEventShop(s)) return NWC.shopInventory(s, now);
     const day = new Date(now);
     const winId = params.get('storeday') ? storeDayId() : localDateKey(day);
@@ -7263,6 +7297,7 @@
     const el = openLayer(html, { bags: false });
     wireClose(el);
     if (inv.merch) { const gs = el.querySelector('.gscreen'); if (gs) gs.classList.add('merch-shop'); }
+    // NWC-EVENT (REMOVE-CLAUSE: pop-up shop wiring, call 1 of 2)
     if (window.NWC && NWC.wireShop) NWC.wireShop(el, s);
 
     const wireBagBtn = () => {
@@ -7289,6 +7324,7 @@
       }
       const bagSlot = $('#shop-bag-slot', el);
       if (bagSlot) { bagSlot.innerHTML = bagHtml(); hydrate(bagSlot); wireBagBtn(); }
+      // NWC-EVENT (REMOVE-CLAUSE: pop-up shop wiring, call 2 of 2)
       if (window.NWC && NWC.wireShop) NWC.wireShop(el, s);
     };
     el.querySelectorAll('[data-buy-cloth]').forEach(b => b.onclick = () => {
@@ -7862,6 +7898,7 @@
         const navArrows = liveIds.length > 1
           ? `<button type="button" class="dd-swipe-arrow prev" id="dd-prev" aria-label="Previous drone">‹</button><button type="button" class="dd-swipe-arrow next" id="dd-next" aria-label="Next drone">›</button>`
           : '';
+        // NWC-EVENT (KEEP-SLIM: drone detail hero uses NWC.cornerBadges for the Red/Shiny/Golden corner logo; inline the logic, keep the red logo for earned drones)
         $('#dd-hero-box', el).innerHTML = `
           <div class="dd-tl">
             <div class="dd-rarity r-${esc(rar.id)}" id="dd-rarity-lbl">${esc(rar.label)}</div>
@@ -8304,6 +8341,7 @@
         const whyShort = tp ? ({ team: 'On Team', locked: 'Locked', last: 'Last drone', pending: 'Pending', shiny: 'Shiny', golden: 'Golden', mythic: 'Mythic', active: 'Active' }[tpBlock && tpBlock.code] || 'Blocked')
           : (/Battle Team/.test(blockWhy) ? 'On Team' : /Locked/.test(blockWhy) ? 'Locked' : 'Active');
         const corner = d.shiny || d.golden || selectMode || (onT && !bSwap);   // t505: corner badge present -> keep the name clear of it
+        // NWC-EVENT (KEEP-SLIM: drone tile uses NWC.cornerBadges, same as the detail screen)
         return `<button type="button" class="drone-tile ${corner ? 'has-corner' : ''} ${active ? 'active' : ''} ${onT ? 'on-team' : ''} ${crashed ? 'crashed' : ''} ${isSel ? 'selected' : ''} ${unSelCls}" data-tile="${d.id}" ${swapAttr} ${fixAttr}${tp && tpBlock ? ' disabled aria-disabled="true"' : ''}${blockWhy ? ` title="${esc(blockWhy)}"` : ''}>
           ${selectMode ? `<span class="dt-check">${isSel ? '✓' : (eligible ? '' : '🔒')}</span>` : (onT && !bSwap ? `<span class="dt-team-badge">T${teamIdx}</span>` : '')}
           ${(window.NWC && NWC.cornerBadges) ? NWC.cornerBadges(d) : (d.shiny ? '<span class="shiny-corner-logo' + (d.golden ? ' with-golden' : '') + '" title="Shiny">✦</span>' : '') + (d.golden ? '<span class="golden-corner-logo" title="Golden">★</span>' : '')}
@@ -10373,6 +10411,7 @@
       const crashed = droneStats(ad).hp <= 0;
       return `${droneArt(ad, 56, crashed)}<span class="pilot-buddy-lbl">${esc(ad.name)}</span>`;
     };
+    // NWC-EVENT (KEEP: pilot-screen badge for pilots who cleared the raid; save.badges.nwc2027 + img/nwc/badge-event.webp)
     const nwcBadge = (save.badges && save.badges.nwc2027) ? '<img class="nwc-badge" src="img/nwc/badge-event.webp" alt="Northeast Whoop Champs" title="Northeast Whoop Champs 2027">' : '';
     const html = `${header('🧢', pilotDisplayName(), `Pilot · Lv.${save.level}/90 · <span class="bux-text">$H ${fmt(save.bux)}</span>`, `${nwcBadge}<span class="soft-chip bux">${Object.keys(save.badges).length}/${listedLeaders().length} badges</span>`, 'linear-gradient(135deg,#0EA5E9,#22C55E)')}
       <div class="screen-pad" style="gap:10px;">
@@ -10633,6 +10672,7 @@
         } else if (clothCat === 'shoe') {
           const shoes = P.SHOES.filter(sh => isClothOwned('shoe', sh.id));
           // Keep the Shoe Color picker for other shoes; fixed-color event shoes simply ignore the tint.
+          // NWC-EVENT (KEEP: customizer tile shows only for pilots who own the socks)
           const sockTile = isClothOwned('acc', 'nwcSocks') ? `<button type="button" class="cust-item ${a.nwcSocks ? 'on' : ''}" data-tog="nwcSocks"><img class="cust-thumb" src="${clothingIconUrl('acc', 'nwcSocks')}" alt="WeBleed Socks"><span class="cust-item-lbl">WeBleed Socks</span></button>` : '';
           out += `<div class="card"><div class="card-title">Shoe Color</div>${swatchRow('shoeColor', P.CLOTHING_COLORS.shoe)}</div>
             <div class="card"><div class="card-title">Footwear</div><div class="cust-grid">${shoes.map(sh =>
@@ -10641,6 +10681,7 @@
           const curHat = P.HATS.find(h => h.id === a.hat);
           const hats = P.HATS.filter(h => (h.cosmetic && (!h.bossOnly || save.cosmetics.includes(h.cosmetic))) || isClothOwned('hat', h.id));
           if (curHat && curHat.tintable) out += `<div class="card"><div class="card-title">Hat Color</div>${swatchRow('hatColor', P.CLOTHING_COLORS.hat)}</div>`;
+          // NWC-EVENT (KEEP: customizer tile shows only for pilots who own the sweatband)
           const sweatTile = isClothOwned('acc', 'nwcSweatband') ? `<button type="button" class="cust-item ${a.nwcSweatband ? 'on' : ''}" data-tog="nwcSweatband"><img class="cust-thumb" src="${clothingIconUrl('acc', 'nwcSweatband')}" alt="WeBleed Sweatband"><span class="cust-item-lbl">WeBleed Sweatband</span></button>` : '';
           out += `<div class="card"><div class="card-title">Hats &amp; Boss Headwear</div><div class="cust-grid">${hats.map(h => {
             const locked = h.cosmetic && !save.cosmetics.includes(h.cosmetic);
@@ -10681,6 +10722,7 @@
         } else {
           save.avatar[k] = v;
         }
+        // NWC-EVENT (KEEP: hat and WeBleed sweatband stay exclusive)
         if (k === 'hat' && v && v !== 'none') save.avatar.nwcSweatband = false;
         const reRender = (k === 'body' || k === 'top' || k === 'hat' || k === 'pack' || k === 'eyewear');
         commit(reRender);
@@ -10690,6 +10732,7 @@
         const k = b.dataset.tog;
         if (!isClothOwned('acc', k)) return;
         save.avatar[k] = !save.avatar[k];
+        // NWC-EVENT (KEEP: same exclusivity, sweatband side)
         if (k === 'nwcSweatband' && save.avatar.nwcSweatband) save.avatar.hat = 'none';
         b.classList.toggle('on', save.avatar[k]);
         commit(k === 'nwcSweatband');
@@ -11010,6 +11053,7 @@
   function openSettings() {
     const ver = NATIVE ? window.Android.appVersion() : 'web';
     const tg = (id, on) => `<button class="toggle ${on ? 'on' : ''}" id="${id}"></button>`;
+    // NWC-EVENT (REMOVE-CLAUSE: this Settings template includes ${NWC.settingsHtml()} inside the Test events card, plus NWC.wireSettings(el) further down in the same function)
     const html = `${header('⚙️', 'Settings', 'Whoop Scout demo ' + esc(ver))}
       <div class="screen-pad" style="gap:9px;">
         <div class="card account-card"><div class="card-title">Account</div>
@@ -11095,6 +11139,7 @@
     };
     bindPreview(previewXmasBtn, 'xmasday');
     bindPreview(previewNydBtn, 'golden');
+    // NWC-EVENT (REMOVE-CLAUSE: event test controls wiring)
     if (window.NWC && NWC.wireSettings) NWC.wireSettings(el);
     if (anyBtn) anyBtn.onclick = e => { save.settings.anyDistance = !save.settings.anyDistance; e.target.classList.toggle('on', save.settings.anyDistance); persist(); };
     $('#st-screensaver', el).onclick = e => { save.settings.screensaver = !save.settings.screensaver; e.target.classList.toggle('on', save.settings.screensaver); persist(); updateHud(); };
@@ -11543,6 +11588,7 @@
     STOP_LOOK, STOP_LOOK_DEFAULT };
 
   if (typeof window.wsTrustedNow !== 'function') window.wsTrustedNow = () => trustedNow();
+  // NWC-EVENT (REMOVE-CLAUSE: hands the game API to nwc.js, incl. the openRepairHub/isDronePendingTrade hooks added for the raid)
   if (window.NWC && NWC.attach) NWC.attach({
     testHooksAllowed, trustedNow, toast, persist, openLayer, closeTop, closeAll,
     getPos: () => pos, getSave: () => save, distM, hash32,

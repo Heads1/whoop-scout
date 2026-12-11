@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# NWC-EVENT (REMOVE: one-off packer that built the event art from dex/nwc into game-web; the shipped webp files are the source of truth now)
 """Pack Northeast Whoop Champs art into game-web. Does not modify dex/nwc/art/clothes/shoe_crocs.png."""
 from pathlib import Path
 from PIL import Image, ImageDraw

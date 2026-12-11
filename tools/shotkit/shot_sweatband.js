@@ -1,3 +1,4 @@
+// NWC-EVENT (REMOVE: event screenshot script)
 // Sweatband-on-every-hairstyle contact sheet + Hats closet with the new tile.
 const fs = require('fs');
 const path = require('path');

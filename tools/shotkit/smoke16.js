@@ -1,3 +1,4 @@
+// NWC-EVENT (KEEP: resolves deduped event clothing layers through the loader alias, needed while the event clothes stay in the game)
 // Smoke test 16: v0.9.3 — Anime Player Character Customizer (all layers load & compose,
 // customizer UI tabs/thumbnails/live preview, legacy migration, save round-trip, prompt,
 // and rendering across overworld, profile, battle player side, and win screen).

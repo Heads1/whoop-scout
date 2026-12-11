@@ -1,3 +1,4 @@
+// NWC-EVENT (KEEP-TRIM: guards that Bleedwing #101 and the event stay dormant outside the window; after the event keep the "stays out of regular pools / hidden in the Dex unless owned" checks and delete the event-window checks)
 // Bleedwing (#101, the WeBleed drone) must stay out of every regular pool while Northeast Whoop Champs is dormant:
 // gym squads, NPC duels, wild spawns, GiftCards, Bando / snowman parts, and the WhoopDex.
 // It may show in the Dex once the event is on, or if this pilot already spotted/owns it. Squads/duels that never

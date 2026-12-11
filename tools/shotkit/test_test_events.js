@@ -1,3 +1,4 @@
+// NWC-EVENT (REMOVE-CLAUSE: the st-nwc-start/end/now assertions are about the NWC test controls; keep the Xmas/New Year checks)
 // Settings → Test events: test/pre-release only (never live). Toggles are local, mutually exclusive,
 // and drive the Xmas Day / New Year's Day previews (light stays out; golden odds 1 in 3).
 const { launch, check, w, at } = require('./xmas_smoke_lib');

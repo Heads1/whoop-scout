@@ -2,6 +2,7 @@
    Live: Mar 5 00:00–Mar 8 00:00 ET at The Craftsman Inn, trusted time only.
    Test: Settings → Test events (test builds only; inert when WS_CHANNEL=live).
    No raid music. Test raid HP uses nwc/test/... and never mixes with live nwc/raids/... */
+// NWC-EVENT (REMOVE: whole file game-web/js/nwc.js, AFTER moving the KEEP-SLIM readers (speciesName, monSrc, isWebleedNum, cornerBadges, pills) and the Red/WeBleed drone art rules into game.js; see notes/nwc/CLEANUP.md)
 (function () {
   const KEY = 'whoopscout.nwcTest';
   const INN = { lat: 43.02852, lon: -76.01872 };
@@ -176,6 +177,7 @@
     return Math.round(hits * 40);
   }
 
+  // NWC-EVENT (KEEP-SLIM: speciesName, monSrc, isWebleedNum, cornerBadges, pills render earned WeBleed/Red drones; move into game.js, drop the nwcOn() gate)
   function speciesName(num, nwcVariant) {
     if (Number(num) === 101) return 'Bleedwing';
     if (nwcVariant && SKIN_OF[num]) return 'WeBleed ' + SKIN_OF[num];
@@ -218,6 +220,7 @@
     return h;
   }
 
+  // NWC-EVENT (REMOVE: event-zone shiny odds; Red/WeBleed drone wild spawns decorateSpawns/injectSpots follow)
   function shinyOdds(base) {
     if (!nwcOn()) return base;
     const d = distToVenue();
@@ -291,6 +294,7 @@
     return list;
   }
 
+  // NWC-EVENT (REMOVE: pop-up shop stock)
   const SHOP_KEYS = ['top:nwc_champs_tee', 'top:nwc_hoodie', 'hat:nwc_cap', 'acc:nwcSocks', 'acc:nwcSweatband'];
   function shopInventory() {
     const cat = (window.WS_DATA && WS_DATA.CLOTHES_CATALOG) || [];
@@ -307,6 +311,7 @@
     return { winId: 'nwc', nextInMs: 86400000, items, stock, profile: 'nwc', profileName: 'Northeast Whoop Champs Shop', merch: true, nwc: true };
   }
 
+  // NWC-EVENT (REMOVE: test-event controls, Settings block and the nwcTest localStorage key)
   function startTestHere() {
     if (!allowed()) return false;
     const p = pos();
@@ -412,6 +417,7 @@
     };
   }
 
+  // NWC-EVENT (REMOVE: raid sound effects, audio/nwc/*.flac)
   function playNwcSfx(name) {
     try {
       const save = api.getSave && api.getSave();
@@ -423,6 +429,7 @@
     } catch (e) { /* ignore */ }
   }
 
+  // NWC-EVENT (REMOVE: KO scene, drop reveal, confetti and fireworks)
   const KO_SRC = 'img/nwc/webleedman-ko.webp';
   let koDecoded = null;
   function reducedMotion() {
@@ -562,6 +569,7 @@
     }
   }
 
+  // NWC-EVENT (REMOVE: raid drop rolls, clothes drops, badge award; save.badges.nwc2027 awarding stops with the event but earned badges are KEEP)
   function originOf() { return isTest() ? 'NWC test preview' : 'Northeast Whoop Champs 2027'; }
 
   function rollDrop(rng) {
@@ -596,6 +604,7 @@
     return pool[Math.floor(Math.random() * pool.length)];
   }
 
+  // NWC-EVENT (REMOVE: raid net layer, localStorage whoopscout.nwcRaid.*, WhoopNative.nwcRaidGet/Set/Update bridge calls)
   // --- raid net: local first; Android RTDB bridge if present ---
   const net = {
     path: dbPath,
@@ -621,6 +630,7 @@
     return (api.pilotDisplayName && api.pilotDisplayName()) || 'Pilot';
   }
 
+  // NWC-EVENT (REMOVE: 90 s lobby, 2:00 fight, HP scaling, 3-drone team tracker, real drone HP apply)
   // ---- pt691u: raid rounds. A pre-lobby (default 90 s) collects pilots, then everyone enters a timed arena fight
   // together. Boss HP is fixed when the lobby closes, from the roster (player count + each drone's damage output).
   // Everything that has to match across phones is derived from the shared raid state (roster, lobby end, seed), so the
@@ -1065,6 +1075,7 @@
     });
   }
 
+  // NWC-EVENT (REMOVE: gym tap, reveal, respawn timer)
   function openGym() {
     if (!nwcOn()) return;
     if (gymCoolingMs() > 0) {
@@ -1145,6 +1156,7 @@
     setTimeout(go, 2200);
   }
 
+  // NWC-EVENT (REMOVE: test bots, skill model and the arena/lobby/team UI; sim_nwc_raid.js reads NWC.model)
   // Pilot skill model shared by the test-preview bots and tools/shotkit/sim_nwc_raid.js.
   // p = [perfect, full, half] (rest = miss) on the hard WeBleedMan weave; cycle = seconds per attack incl. animations.
   const SKILL = {
@@ -2137,6 +2149,7 @@
       if (q) q.textContent = 'Raid failed — time is up.';
     }
   }
+  // NWC-EVENT (REMOVE: win flow, KO scene, totals, drop, cleared screen, tee picker, event shop wiring)
   function fxBits() {
     const bits = [];
     for (let i = 0; i < 36; i++) {
@@ -2384,6 +2397,7 @@
   function isEventGym(s) { return !!(s && (s.kind === 'nwcgym' || s.id === 'nwc-gym')); }
   function isEventShop(s) { return !!(s && (s.kind === 'nwcshop' || s.id === 'nwc-shop')); }
 
+  // NWC-EVENT (REMOVE: public API, window.__ws.nwc* test hooks, window.NWC export)
   function attach(next) {
     api = Object.assign(api, next || {});
     setTimeout(() => { try { settleLast(); } catch (e) { /* ignore */ } }, 3000);

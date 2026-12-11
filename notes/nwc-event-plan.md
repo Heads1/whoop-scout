@@ -1,3 +1,4 @@
+<!-- NWC-EVENT (KEEP: planning history, not shipped) -->
 # Northeast WHOOP Championship (NWC) 2027: Whoop Scout Legendary event plan
 
 PROPOSAL ONLY. Nothing here is built. All numbers are proposals for Heads to approve. Code facts are from `main` (live 1.0.3b, versionCode 86).

@@ -1,3 +1,4 @@
+// NWC-EVENT (KEEP: live-copy guard, its nwc|webleed regex makes sure no event wording leaks into live release notes)
 // Smoke test 53 (t477u): team/lock gating, gym spin cooldown button, Beacon waves, Beacon drop nerf,
 // (Shinies and Mythics tradable; only last drone blocked), incoming trade
 // request, confirm, completion, mock peer accept, idempotent complete,

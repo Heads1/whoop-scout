@@ -9286,6 +9286,7 @@ window.WS_MONSTERS = [
  }
  ,
  {
+  // NWC-EVENT (KEEP: Bleedwing #101 stays in the Dex for pilots who earned it, with w:0 so it never spawns. Generated file: keep the generator in sync)
   "num": 101,
   "slug": "bleedwing",
   "name": "Bleedwing",

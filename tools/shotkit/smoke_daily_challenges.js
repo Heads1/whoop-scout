@@ -151,6 +151,7 @@ const { launch, check, w } = require('./xmas_smoke_lib');
     const T = o.l30.t, n = 20000, pc = k => +(100 * T[k] / n).toFixed(2);
     wrap('Lv.30 odds ≈ Uncommon 45 / Rare 37 / Epic 16.5 / Mythic 1.5 (no Commons)', T.common === 0 && Math.abs(pc('uncommon') - 45) < 2 && Math.abs(pc('rare') - 37) < 2 && Math.abs(pc('epic') - 16.5) < 1.5 && pc('mythic') > 0.8 && pc('mythic') < 2.3, JSON.stringify({ u: pc('uncommon'), r: pc('rare'), e: pc('epic'), m: pc('mythic') }));
     wrap('rare+ share is far above normal wild (17%)', (T.rare + T.epic + T.mythic) / n > 0.5);
+    // NWC-EVENT (KEEP: guards that Bleedwing #101 never rolls from Robot Lady's daily drone)
     wrap('Bleedwing #101 never rolls', !o.l30.nums[101] && !o.l30us.nums[101] && !o.l12.nums[101]);
     wrap('region drones: Screagle only in the USA, Flannelbeaver only in Canada, neither with no fix', !o.l30.nums[102] && !o.l30.nums[103] && o.l30us.nums[102] > 0 && !o.l30us.nums[103] && o.l30ca.nums[103] > 0 && !o.l30ca.nums[102], JSON.stringify({ us102: o.l30us.nums[102], ca103: o.l30ca.nums[103] }));
     wrap('level gates: Lv.12 no Epic/Mythic, Lv.5 only Uncommon, Lv.2 falls back to Common', o.l12.t.epic === 0 && o.l12.t.mythic === 0 && o.l12.t.rare > 0 && o.l5.t.rare === 0 && o.l5.t.epic === 0 && o.l5.t.uncommon === 4000 && o.l2.t.common === 2000, JSON.stringify({ l12: o.l12.t, l5: o.l5.t, l2: o.l2.t }));

@@ -1,3 +1,4 @@
+// NWC-EVENT (REMOVE: NWC raid/shop/KO/drop test)
 // Northeast Whoop Champs: test-event controls, live inertness, drop math, gym pin, raid path.
 const { launch, check, w, at } = require('./xmas_smoke_lib');
 (async () => {

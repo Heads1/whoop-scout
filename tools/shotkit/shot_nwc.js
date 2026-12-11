@@ -1,3 +1,4 @@
+// NWC-EVENT (REMOVE: event screenshot script)
 // Screenshots for the unpublished v88 NWC follow-up.
 const fs = require('fs');
 const path = require('path');

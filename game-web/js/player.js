@@ -2,6 +2,7 @@
   'use strict';
 
   const LAYER_BASE = 'img/player/';
+  // NWC-EVENT (KEEP: layer alias map for the shipped event clothing art; earned clothes still draw)
   // Dedupe: these NWC clothing layers are byte-identical copies across angles and male/female, so only one copy of
   // each is shipped and the loader reads that copy. Every outfit, view and angle draws exactly the same pixels.
   const LAYER_ALIAS = {
@@ -110,6 +111,7 @@
     { id: 'hoodup',        label: 'Hood Up',       back: false }
   ];
 
+  // NWC-EVENT (KEEP: sweatband fit table for the earned WeBleed Sweatband)
   // Front-view sweatband offsets (positive dy = down). Tuned so the band sits
   // on the forehead under each style's hairline; hoodup hides the band entirely.
   const SWEATBAND_FIT = {
@@ -148,6 +150,7 @@
     { id: 'shades',         label: 'Pilot Shades',       cosmetic: null },
     { id: 'cosmic_specs',   label: 'Professor Specs',    cosmetic: 'Professor Specs' },
     { id: 'crimson_shades', label: 'Skate-Spot Shades',  cosmetic: 'Skate-Spot Shades' },
+    // NWC-EVENT (KEEP: event eyewear entry; earned items keep rendering. nwc flag keeps it out of Randomize unless owned)
     { id: 'nwc_shades',     label: 'Mascot Shades',      cosmetic: null, nwc: true }
   ];
 
@@ -156,6 +159,7 @@
     { key: 'headphones',  layer: 'acc_headphones',   label: 'Headphones' },
     { key: 'neckGoggles', layer: 'acc_neck_goggles', label: 'Neck Goggles' },
     { key: 'noseRing',    layer: 'acc_nose_ring',    label: 'Nose Ring' },
+    // NWC-EVENT (KEEP: event accessory toggles foamFinger, nwcSocks, nwcSweatband, on the 3 lines below)
     { key: 'foamFinger',  layer: 'acc_foam_finger',  label: 'Foam Finger', nwc: true },
     { key: 'nwcSocks',     layer: 'acc_nwc_socks',    label: 'WeBleed Socks', nwc: true },
     { key: 'nwcSweatband', layer: 'acc_nwc_sweatband', label: 'WeBleed Sweatband', nwc: true }
@@ -184,6 +188,7 @@
     // Xmas update I: winter store tops. Pre-coloured body art in img/player/ (top_{m,f}_<id>.webp + angle folders).
     { id: 'hoodie_snowflake',  label: 'Snowflake Hoodie',   tintable: false, hoodColor: '#2A4B8B', cosmetic: null, xmas: true },
     { id: 'tee_xmastree',      label: 'Xmas Tree Tee',      tintable: false, hoodColor: '#C20C01', cosmetic: null, xmas: true },
+    // NWC-EVENT (KEEP: event tops nwc_jersey, nwc_champs_tee, nwc_hoodie, on the 3 lines below)
     { id: 'nwc_jersey',        label: 'weBLEED Jersey',     tintable: false, hoodColor: '#1D4ED8', cosmetic: null, nwc: true },
     { id: 'nwc_champs_tee',    label: 'Champs Tee',         tintable: true,  hoodColor: '#38BDF8', cosmetic: null, nwc: true },
     { id: 'nwc_hoodie',        label: 'WeBleed Hoodie',     tintable: false, hoodColor: '#121630', cosmetic: null, nwc: true }
@@ -202,6 +207,7 @@
     { id: 'hightops', label: 'High-Tops' },
     { id: 'boots',    label: 'Field Boots' },
     { id: 'slipons',  label: 'Slip-Ons' },
+    // NWC-EVENT (KEEP: Red Crocs event shoe)
     { id: 'crocs',    label: 'Red Crocs', nwc: true, tintable: false }
   ];
 
@@ -220,6 +226,7 @@
     // Xmas update H: boss-only cosmetic (never sold, awarded by Buff Santa). Pre-coloured, not tintable.
     // Layers: img/player/hat_santa_hat.webp (front) + front34/side/back34/back, same layout as the beanie.
     { id: 'santa_hat',         label: 'Xmas Santa Hat',     tintable: false, cosmetic: 'Xmas Santa Hat', xmas: true, bossOnly: true },   // bossOnly: hidden in the wardrobe until won
+    // NWC-EVENT (KEEP: event hats nwc_bucket and nwc_cap, on the 2 lines below)
     { id: 'nwc_bucket',        label: 'Champs Bucket Hat',  tintable: false, cosmetic: null, nwc: true },
     { id: 'nwc_cap',           label: 'WeBleed Cap',        tintable: false, cosmetic: null, nwc: true }
   ];
@@ -306,6 +313,7 @@
     a.headphones = !!a.headphones;
     a.neckGoggles = !!a.neckGoggles;
     a.noseRing = !!a.noseRing;
+    // NWC-EVENT (KEEP: avatar normalize for event accessories; do not drop or old saves lose the flags)
     a.foamFinger = !!a.foamFinger;
     a.nwcSocks = !!a.nwcSocks;
     a.nwcSweatband = !!a.nwcSweatband;
@@ -328,6 +336,7 @@
 
   // Hats and the WeBleed sweatband are exclusive: a save or look that has both
   // keeps the hat (prefer 'hat') unless the caller just equipped the band.
+  // NWC-EVENT (KEEP: hat vs WeBleed sweatband exclusivity)
   function syncHatAndSweatband(a, prefer) {
     if (!a) return a;
     if (a.nwcSweatband && a.hat && a.hat !== 'none') {
@@ -412,6 +421,7 @@
 
     // 3. Base body (skin tone)
     push(`body_${g}`, a.skin);
+    // NWC-EVENT (KEEP: socks layer, draws only when a.nwcSocks)
     // WeBleed socks sit on the legs, under shoes and under pants. Long pants
     // only leave a cuff in the hem-to-shoe gap; shorts show the full crew sock.
     if (a.nwcSocks) push('acc_nwc_socks', null);
@@ -424,6 +434,7 @@
 
     // 6. Top
     push(`top_${g}_${(topObj && topObj.layer) || a.top}`, (topObj && topObj.tintable) ? a.topColor : (topObj && topObj.fixedColor) || null);
+    // NWC-EVENT (KEEP: Champs Tee print layers, draws only when worn)
     // NWC Champs Tee: navy (or light-on-dark) print sits on top of the tinted fabric.
     if (a.top === 'nwc_champs_tee') {
       const c = String(a.topColor || '#38BDF8').replace('#','');
@@ -475,11 +486,13 @@
         const mapped = a.eyewear === "cosmic_specs" ? "round_glasses"
           : a.eyewear === "crimson_shades" ? "shades" : a.eyewear;
         push(`acc_${mapped}`, null);
+      // NWC-EVENT (KEEP: Mascot Shades back34 branch)
       } else if (ang === "back34" && (a.eyewear === "shades" || a.eyewear === "crimson_shades" || a.eyewear === "nwc_shades")) {
         push(a.eyewear === "nwc_shades" ? "acc_nwc_shades" : "acc_shades", null);
       }
     }
 
+    // NWC-EVENT (KEEP: sweatband layer)
     // 11b. WeBleed sweatband sits on the forehead UNDER front hair so bangs/spikes fall over it.
     // Front view only. Hidden when the hood is up, same as hats. Never mixed with a hat
     // (normalize/resolve already clears the band if a hat is on).
@@ -505,6 +518,7 @@
     // 14. Forehead FPV goggles & Headphones
     if (a.fpvGoggles) push("acc_fpv_goggles", null);
     if (a.headphones) push("acc_headphones", null);
+    // NWC-EVENT (KEEP: foam finger layer)
     if (a.foamFinger) push("acc_foam_finger", null);
 
     return layers;
@@ -1074,6 +1088,7 @@
     if (!ownedSet) return true;
     return DEFAULT_CLOTHES_SET.has(slot + ':' + id) || ownedSet.has(slot + ':' + id);
   }
+  // NWC-EVENT (KEEP: Randomize rule. Blocks event clothes until the event, then allows owned ones (after LIVE_END). Already correct for after the event; keep the Date.parse fallback so it works with nwc.js gone)
   // Northeast Whoop Champs clothing is kept out of Randomize until the event starts (Mar 5, 2027). From the event start
   // on (and for the test preview) Randomize may use event clothes the player actually owns.
   const NWC_START_MS = Date.parse('2027-03-05T00:00:00-05:00');
@@ -1142,6 +1157,7 @@
     for (const b of FACIAL_HAIR) if (b.id !== 'none') files.add(`beard_${b.id}`);
     for (const e of EYEWEAR) if (e.id !== 'none') files.add(`acc_${e.id}`);
     for (const a of TOGGLE_ACCESSORIES) files.add(a.layer);
+    // NWC-EVENT (KEEP: preload list entry for the female sweatband layer)
     files.add('acc_f_nwc_sweatband');
     for (const h of HATS) if (h.id !== 'none') files.add(`hat_${h.id}`);
     for (const g of ['m', 'f']) {

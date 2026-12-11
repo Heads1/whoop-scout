@@ -1,3 +1,4 @@
+// NWC-EVENT (REMOVE: event screenshot script)
 // Closet, shop, cap vs snapback, red crocs + black swatch, and raid timing at 412 / 360.
 const fs = require('fs');
 const path = require('path');

@@ -1,3 +1,4 @@
+// NWC-EVENT (REMOVE: event screenshot script)
 // Frame strips: WeBleedMan KO fit (360/412) and drop reveal (red / shiny). Local only.
 const fs = require('fs');
 const path = require('path');

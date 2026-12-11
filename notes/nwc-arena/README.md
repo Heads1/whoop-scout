@@ -1,3 +1,4 @@
+<!-- NWC-EVENT (KEEP: raid design notes and screenshots, not shipped) -->
 # WeBleedMan arena raid (pt691u)
 
 Code: `game-web/js/nwc.js` (raid rounds, lobby, arena, scaling model), `game-web/css/game.css` (end of file).

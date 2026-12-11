@@ -319,6 +319,7 @@ window.WS_DATA = {
     { key: 'acc:headphones',     slot: 'acc',     id: 'headphones',     cat: 'Gear',      name: 'Headphones',     price: 135, desc: 'Over-ear wireless studio headphones.' },
     { key: 'acc:neckGoggles',    slot: 'acc',     id: 'neckGoggles',    cat: 'Gear',      name: 'Neck Goggles',   price: 150, desc: 'Spare FPV goggles slung around your neck.' },
 
+    // NWC-EVENT (KEEP: CLOTHES_CATALOG entries for the 10 event items (nwc:true), until the closing ]. Earned items must keep their names, icons and layers. Their price 0 or pop-up shop only; item.nwc keeps them out of regular stores)
     // Northeast Whoop Champs 2027 (front-only). Raid drops + Champs Tee in the pop-up shop.
     { key: 'top:nwc_jersey',      slot: 'top',     id: 'nwc_jersey',      cat: 'NWC', nwc: true, name: 'weBLEED Jersey',       price: 0,   desc: 'Official weBLEEDfpv race jersey. Raid drop during Northeast Whoop Champs.' },
     { key: 'top:nwc_champs_tee',  slot: 'top',     id: 'nwc_champs_tee',  cat: 'NWC', nwc: true, tintable: true, name: 'Champs Tee', price: 120, desc: 'Official Northeast Whoop Champs tee. Buying it unlocks a fabric color picker (default Sky Blue). Navy print stays; light print on dark fabrics.' },
@@ -378,6 +379,7 @@ window.WS_DATA = {
   // 1.0.0 notes, kept for reference. Players wiped on their first 1.0.x launch (coming from 0.9.x) see these
   // after the 1.0.1 notes, so they still get the full 1.0 rundown.
 
+  // NWC-EVENT (REMOVE: event config. enabled, venue, startMs/endMs, joinM/ringM, fightMs, intervalMs, redWildOdds, species. Removed together with nwc.js; Date.parse of LIVE_END is also duplicated in player.js NWC_START_MS fallback and nwc.js LIVE_START/LIVE_END)
   NWC_EVENT: {
     enabled: true,
     name: 'Northeast Whoop Champs 2027',

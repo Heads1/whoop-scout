@@ -1,3 +1,4 @@
+// NWC-EVENT (REMOVE: raid balance simulator, reads NWC.model from nwc.js)
 // Monte-Carlo balance check for the WeBleedMan arena raid (pt691u). Uses the real model in game-web/js/nwc.js:
 // boss HP formula, hit damage, the deterministic team tracker (3-drone teams, permanent deaths, auto-switch, wipe),
 // plus the shared pilot skill model (NWC.model.SKILL). Team fights: a pilot whose 3 drones are all down leaves,

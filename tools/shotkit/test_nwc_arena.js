@@ -1,3 +1,4 @@
+// NWC-EVENT (REMOVE: arena, lobby, 3-drone team test; writes notes/nwc-arena/shots)
 // pt691u: WeBleedMan arena raid — pre-lobby (90 s default) with 3-drone team pick, timed fight, party-scaled HP, mini
 // drones, boss punches/kicks (mirrored), permanent drone KOs with auto-switch, out → leave to repair → re-enter mid-fight,
 // solo out-for-good, time-up loss, win → KO/totals. Also saves screenshots to notes/nwc-arena/shots.

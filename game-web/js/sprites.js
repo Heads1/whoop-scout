@@ -1359,6 +1359,7 @@ window.WhoopSprites.drawHeroFront = function (ctx, cx, cy, size, gear = {}, avat
     ctx.restore();
   }
   const PIN_ART = {};
+  // NWC-EVENT (REMOVE-CLAUSE: drop nwcgym and nwcshop pin kinds)
   const PIN_KINDS = ['shop', 'gym', 'battle', 'propstop', 'bando', 'merch', 'nwcgym', 'nwcshop'];
   function repaintPinCanvases(kind) {
     if (typeof document === 'undefined') return;
@@ -1398,6 +1399,7 @@ window.WhoopSprites.drawHeroFront = function (ctx, cx, cy, size, gear = {}, avat
       const im = new Image();
       im.decoding = 'async';
       im.onload = () => repaintPinCanvases(kind);
+      // NWC-EVENT (REMOVE-CLAUSE: gym_nwc.webp and nwcshop.webp pin art branches)
       im.src = kind === 'nwcgym' ? 'img/locations/gym_nwc.webp' : kind === 'nwcshop' ? 'img/locations/nwcshop.webp' : ('img/locations/' + kind + '.webp');
       PIN_ART[kind] = im;
     }
@@ -1416,6 +1418,7 @@ window.WhoopSprites.drawHeroFront = function (ctx, cx, cy, size, gear = {}, avat
     ctx.save();
     if (img) {
       // Grounded drop shadow ellipse at bottom center
+      // NWC-EVENT (REMOVE-CLAUSE: 'nwcgym' shadow width branch)
       const shRx = (kind === 'gym' || kind === 'nwcgym') ? W * 0.30 : W * 0.34;
       const shRy = Math.max(4, H * 0.055);
       const shY = H - shRy - 2;

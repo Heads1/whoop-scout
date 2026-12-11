@@ -2432,9 +2432,11 @@ html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backd
 .trade-card.golden { border-color: #E8A317; background: linear-gradient(180deg, #FFF8DC, #FFFFFF); }
 .trade-sparkles.golden i { background: #E8A317; }
 
+/* NWC-EVENT BEGIN (REMOVE every rule down to the matching END, except the KEEP rules marked inside) */
 /* ---- Northeast Whoop Champs 2027 ---- */
 .spot-marker.kind-nwcgym { z-index: 50 !important; }
 .spot-marker.kind-nwcgym .sm-dist { transform-origin: bottom center; }
+/* NWC-EVENT (KEEP: .red-corner-logo, .shiny-corner-logo.with-red, .red-pill, .nwc-pill style earned Red/WeBleed drones; keep through .nwc-pill) */
 .red-corner-logo {
   position: absolute; top: 4px; right: 4px; width: 20px; height: 20px;
   display: inline-flex; align-items: center; justify-content: center;
@@ -2446,6 +2448,7 @@ html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backd
 .drone-tile .shiny-corner-logo.with-red { right: 4px; top: 26px; }
 .red-pill { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: #7F1D1D; color: #FEE2E2; font-size: 9px; font-weight: 900; letter-spacing: .04em; }
 .nwc-pill { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: #1E293B; color: #F8FAFC; font-size: 9px; font-weight: 900; }
+/* NWC-EVENT (REMOVE: test preview pill and everything after, until the next KEEP marker) */
 .nwc-preview-pill { background: #9A3412; }
 #nwc-reveal { position: fixed; inset: 0; z-index: 80; background: #140408; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; }
 .nwc-reveal-bg { position: absolute; inset: 0; background: url('../img/nwc/hall.webp') center/cover no-repeat; opacity: .35; }
@@ -2556,7 +2559,9 @@ html.ws-night :is(#layer, #hud, #bag-bar, #toasts, #ach-banners, .ws-modal-backd
 .nwc-swatch.on { border-color: #0F172A; box-shadow: 0 0 0 2px #F8FAFC, 0 0 0 4px #DC2626; }
 .nwc-banner { display: flex; flex-direction: column; align-items: center; gap: 8px; background: #12080c; color: #fff; border-radius: 16px; padding: 14px 14px 12px; }
 .nwc-banner img, .nwc-banner img.nwc-shop-logo { width: 86%; max-width: 320px; height: auto; object-fit: contain; }
+/* NWC-EVENT (KEEP: .nwc-badge, the pilot-screen badge for pilots who cleared the raid) */
 .nwc-badge { width: 28px; height: 28px; vertical-align: middle; }
+/* NWC-EVENT (REMOVE: pop-up shop banner night rules, until END) */
 /* Night merch invert would wash out the WeBleed logo — keep the real colors. */
 html.ws-night #layer .merch-banner.nwc-banner,
 html.ws-night :is(#layer, #hud) .merch-banner.nwc-banner { filter: none; }
@@ -2672,6 +2677,7 @@ html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
   opacity: .6;
 }
 
+/* NWC-EVENT END (event block above) */
 /* ================= Daily Challenges (Robot Lady) ================= */
 /* bottom-right floating button on the map: clear of the map attribution (bottom-right corner) and the left-side bag/gear stack */
 #hud .hud-daily-btn { position: absolute; right: 14px; bottom: calc(30px + env(safe-area-inset-bottom)); width: 48px; height: 48px; border-radius: 50%;
@@ -2753,6 +2759,7 @@ html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
 #map.ow-covered .spot-marker canvas,
 #map.ow-covered .robot-lady-marker .rl-spark { animation-play-state: paused !important; }
 
+/* NWC-EVENT BEGIN (REMOVE: arena, lobby, 3-drone team and fight UI rules, down to the END at the end of this file) */
 /* ---- pt691u: WeBleedMan arena, pre-lobby and timed fight ---- */
 .nwc-raid-host { min-height: 100%; }
 .nwc-arena-bg { position: absolute; inset: 0; background-size: cover; background-position: center 62%; background-repeat: no-repeat; z-index: 0; }
@@ -2902,3 +2909,4 @@ html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
 .nwc-out-clock { font-size: 22px; font-weight: 1000; font-variant-numeric: tabular-nums; }
 .nwc-lost.wipe .nwc-lost-time { color: #EF4444; }
 .nwc-lost-time.win { color: #FDE68A; }
+/* NWC-EVENT END (arena and team rules above) */
