@@ -37,6 +37,7 @@ const check = (name, ok, info = '') => {
   const boot = async (extra) => {
     await p.goto(BASE + extra, { waitUntil: 'domcontentloaded' });
     await p.waitForFunction(() => window.__ws && __ws.map && __ws.spots.length > 0 && __ws.spawns.length > 0 && __ws.map.isStyleLoaded && __ws.map.isStyleLoaded(), { timeout: 30000 });
+    await p.evaluate(() => { if (__ws.setBandoAmbush) __ws.setBandoAmbush('off'); });   // this smoke tests the plain search; Bando Ambush has its own smoke
     await w(900);
   };
   await boot('&fresh=1&autologin=1&any=1&starter=1&bag=1&lvl=12&bux=5000&time=day&weather=clear');

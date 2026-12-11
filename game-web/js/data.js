@@ -647,7 +647,17 @@ window.WS_DATA = {
       { k: 'sciencewall', w: 1.5 },  // Xmas update L: rare, like Stick Time
       { k: 'giftcard', w: 1.5 },  // rare (GoodBang GiftCard; skipped when GIFTCARD_SOURCE is 'snowman')
       { k: 'karen',  w: 1 }    // ultra-rare
-    ]
+    ],
+    // Bando Ambush (pt706u): each search has `chance` to wake a hostile drone. Win = keep the loot, and `bonusChance` of one
+    // extra find drawn from `bonusPool` (the rare end of the normal pool; Karen 1/26 and Stick Time 1.5/26 of bonus finds).
+    // Lose or flee = the loot is gone; the normal 1-12 h cooldown applies either way.
+    ambush: {
+      chance: 0.18,
+      bonusChance: 0.25,
+      bonusPool: [
+        { k: 'iron', w: 8 }, { k: 'vtx', w: 7 }, { k: 'props', w: 6 }, { k: 'beacon', w: 2.49 }, { k: 'stick', w: 1.5 }, { k: 'karen', w: 1 }
+      ]
+    }
   },
 
   DRONE_BAG_PRICE: 180,

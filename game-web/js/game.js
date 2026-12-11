@@ -6332,6 +6332,7 @@
     if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
     playSfx('buzzStop'); playSfx('win');
     recordResult(true);
+    if (f.type === 'bando') { bandoAmbushWon(f); return; }   // Bando Ambush: loot goes to the bag, no XP or $H
     let xp, bux = 0, drop = null, rareDrop = null, tough = false, lvlGap = 0, partWon = null;
     const L = save.level;
     if (f.type === 'wild') {
@@ -6646,6 +6647,7 @@
     lastFight = { won: false, xp: 0, bux: 0, items: {} };
     recordResult(false);
     if (f.type === 'wild') save.cleared[f.spawn.key] = Date.now();
+    if (f.type === 'bando') bandoAmbushLost(f);
     persist();
     closeTop();
     const who = f.type === 'boss' ? D.LEADERS.find(l => l.id === f.leaderId).name : f.pilot;
@@ -6675,6 +6677,7 @@
     save.journal.streakHeatPaid = 0;
     dailyNote('flee');
     if (f.type === 'wild' && f.spawn && f.spawn.key) save.cleared[f.spawn.key] = Date.now();
+    if (f.type === 'bando') bandoAmbushLost(f);
     persist();
     closeTop();
     fight = null; setTimeout(flushTradesAfterFight, 0);
@@ -6716,14 +6719,40 @@
     markDex(m.num, false, false);
     return { type: 'parts', num: m.num, name: m.name, n };
   }
-  function searchBando(s, now = trustedNow()) {
-    if (bandoSearchedNow(s, now)) return null;
-    const { win, keys, r } = bandoLoot(s, now);
+  // Bando Ambush (pt706u): a search can wake a hostile drone. The roll is seeded per Bando + search window (same idea as the
+  // loot), so it can't be re-rolled by closing the screen, fleeing or killing the app. The search (and its 1-12 h cooldown) is
+  // committed BEFORE the fight; the loot is only handed over on a win. Odds live in D.BANDO.ambush.
+  let bandoAmbushMode = null;                       // test hook only: 'on' | 'off' | null (null = normal odds)
+  let bandoUi = null;                               // the open Bando screen: { spotId, el, repaint(outcome) }
+  function bandoAmbushRoll(s, now = trustedNow()) {
+    const cfg = (D.BANDO && D.BANDO.ambush) || { chance: 0, bonusChance: 0, bonusPool: [] };
+    const { win } = bandoWindow(s, now);
+    const r = rngFrom(`bando-ambush|${s.id}|${win}`);
+    let hit = r() < cfg.chance;
+    const bonus = (r() < cfg.bonusChance && cfg.bonusPool.length) ? pickWeighted(cfg.bonusPool, r).k : null;
+    if (bandoAmbushMode === 'on') hit = true; else if (bandoAmbushMode === 'off') hit = false;
+    return { ambush: hit, bonus, win };
+  }
+  // Loot for a search: items go into `items`, drone-parts finds are granted right away (same r stream as before).
+  function bandoCollect(s, keys, r) {
     const items = {}; const finds = [];
     for (const k of keys) {
       if (k === 'drone') finds.push(grantBandoDrone(s, r));
       else { items[k] = (items[k] || 0) + 1; finds.push({ type: 'item', k }); }
     }
+    return { items, finds };
+  }
+  function bandoApplyItems(items) {
+    if (Object.keys(items).length) addItems(items);
+    if (items.beacon) save.journal.wildBeacons = (save.journal.wildBeacons || 0) + items.beacon;
+  }
+  // opts.hold: commit the search + cooldown but keep the loot back (Bando Ambush). Plain searchBando(s) is the old
+  // behaviour; the Bando screen goes through startBandoSearch, which adds the ambush roll.
+  function searchBando(s, now = trustedNow(), opts = {}) {
+    if (bandoSearchedNow(s, now)) return null;
+    const { win, keys, r } = bandoLoot(s, now);
+    let items = {}; let finds = [];
+    if (!opts.hold) { const c = bandoCollect(s, keys, r); items = c.items; finds = c.finds; }
     // t369u: random 1-12h restock wait (any amount of time 12h or less)
     save.bandoNextAt = save.bandoNextAt || {}; save.bandoN = save.bandoN || {};
     save.bandoN[s.id] = (save.bandoN[s.id] || 0) + 1;
@@ -6731,19 +6760,71 @@
     const curWin = bandoWindow(s, now).win;
     save.bandoSearched[s.id] = curWin;
     save.bandoLastFind = save.bandoLastFind || {};
-    save.bandoLastFind[s.id] = { win: curWin, finds };
+    if (!opts.hold) save.bandoLastFind[s.id] = { win: curWin, finds };
     // keep the save small: drop records for windows that already rolled over (they no longer block anything)
     const ids = Object.keys(save.bandoSearched);
     if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) { delete save.bandoSearched[id]; if (save.bandoLastFind) delete save.bandoLastFind[id]; if (save.bandoNextAt) delete save.bandoNextAt[id]; if (save.bandoN) delete save.bandoN[id]; }
-    if (Object.keys(items).length) addItems(items);
-    if (items.beacon) save.journal.wildBeacons = (save.journal.wildBeacons || 0) + items.beacon;
+    if (!opts.hold) bandoApplyItems(items);
     save.journal.bandoSearches = (save.journal.bandoSearches || 0) + 1;
     dailyNote('bando');
     persist(); updateHud(); renderSpots();
+    if (opts.hold) return { win, finds: [], items: {}, held: { s, keys, r, curWin } };
     return { win, finds, items };
   }
+  // What the Bando screen calls: normal search, or (on an ambush roll) a search whose loot is held for the fight.
+  function startBandoSearch(s, now = trustedNow()) {
+    const roll = bandoAmbushRoll(s, now);
+    if (!roll.ambush) return searchBando(s, now);
+    const res = searchBando(s, now, { hold: true });
+    if (res) res.ambush = { bonus: roll.bonus };
+    return res;
+  }
+  // The hostile drone: a common/uncommon/rare drone you could meet at your level (no event-only or region-locked species),
+  // level = yours or +1, rarity stats like a wild one. Seeded per search so it is stable.
+  function bandoAmbushFoe(s, win) {
+    const r = rngFrom(`bando-foe|${s.id}|${win}`);
+    // NWC-EVENT (KEEP: isNwcOnlySpecies filter keeps Bleedwing out of the Bando ambush drone, like the other pools)
+    const pool = bandoDronePool().filter(m => !isNwcOnlySpecies(m) && !isRegionSpecies(m));
+    const m = pool[Math.floor(r() * pool.length)] || MON.find(x => !x.starter);
+    const lvl = clamp((save.level || 1) + (r() < 0.5 ? 0 : 1), 1, D.MAX_LEVEL);
+    const sex = r() < 0.5 ? 'f' : 'm';
+    const sp = { seed: `bando-pilot|${s.id}|${win}`, mon: m.num };
+    const pilot = choosePilot(sp);
+    const enemy = monEnemy(m, lvl, rarityById(m.rarity).m, null, { rarity: m.rarity, sex });
+    return { enemy, pilot };
+  }
+  function bandoCanFightNow() { return teamDrones().some(d => droneStats(d).hp > 0); }
+  function beginBandoAmbush(s, res) {
+    const { enemy, pilot } = bandoAmbushFoe(s, res.held.curWin);
+    beginFight({ type: 'bando', spot: s, bando: { held: res.held, bonus: res.ambush.bonus }, pilot, title: 'Bando Ambush', subtitle: `Hostile drone · Lv.${enemy.lvl}`, enemy });
+  }
+  // Win: hand over the held loot, plus the bonus find if one was rolled.
+  function bandoAmbushWon(f) {
+    const b = f.bando, h = b.held;
+    const c = bandoCollect(h.s, h.keys, h.r);
+    if (b.bonus) { c.items[b.bonus] = (c.items[b.bonus] || 0) + 1; c.finds.push({ type: 'item', k: b.bonus, bonus: true }); }
+    bandoApplyItems(c.items);
+    save.bandoLastFind = save.bandoLastFind || {};
+    save.bandoLastFind[h.s.id] = { win: h.curWin, finds: c.finds };
+    persist();
+    closeTop();                                   // the fight screen; the Bando screen is underneath
+    fight = null; setTimeout(flushTradesAfterFight, 0);
+    renderSpawns(); renderSpots();
+    playSfx('super');
+    if (bandoUi && bandoUi.spotId === h.s.id) bandoUi.repaint('won');
+    bandoFindToasts(c.finds);
+  }
+  // Lose or flee: the held loot is simply never handed over (the cooldown was committed when the search started).
+  function bandoAmbushLost(f) {
+    if (bandoUi && f.spot && bandoUi.spotId === f.spot.id) bandoUi.repaint('lost');
+  }
+  function bandoFindToasts(finds) {
+    const drone = finds.find(f => f.type === 'drone');
+    toast(`Bando: found ${finds.length} item${finds.length > 1 ? 's' : ''}${drone ? ` · ${drone.name} added to Drone Bag (Crashed — repair before flying)` : ''}`, 'good');
+    if (finds.some(f => f.type === 'item' && f.k === 'karen')) toast('Ultra rare: Karen!', 'good');
+  }
   function bandoFindHtml(f) {
-    if (f.type === 'item') { const it = D.ITEMS[f.k]; return `<div class="bando-find r-${it.rarity}">${itemIcon(f.k, 44)}<b>${esc(it.name)}</b><small>${it.rarity === 'ultra' ? 'ultra rare' : esc(it.rarity)}</small></div>`; }
+    if (f.type === 'item') { const it = D.ITEMS[f.k]; return `<div class="bando-find r-${it.rarity}${f.bonus ? ' bonus' : ''}">${itemIcon(f.k, 44)}<b>${esc(it.name)}</b><small>${f.bonus ? 'ambush bonus' : it.rarity === 'ultra' ? 'ultra rare' : esc(it.rarity)}</small></div>`; }
     const sp = monByNum(f.num);
     const img = sp ? `<img src="${monSrc(f.num, f.sex || 'm', false, false, f.xmasVariant)}" alt="" style="width:44px;height:44px;object-fit:contain">` : partsIcon(f.num, 44);
     if (f.type === 'drone') return `<div class="bando-find r-drone">${img}<b>${esc(f.name)}</b><small>salvaged drone</small></div>`;
@@ -6757,9 +6838,10 @@
         <div class="bando-light" id="bando-light"></div>
         <div class="bando-panel" id="bando-panel"></div>
       </div>`;
-    const el = openLayer(html, { bags: true, onClose: () => { if (tick) { clearInterval(tick); tick = null; } } });
+    const el = openLayer(html, { bags: true, onClose: () => { if (tick) { clearInterval(tick); tick = null; } if (bandoUi && bandoUi.el === el) bandoUi = null; } });
     wireClose(el);
     const panel = $('#bando-panel', el);
+    let ambushNote = '';   // 'won' | 'lost' | '' : one line about this visit's ambush
     const paint = (justFound) => {
       const searched = bandoSearchedNow(s);
       const last = save.bandoLastFind && save.bandoLastFind[s.id];
@@ -6771,7 +6853,7 @@
         panel.innerHTML = `<button class="btn-primary bando-search-btn" id="bando-search">🔦 Search</button>`;
         $('#bando-search', el).onclick = doSearch;
       } else {
-        panel.innerHTML = `${finds && finds.length ? `<div class="bando-finds ${justFound ? 'pop' : ''}">${finds.map(bandoFindHtml).join('')}</div>` : ''}
+        panel.innerHTML = `${ambushNote === 'won' ? '<div class="bando-ambush-note won">Ambush beaten!</div>' : ambushNote === 'lost' ? '<div class="bando-ambush-note lost">Ambushed! The loot is gone.</div>' : ''}${finds && finds.length ? `<div class="bando-finds ${justFound ? 'pop' : ''}">${finds.map(bandoFindHtml).join('')}</div>` : ''}
           <div class="bando-searched" id="bando-searched">Searched · refreshes in <span id="bando-cd">${formatCooldownPill(bandoWindow(s).nextAt - trustedNow())}</span></div>`;
         hydrate(panel);
       }
@@ -6783,16 +6865,26 @@
       playSfx('buy');
       setTimeout(() => {
         if (!el.isConnected) return;
-        const res = searchBando(s);
+        const res = startBandoSearch(s);
         if (light) light.classList.remove('on');
+        if (res && res.ambush) { playAmbush(res); return; }
         paint(true);
-        if (res) {
-          const drone = res.finds.find(f => f.type === 'drone');
-          toast(`Bando: found ${res.finds.length} item${res.finds.length > 1 ? 's' : ''}${drone ? ` · ${drone.name} added to Drone Bag (Crashed — repair before flying)` : ''}`, 'good');
-          if (res.finds.some(f => f.type === 'item' && f.k === 'karen')) toast('Ultra rare: Karen!', 'good');
-        }
+        if (res) bandoFindToasts(res.finds);
       }, 900 * SLOWMO);
     };
+    // Bando Ambush: a short "hostile drone" beat, then the normal battle screen. Closing the screen here just forfeits the loot.
+    const playAmbush = (res) => {
+      panel.innerHTML = `<div class="bando-ambush" id="bando-ambush"><div class="bando-ambush-title">⚠️ AMBUSH!</div><div class="bando-ambush-sub">A hostile drone jumped you. Win to keep the loot.</div></div>`;
+      el.classList.add('ambushed');
+      playSfx('faint');
+      setTimeout(() => {
+        el.classList.remove('ambushed');
+        if (!el.isConnected) return;
+        if (!bandoCanFightNow()) { ambushNote = 'lost'; paint(false); toast('No healthy whoop to fight back — the loot is gone', 'warn'); return; }
+        beginBandoAmbush(s, res);
+      }, 1500 * SLOWMO);
+    };
+    bandoUi = { spotId: s.id, el, repaint: (outcome) => { ambushNote = outcome; paint(outcome === 'won'); } };
     paint(false);
     tick = setInterval(() => {
       if (!el.isConnected) return;
@@ -12202,6 +12294,9 @@
       const s = nearest('gym') || nearest('battle'); openGym(s); setTimeout(() => document.getElementById('bg-boss').click(), 200);
     }
   }
+
+  // Bando Ambush test hooks (kept apart from the big __ws literal above)
+  Object.assign(window.__ws, { startBandoSearch, bandoAmbushRoll, bandoAmbushFoe, loseFight, setBandoAmbush: m => { bandoAmbushMode = m || null; } });
 
   Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({
     progressScore, readBackups: () => readBackups(account ? account.uid : 'mock-uid-123'), isPlausibleSave, decideSave,
