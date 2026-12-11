@@ -1237,13 +1237,13 @@ window.WS_MONSTERS = [
  {
   "num": 14,
   "slug": "gimbal-drake-95",
-  "name": "Gimbal Drake 95",
+  "name": "Gimbal Drake",
   "type": "Digital",
   "icon": "🎥",
   "rarity": "rare",
   "rarityLabel": "Rare",
   "starter": false,
-  "evo": "Evolves into Gimbal Drake 155",
+  "evo": "Evolves into Gimbal Wyrm",
   "creature": "dragon",
   "desc": "A proud sky dragon carrying a camera that never drops a frame.",
   "stats": {

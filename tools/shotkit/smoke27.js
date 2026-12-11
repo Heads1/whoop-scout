@@ -48,7 +48,7 @@ const check = (name, ok, info = '') => {
     const byNum = n => __ws.MON.find(m => m.num === n);
     const spot = {
       1: 'Spark', 2: 'Lipoz', 3: 'Cinepuff', 4: 'Orangie', 5: 'Bumblebutt',
-      8: 'Carbon Viper', 14: 'Gimbal Drake 95', 15: 'Infinity', 16: 'Propula',
+      8: 'Carbon Viper', 14: 'Gimbal Drake', 15: 'Infinity', 16: 'Propula',
       18: 'Propraken', 30: 'Voltynx', 40: 'Carbrex', 51: 'Whoopichu', 66: 'Derret',
       83: 'Teepug-u', 98: 'Octoisdy'
     };

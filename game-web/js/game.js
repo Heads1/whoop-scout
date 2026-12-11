@@ -653,6 +653,7 @@
     'static phantom': 11,
     'failsafe banshee': 12,
     'yaw yeti 85': 13, 'yaw yeti': 13,
+    'gimbal drake 95': 14, 'gimbal drake': 14, 'gimbal drake 155': 14,   // pt713u: renamed (was "Gimbal Drake 95" / evolved "Gimbal Drake 155"); saved default names migrate on load
     'infinity-90': 15,
     'propwash kraken': 18,
     'ampere ant': 26,

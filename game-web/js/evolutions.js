@@ -93,11 +93,11 @@ window.WS_EVOLUTIONS = {
   "desc": "The evolved form of Yawti: an avalanche frost titan. It carries its motors and stomps along instead of hovering."
  },
  "14": {
-  "name": "Gimbal Drake 155",
-  "base": "Gimbal Drake 95",
+  "name": "Gimbal Wyrm",
+  "base": "Gimbal Drake",
   "grounded": false,
   "creature": "adult cine-wyrm",
-  "desc": "The evolved form of Gimbal Drake 95: an adult cine-wyrm."
+  "desc": "The evolved form of Gimbal Drake: an adult cine-wyrm."
  },
  "16": {
   "name": "Proculord",
