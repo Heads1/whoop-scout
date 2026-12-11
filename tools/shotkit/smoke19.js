@@ -309,7 +309,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   await p.click('#pl-leaders');
   await w(350);
   await p.screenshot({ path: path.join(SHOT_DIR, 'shot_leaders.png') });
-  const leadersLen = await p.evaluate(() => document.querySelectorAll('#layer > :last-child .card canvas[data-draw="leader"]').length);
+  const leadersLen = await p.evaluate(() => document.querySelectorAll('#layer > :last-child .card canvas[data-draw="leader"], #layer > :last-child .card img.leader-sil-img').length);
   await p.evaluate(() => { while (document.querySelector('[data-close]')) document.querySelector('[data-close]').click(); });
   const expectBossCards = await p.evaluate(() => (__ws.listedLeaders ? __ws.listedLeaders() : __ws.liveLeaders()).length);
   check('8. Gym Bosses list displays every in-season boss cleanly (Buff Santa only during the Dec window)', leadersLen === expectBossCards && expectBossCards >= 12, `cards=${leadersLen} expect=${expectBossCards}`);

@@ -180,6 +180,7 @@
     { id: 'leader_flannel',  label: 'Backyard Flannel',        tintable: false, hoodColor: '#0D9488', cosmetic: 'Backyard Flannel' },
     { id: 'leader_gold',     label: 'Gold Challenge Hoodie',   tintable: false, hoodColor: '#EAB308', cosmetic: 'Gold Challenge Hoodie' },
     { id: 'leader_mist',     label: 'Mist Carbon Jacket',      tintable: false, hoodColor: '#3B1F5C', cosmetic: 'Mist Carbon Jacket' },
+    { id: 'leader_mopar_hoodie', label: 'Mopar Hoodie',        tintable: false, hoodColor: '#F36F10', cosmetic: 'Mopar Hoodie' },   // MULTIPROPS
     // t239u merch (store-bought at Infinity Loops Merch; printed art, so no colour picker)
     { id: 'merch_stickerbomb', label: 'Stickerbomb Hoodie', tintable: false, hoodColor: '#1F2937', cosmetic: null, merch: true },
     { id: 'merch_il_tee',      label: 'Infinity Loops Tee', tintable: false, hoodColor: '#1E1B4B', cosmetic: null, merch: true },
@@ -234,7 +235,8 @@
   const PACKS = [
     { id: 'none',    label: 'No Backpack',        tintable: false, cosmetic: null },
     { id: 'default', label: 'Whoop Backpack',     tintable: true,  cosmetic: null },
-    { id: 'prism',   label: 'Guerrilla Backpack', tintable: false, cosmetic: 'Guerrilla Backpack' }
+    { id: 'prism',   label: 'Guerrilla Backpack', tintable: false, cosmetic: 'Guerrilla Backpack' },
+    { id: 'camo',    label: 'Camo Backpack',      tintable: false, cosmetic: 'Camo Backpack' }   // MULTIPROPS
   ];
 
   const CLOTHING_COLORS = {
@@ -411,6 +413,7 @@
     if (!isBack && ang !== "side") {
       const packFit = (g === "f" && ang === "front34") ? { dx: 6, dy: 2 } : null;
       if (a.pack === "prism") push("pack_prism", null, packFit);
+      else if (a.pack === "camo") push("pack_camo", null, packFit);   // MULTIPROPS
       else if (a.pack === "default") push("pack_default", a.packColor, packFit);
     }
 
@@ -450,6 +453,7 @@
       const strapFit = (g === "f" && ang === "front") ? { dy: 4, sx: 0.96 }
         : (g === "f" && ang === "front34") ? { dx: 6, dy: 2 } : null;
       if (a.pack === "prism") push("pack_prism_straps", null, strapFit);
+      else if (a.pack === "camo") push("pack_camo_straps", null, strapFit);   // MULTIPROPS
       else if (a.pack === "default") push("pack_default_straps", a.packColor, strapFit);
     }
 
@@ -459,6 +463,7 @@
     }
     if (isBack || ang === "side") {
       if (a.pack === "prism") push("pack_prism", null);
+      else if (a.pack === "camo") push("pack_camo", null);   // MULTIPROPS
       else if (a.pack === "default") push("pack_default", a.packColor);
     }
 
@@ -1147,7 +1152,7 @@
   }
 
   function allExpectedLayerFiles() {
-    const files = new Set(['body_m', 'body_f', 'pack_default', 'pack_prism']);
+    const files = new Set(['body_m', 'body_f', 'pack_default', 'pack_prism', 'pack_camo']);
     for (let i = 0; i < 8; i++) { files.add('face_m_' + i); files.add('face_f_' + i); }
     for (const h of HAIRSTYLES) {
       if (h.id === 'bald') continue;

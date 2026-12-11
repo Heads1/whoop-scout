@@ -106,7 +106,9 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     // migration: badge holder + gymLastBeaten duo group count as met
     const mig = __ws.normalizeSave({ badges: { steele: 1 }, gymLastBeaten: { g1: { group: 'heads+og', slot: 1 } } });
     // encounter: opening a gym meets its leader
-    const g = { id: 'g-sil-1', kind: 'gym', tier: 2, label: 'Test Gym' };
+    // (a silhouette boss like Multiprops is only revealed by fighting him, so pick a gym whose leader is a normal boss)
+    let gid = 'g-sil-1'; for (let i = 1; i < 200; i++) { const l = __ws.gymLeaderFor({ id: 'g-sil-' + i }); if (!l.silhouette) { gid = 'g-sil-' + i; break; } }
+    const g = { id: gid, kind: 'gym', tier: 2, label: 'Test Gym' };
     __ws.openGym(g); await new Promise(r => setTimeout(r, 400)); __ws.closeAll();
     __ws.markLeaderMet('botgrinder');
     __ws.openLeaders(); await new Promise(r => setTimeout(r, 900));

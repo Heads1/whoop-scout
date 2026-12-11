@@ -374,6 +374,8 @@ window.WS_DATA = {
     // Xmas update B: first Robot Lady reward (counts journal.robotLady, so pilots who already met her get it on update)
     { id: 'majoraward', name: "It's a major award!",            stat: 'robotLady',  goal: 1,   text: 'Take a reward from the Robot Lady',       reward: { xp: 250,  items: { lipo: 1, glue: 1 } } },
     // Xmas update J: teardowns counted from this update on (journal.teardowns; no older counter existed)
+    // MULTIPROPS: unlocks on the first win against him (stat 'multiprops' = 1 once his badge is earned)
+    { id: 'multiprops', name: 'Who the hell was that?',          stat: 'multiprops', goal: 1,   text: 'Finding the long lost Infinity Loops member', reward: { xp: 150,  items: { props: 1, lipo: 1 } } },
     { id: 'sciencewaller', name: 'Science Waller',              stat: 'teardowns',  goal: 5000, text: 'Tear down 5,000 drones',                 reward: { xp: 2500, items: { karen: 1, beacon: 1, iron: 2 } } }
   ],
   // 1.0.0 notes, kept for reference. Players wiped on their first 1.0.x launch (coming from 0.9.x) see these
@@ -756,6 +758,18 @@ window.WS_DATA = {
         "I'll drift back in when you least expect it. Until then — well flown."
       ]
     },
+    // MULTIPROPS: big buff anime boss (art: img/bosses/multiprops-*.webp). First win = Camo Backpack, a later win (badge already owned) = Mopar Hoodie (cosmetic2).
+    // silhouette: until you have fought him (or beaten him) the Gym Bosses list shows this dark bust silhouette instead of his portrait.
+    { id: 'multiprops', name: 'Multiprops', title: 'Juicy Flick Powerhouse', badge: 'Mega Props Badge',
+      line: "Big arms, bigger props. Think you can juicy flick through THIS?",
+      cosmetic: 'Camo Backpack', cosmetic2: 'Mopar Hoodie',
+      bust: 'img/bosses/multiprops-bust.webp', full: 'img/bosses/multiprops-full.webp', silhouette: 'img/bosses/multiprops-sil.webp',
+      loserLines: [
+        "That flick was JUICY! Take the badge, pilot.",
+        "Huge arms, but your sticks are smoother. Well flown!",
+        "Okay okay, you earned it. Back to the gym for more stick reps!"
+      ]
+    },
     // Xmas update H: Buff Santa (Option 2 art: sleeveless tunic, radio, goggles around the neck).
     // bust/full: img/bosses/santa-bust.webp (288x288) + santa-full.webp (300x400). Reward: Xmas Santa Hat.
     // xmasOnly: in the gym rotation only during the Dec 1–31 window (same xmasOn() gate); returns each December. The Mist stays year-round.
@@ -785,6 +799,9 @@ window.WS_DATA = {
     'Sunny Field Hat':         { leaderId: 'uavfutures', slot: 'hat',     style: 'bushhat',        color: '#4D7C0F', accent: '#FEF3C7', desc: "UAVFutures's Aussie sunny field hat." },
     'Gold Challenge Hoodie':   { leaderId: 'botgrinder', slot: 'top',     style: 'gold_hoodie',    color: '#F59E0B', accent: '#581C87', desc: "Botgrinder's gold-trimmed bando champion hoodie." },
     'Mist Carbon Jacket':      { leaderId: 'themist',    slot: 'top',     style: 'carbon_jacket',  color: '#1C1726', accent: '#A855F7', desc: "The Mist's smoke-black carbon jacket with phantom-purple trim." },
+    // MULTIPROPS
+    'Camo Backpack':           { leaderId: 'multiprops', slot: 'pack',    style: 'camo_pack',      color: '#4E5D2E', accent: '#7A7445', desc: "Multiprops' green camo backpack." },
+    'Mopar Hoodie':            { leaderId: 'multiprops', slot: 'top',     style: 'mopar_hoodie',   color: '#F36F10', accent: '#1E120A', desc: "Multiprops' orange hoodie with the Mopar logo on the chest." },
     'Windchill Cap':           { pilot: 'Windchill',     slot: 'hat',     style: 'cap',            color: '#93C5FD', accent: '#FFFFFF', desc: "Windchill's icy-blue cap with a white snowflake." },
     'Xmas Santa Hat':          { leaderId: 'santa',      slot: 'hat',     style: 'santa_hat',      color: '#B91C1C', accent: '#F8FAFC', desc: "Buff Santa's classic Xmas Santa Hat. Only awarded by beating him." }
   },

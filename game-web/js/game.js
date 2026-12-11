@@ -6367,8 +6367,12 @@
       const partner = duoPartnerOf(leader);
       const rewardLeader = (partner && leader && save.badges[leader.id] && !save.badges[partner.id]) ? partner : leader;
       if (rewardLeader) {
+        // MULTIPROPS: a boss with cosmetic2 grants it on a later win (badge already owned and cosmetic already owned), otherwise cosmetic.
+        let rewardCos = rewardLeader.cosmetic;
+        if (rewardLeader.cosmetic2 && save.badges[rewardLeader.id] && save.cosmetics.includes(rewardLeader.cosmetic) && !save.cosmetics.includes(rewardLeader.cosmetic2)) rewardCos = rewardLeader.cosmetic2;
         save.badges[rewardLeader.id] = Date.now();
-        if (rewardLeader.cosmetic && !save.cosmetics.includes(rewardLeader.cosmetic)) save.cosmetics.push(rewardLeader.cosmetic);
+        if (rewardCos && !save.cosmetics.includes(rewardCos)) save.cosmetics.push(rewardCos);
+        f.rewardCosmetic = rewardCos;
         f.rewardLeaderId = rewardLeader.id;
       }
       if (f.spot && f.spot.id) {
@@ -6426,7 +6430,8 @@
     const rewardLeader = (isBoss && f.rewardLeaderId) ? (D.LEADERS.find(l => l.id === f.rewardLeaderId) || leader) : leader;
     const bossQuote = (isBoss && leader && leader.loserLines && leader.loserLines.length) ? leader.loserLines[Math.floor(rand() * leader.loserLines.length)] : '';
     const sigLines = !isBoss && pilotSignature(f.pilot) && pilotSignature(f.pilot).lines;
-    const baseLine = isBoss ? (bossQuote ? `${bossQuote} · 🏅 ${(rewardLeader && rewardLeader.badge) || ''} · 👕 ${(rewardLeader && rewardLeader.cosmetic) || ''}` : `Badge earned: ${(rewardLeader && rewardLeader.badge) || ''} · 👕 Unlocked: ${(rewardLeader && rewardLeader.cosmetic) || ''}!`)
+    const rewardCos = (isBoss && f.rewardCosmetic) || (rewardLeader && rewardLeader.cosmetic) || '';   // MULTIPROPS
+    const baseLine = isBoss ? (bossQuote ? `${bossQuote} · 🏅 ${(rewardLeader && rewardLeader.badge) || ''} · 👕 ${rewardCos}` : `Badge earned: ${(rewardLeader && rewardLeader.badge) || ''} · 👕 Unlocked: ${rewardCos}!`)
       : (!isWild && sigLines && sigLines.length) ? sigLines[Math.floor(rand() * sigLines.length)]
       : (isWild && pilotSignature(f.pilot) && (pilotSignature(f.pilot).offerLines || []).length) ? pilotSignature(f.pilot).offerLines[Math.floor(rand() * pilotSignature(f.pilot).offerLines.length)]
       : isWild ? D.WIN_LINES[Math.floor(rand() * D.WIN_LINES.length)] : pickLoserLine();
@@ -6476,7 +6481,7 @@
         ${r.rareDrop === 'stick' ? `<div class="rare-drop-banner stick"><img src="img/items/stick_time.webp" alt="Stick Time" /><div><div class="rare-drop-kicker">✨ Extremely Rare Community Field Drop!</div><div class="rare-drop-title">+1 Stick Time found!</div><div class="rare-drop-sub">Added to your Item Bag · 30 min 2× XP</div></div></div>` : ''}
         ${r.rareDrop === 'sciencewall' ? `<div class="rare-drop-banner sciencewall">${itemIcon('sciencewall', 52)}<div><div class="rare-drop-kicker">✨ Rare Community Field Drop!</div><div class="rare-drop-title">+1 Science Wall found!</div><div class="rare-drop-sub">Added to your Item Bag · tear down a drone into 10 Parts</div></div></div>` : ''}
         ${r.rareDrop === 'giftcard' ? `<div class="rare-drop-banner giftcard"><img src="img/items/giftcard.webp" alt="GoodBang GiftCard" /><div><div class="rare-drop-kicker">✨ Extremely Rare Community Field Drop!</div><div class="rare-drop-title">+1 GoodBang GiftCard found!</div><div class="rare-drop-sub">Added to your Item Bag · orders a drone that arrives in 24 h</div></div></div>` : ''}
-        ${isBoss && rewardLeader && rewardLeader.cosmetic ? `<div class="boss-cosmetic-banner" style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;border:2px solid #F59E0B;background:linear-gradient(135deg,#FEF3C7,#E0F2FE);box-shadow:0 4px 12px rgba(245,158,11,0.16);">${cosmeticIconHtml(rewardLeader.cosmetic, 42)}<div><div class="rare-drop-kicker">★ GYM BOSS GEAR UNLOCKED</div><div class="rare-drop-title">${esc(rewardLeader.cosmetic)}</div><div class="rare-drop-sub">${esc(rewardLeader.badge)} · Ready in your Pilot Wardrobe</div></div></div>` : ''}
+        ${isBoss && rewardLeader && rewardCos ? `<div class="boss-cosmetic-banner" style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;border:2px solid #F59E0B;background:linear-gradient(135deg,#FEF3C7,#E0F2FE);box-shadow:0 4px 12px rgba(245,158,11,0.16);">${cosmeticIconHtml(rewardCos, 42)}<div><div class="rare-drop-kicker">★ GYM BOSS GEAR UNLOCKED</div><div class="rare-drop-title">${esc(rewardCos)}</div><div class="rare-drop-sub">${esc(rewardLeader.badge)} · Ready in your Pilot Wardrobe</div></div></div>` : ''}
         <div class="rival-quote-pill">${bustCanvas}<div class="grow"><div style="font-size:10px;font-weight:900;color:#0369A1;text-transform:uppercase;">${esc(who)}</div>
           <div style="font-size:15px;font-weight:900;color:#1E293B;">“${esc(line)}”</div></div>
           ${isWild ? `<span style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;"><span class="rarity-pill rarity-${f.enemy.rarity}" style="font-size:10px;">${rarityById(f.enemy.rarity).label}</span><span style="font-size:11px;font-weight:900;color:#334155;white-space:nowrap;">${esc(f.enemy.name)}${sexGlyph(f.enemy)}${variantPills(f.enemy)}</span></span>` : ''}</div>
@@ -6977,6 +6982,8 @@
     markLeaderMet(leader); if (partner) markLeaderMet(partner);
     const rewardLeader = (partner && save.badges[leader.id] && !save.badges[partner.id]) ? partner : leader;
     const won = partner ? (!!save.badges[leader.id] && !!save.badges[partner.id]) : !!save.badges[leader.id];
+    // MULTIPROPS: once the first reward is owned, the gym screen previews the second one until that is owned too
+    const previewCos = (rewardLeader.cosmetic2 && save.badges[rewardLeader.id] && save.cosmetics.includes(rewardLeader.cosmetic) && !save.cosmetics.includes(rewardLeader.cosmetic2)) ? rewardLeader.cosmetic2 : rewardLeader.cosmetic;
     const bossName = partner ? (leader.duoName || `${leader.name} & ${partner.name}`) : leader.name;
     const bossShort = partner ? 'Team Infinity Loops' : leader.name;
     const bossTitle = partner ? (leader.duoTitle || 'Team Infinity Loops Duo') : leader.title;
@@ -7008,7 +7015,7 @@
             <div style="font-size:15px;font-weight:900;">${esc(bossName)}</div>
             <div class="muted">${esc(bossTitle)} · 3-Drone Squad (Lv.${bossSquad[0].lvl}–${bossAce.lvl})</div>
             <div class="muted" style="font-size:10.5px;margin-top:1px;">${bossSquad.map(b => esc(b.speciesName)).join(' · ')}</div>
-            <div style="font-size:11px;font-weight:800;color:${won ? '#15803D' : '#64748B'};margin-top:3px;display:flex;align-items:center;flex-wrap:wrap;gap:2px;"><span>${won ? '★ ' : '🔒 '}${esc(rewardLeader.badge)} ·</span>${cosmeticIconHtml(rewardLeader.cosmetic, 22)}<span>${esc(rewardLeader.cosmetic)}</span></div>
+            <div style="font-size:11px;font-weight:800;color:${won ? '#15803D' : '#64748B'};margin-top:3px;display:flex;align-items:center;flex-wrap:wrap;gap:2px;"><span>${won ? '★ ' : '🔒 '}${esc(rewardLeader.badge)} ·</span>${cosmeticIconHtml(previewCos, 22)}<span>${esc(previewCos)}</span></div>
           </div>
         </div>
         <button class="btn-primary btn-sky" id="bg-boss">🏆 Challenge ${esc(bossShort)} · −1 Props (you have ${save.items.props})</button>`}
@@ -7092,6 +7099,7 @@
       persist();
       closeTop();
       const freshSquad = buildBossSquad(leader, s);
+      markLeaderMet(leader, true); if (partner) markLeaderMet(partner, true);
       beginFight({ type: 'boss', spot: s, tier: s.tier, leaderId: leader.id, partnerId: partner ? partner.id : null, pilot: bossName, title: `Tier ${s.tier} Boss Battle!`, subtitle: `${bossName} · ${bossTitle}`, enemyTeam: freshSquad, enemyIdx: 0, enemy: freshSquad[0], bossStunCount: 0 });
     };
   }
@@ -8875,6 +8883,7 @@
     if (key === 'shinies') return Object.keys(save.dexShiny || {}).length;
     if (key === 'bossWins') return Math.max(Number(j.bossWins) || 0, Object.keys(save.badges || {}).length);
     if (key === 'level') return save.level || 1;
+    if (key === 'multiprops') return (save.badges && save.badges.multiprops) ? 1 : 0;   // MULTIPROPS: first win
     return Number(j[key]) || 0;
   }
   const achUnlockedCount = () => D.ACHIEVEMENTS.filter(a => save.achievements && save.achievements.unlocked[a.id]).length;
@@ -11160,8 +11169,9 @@
     el._refresh = paintJournalWalk;
     el.querySelectorAll('[data-dex]').forEach(b => b.onclick = () => openDexEntry(b.dataset.dex, visibleDexList().map(e => e.key)));
   }
-  function markLeaderMet(L) {
+  function markLeaderMet(L, faced) {
     if (!L || !L.id) return;
+    if (L.silhouette && !faced) return;   // MULTIPROPS: a silhouette boss is only revealed once you start a fight with him (or beat him)
     save.leadersMet = save.leadersMet || {};
     if (!save.leadersMet[L.id]) { save.leadersMet[L.id] = Date.now(); persist(); }
   }
@@ -11169,7 +11179,7 @@
   function openLeaders() {
     const cards = listedLeaders().map(L => {
       const won = !!save.badges[L.id];
-      if (!leaderMet(L)) return `<div class="card row leader-unmet" style="padding:8px 9px;gap:8px;"><span class="leader-sil-wrap"><canvas class="leader-sil" data-draw="leader" data-id="${L.id}" width="88" height="88" style="width:44px;height:44px;border-radius:50%;border:1.5px solid #CBD5E1;flex-shrink:0"></canvas><b class="leader-sil-q">?</b></span>
+      if (!leaderMet(L)) return `<div class="card row leader-unmet" style="padding:8px 9px;gap:8px;"><span class="leader-sil-wrap">${L.silhouette ? `<img class="leader-sil-img" src="${L.silhouette}" alt="" draggable="false" style="width:44px;height:44px;border-radius:50%;display:block;border:1.5px solid #CBD5E1;box-sizing:border-box">` : `<canvas class="leader-sil" data-draw="leader" data-id="${L.id}" width="88" height="88" style="width:44px;height:44px;border-radius:50%;border:1.5px solid #CBD5E1;flex-shrink:0"></canvas><b class="leader-sil-q">?</b>`}</span>
         <div class="grow"><div style="font-size:16px;font-weight:1000;color:#334155;">?</div><div class="muted" style="font-size:9.5px;">?</div>
         <span style="font-size:9px;font-weight:900;padding:1px 6px;border-radius:999px;color:#64748B;background:#F1F5F9">🔒 ?</span></div></div>`;
       return `<div class="card row" style="padding:8px 9px;gap:8px;"><canvas data-draw="leader" data-id="${L.id}" width="88" height="88" style="width:44px;height:44px;border-radius:50%;border:1.5px solid #CBD5E1;flex-shrink:0"></canvas>

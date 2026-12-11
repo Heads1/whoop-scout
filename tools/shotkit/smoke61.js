@@ -190,7 +190,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     return { has: !!s, pending: !!(s && s.pendingArt), inLive, shop, cos, sq: s && s.team && s.team.slice(), theme: s && s.theme, buff: s && s.teamBuff, hat: s && s.cosmetic, nLive: live.length, full, bust, hats };
   });
   check('Buff Santa is in the live roster (Option 2 art 300x400 / 288x288, icy/Xmas squad, Santa Hat, red/green arena) and is never sold',
-    santa.has && !santa.pending && santa.inLive && !santa.shop && santa.cos && santa.theme === 'santa' && santa.hat === 'Xmas Santa Hat' && santa.nLive === 13 && santa.full[0] === 300 && santa.full[1] === 400 && santa.bust[0] === 288 && santa.bust[1] === 288 && Array.isArray(santa.sq) && santa.sq[0] === 13 && santa.sq.includes(48) && santa.sq.includes(34),
+    santa.has && !santa.pending && santa.inLive && !santa.shop && santa.cos && santa.theme === 'santa' && santa.hat === 'Xmas Santa Hat' && santa.nLive === 14 && santa.full[0] === 300 && santa.full[1] === 400 && santa.bust[0] === 288 && santa.bust[1] === 288 && Array.isArray(santa.sq) && santa.sq[0] === 13 && santa.sq.includes(48) && santa.sq.includes(34),
     JSON.stringify(santa));
   check('Xmas Santa Hat has all 5 player-layer angles (front 600x800, others 450x600)',
     santa.hats.front[0] === 600 && santa.hats.front[1] === 800 && ['front34','side','back34','back'].every(k => santa.hats[k][0] === 450 && santa.hats[k][1] === 600),
