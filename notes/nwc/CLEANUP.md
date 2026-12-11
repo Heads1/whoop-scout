@@ -141,7 +141,7 @@ the test controls (`NWC.settingsHtml`, `allowed()`) are off when `WS_CHANNEL ===
 | T2 | The **Test events** card itself and the Xmas Day / New Year's Day previews inside it | `game.js` (~11040) | KEEP | Not NWC. |
 | T3 | Test knobs `__nwcLobbyMs`, `__nwcRoundMs`, `__nwcBossDmgMult`, `__nwcKoHoldMs` | `nwc.js` | REMOVE | Inert on live. |
 | T4 | `D.NWC_EVENT.enabled` kill switch | `data.js` | REMOVE | |
-| T5 | Test-build patch notes (`PATCH_NOTES` version `1.0.3d-test-all1`) that mention the raid preview | `game-web/js/data.js` (marker above the block) | REMOVE | The live 1.0.3d notes are kept as `PATCH_NOTES_1_0_3D`. Test builds only; swap back before any live release. |
+| T5 | Test-build patch notes (`PATCH_NOTES` version `1.0.3d-test-all2`) that mention the raid preview | `game-web/js/data.js` (marker above the block) | REMOVE | The live 1.0.3d notes are kept as `PATCH_NOTES_1_0_3D`. Test builds only; swap back before any live release. |
 
 ## 9. Tools, scripts and tests
 
