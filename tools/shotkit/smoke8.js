@@ -142,7 +142,7 @@ const check = (name, ok, detail = '') => { results.push([name, !!ok, detail]); c
     const seenSil = seen.every(c => !!c.querySelector('img') && getComputedStyle(c.querySelector('img')).filter.includes('brightness(0)') && /Spotted/.test(c.title));
     return { total: cells.length, unk: unk.length, seen: seen.length, owned: owned.length, unkNoImg, seenSil };
   });
-  check('WhoopDex: Unknown = ? without art/name, Spotted = black silhouette, Owned = full color', dexDom.total === 197 && dexDom.unk > 0 && dexDom.seen > 0 && dexDom.owned === 1 && dexDom.unkNoImg && dexDom.seenSil, JSON.stringify(dexDom));
+  check('WhoopDex: Unknown = ? without art/name, Spotted = black silhouette, Owned = full color', dexDom.total === 199 && dexDom.unk > 0 && dexDom.seen > 0 && dexDom.owned === 1 && dexDom.unkNoImg && dexDom.seenSil, JSON.stringify(dexDom));
 
   // Tap an owned cell -> opens detail with name, lore, moves
   await p.click('#whoopdex .dex-cell.owned'); await w(250);

@@ -42,7 +42,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   check('2. Infinity has no follow-up; Mythics Iso/Invertix stay at the end (#196/#197); Orangie #007 -> Orangiant #008',
     ord.inf.join() === '15' && ord.tail.join() === 'e98#195,99#196,100#197' && ord.no4 === 7 && ord.no4e === 8, JSON.stringify(ord));
 
-  // 3. grid on the Dex screen: 197 normal cards, evo cells locked until seen
+  // 3. grid on the Dex screen: 199 normal cards, evo cells locked until seen
   const grid = await p.evaluate(async () => {
     const s = __ws.save; s.dex = {}; s.dexEvo = {}; s.dexEvoShiny = {};
     for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) s.dex[n] = 2;
@@ -53,8 +53,8 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     const c = k => { const el = cells.find(x => x.dataset.dex === k); return el ? el.className + '|' + el.querySelector('.dex-n').textContent + '|' + (el.querySelector('img') ? el.querySelector('img').getAttribute('src') : '?') : null; };
     return { n: cells.length, txt: document.querySelector('#whoopdex .card-title-row').innerText, e1: c('e1'), e2: c('e2'), e3: c('e3'), b4: c('4'), e4: c('e4'), e9: c('e9') };
   });
-  check('3. Dex screen grid shows 197 cards; evo cards are normal cells (owned art / spotted silhouette / locked ?); 10/197 owned',
-    grid.n === 197 && /10\/197 owned/.test(grid.txt) && /owned evo\|002\|img\/evo\/001-m/.test(grid.e1) && /seen evo\|004\|img\/evo\/002-m/.test(grid.e2) && /unseen evo\|006\|\?/.test(grid.e3) && /\|007\|img\/mon\/004-m/.test(grid.b4) && /\|008\|img\/evo\/004-m/.test(grid.e4), JSON.stringify(grid));
+  check('3. Dex screen grid shows 199 cards; evo cards are normal cells (owned art / spotted silhouette / locked ?); 10/199 owned',
+    grid.n === 199 && /10\/199 owned/.test(grid.txt) && /owned evo\|002\|img\/evo\/001-m/.test(grid.e1) && /seen evo\|004\|img\/evo\/002-m/.test(grid.e2) && /unseen evo\|006\|\?/.test(grid.e3) && /\|007\|img\/mon\/004-m/.test(grid.b4) && /\|008\|img\/evo\/004-m/.test(grid.e4), JSON.stringify(grid));
   await p.evaluate(() => document.querySelector('#whoopdex').scrollIntoView({ block: 'start' }));
   await w(500);
   await p.screenshot({ path: path.join(DEX, 't316_dex_list_top.png') });
@@ -70,12 +70,12 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   const det = await p.evaluate(() => { const L = document.querySelector('#layer > :last-child'); return { t: L.innerText, img: [...L.querySelectorAll('.dex-detail-hero img')].map(i => i.getAttribute('src')) }; });
   await p.screenshot({ path: path.join(DEX, 't316_dex_evo_entry.png') });
   check('4. Evo entry: #008 Orangiant, evo art, Evolves from Orangie, +30% stats, MAX move, flavor',
-    /#008 Orangiant/.test(det.t) && /Evolves from Orangie/.test(det.t) && /\+30% HP/.test(det.t) && /MAX/.test(det.t) && /evolved form of Orangie/.test(det.t) && det.img.some(s => /img\/evo\/004-m/.test(s)) && /8 \/ 197/.test(det.t), det.t.slice(0, 500));
+    /#008 Orangiant/.test(det.t) && /Evolves from Orangie/.test(det.t) && /\+30% HP/.test(det.t) && /MAX/.test(det.t) && /evolved form of Orangie/.test(det.t) && det.img.some(s => /img\/evo\/004-m/.test(s)) && /8 \/ 199/.test(det.t), det.t.slice(0, 500));
   // swipe back to base: base shows Evolves into Orangiant
   await p.evaluate(async () => { document.getElementById('dex-prev').click(); await new Promise(r => setTimeout(r, 900)); });
   const base = await p.evaluate(() => document.querySelector('#layer > :last-child').innerText);
   await p.screenshot({ path: path.join(DEX, 't316_dex_base_entry.png') });
-  check('5. Prev from evo -> base entry #007 Orangie with "Evolves into Orangiant #008"', /#007 Orangie/.test(base) && /Evolves into Orangiant/.test(base) && /7 \/ 197/.test(base), base.slice(0, 400));
+  check('5. Prev from evo -> base entry #007 Orangie with "Evolves into Orangiant #008"', /#007 Orangie/.test(base) && /Evolves into Orangiant/.test(base) && /7 \/ 199/.test(base), base.slice(0, 400));
   const spotted = await p.evaluate(async () => { __ws.closeAll(); __ws.openDexEntry('e2'); await new Promise(r => setTimeout(r, 700)); const a = document.querySelector('#layer > :last-child').innerText; __ws.closeAll(); __ws.openDexEntry('e3'); await new Promise(r => setTimeout(r, 700)); return [a, document.querySelector('#layer > :last-child').innerText]; });
   check('6. Spotted evo entry = silhouette "#004 · Spotted"; unseen = "#006 · Unknown"', /#004 · Spotted/.test(spotted[0]) && /#006 · Unknown/.test(spotted[1]), JSON.stringify(spotted).slice(0, 300));
 

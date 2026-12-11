@@ -177,8 +177,15 @@
   const playSfx = (name, arg) => { if (window.WhoopSfx) window.WhoopSfx.play(name, arg); };
 
   // ------------------------------------------------------------------ v0.7 monsters (25-species roster with real art)
-  const MON = window.WS_MONSTERS || [];
-  const monByNum = n => MON.find(m => m.num === Number(n)) || null;
+  const MON_ALL = window.WS_MONSTERS || [];
+  // Region-locked drones (Screagle #102 = USA, Flannelbeaver #103 = Canada). They are real species (bag, Dex, fights, saves all
+  // use MON_ALL / monByNum) but they are NOT in MON, the list every roll pool is built from, so no existing roll moves.
+  // They only enter a roll through regionRareSwap() below, and only while the pilot is in the matching country.
+  const REGION_DRONE_OF = Object.assign({ US: 102, CA: 103 }, (D.REGION_DRONES && D.REGION_DRONES.byCountry) || {});
+  const REGION_NUMS = new Set(Object.values(REGION_DRONE_OF).map(Number));
+  const isRegionSpecies = m => REGION_NUMS.has(Number(m && typeof m === 'object' ? m.num : m));
+  const MON = MON_ALL.filter(m => !isRegionSpecies(m));
+  const monByNum = n => MON_ALL.find(m => m.num === Number(n)) || null;
   // Bleedwing (#101) is a Northeast Whoop Champs species ("The WeBleed moth of Northeast Whoop Champs"). It joined the
   // shared species list with the NWC test event, and the rarity-tier spawn balance overrides its spawn weight of 0, so it
   // leaked into regular wild spawns, gym squads, NPC duels, GiftCards, Bandos and snowman parts. Keep it out of every
@@ -193,6 +200,23 @@
     const alt = regularSpecies(pool.filter(Boolean));
     if (!alt.length) return m;
     return alt[hash32('nwc-only-swap|' + String(salt == null ? '' : salt)) % alt.length];
+  }
+  // Country the pilot is in right now ('US', 'CA' or null for no fix / any other country), from the offline outlines in region.js.
+  const regionCountryNow = () => (window.WSRegion ? WSRegion.current() : null);
+  let regionRareN = 0;
+  // Post-roll swap, same idea as swapNwcOnly: when a regular pick landed on an ordinary rare drone, it becomes this country's
+  // region drone with odds 1 in (number of regular rare species), so the region drone is exactly as common as one other rare.
+  // Every other pick is returned untouched, and nothing changes at all outside the USA and Canada or with no fix.
+  // lvl (optional) keeps pools that honor the pilot's level from handing out a drone above it. salt may be a function, so a
+  // roll that is not eligible never touches its random stream.
+  function regionRareSwap(m, salt, country, lvl) {
+    if (!m || m.rarity !== 'rare' || m.starter || isNwcOnlySpecies(m) || isRegionSpecies(m)) return m;
+    const c = country === undefined ? regionCountryNow() : country;
+    const R = c && REGION_DRONE_OF[c] ? monByNum(REGION_DRONE_OF[c]) : null;
+    if (!R) return m;
+    if (lvl != null && monMinLvl(R) > lvl) return m;
+    if (!regionRareN) regionRareN = Math.max(1, MON.filter(x => !x.starter && x.rarity === 'rare' && !isNwcOnlySpecies(x)).length);
+    return hash32(`region-swap|${R.num}|${typeof salt === 'function' ? salt() : salt}`) % regionRareN === 0 ? R : m;
   }
   const pad3 = n => String(n).padStart(3, '0');
   // CA-24 evolutions: evolved forms use img/evo/NNN-{m,f,s}.webp (shiny female uses -fs).
@@ -224,7 +248,7 @@
   // evolution (Iso #099, Invertix #100) stay at the end; Infinity #015 just has no follow-up. Internal ids never change:
   // base entries use key "N" (= species num, save.dex), evo entries use key "eN" (save.dexEvo). dexNo = display number.
   const DEX_LIST = [], DEX_BY_KEY = {};
-  MON.forEach(m => { DEX_LIST.push({ key: String(m.num), num: m.num, evo: false }); if (evoOf(m.num)) DEX_LIST.push({ key: 'e' + m.num, num: m.num, evo: true }); });
+  MON_ALL.forEach(m => { DEX_LIST.push({ key: String(m.num), num: m.num, evo: false }); if (evoOf(m.num)) DEX_LIST.push({ key: 'e' + m.num, num: m.num, evo: true }); });
   DEX_LIST.forEach((e, i) => { e.dexNo = i + 1; DEX_BY_KEY[e.key] = e; });
   // WhoopDex entries shown to this pilot. An NWC-only species (Bleedwing #101) stays hidden until the event is on, unless
   // this pilot already spotted or owns it (e.g. from the test event), so nothing they earned disappears. Numbers unchanged.
@@ -730,7 +754,7 @@
       const id = String(o.id || '').slice(0, 40);
       const mon = Number(o.drone.mon);
       const readyAt = Number(o.readyAt), orderedAt = Number(o.orderedAt);
-      if (!id || seen.has(id) || !Number.isFinite(readyAt) || readyAt <= 0 || !MON.some(m => m.num === mon && !m.starter)) continue;
+      if (!id || seen.has(id) || !Number.isFinite(readyAt) || readyAt <= 0 || !MON_ALL.some(m => m.num === mon && !m.starter)) continue;
       const ivs = Array.isArray(o.drone.ivs) && o.drone.ivs.length === 3 ? o.drone.ivs.map(v => clamp(Math.round(Number(v) || 0), 0, 11)) : [8, 8, 8];
       const rarity = ['uncommon', 'rare', 'epic'].includes(o.drone.rarity) ? o.drone.rarity : monByNum(mon).rarity;
       seen.add(id);
@@ -2131,6 +2155,7 @@
 
   function onLocation(lat, lon, acc, speed, bearing, time) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    if (window.WSRegion) WSRegion.update(lat, lon, acc);   // which country (USA / Canada) the region drones may spawn in
     const now = Date.now();
     const effAcc = acc == null ? 25 : acc;
     const p = { lat, lon, acc: effAcc };
@@ -3360,7 +3385,7 @@
     let parts = null;
     if (r() < (C.partsChance == null ? 0.6 : C.partsChance)) {
       const pool = MON.filter(m => !m.starter && (m.rarity === 'common' || m.rarity === 'uncommon' || m.rarity === 'rare'));
-      const m = swapNwcOnly(pool[Math.floor(r() * pool.length) % pool.length], pool, 'snow|' + sm.id);
+      const m = regionRareSwap(swapNwcOnly(pool[Math.floor(r() * pool.length) % pool.length], pool, 'snow|' + sm.id), 'snow|' + sm.id);
       const [p0, p1] = C.parts || [2, 5];
       if (m) parts = { num: m.num, name: m.name, qty: p0 + Math.floor(r() * (p1 - p0 + 1)) };
     }
@@ -3826,7 +3851,7 @@
     // Xmas: the variant species join their tier (a common one joins the uncommon tier) with extra weight.
     const pool = MON.filter(m => !m.starter && (m.rarity === tier || (tier === 'uncommon' && m.rarity === 'common' && variants.includes(m.num))))
       .map(m => ({ k: m, w: variants.includes(m.num) ? (Number(X.variantWeight) || 1) : 1 }));
-    const m = swapNwcOnly((pool.length ? pickWeighted(pool, rng).k : null) || MON.find(x => !x.starter && x.rarity === tier), pool.map(e => e.k), 'giftcard|' + tier);
+    const m = regionRareSwap(swapNwcOnly((pool.length ? pickWeighted(pool, rng).k : null) || MON.find(x => !x.starter && x.rarity === tier), pool.map(e => e.k), 'giftcard|' + tier), () => 'giftcard|' + Math.random());   // not rng: a swap must never shift the shiny / sex / IV rolls after it
     const isVariant = variants.includes(m.num);
     const baseOdds = Number(D.GIFTCARD && D.GIFTCARD.shinyOdds) || shinyOdds();
     const odds = xm ? baseOdds / (isVariant ? (Number(X.variantShinyMult) || 1) : (Number(X.shinyMult) || 1)) : baseOdds;
@@ -4380,6 +4405,29 @@
       if (!alt.length) continue;
       const m = alt[hash32(`${D.WORLD_SEED}|${sp.key}|nwc-only-swap`) % alt.length];
       sp.mon = m.num; sp.species = m.name; sp.rarity = m.rarity;
+    }
+    // Region-locked drones (Screagle USA / Flannelbeaver Canada): swap in AFTER every roll, so no other spawn moves. Only a
+    // regular rare spawn (never an evolved, Xmas, golden or event spawn) can become the region drone, with odds 1 in the number of
+    // regular rare species, and only while this position is inside that country (offline outlines, 2 km border tolerance).
+    // No fix, or any other country: nothing here changes. A region drone that ended up in a stored batch (Beacon) and no longer
+    // matches this country is turned back into a regular rare.
+    {
+      const rc = window.WSRegion ? WSRegion.countryAt(center.lat, center.lon).country : null;
+      for (const sp of out) {
+        if (!sp || !sp.mon || sp.nwcInject) continue;
+        if (isRegionSpecies(sp.mon)) {
+          if (rc && REGION_DRONE_OF[rc] === Number(sp.mon)) continue;
+          const alt = MON.filter(m => !m.starter && m.rarity === 'rare' && !isNwcOnlySpecies(m));
+          if (!alt.length) continue;
+          const m = alt[hash32(`${D.WORLD_SEED}|${sp.key}|region-undo`) % alt.length];
+          sp.mon = m.num; sp.species = m.name; sp.rarity = m.rarity; delete sp.regionDrone;
+          continue;
+        }
+        if (!rc || sp.rarity !== 'rare' || sp.evolved || sp.xmasVariant || sp.golden) continue;
+        const base = monByNum(sp.mon);
+        const m = regionRareSwap(base, `${D.WORLD_SEED}|${sp.key}|wild`, rc, playerLvl);
+        if (m && m !== base) { sp.mon = m.num; sp.species = m.name; sp.rarity = m.rarity; sp.regionDrone = true; }
+      }
     }
     if (window.NWC && NWC.decorateSpawns) NWC.decorateSpawns(out);
     return out;
@@ -6263,7 +6311,7 @@
   // Drone parts find (fix #8): 2-4 Parts of a random species. Old saves may still list 'drone' finds, which render below.
   function grantBandoDrone(s, r) {
     const pool = bandoDronePool();
-    const m = swapNwcOnly(pool[Math.floor(r() * pool.length)] || MON.find(x => !x.starter), pool, 'bando|' + ((s && s.id) || ''));
+    const m = regionRareSwap(swapNwcOnly(pool[Math.floor(r() * pool.length)] || MON.find(x => !x.starter), pool, 'bando|' + ((s && s.id) || '')), () => 'bando|' + Math.floor(r() * 1e9), undefined, save.level || 1);
     // Fix #8 (Xmas update): Bandos never hand out whole drones any more, only Drone Parts of a random species
     // (2-4 Parts, enough to matter). This also removes the old duplicate-drone-id problem.
     const n = 2 + Math.floor(r() * 3);
@@ -6382,7 +6430,8 @@
     const sig = pilotSignature(parkPilot);
     const sigTeam = sig ? (sig.team || []).map(monByNum).filter(Boolean) : [];
     const duelKey = s.id + 'duel' + bucket;
-    const m = swapNwcOnly(sigTeam.length ? sigTeam[hash32(duelKey) % sigTeam.length] : pool[hash32(duelKey) % pool.length], pool, duelKey);
+    let m = swapNwcOnly(sigTeam.length ? sigTeam[hash32(duelKey) % sigTeam.length] : pool[hash32(duelKey) % pool.length], pool, duelKey);
+    if (!sigTeam.length) m = regionRareSwap(m, duelKey);
     return { parkPilot, m };
   }
   function buildBossSquad(leader, s) {
@@ -6399,6 +6448,8 @@
     if (m2.num === m0.num || m2.num === m1.num) m2 = epicPool.find(x => x.num !== m0.num && x.num !== m1.num) || m2;
     // Bleedwing (#101) is rare, so the first squad slot could land on it. Swap it out without moving any other slot.
     m0 = swapNwcOnly(m0, rarePool, leader.id + '|' + ((s && s.id) || 'gym') + '|m0');
+    // Region drone: in the USA / Canada the first (rare) squad slot is that country's region drone about as often as any other rare.
+    m0 = regionRareSwap(m0, leader.id + '|' + ((s && s.id) || 'gym') + '|m0');
     // t277: bosses with a signature `team` always field the same three species (none use it since pt298u)
     if (Array.isArray(leader.team) && leader.team.length === 3) {
       const fixed = leader.team.map(n => MON.find(x => x.num === n));
@@ -11139,7 +11190,7 @@
 
 
     // v0.7 hooks
-    MON, monSrc, movesFor, makeMonDrone, pickStarter, openStarterPicker, needsStarter, startWildFight, shinyOdds, playShinyIntro, enemyTurn, applyMove, afterPlayerAction,
+    MON: MON_ALL, MON_POOL: MON, regionRareSwap, regionCountryNow, REGION_DRONE_OF, isRegionSpecies, grantBandoDrone, monSrc, movesFor, makeMonDrone, pickStarter, openStarterPicker, needsStarter, startWildFight, shinyOdds, playShinyIntro, enemyTurn, applyMove, afterPlayerAction,
     forceShiny: (on = true) => { forceShinyNext = !!on; return forceShinyNext; }, sanitizeIncomingDrone, deliverGiftOrder, goldenDayCtx, goldenRoll, goldenRollKey, goldenOdds, goldPrepare, goldUrlOf, playGoldenIntro, localDayCtx, forceGolden: (on = true) => { forceGoldenNext = !!on; return forceGoldenNext; }, get goldCacheSize() { return Object.keys(goldCache).length; }, get goldFailCount() { return Object.keys(goldFail).length; }, get shinyIntro() { return shinyIntroEl; }, get radio() { return window.WhoopRadio; }, get sfx() { return window.WhoopSfx; }, wildRewards, updateSpawnScales, isNaturalShiny, swapDroneIntoFight, spotVisibleSpawns, openDexEntry, renderSpawns,
     // v0.9.2 hooks
     awardWalkDistance, partsCount, addSpeciesParts, partsColorFor, bagTierFor, syncBagGear, normalizeSave, drawHudPortrait, gymLeaderFor, gymCooldownLeftMs, localDateKey, gymSlotOf, gymNaturalLeader, gymRespawnAt, bossGroupOf, canTearDownDrone, openDexUnlockReveal, renderSpots, get markers() { return markers; }, pruneTileCache, get tileCachePruneResult() { return tileCachePruneResult; },

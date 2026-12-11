@@ -9358,5 +9358,65 @@ window.WS_MONSTERS = [
    "why": "Northeast Whoop Champs event only. Never in the regular worldwide spawn pool.",
    "minLvl": 1
   }
+ } ,
+ {
+  "num": 102,
+  "slug": "screagle",
+  "name": "Screagle",
+  "type": "Brushless",
+  "icon": "🌀",
+  "rarity": "rare",
+  "rarityLabel": "Rare",
+  "starter": false,
+  "evo": "USA only · does not evolve",
+  "creature": "red, white and blue bald eagle with golden trim",
+  "desc": "A star-spangled bald eagle whoop with gold-trimmed wings. It only cruises the skies over the USA, and it screams on every dive.",
+  "stats": { "hp": 120, "dmg": 30, "def": 18, "spd": 32 },
+  "partsColor": { "p": "#1E3A8A", "a": "#FBBF24" },
+  "moves": [
+   { "name": "Freedom Dive", "short": "Freedom Dive", "pow": 62, "text": "Star-spangled strafing dive, 95% accuracy; always strikes first.", "sig": false, "slot": "basic", "lockedUntilEvo": false, "fx": { "acc": 0.95, "first": 1 } },
+   { "name": "Golden Talon", "short": "Golden Talon", "pow": 98, "text": "Gold-plated talon slam, 86% accuracy.", "sig": false, "slot": "charged", "lockedUntilEvo": false, "fx": { "acc": 0.86 } },
+   { "name": "Flag Trim", "short": "Flag Trim", "pow": 0, "text": "Flaps the colors and trims the props: DMG +25% and dodge +15% for 2 turns.", "sig": false, "slot": "special1", "lockedUntilEvo": false, "fx": { "acc": 1, "up": { "dmg": 0.25, "dodge": 0.15 }, "upT": 2 } },
+   { "name": "Screaming Eagle Roll", "short": "Eagle Roll", "pow": 106, "text": "Patriotic barrel-roll strike, 88% accuracy: high critical chance.", "sig": true, "slot": "special2", "lockedUntilEvo": false, "fx": { "acc": 0.88, "crit": 0.3 } }
+  ],
+  "spawn": {
+   "spawnTimes": ["dawn", "day", "dusk", "night"],
+   "timeBoost": 1.0,
+   "spawnWeather": ["clear", "cloudy", "wind"],
+   "weatherBoost": 1.0,
+   "w": 0,
+   "why": "USA only. Never in the regular worldwide spawn pool.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 103,
+  "slug": "flannelbeaver",
+  "name": "Flannelbeaver",
+  "type": "Carbon",
+  "icon": "🛡️",
+  "rarity": "rare",
+  "rarityLabel": "Rare",
+  "starter": false,
+  "evo": "Canada only · does not evolve",
+  "creature": "big brown beaver in a red buffalo-check flannel shirt",
+  "desc": "A lumberjack beaver whoop in a cozy red flannel. It only lives in Canada, and it says sorry right after it slaps you with its tail.",
+  "stats": { "hp": 126, "dmg": 32, "def": 26, "spd": 23 },
+  "partsColor": { "p": "#B91C1C", "a": "#78350F" },
+  "moves": [
+   { "name": "Tail Slap", "short": "Tail Slap", "pow": 60, "text": "Paddle-tail slap, 96% accuracy; high critical chance.", "sig": false, "slot": "basic", "lockedUntilEvo": false, "fx": { "acc": 0.96, "crit": 0.3 } },
+   { "name": "Timber!", "short": "Timber!", "pow": 98, "text": "Fells the foe like a tree, 85% accuracy.", "sig": false, "slot": "charged", "lockedUntilEvo": false, "fx": { "acc": 0.85 } },
+   { "name": "Flannel Layers", "short": "Flannel", "pow": 0, "text": "Bundles up in flannel: heals 25% and clears debuffs.", "sig": false, "slot": "special1", "lockedUntilEvo": false, "fx": { "acc": 1, "heal": 0.25, "clear": 1 } },
+   { "name": "Dam Burst", "short": "Dam Burst", "pow": 106, "text": "Dam-breaking carbon rush, 85% accuracy: ignores 35% DEF.", "sig": true, "slot": "special2", "lockedUntilEvo": false, "fx": { "acc": 0.85, "pierce": 0.35 } }
+  ],
+  "spawn": {
+   "spawnTimes": ["dawn", "day", "dusk", "night"],
+   "timeBoost": 1.0,
+   "spawnWeather": ["clear", "cloudy", "wind"],
+   "weatherBoost": 1.0,
+   "w": 0,
+   "why": "Canada only. Never in the regular worldwide spawn pool.",
+   "minLvl": 1
+  }
  }
 ];

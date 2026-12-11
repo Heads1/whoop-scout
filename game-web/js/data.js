@@ -174,6 +174,10 @@ window.WS_DATA = {
     { id: 'mythic', label: '90%-Mythic', w: 1, m: 1.5, price: 450 }
   ],
 
+  // Region-locked drones: Screagle #102 only in the USA (incl. Alaska + Hawaii), Flannelbeaver #103 only in Canada. Country comes from the
+  // offline outlines in region.js. Both are rare, never evolve, and are as common as one other rare species. See game.js regionRareSwap.
+  REGION_DRONES: { byCountry: { US: 102, CA: 103 } },
+
   // v0.9.5 spawn & progression balance across the dex (#001-#098, + Mythics #099 Iso and #100 Invertix).
   SPAWN_BALANCE: {
     bucketMinutes: 10,          // 10-min respawn window (CA-23; was 18 in CA-17; per-window cell density unchanged)

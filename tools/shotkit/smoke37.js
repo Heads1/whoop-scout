@@ -60,7 +60,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   await p.screenshot({ path: path.join(DEX, 't293_invertix_dex.png') });
   check('4. Dex entry shows #197 Invertix (species id 100; t316u display number), Legendary, Anaglyph Funnel', /#197 Invertix/.test(dex) && /Anaglyph Funnel/.test(dex) && /does not evolve|Legendary/.test(dex), dex.slice(0, 300));
   const grid = await p.evaluate(async () => { __ws.closeAll(); __ws.openJournal(); await new Promise(r => setTimeout(r, 500)); return { txt: document.querySelector('#whoopdex .card-title-row').innerText, cells: document.querySelectorAll('#whoopdex .dex-cell').length }; });
-  check('5. WhoopDex counts 197 entries (/197 owned, 197 cells; t316u)', /\/197 owned/.test(grid.txt) && grid.cells === 197, JSON.stringify(grid));
+  check('5. WhoopDex counts 199 entries (/199 owned, 199 cells; t316u)', /\/199 owned/.test(grid.txt) && grid.cells === 199, JSON.stringify(grid));
 
   // 6. battle (flying -> keeps bob, upside-down art as-is)
   await p.evaluate(async () => {
