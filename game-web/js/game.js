@@ -5698,13 +5698,21 @@
     if (c === 'fight') { setMode(f.mode === 'menu' ? 'target' : 'menu'); return; }
     if (c === 'items') { if (f.mode === 'items' || f.mode === 'float') setMode('idle'); else openFightItems(); return; }
     if (c === 'swap') {
+      if (battleSwapOpen()) return;   // Tag-Team Swaps (pt706u): a double tap never stacks a second swap picker
       if (!healthyReserveDrones().length) { toast('No other healthy whoops to swap in!', 'warn'); return; }
       setMode('idle');
       openDroneBag(null, { battleSwap: true, forced: false });
     }
   }
+  // Tag-Team Swaps (pt706u): a mid-fight swap (spentTurn) only goes through on the player's own turn (never during an attack,
+  // enemy turn or KO animation) and only into a healthy Battle Team drone; the free swap after a crash only when the flying drone
+  // is really crashed. Anything else (a stale swap picker, a double tap, a crashed or off-team pick) is ignored and returns false.
+  const battleSwapOpen = () => stack.some(x => x && x.opts && x.opts.battleSwap);
   function swapDroneIntoFight(newDrone, spentTurn) {
-    const f = fight; if (!f || f.over) return;
+    const f = fight; if (!f || f.over) return false;
+    if (!newDrone || newDrone.id === f.drone.id || droneStats(newDrone).hp <= 0 || !teamDrones().some(x => x.id === newDrone.id)) return false;
+    if (spentTurn ? (f.busy || droneStats(f.drone).hp <= 0) : droneStats(f.drone).hp > 0) return false;
+    f.busy = true;
     save.activeDroneId = newDrone.id;
     f.drone = newDrone;
     f.sides.me = {}; f.lipoTurns = 0; f.meStun = 0;
@@ -5728,6 +5736,7 @@
     updateFightUi();
     if (spentTurn) { f.busy = true; setMode('idle'); setTimeout(() => enemyTurn(), 700 * SLOWMO); }
     else { f.busy = false; setMode('target'); }
+    return true;
   }
   function showKoChoice() {
     const f = fight; if (!f || f.over) return;
@@ -8168,7 +8177,7 @@
         <button class="btn-ghost" data-close>Back</button>
       </div>
       <button type="button" class="btn-danger db-tear-fab hidden" id="db-sel-tear" disabled>♻ Teardown</button>`;
-    const el = openLayer(html, { bags: false, onClose: () => { if (bSwap && forced && fight && !fight.over && droneStats(fight.drone).hp <= 0) { const ko = fq('#f2-ko'); if (ko) ko.classList.remove('hidden'); } } });
+    const el = openLayer(html, { bags: false, battleSwap: bSwap, onClose: () => { if (bSwap && forced && fight && !fight.over && droneStats(fight.drone).hp <= 0) { const ko = fq('#f2-ko'); if (ko) ko.classList.remove('hidden'); } } });
     wireClose(el);
     const tbBtn = $('#db-tiers-btn', el);
     if (tbBtn) tbBtn.onclick = () => openBagUpgrades({ onBought: () => { closeTop(); openDroneBag(repairKey, swapOpts); } });
