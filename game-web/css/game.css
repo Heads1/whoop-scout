@@ -2742,3 +2742,13 @@ html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
 .dc-cut-go { width: 100%; background: linear-gradient(180deg, #A78BFA, #7C3AED) !important; }
 .dc-cut-later { width: 100%; }
 @media (prefers-reduced-motion: reduce) { .dc-cut-rays, .dc-cut-lady, .dc-card.done { animation: none; } }
+
+/* Audit perf: looping map-marker animations pause while an opaque screen covers the map (#map.ow-covered is set by
+   the overworld tick). Nothing visible changes; it saves a style pass every frame while menus/fights are open. */
+#map.ow-covered .whoop-marker canvas,
+#map.ow-covered .whoop-marker .wm-img,
+#map.ow-covered .whoop-marker .wm-sway,
+#map.ow-covered .snowman-pin,
+#map.ow-covered .xmas-twinkle i,
+#map.ow-covered .spot-marker canvas,
+#map.ow-covered .robot-lady-marker .rl-spark { animation-play-state: paused !important; }

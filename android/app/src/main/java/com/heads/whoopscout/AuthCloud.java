@@ -103,6 +103,21 @@ public class AuthCloud {
             });
         } catch (Exception e) { Log.w(TAG, "xmasEvent listener failed", e); }
     }
+    // Audit battery fix: this was the one Firestore listener left running in the background, which kept Firestore's
+    // network stream open after FriendsCloud.pause() had dropped its own. Drop it while paused; the last flag value
+    // stays in memory, and on resume the listener re-attaches and refreshes it.
+    private boolean xmasPaused = false;
+    void pause() {
+        if (xmasReg == null) return;
+        try { xmasReg.remove(); } catch (Exception ignored) { }
+        xmasReg = null;
+        xmasPaused = true;
+    }
+    void resume() {
+        if (!xmasPaused) return;
+        xmasPaused = false;
+        startXmasFlagListener();
+    }
     String xmasEventFlag() { return xmasFlag == null ? "" : xmasFlag; }
 
     private String webClientId() {

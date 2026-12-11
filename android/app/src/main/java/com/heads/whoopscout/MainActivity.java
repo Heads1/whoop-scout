@@ -576,6 +576,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         activityPaused = false;
         if (web != null) { web.resumeTimers(); web.onResume(); }
         if (friends != null) friends.resume();
+        if (cloud != null) cloud.resume();
         Sensor rv = sensorManager == null ? null : sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
         if (rv != null) sensorManager.registerListener(this, rv, SensorManager.SENSOR_DELAY_UI);
         if (pageReady && hasLocationPermission()) startLocation();
@@ -610,6 +611,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             web.pauseTimers();
         }
         if (friends != null) friends.pause();
+        if (cloud != null) cloud.pause();
         // Foreground-only location: stop GPS and sensors whenever the game is not visible.
         if (sensorManager != null) sensorManager.unregisterListener(this);
         if (screensaverOn) applyScreensaverBrightness(false);

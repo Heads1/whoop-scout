@@ -21,14 +21,42 @@
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     }
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    asleep = false;
+    armIdle();
     return ctx;
+  }
+
+  // Audit battery fix: a running AudioContext keeps the phone's audio output awake even when silent. Let it sleep
+  // after 30 s with nothing playing (the next tap or sound wakes it; taps wake it on pointerdown, before the click
+  // sound), and right away when the app goes to the background.
+  const IDLE_SLEEP_MS = 30000;
+  let idleT = 0, asleep = false;
+  const live = new Set();
+  function armIdle() { if (idleT) clearTimeout(idleT); idleT = setTimeout(idleCheck, IDLE_SLEEP_MS); }
+  function idleCheck() {
+    idleT = 0;
+    if (!ctx || ctx.state !== 'running' || document.hidden) return;
+    if (buzz || voices > 0) { armIdle(); return; }
+    ctx.suspend().catch(() => {});
+  }
+  function sleepNow() {
+    if (!ctx) return;
+    if (buzz) { const b = buzz; buzz = null; try { b.g.disconnect(); b.oscs.forEach(o => o.stop()); b.lfo.stop(); } catch (e) { } }
+    // Cut anything still sounding so no leftover tail plays when the app comes back.
+    live.forEach(src => { try { src.stop(); } catch (e) { } });
+    if (ctx.state === 'running') { asleep = true; ctx.suspend().catch(() => {}); }
+  }
+  function wakeIfAsleep() {
+    if (ctx && asleep && ctx.state === 'suspended') ctx.resume().catch(() => {});
+    asleep = false;
+    if (ctx) armIdle();
   }
 
   function unlock() { ensureCtx(); }
   document.addEventListener('pointerdown', unlock, { capture: true, passive: true });
   document.addEventListener('keydown', unlock, { capture: true, passive: true });
   document.addEventListener('touchstart', unlock, { capture: true, passive: true });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') stopBuzz(true); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sleepNow(); else wakeIfAsleep(); });
 
   // b45: anti-spam — each sound has a minimum gap, and only so many synth voices may sound at once.
   const MIN_GAP = { hit: 70, strike: 70, hurt: 70, crit: 90, burn: 220, karen: 600, item: 120, launch: 400, defeat: 800, attack: 80, miss: 80 };
@@ -44,7 +72,8 @@
   }
   function voiceStart(src, stopAt) {
     voices++;
-    src.onended = () => { voices = Math.max(0, voices - 1); };
+    live.add(src);
+    src.onended = () => { voices = Math.max(0, voices - 1); live.delete(src); };
   }
 
   function log(name) {
@@ -305,6 +334,8 @@
       if (name !== 'buzzAction' && name !== 'buzzStop' && name !== 'buzzFall' && !allow(name)) { log('throttled:' + name); return; }
       SFX[name](arg);
     },
+    sleep() { sleepNow(); },
+    wake() { wakeIfAsleep(); },
     state() { return { enabled, volume, ctxState: ctx ? ctx.state : 'uninit', buzzing: !!buzz, voices, history: history.slice() }; }
   };
 })();

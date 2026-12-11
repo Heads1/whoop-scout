@@ -198,7 +198,7 @@ public class FriendsCloud {
     private String pausedUid = null;
 
     void pause() {
-        if (reqReg == null && friendReg == null && outReg == null && resultsReg == null && declinedReg == null && presentsReg == null) return;
+        if (reqReg == null && friendReg == null && outReg == null && resultsReg == null && declinedReg == null && presentsReg == null && presentSentReg == null) return;
         FirebaseUser u = user();
         pausedUid = u == null ? null : u.getUid();
         removeListeners();
@@ -210,7 +210,7 @@ public class FriendsCloud {
         if (uid == null || db == null) return;
         FirebaseUser u = user();
         if (u == null || !uid.equals(u.getUid())) return;   // signed out / switched while away: start() handles it
-        if (reqReg != null || friendReg != null || outReg != null || resultsReg != null || declinedReg != null || presentsReg != null) return;
+        if (reqReg != null || friendReg != null || outReg != null || resultsReg != null || declinedReg != null || presentsReg != null || presentSentReg != null) return;
         listen(uid);
     }
 

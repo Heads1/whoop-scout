@@ -27,13 +27,6 @@
     const t = clamp((x - e0) / (e1 - e0), 0, 1);
     return t * t * (3 - 2 * t);
   };
-  function distKm(a, b) {
-    const R = 6371, r = Math.PI / 180;
-    const dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
-    const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
-    return 2 * R * Math.asin(Math.sqrt(x));
-  }
-
   // ------------------------------------------------------------------ color helpers
   function hexRgb(h) {
     const s = h.replace('#', '');

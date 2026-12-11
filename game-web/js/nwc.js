@@ -883,6 +883,8 @@
     if (!api.openLayer) return;
     const layer = api.openLayer(html, { bags: false });
     const tick = () => {
+      // Audit fix: closed with Android Back -> stop, so it can't later close whatever screen is on top.
+      if (!layer.isConnected) { clearInterval(id); return; }
       const tEl = layer.querySelector('#gym-respawn-timer');
       const ms = gymCoolingMs();
       if (tEl) tEl.textContent = fmt(ms);
@@ -1004,6 +1006,8 @@
     paint();
     stopRaidTick();
     raidTimer = setInterval(async () => {
+      // Audit fix: raid screen closed with Android Back -> stop polling the shared raid every 250 ms.
+      if (!el.isConnected) { stopRaidTick(); return; }
       if (!raid || raid.ending) return;
       const fresh = await net.load(win.id);
       if (fresh) raid.st = fresh;

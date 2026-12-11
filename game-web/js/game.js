@@ -159,20 +159,6 @@
     for (const x of list) { if ((v -= x.w) < 0) return x; }
     return list[list.length - 1];
   }
-  function rollTraits(seed) {
-    const r = rngFrom('traits|' + seed);
-    const pool = ['wings', 'tail', 'horns', 'antennas2', 'cyclops', 'fangs', 'spikedDucts', 'mohawk', 'brows'];
-    const n = 2 + (r() < 0.45 ? 1 : 0);
-    const t = {};
-    for (let guard = 0; Object.keys(t).length < n && guard < 50; guard++) {
-      const k = pool[Math.floor(r() * pool.length)];
-      if ((k === 'mohawk' && t.horns) || (k === 'horns' && t.mohawk)) continue;
-      t[k] = 1;
-    }
-    t.hornColor = ['#FEF3C7', '#FDE68A', '#F43F5E', '#A78BFA', '#E2E8F0'][Math.floor(r() * 5)];
-    t.wingColor = ['#0284C7', '#7C3AED', '#CA8A04', '#BE185D', '#15803D', '#C2410C'][Math.floor(r() * 6)];
-    return t;
-  }
   const rarityById = id => D.RARITY.find(r => r.id === id) || D.RARITY[0];
   const playSfx = (name, arg) => { if (window.WhoopSfx) window.WhoopSfx.play(name, arg); };
 
@@ -1613,7 +1599,7 @@
     if (st === 'synced' && cloudJson() !== lastSentJson) { scheduleCloud(); }
     setCloudStatus(st, msg);
   };
-  window.onNativePause = () => { flushCloud('pause'); if (window.WhoopRadio) window.WhoopRadio.nativePause(); };
+  window.onNativePause = () => { flushCloud('pause'); if (window.WhoopRadio) window.WhoopRadio.nativePause(); if (window.WhoopSfx && WhoopSfx.sleep) WhoopSfx.sleep(); };
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushCloud('pause');
     else if (account && gameBooted && !cloudReady) scheduleCloudRetry(true);
@@ -1967,6 +1953,9 @@
     const [item] = stack.splice(idx, 1);
     if (typeof bumpCoverGen === 'function') bumpCoverGen();
     if (item.opts.onClose) item.opts.onClose();
+    // Audit fix: screens that subscribe to live data (Friends) hang their unsubscribe on el._onClose; run it so
+    // each visit doesn't leave a listener (and its detached screen) behind.
+    if (typeof item.el._onClose === 'function') { try { item.el._onClose(); } catch (e) { } item.el._onClose = null; }
     item.el.remove();
     refreshBagBar();
     if (typeof syncEnv === 'function') syncEnv();
@@ -2006,7 +1995,6 @@
     return closeLayerEl(top.el);
   }
   function closeAll() { while (stack.length) closeTop(); }
-  function replaceTop(html, opts) { closeTop(); return openLayer(html, opts); }
   window.onNativeBack = function () {
     if (loginEl && stack.length && stack[stack.length - 1].el === loginEl) return false; // let Android leave the app from the title screen
     if (stack.length && stack[stack.length - 1].opts.locked) return true;            // starter picker: a choice is required
@@ -2269,7 +2257,7 @@
   window.onNativePermission = ok => { if (ok) { hidePermission(); } else showPermission(true); };
   window.onNativeProvider = on => { if (!on) setBanner('Turn on Location (GPS) to play'); };
   window.onNativeReady = granted => { if (!granted && gameStarted) showPermission(false); };
-  window.onNativeResume = () => { if (map) map.resize(); if (window.WhoopRadio) window.WhoopRadio.nativeResume(); };
+  window.onNativeResume = () => { if (map) map.resize(); if (window.WhoopRadio) window.WhoopRadio.nativeResume(); if (window.WhoopSfx && WhoopSfx.wake) WhoopSfx.wake(); };
 
   function startBrowserGeo() {
     const mock = params.get('mock');
@@ -2553,6 +2541,7 @@
   }
   // True only when something opaque hides the whole map: the screensaver, or a full screen (not a sheet) whose own
   // background is fully opaque and whose fade-in has finished. Re-checked at most every 200 ms or on any screen change.
+  var owCoveredShown = false;
   var coverCheckAt = -1e9, coverCheckGen = -1, coverCached = false, coverGen = 0;   // var: openLayer may run first
   function bumpCoverGen() { coverGen = (coverGen || 0) + 1; }
   function opaqueBackground(cs) {
@@ -2629,7 +2618,11 @@
     setStyleIfChanged($('#compass-needle'), 'transform', `rotate(${-shownBearing}deg)`);
     // t488 perf: while an opaque full screen (menu/fight) or the screensaver hides the map, skip the per-frame camera
     // work. displayPos keeps updating above, so the first uncovered frame snaps the map to exactly where it would be.
-    if (map && !overworldCovered(t)) {
+    // Audit perf: while an opaque screen covers the map, pause the looping marker animations (hover, snowman bob,
+    // twinkles). They're invisible then, but still cost a style pass every frame. They pick up again when uncovered.
+    const owCovered = !!map && overworldCovered(t);
+    if (owCovered !== owCoveredShown) { owCoveredShown = owCovered; const mEl = document.getElementById('map'); if (mEl) mEl.classList.toggle('ow-covered', owCovered); }
+    if (map && !owCovered) {
       // t488 perf: re-centre only when the camera is actually off (~0.1 m); an unchanged jumpTo still forced a full
       // map redraw plus move/moveend handlers on every frame.
       if (!cameraBusy) {
@@ -2750,6 +2743,9 @@
   const SPOT_TILE_LAT = 0.006;   // ~670 m fixed world tile (3x3 = ~2 km coverage)
   const SPOT_TILE_LON = 0.008;
   const tileMemCache = new Map();
+  // Audit fix: keep only the most recent tiles in memory (the 3x3 around the pilot is 9); older ones reload from localStorage.
+  const TILE_MEM_MAX = 48;
+  const tileMemPut = (k, v) => { tileMemCache.delete(k); tileMemCache.set(k, v); while (tileMemCache.size > TILE_MEM_MAX) tileMemCache.delete(tileMemCache.keys().next().value); };
   const spotTileOf = (lat, lon) => ({ tx: Math.floor(lon / SPOT_TILE_LON), ty: Math.floor(lat / SPOT_TILE_LAT) });
   const tileKey = (tx, ty) => `${tx}:${ty}`;
   const isGymTile = (tx, ty) => ((((tx + 2 * ty) % 5) + 5) % 5) === 0;
@@ -2949,7 +2945,7 @@
     try {
       const raw = JSON.parse(localStorage.getItem(`${CACHE_KEY}.${tx}.${ty}`) || 'null');
       if (raw && raw.spots && Date.now() - raw.t < 6 * 3600000) {
-        tileMemCache.set(k, raw);
+        tileMemPut(k, raw);
         return raw.spots.map(applyDailyMerch);
       }
     } catch (e) { }
@@ -2982,7 +2978,7 @@
           // Only cache verified Overpass results when OSM data exists (don't lock transient empty results if offline).
           if (rawItems.length > 0) {
             const entry = { t: Date.now(), spots: resolved };
-            tileMemCache.set(tileKey(tx, ty), entry);
+            tileMemPut(tileKey(tx, ty), entry);
             try { localStorage.setItem(`${CACHE_KEY}.${tx}.${ty}`, JSON.stringify(entry)); } catch (e) { }
           }
           return resolved;
@@ -3631,10 +3627,6 @@
       w *= boost;
     }
     return w;
-  }
-  function monSpawnWeight(m, ctx, lvl) {
-    if ((lvl || 1) < monMinLvl(m)) return 0;
-    return monWorldWeight(m, ctx);
   }
   function activeBoostedNames(ctx) {
     if (MON.length) return MON.filter(m => spawnWeight(m.spawn, ctx) > m.spawn.w).map(m => m.name);
