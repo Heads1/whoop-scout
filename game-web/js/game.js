@@ -5110,7 +5110,7 @@
       const st = dcState(), now = trustedNow();
       const left = Math.max(0, dcNextMidnight(now) - now);
       const sections = [
-        { id: 'daily', title: 'Robot Lady', sub: `New challenge in <b id="dc-left">${formatHMS(left)}</b>`,
+        { id: 'daily', title: '', sub: `New challenge in <b id="dc-left">${formatHMS(left)}</b>`,
           body: (st.cur ? dcCard(st.cur) : '<div class="dc-empty">Robot Lady is thinking up your next challenge…</div>')
             + st.backlog.filter(e => e && e.done && !e.claimed).map(e => dcCard(e, { kicker: 'Still to claim' })).join('') },
         { id: 'encounters', title: 'Robot Lady’s drones', sub: 'Waits here until you beat it',
