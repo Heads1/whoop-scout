@@ -3091,3 +3091,23 @@ html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
   .nwc-arena.nwc-final-blow .nwc-man.nwc-man-giant, .nwc-arena.nwc-final-blow .nwc-arena-bg, .nwc-fb-lines, .nwc-lost .nwc-lost-man, .nwc-lost .nwc-lost-time { animation: none; }
 }
 /* NWC-EVENT END (pt699u finale rules above) */
+
+/* Streak Heat (pt704u): small flame meter, bottom-right of the fight field. Static (no animation) to stay cheap on battery.
+   No flex gap / inset so it renders the same on old WebViews. */
+.f2-heat { position: absolute; right: 8px; bottom: 8px; z-index: 4; pointer-events: none; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center;
+  padding: 4px 8px 4px 6px; border-radius: 14px; background: rgba(15,23,42,.58); border: 1.5px solid rgba(255,255,255,.55); box-shadow: 0 2px 6px rgba(0,0,0,.18); }
+.f2-heat-flame { width: 20px; height: 23px; margin-right: 5px; -webkit-flex-shrink: 0; flex-shrink: 0; display: block; }
+.f2-heat-flame path { fill: #94A3B8; }
+.f2-heat-flame path.in { fill: #CBD5E1; }
+.f2-heat-body { display: -webkit-flex; display: flex; -webkit-flex-direction: column; flex-direction: column; -webkit-align-items: flex-start; align-items: flex-start; }
+.f2-heat-txt { font-size: 11px; line-height: 12px; font-weight: 900; color: #FFF; letter-spacing: .2px; white-space: nowrap; }
+.f2-heat-segs { display: -webkit-flex; display: flex; margin-top: 3px; }
+.f2-heat-segs i { display: block; width: 5px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.32); margin-right: 2px; }
+.f2-heat-segs i:last-child { margin-right: 0; }
+.f2-heat-segs i.on { background: #FB923C; }
+.f2-heat-segs i.ms { height: 6px; margin-top: -1px; }
+.f2-heat.hot { background: rgba(124,45,18,.78); border-color: #FDBA74; box-shadow: 0 0 10px rgba(251,146,60,.65), 0 2px 6px rgba(0,0,0,.18); }
+.f2-heat.hot .f2-heat-flame path { fill: #F97316; }
+.f2-heat.hot .f2-heat-flame path.in { fill: #FDE047; }
+.f2-heat.hot .f2-heat-txt { color: #FEF3C7; }
+.f2-heat.hot .f2-heat-segs i.on { background: #FBBF24; }

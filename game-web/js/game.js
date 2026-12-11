@@ -821,6 +821,9 @@
     if (!s.xmasDay || typeof s.xmasDay !== 'object' || Array.isArray(s.xmasDay)) s.xmasDay = {};
     for (const yk of Object.keys(s.xmasDay)) { const e = s.xmasDay[yk]; s.xmasDay[yk] = (e && typeof e === 'object') ? { gift: !!e.gift, spirit: !!e.spirit } : { gift: false, spirit: false }; }
     s.journal = Object.assign(defaultSave().journal, s.journal || {});
+    // Streak Heat (pt704u): a save from before Streak Heat keeps its current streak, and milestones that streak already
+    // passed count as paid, so the update never pays retroactively.
+    if (s.journal.streakHeatPaid == null) { const st0 = s.journal.streak || 0; s.journal.streakHeatPaid = st0 >= 5 ? 5 : st0 >= 3 ? 3 : 0; }   // milestones: 3 and 5 (STREAK_HEAT_MILESTONES, declared later)
     if (!s.journal.pilotsMet || typeof s.journal.pilotsMet !== 'object') s.journal.pilotsMet = {};
     ['catches', 'wildBeacons', 'karenCalls', 'merchBuys', 'evolves'].forEach(k => { const v = Number(s.journal[k]); s.journal[k] = Number.isFinite(v) && v > 0 ? v : 0; });
     // t258u achievements: migrate (never reset). Saves from before achievements get their progress backfilled once.
@@ -5450,6 +5453,41 @@
   const UP_ITEMS = ['vtx', 'karen'];                       // flick UP: thrown at the enemy
   const DOWN_ITEMS = ['glue', 'iron', 'lipo'];    // flick DOWN: used on your own whoop
   const canSwapInBattle = () => save.level >= 5 && save.droneBag.owned;
+  // Streak Heat (pt704u): flame meter on the fight screen showing the current win streak out of 10; 10+ = "Hot Props" (the
+  // existing 10-win shiny boost, unchanged). Small milestone payouts once per streak, tracked by journal.streakHeatPaid
+  // (highest milestone already paid in the current streak; reset to 0 whenever the streak resets on a loss or flee).
+  const STREAK_HEAT_GOAL = 10;
+  const STREAK_HEAT_MILESTONES = [{ at: 3, items: { props: 1 } }, { at: 5, items: { lipo: 1 } }];
+  const streakHeatTop = s => STREAK_HEAT_MILESTONES.reduce((m, x) => (s >= x.at ? x.at : m), 0);
+  function streakHeatPaid() {
+    const j = save.journal;
+    if (j.streakHeatPaid == null) j.streakHeatPaid = 0;   // fresh save (old saves are marked in normalizeSave)
+    // A streak of 0 can never hold paid milestones.
+    if (!(j.streak > 0)) j.streakHeatPaid = 0;
+    return j.streakHeatPaid;
+  }
+  function streakHeatItemText(items) {
+    return Object.entries(items).map(([k, q]) => `+${q} ${(D.ITEMS[k] && D.ITEMS[k].name) || k}`).join(', ');
+  }
+  function streakHeatOnWin() {
+    const j = save.journal, s = j.streak || 0;
+    let paid = streakHeatPaid();
+    const got = [];
+    for (const m of STREAK_HEAT_MILESTONES) {
+      if (s >= m.at && paid < m.at) { addItems(m.items); paid = m.at; got.push(m); }
+    }
+    j.streakHeatPaid = paid;
+    got.forEach((m, i) => setTimeout(() => toast(`🔥 ${m.at} wins in a row! ${streakHeatItemText(m.items)}`, 'good', 'streak-heat-' + m.at), 1400 + i * 2700));
+  }
+  function streakHeatHtml() {
+    const s = Math.max(0, save.journal.streak || 0);
+    const hot = s >= STREAK_HEAT_GOAL;
+    const n = Math.min(s, STREAK_HEAT_GOAL);
+    let segs = '';
+    for (let i = 1; i <= STREAK_HEAT_GOAL; i++) segs += `<i class="${i <= n ? 'on' : ''}${STREAK_HEAT_MILESTONES.some(m => m.at === i) ? ' ms' : ''}"></i>`;
+    const flame = `<svg class="f2-heat-flame" viewBox="0 0 24 28" aria-hidden="true"><path d="M12.5 1.5c.6 4.2-2.4 6.1-4.6 8.6C5.9 12.3 4.5 14.6 4.5 17.6c0 4.9 3.4 8.4 7.5 8.4s7.5-3.5 7.5-8.4c0-3.4-1.7-5.9-3.6-8.1-.3 1.6-1 2.8-2.2 3.6.6-4-.2-8-1.2-11.6z"/><path class="in" d="M12 14.2c.3 2.1-1.9 3-1.9 5.2 0 1.6 1 2.7 2.1 2.7s2.1-1.1 2.1-2.7c0-2.1-1.8-3.1-2.3-5.2z"/></svg>`;
+    return `<div class="f2-heat${hot ? ' hot' : ''}" id="f2-heat" data-streak="${s}">${flame}<div class="f2-heat-body"><div class="f2-heat-txt">${hot ? 'Hot Props' : `${s}/${STREAK_HEAT_GOAL}`}</div><div class="f2-heat-segs">${segs}</div></div></div>`;
+  }
   function fightHtml() {
     const f = fight, e = f.enemy, d = f.drone;
     const isBoss = f.type === 'boss';
@@ -5497,6 +5535,7 @@
         <div class="f2-pad mine"></div>
         <div class="f2-mine" id="f2-mine"><div class="f2-bob slow${groundCls(d)}">${d.mon ? monImg(d, 230, { back: true }) : `<canvas data-draw="whoopback" data-spin="1" data-c='${JSON.stringify(d.colors)}' ${d.traits ? `data-t='${JSON.stringify(d.traits)}'` : ''} width="540" height="480" style="width:270px;height:240px"></canvas>`}</div></div>
         <div class="f2-hint hidden" id="f2-hint"></div>
+        ${streakHeatHtml()}
       </div>
       <div class="f2-panel${hasSwap ? ' has-swap' : ''}">
         <div class="row" style="justify-content:space-between;gap:6px;">
@@ -6255,8 +6294,8 @@
   function recordResult(win) {
     const j = save.journal;
     j.fights++;
-    if (win) { j.wins++; j.streak++; j.bestStreak = Math.max(j.bestStreak, j.streak); }
-    else { j.losses++; j.streak = 0; }
+    if (win) { j.wins++; j.streak++; j.bestStreak = Math.max(j.bestStreak, j.streak); streakHeatOnWin(); }
+    else { j.losses++; j.streak = 0; j.streakHeatPaid = 0; }
     const df = fight;
     if (df) dailyNote('battle', { win: !!win, type: df.type, rarity: df.enemy && df.enemy.rarity, etype: df.enemy && df.enemy.type });
   }
@@ -6633,6 +6672,7 @@
     if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
     save.journal.flees++;
     save.journal.streak = 0;
+    save.journal.streakHeatPaid = 0;
     dailyNote('flee');
     if (f.type === 'wild' && f.spawn && f.spawn.key) save.cleared[f.spawn.key] = Date.now();
     persist();
