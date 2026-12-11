@@ -4899,12 +4899,10 @@
     if (friendsSnap && friendsSnap.status === 'ready') st.friendsN = (friendsSnap.friends || []).length;
     return Number(st.friendsN) || 0;
   }
-  const DC_RETIRED = new Set(['gymwin', 'gymbattle', 'field3']);   // pt719u
   function dcEligible(def) {
     if (!def) return false;
     if (def.minLvl && save.level < def.minLvl) return false;
     const drs = save.drones || [];
-    if (DC_RETIRED.has(def.id)) return false;   // pt719u: Gym / Community Field challenges are no longer offered
     if (def.need === 'friend') return dcFriendsN() >= 1 && drs.length >= 2;
     if (def.need === 'gym') return (save.items.props || 0) >= 1 || save.level >= 10;
     if (def.need === 'evolve') {
@@ -4932,13 +4930,7 @@
   function dailyEnsure(now = trustedNow()) {
     if (!save || !gameStarted) return null;
     const st = dcState(), day = dcDayKey(now);
-    if (st.cur && st.day && day <= st.day) {
-      if (!st.cur.done && DC_RETIRED.has(st.cur.id)) {   // pt719u
-        const np = dcPick(st.day, st.prevId || '');
-        if (np) { st.cur = np; persist(); }
-      }
-      return st.cur;
-    }
+    if (st.cur && st.day && day <= st.day) return st.cur;
     if (st.cur && st.cur.done && !st.cur.claimed) {
       st.backlog.push(st.cur);
       if (st.backlog.length > 3) st.backlog = st.backlog.slice(-3);
@@ -4974,12 +4966,13 @@
         // pt719u: battle challenges count wild encounters only; Gym and Community Field fights neither add nor break a streak.
         case 'perfectRow': if (kind === 'hit' && wild) cur.n = info.tier === 'perfect' ? cur.n + 1 : 0; break;
         case 'winRow': if (kind === 'battle' && wild) cur.n = win ? cur.n + 1 : 0; else if (kind === 'flee' && wild) cur.n = 0; break;
-        // pt719u: the Gym / Community Field challenges are retired (kept in the pool only so old saved entries still resolve)
-        case 'gymWin': case 'gymBattle': case 'fieldWin': break;
+        case 'gymWin': if (kind === 'battle' && info.type === 'boss' && win) cur.n++; break;
+        case 'gymBattle': if (kind === 'battle' && info.type === 'boss') cur.n++; break;
+        case 'fieldWin': if (kind === 'battle' && info.type === 'park' && win) cur.n++; break;
         case 'wildWin': if (kind === 'battle' && wild && win) cur.n++; break;
         case 'beatType': if (kind === 'battle' && wild && win && info.etype === cur.type) cur.n++; break;
         case 'beatRare': if (kind === 'battle' && wild && win && D.RARITY.findIndex(r => r.id === info.rarity) >= 2) cur.n++; break;
-        case 'catchType': if (kind === 'catch' && info.etype === cur.type) cur.n++; break;
+        case 'catchType': if (kind === 'catch' && info.wild && info.etype === cur.type) cur.n++; break;   // pt720u: wild catches only
         case 'walk': if (kind === 'walk') cur.n = Math.round((cur.n + Math.max(0, Number(info.m) || 0)) * 10) / 10; break;
         default: if (kind === def.kind) cur.n++;
       }
@@ -6526,7 +6519,7 @@
     const cPlace = nearPlace ? nearPlace.label : (f.spawn ? `${f.spawn.lat.toFixed(3)}°, ${f.spawn.lon.toFixed(3)}°` : 'Wild field');
     const isNewDex = !!(e.mon && dexStateOf(dexKey(e.mon, e.evolved)) < 2);
     save.journal.catches = (save.journal.catches || 0) + 1;
-    dailyNote('catch', { etype: (monByNum(e.mon) || {}).type });
+    dailyNote('catch', { etype: (monByNum(e.mon) || {}).type, wild: !!f && f.type === 'wild' });   // pt720u
     // NWC-EVENT (REMOVE-CLAUSE: nwcVariant/red/preview carried onto the caught drone; earned drones keep the saved flags)
     save.drones.push(makeMonDrone(e.mon, { id: 'd-' + f.spawn.key.replace(/:/g, '-'), rarity: e.rarity, sex: e.sex, shiny: e.shiny, ivs: iv, hp: 0, origin: f.pilot, caughtAt: Date.now(), caughtPlace: cPlace, xmasVariant: !!(e.xmasVariant || (f.spawn && f.spawn.xmasVariant)), golden: !!e.golden, nwcVariant: !!(e.nwcVariant || (f.spawn && f.spawn.nwcVariant)), red: !!(e.red || (f.spawn && f.spawn.red)), preview: !!(window.NWC && NWC.isTest && NWC.isTest()), name: (e.nwcVariant || (f.spawn && f.spawn.nwcVariant)) && window.NWC && NWC.speciesName ? NWC.speciesName(e.mon, true) : undefined }));
     if (e.xmasVariant || (f.spawn && f.spawn.xmasVariant)) markDexXmas(e.mon, true, !!(e.evolved && evoOf(e.mon)));

@@ -27,26 +27,26 @@ const { launch, check, w } = require('./xmas_smoke_lib');
       S.drones = S.drones.filter(d => d.id !== 'd-dc-extra');
       S.daily.friendsN = 0;
       S.level = 5; S.items.props = 0; const low = { rare: __ws.dcEligible(def('beatrare')), gym: __ws.dcEligible(def('gymwin')), evo: __ws.dcEligible(def('evolve')) };
-      // pt719u: Gym / Community Field challenges are never offered, even to a high-level pilot with Props
-      S.level = 30; S.items.props = 5; const retiredOff = ['gymwin', 'gymbattle', 'field3'].every(id => !__ws.dcEligible(def(id)));
-      let retiredPicked = 0; for (let i = 0; i < 400; i++) { const c = __ws.dcPick('p719-' + i, ''); if (c && ['gymwin', 'gymbattle', 'field3'].includes(c.id)) retiredPicked++; }
-      // an unfinished retired challenge already assigned today is swapped for a fresh one; a finished one stays claimable
+      // pt720u: Gym Rat, Leg Day and Field Day are back in the rotation
+      S.level = 30; S.items.props = 5;
+      const gymFieldEligible = ['gymwin', 'gymbattle', 'field3'].every(id => __ws.dcEligible(def(id)));
+      const picked = {}; for (let i = 0; i < 600; i++) { const c = __ws.dcPick('p720-' + i, ''); if (c) picked[c.id] = (picked[c.id] || 0) + 1; }
+      const gymFieldPicked = ['gymwin', 'gymbattle', 'field3'].every(id => picked[id] > 0);
+      // an unfinished Gym/Field challenge assigned today stays as it is
       const st0 = __ws.daily; const keepCur = st0.cur;
-      st0.cur = { id: 'field3', day: st0.day, goal: 3, n: 1, done: 0, claimed: 0, look: 'a' }; const sw = __ws.dailyEnsure();
-      const swapped = sw && !['gymwin', 'gymbattle', 'field3'].includes(sw.id);
-      st0.cur = { id: 'gymwin', day: st0.day, goal: 1, n: 1, done: Date.now(), claimed: 0, look: 'a' }; const kept = __ws.dailyEnsure();
-      const doneKept = kept && kept.id === 'gymwin';
+      st0.cur = { id: 'field3', day: st0.day, goal: 3, n: 1, done: 0, claimed: 0, look: 'a' }; const keptCur = __ws.dailyEnsure();
+      const fieldKept = !!keptCur && keptCur.id === 'field3' && keptCur.n === 1;
       st0.cur = keepCur;
       S.level = keepLvl; S.items.props = keepProps;
-      return { n: D.pool.length, uniq: new Set(ids).size, xp: D.xp, cur: st.cur, inPool: !!(st.cur && ids.includes(st.cur.id)), same: JSON.stringify(p1) === JSON.stringify(p2), repeats, kinds: Object.keys(seen).length, friendNo, friendYes, low, retiredOff, retiredPicked, swapped, doneKept };
+      return { n: D.pool.length, uniq: new Set(ids).size, xp: D.xp, cur: st.cur, inPool: !!(st.cur && ids.includes(st.cur.id)), same: JSON.stringify(p1) === JSON.stringify(p2), repeats, kinds: Object.keys(seen).length, friendNo, friendYes, low, gymFieldEligible, gymFieldPicked, fieldKept, picked };
     });
     wrap('pool has 15 unique challenges, flat 1000 XP', a.n === 15 && a.uniq === 15 && a.xp === 1000, JSON.stringify({ n: a.n, xp: a.xp }));
     wrap('a challenge is assigned on load, from the pool', a.inPool && a.cur.n === 0 && !a.cur.done && !a.cur.claimed, JSON.stringify(a.cur));
     wrap('pick is deterministic per pilot + day', a.same);
     wrap('never repeats yesterday\'s challenge (60 days) and rotates through the pool', a.repeats === 0 && a.kinds >= 8, JSON.stringify({ repeats: a.repeats, kinds: a.kinds }));
     wrap('gift/trade only offered with a friend; Rare/gym/evolve gated for a Lv.5 pilot with no Props', !a.friendNo && a.friendYes && !a.low.rare && !a.low.gym && !a.low.evo, JSON.stringify(a));
-    wrap('pt719u: Gym / Community Field challenges are never offered or picked', a.retiredOff && a.retiredPicked === 0, JSON.stringify({ retiredOff: a.retiredOff, retiredPicked: a.retiredPicked }));
-    wrap('pt719u: an unfinished Gym/Field challenge assigned today is swapped; a finished one stays claimable', a.swapped && a.doneKept, JSON.stringify({ swapped: a.swapped, doneKept: a.doneKept }));
+    wrap('pt720u: Gym Rat, Leg Day and Field Day can be offered and picked again', a.gymFieldEligible && a.gymFieldPicked, JSON.stringify({ eligible: a.gymFieldEligible, picked: a.picked }));
+    wrap('pt720u: an unfinished Field Day assigned today is kept (no swap)', a.fieldKept);
 
     // ---- 2. midnight reset / replacement
     const r = await p.evaluate(() => {
@@ -91,16 +91,20 @@ const { launch, check, w } = require('./xmas_smoke_lib');
       for (let i = 0; i < 5; i++) B(true, 'wild'); B(false, 'boss'); B(false, 'park'); N('flee', { type: 'boss' }); B(true, 'boss'); const s5 = c.n; for (let i = 0; i < 5; i++) B(true, 'wild');
       res.streak10 = s1 === 0 && s2 === 0 && s5 === 5 && !!c.done;
       res.streakText = D.pool.find(x => x.id === 'streak10').text === 'Win 10 wild battles in a row';
-      // pt719u: retired Gym / Field challenges no longer progress
-      c = set('gymwin'); B(true, 'boss'); res.gymwin = c.n === 0 && !c.done;
-      c = set('gymbattle'); B(false, 'boss'); res.gymbattle = c.n === 0 && !c.done;
-      c = set('field3'); B(true, 'park'); B(true, 'park'); B(true, 'park'); res.field3 = c.n === 0 && !c.done;
+      c = set('gymwin'); B(false, 'boss'); B(true, 'wild'); const g0 = c.n; B(true, 'boss'); res.gymwin = g0 === 0 && !!c.done;
+      c = set('gymbattle'); B(true, 'park'); const gb0 = c.n; B(false, 'boss'); res.gymbattle = gb0 === 0 && !!c.done;
+      c = set('field3'); B(true, 'wild'); B(false, 'park'); B(true, 'park'); B(true, 'park'); const f2 = c.n; B(true, 'park'); res.field3 = f2 === 2 && !!c.done;
       // real fight path: wins through winFight() in each fight type
       c = set('walk2'); __ws.awardWalkDistance(1000); __ws.awardWalkDistance(1609); const wk = c.n; __ws.awardWalkDistance(700); res.walk2 = wk === 2609 && !!c.done && c.n === 3219;
       c = set('evolve'); N('evolve'); res.evolve = !!c.done;
       c = set('gift'); N('trade'); const gf0 = c.n; N('gift'); res.gift = gf0 === 0 && !!c.done;
       c = set('trade'); N('gift'); const tr0 = c.n; N('trade'); res.trade = tr0 === 0 && !!c.done;
-      c = set('catchtype', 'Carbon'); N('catch', { etype: 'LiPo' }); N('catch', { etype: 'Carbon' }); N('catch', { etype: 'Carbon' }); const ct = c.n; N('catch', { etype: 'Carbon' }); res.catchtype = ct === 2 && !!c.done;
+      c = set('catchtype', 'Carbon'); N('catch', { etype: 'LiPo', wild: true }); N('catch', { etype: 'Carbon', wild: true }); N('catch', { etype: 'Carbon', wild: true }); const ct = c.n;
+      // pt720u: non-wild catches (gym, field, Bando Ambush, raid, gift, egg, or no source given) never count
+      for (const src of ['boss', 'park', 'bando', 'raid', 'gift', 'egg', undefined]) N('catch', { etype: 'Carbon', wild: false, source: src });
+      N('catch', { etype: 'Carbon' });
+      const ctNonWild = c.n, doneBeforeWild = !!c.done;
+      N('catch', { etype: 'Carbon', wild: true }); res.catchtype = ct === 2 && ctNonWild === 2 && !doneBeforeWild && !!c.done;
       c = set('wins15'); for (let i = 0; i < 14; i++) B(true, 'wild'); B(true, 'park'); B(false, 'wild'); const w14 = c.n; B(true, 'wild'); res.wins15 = w14 === 14 && !!c.done;
       c = set('spin8'); for (let i = 0; i < 8; i++) N('spin'); res.spin8 = !!c.done;
       c = set('beattype', 'Digital'); for (let i = 0; i < 5; i++) B(true, 'wild', 'common', 'Digital'); B(true, 'wild', 'common', 'Analog'); B(false, 'wild', 'common', 'Digital'); const bt = c.n; B(true, 'wild', 'rare', 'Digital'); res.beattype = bt === 5 && !!c.done;
