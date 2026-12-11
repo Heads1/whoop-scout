@@ -33,6 +33,8 @@
         polys.push({ code, rings: rs, x0, y0, x1, y1 });
       });
     });
+    // Audit memory fix: the decoded outlines above are all we use; drop the raw delta arrays (~110k numbers).
+    if (polys.length) window.WS_REGION_DATA = null;
     return polys;
   }
   function inRing(a, x, y) {
