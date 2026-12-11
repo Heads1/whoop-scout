@@ -416,7 +416,7 @@
     try {
       const save = api.getSave && api.getSave();
       if (save && save.settings && save.settings.sfx === false) return;
-      const a = new Audio('audio/nwc/' + name + '.wav');
+      const a = new Audio('audio/nwc/' + name + '.flac')   // lossless FLAC copies of the original WAVs (identical samples)
       const vol = (save && save.settings && save.settings.sfxVol != null) ? Number(save.settings.sfxVol) : 0.7;
       a.volume = Math.max(0, Math.min(1, vol));
       a.play().catch(() => {});

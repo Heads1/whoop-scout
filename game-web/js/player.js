@@ -2,6 +2,69 @@
   'use strict';
 
   const LAYER_BASE = 'img/player/';
+  // Dedupe: these NWC clothing layers are byte-identical copies across angles and male/female, so only one copy of
+  // each is shipped and the loader reads that copy. Every outfit, view and angle draws exactly the same pixels.
+  const LAYER_ALIAS = {
+    'back/acc_foam_finger': 'acc_foam_finger',
+    'back/acc_nwc_shades': 'acc_nwc_shades',
+    'back/acc_nwc_socks': 'acc_nwc_socks',
+    'back/hat_nwc_bucket': 'hat_nwc_bucket',
+    'back/hat_nwc_cap': 'hat_nwc_cap',
+    'back/shoe_f_crocs': 'shoe_m_crocs',
+    'back/shoe_m_crocs': 'shoe_m_crocs',
+    'back/top_f_nwc_champs_tee': 'top_m_nwc_champs_tee',
+    'back/top_f_nwc_hoodie': 'top_m_nwc_hoodie',
+    'back/top_f_nwc_jersey': 'top_m_nwc_jersey',
+    'back/top_m_nwc_champs_tee': 'top_m_nwc_champs_tee',
+    'back/top_m_nwc_hoodie': 'top_m_nwc_hoodie',
+    'back/top_m_nwc_jersey': 'top_m_nwc_jersey',
+    'back34/acc_foam_finger': 'acc_foam_finger',
+    'back34/acc_nwc_shades': 'acc_nwc_shades',
+    'back34/acc_nwc_socks': 'acc_nwc_socks',
+    'back34/hat_nwc_bucket': 'hat_nwc_bucket',
+    'back34/hat_nwc_cap': 'hat_nwc_cap',
+    'back34/shoe_f_crocs': 'shoe_m_crocs',
+    'back34/shoe_m_crocs': 'shoe_m_crocs',
+    'back34/top_f_nwc_champs_tee': 'top_m_nwc_champs_tee',
+    'back34/top_f_nwc_hoodie': 'top_m_nwc_hoodie',
+    'back34/top_f_nwc_jersey': 'top_m_nwc_jersey',
+    'back34/top_m_nwc_champs_tee': 'top_m_nwc_champs_tee',
+    'back34/top_m_nwc_hoodie': 'top_m_nwc_hoodie',
+    'back34/top_m_nwc_jersey': 'top_m_nwc_jersey',
+    'front34/acc_foam_finger': 'acc_foam_finger',
+    'front34/acc_nwc_shades': 'acc_nwc_shades',
+    'front34/acc_nwc_socks': 'acc_nwc_socks',
+    'front34/hat_nwc_bucket': 'hat_nwc_bucket',
+    'front34/hat_nwc_cap': 'hat_nwc_cap',
+    'front34/shoe_f_crocs': 'shoe_m_crocs',
+    'front34/shoe_m_crocs': 'shoe_m_crocs',
+    'front34/top_f_nwc_champs_tee': 'top_m_nwc_champs_tee',
+    'front34/top_f_nwc_hoodie': 'top_m_nwc_hoodie',
+    'front34/top_f_nwc_jersey': 'top_m_nwc_jersey',
+    'front34/top_m_nwc_champs_tee': 'top_m_nwc_champs_tee',
+    'front34/top_m_nwc_hoodie': 'top_m_nwc_hoodie',
+    'front34/top_m_nwc_jersey': 'top_m_nwc_jersey',
+    'shoe_f_crocs': 'shoe_m_crocs',
+    'side/acc_foam_finger': 'acc_foam_finger',
+    'side/acc_nwc_shades': 'acc_nwc_shades',
+    'side/acc_nwc_socks': 'acc_nwc_socks',
+    'side/hat_nwc_bucket': 'hat_nwc_bucket',
+    'side/hat_nwc_cap': 'hat_nwc_cap',
+    'side/shoe_f_crocs': 'shoe_m_crocs',
+    'side/shoe_m_crocs': 'shoe_m_crocs',
+    'side/top_f_nwc_champs_tee': 'top_m_nwc_champs_tee',
+    'side/top_f_nwc_hoodie': 'top_m_nwc_hoodie',
+    'side/top_f_nwc_jersey': 'top_m_nwc_jersey',
+    'side/top_m_nwc_champs_tee': 'top_m_nwc_champs_tee',
+    'side/top_m_nwc_hoodie': 'top_m_nwc_hoodie',
+    'side/top_m_nwc_jersey': 'top_m_nwc_jersey',
+    'top_f_nwc_champs_tee': 'top_m_nwc_champs_tee',
+    'top_f_nwc_champs_tee_print': 'top_m_nwc_champs_tee_print',
+    'top_f_nwc_champs_tee_print_light': 'top_m_nwc_champs_tee_print_light',
+    'top_f_nwc_hoodie': 'top_m_nwc_hoodie',
+    'top_f_nwc_jersey': 'top_m_nwc_jersey'
+  };
+  const layerFile = key => LAYER_BASE + (LAYER_ALIAS[key] || key) + '.webp';
   const W = 600, H = 800;
 
   const BODIES = [
@@ -464,7 +527,7 @@
         listeners.forEach(fn => { try { fn(key); } catch (e) {} });
       };
       img.onerror = () => { rec.failed = true; rec.cbs.length = 0; };
-      img.src = LAYER_BASE + key + '.webp';
+      img.src = layerFile(key);
       imgCache.set(key, rec);
     }
     if (!rec.loaded && !rec.failed && typeof onReady === 'function') {
@@ -1099,7 +1162,7 @@
     defaultAvatar, normalizeAvatar, resolveAvatar, resolveHoodColor, listLayers,
     syncHatAndSweatband, SWEATBAND_FIT,
     ANGLES, angleForRelDeg, layerSrcKey,
-    loadLayer, composeOffscreen, composeFull, composeBust, renderThumbnail, bustReady, renderBustIcon, paintBustPlaceholder,
+    layerFile, loadLayer, composeOffscreen, composeFull, composeBust, renderThumbnail, bustReady, renderBustIcon, paintBustPlaceholder,
     preloadCommon, preloadAngles, randomAvatar, allExpectedLayerFiles,
     onLoadAny: fn => { listeners.add(fn); return () => listeners.delete(fn); }
   };

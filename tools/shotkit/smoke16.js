@@ -45,7 +45,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
       const img = new Image();
       img.onload = () => { if (img.naturalWidth !== 600 || img.naturalHeight !== 800) failed.push(k + ':bad-dim:' + img.naturalWidth + 'x' + img.naturalHeight); res(); };
       img.onerror = () => { failed.push(k + ':err'); res(); };
-      img.src = 'img/player/' + k + '.webp';
+      img.src = P.layerFile ? P.layerFile(k) : 'img/player/' + k + '.webp';   // dedupe: identical NWC clothing copies resolve to the one shipped file
     })));
     // Wait for WS_PLAYER internal cache to decode diverse sample combos
     const combos = [
