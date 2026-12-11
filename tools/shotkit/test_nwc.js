@@ -366,6 +366,7 @@ const { launch, check, w, at } = require('./xmas_smoke_lib');
       await q.setViewport({ width, height });
       const setup = await q.evaluate(async (vw, vh) => {
         if (__ws.closeAll) __ws.closeAll();
+        window.__nwcLobbyMs = 0; // pt691u: skip the 90 s pre-lobby for this layout check (test hook, never live)
         NWC.spawnRaidNow();
         const win = NWC.currentWindow();
         await NWC.openRaid(win);

@@ -376,8 +376,12 @@
         <button class="btn-ghost" id="st-nwc-iv10" ${on ? '' : 'disabled'}>Every 10 min</button>
       </div>
       <div class="row" style="margin-top:12px;" id="st-nwc-hp-row">
-        <div class="grow"><div style="font-size:13px;font-weight:900;">Scaled test HP</div><div class="muted">Low enough that 1–2 pilots can clear the raid. Leave this on for a solo test.</div></div>
+        <div class="grow"><div style="font-size:13px;font-weight:900;">Scaled test HP</div><div class="muted">On: boss HP scales to the pilots and drones in the lobby, same as live. Off: the old fixed (very high) HP.</div></div>
         <button type="button" class="tg ${on && t.scaledHp !== false ? 'on' : ''}" id="st-nwc-hp" ${on ? '' : 'disabled'} aria-pressed="${on && t.scaledHp !== false ? 'true' : 'false'}"></button>
+      </div>
+      <div class="row" style="margin-top:12px;" id="st-nwc-bots-row">
+        <div class="grow"><div style="font-size:13px;font-weight:900;">Test pilots in the lobby</div><div class="muted">Adds 3 bot pilots (average skill) so you can preview a team raid on one phone. Preview only.</div></div>
+        <button type="button" class="tg ${on && t.bots ? 'on' : ''}" id="st-nwc-bots" ${on ? '' : 'disabled'} aria-pressed="${on && t.bots ? 'true' : 'false'}"></button>
       </div>
       <button class="btn-ghost" id="st-nwc-end" style="margin-top:10px;width:100%;color:#B91C1C;" ${on ? '' : 'disabled'}>End test event</button>
     </div>`;
@@ -393,6 +397,13 @@
     if (end) end.onclick = () => endTest();
     if (nowBtn) nowBtn.onclick = () => spawnRaidNow();
     if (ivBtn) ivBtn.onclick = () => { setIntervalMin(10); if (api.toast) api.toast('Raids every 10 minutes.', 'good', 'nwc-test'); };
+    const bots = el.querySelector('#st-nwc-bots');
+    if (bots) bots.onclick = e => {
+      const on = !e.currentTarget.classList.contains('on');
+      previewParty(on ? 3 : 0);
+      e.currentTarget.classList.toggle('on', on);
+      e.currentTarget.setAttribute('aria-pressed', on ? 'true' : 'false');
+    };
     if (hp) hp.onclick = e => {
       const on = !e.currentTarget.classList.contains('on');
       setScaledHp(on);
@@ -610,6 +621,147 @@
     return (api.pilotDisplayName && api.pilotDisplayName()) || 'Pilot';
   }
 
+  // ---- pt691u: raid rounds. A pre-lobby (default 90 s) collects pilots, then everyone enters a timed arena fight
+  // together. Boss HP is fixed when the lobby closes, from the roster (player count + each drone's damage output).
+  // Everything that has to match across phones is derived from the shared raid state (roster, lobby end, seed), so the
+  // boss's punches/kicks are identical on every phone without extra sync. Works solo/offline on localStorage today and
+  // multiplayer once the RTDB bridge (WhoopNative.nwcRaidGet/Set/Update) exists — see notes/nwc-firebase-setup.md.
+  const LOBBY_MS = 90 * 1000;
+  const ROUND_MS = 120 * 1000;
+  // Boss attack rhythm and drone damage (fractions of each drone's raid max HP). A drone at 0 HP is knocked out for
+  // downMs, then flies back in at revive × max HP; while down it can't attack. The real drone in the bag is never hurt.
+  const BOSS = { ivMs: 2600, jitMs: 1000, nRate: 0.06, hitP: 0.65, lo: 0.07, hi: 0.15, kick: 1.2, downMs: 6000, revive: 0.6, firstMs: 1500 };
+  // HP = (k + kTeam·(1 − 1/n)) · fightSeconds · Σ_i ref^(1−alpha) · dps_i^alpha, dps_i = atk_i · powMult(pow_i) · (1 + crit/2) · nomMult / cycleS
+  // (atk = droneStats().dmg, pow = best usable move power; powMult is the same curve as game.js). alpha < 1: stronger
+  // drones still clear faster, weaker ones aren't hopeless. ref = a pilot-level-20 average drone (atk 58, pow 80).
+  const SCALE = { k: 0.79, kTeam: 0.09, alpha: 0.9, refAtk: 58, refPow: 80, nomMult: 0.75, cycleS: 2.6, crit: 0.08 };
+  const MAX_FX = 24; // cap live particle/floater nodes in the arena
+
+  function knob(name, dflt) {
+    if (!allowed()) return dflt;
+    const v = window[name];
+    return (typeof v === 'number' && Number.isFinite(v)) ? Math.max(0, v) : dflt;
+  }
+  function lobbyMs() { return knob('__nwcLobbyMs', LOBBY_MS); }
+  function roundMs() { return knob('__nwcRoundMs', ROUND_MS); }
+  const powMult = pow => 0.4 + pow / 85; // game.js powMult: 50 → ~1.0×, 90 → ~1.46×
+  // Same shape as game.js dmgCalc (±15% spread, 8% crit ×1.5) then the timing multiplier; WeBleedMan has no type/def.
+  function hitDamage(atk, pow, tMult, rng) {
+    rng = rng || Math.random;
+    if (!(tMult > 0)) return 0;
+    const crit = rng() < SCALE.crit;
+    const raw = Math.max(1, atk) * powMult(pow || 50) * (0.85 + rng() * 0.3) * (crit ? 1.5 : 1);
+    const base = Math.max(1, Math.round(raw));
+    return tMult === 1 ? base : Math.max(1, Math.round(base * tMult));
+  }
+  function pilotDps(atk, pow) {
+    return Math.max(1, atk || 1) * powMult(pow || 50) * (1 + SCALE.crit * 0.5) * SCALE.nomMult / SCALE.cycleS;
+  }
+  function roundMaxHp(roster, ms) {
+    const list = Object.values(roster || {}).filter(Boolean);
+    const n = Math.max(1, list.length);
+    const ref = pilotDps(SCALE.refAtk, SCALE.refPow);
+    let sum = 0;
+    for (const p of list) sum += Math.pow(ref, 1 - SCALE.alpha) * Math.pow(pilotDps(p.atk, p.pow), SCALE.alpha);
+    if (!list.length) sum = ref;
+    const secs = (ms == null ? roundMs() : ms) / 1000;
+    return Math.max(30, Math.round((SCALE.k + SCALE.kTeam * (1 - 1 / n)) * sum * secs));
+  }
+  function rngFrom(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  // Stable roster order (join time, then uid) → arena side: 0 = left of WeBleedMan, 1 = right.
+  function rosterOrder(r) {
+    const list = Object.keys((r && r.roster) || {}).map(k => Object.assign({ uid: k }, r.roster[k])).filter(p => p && p.uid);
+    list.sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0) || (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0));
+    const sideCount = [0, 0];
+    return list.map((p, i) => { const side = i % 2; const slot = sideCount[side]++; return Object.assign(p, { side, slot, idx: i }); });
+  }
+  // Every punch/kick of the round, decided up front from the round seed (identical on every phone).
+  function bossPlan(r, rid) {
+    const order = rosterOrder(r);
+    const n = Math.max(1, order.length);
+    const rng = rngFrom(hash32(String(rid || r.rid || '') + ':' + (r.n || 1)));
+    const nL = order.filter(o => o.side === 0).length;
+    const iv = BOSS.ivMs / (1 + BOSS.nRate * (n - 1));
+    const jit = BOSS.jitMs / (1 + BOSS.nRate * (n - 1));
+    const out = [];
+    let t = r.fightStart + BOSS.firstMs;
+    while (t < r.fightEnd && out.length < 2000) {
+      const side = rng() < (nL + 0.5) / (order.length + 1) ? 0 : 1;
+      const move = rng() < 0.5 ? 'punch' : 'kick';
+      const pool = order.filter(o => o.side === side);
+      const targets = [];
+      for (const o of pool) if (rng() < BOSS.hitP) targets.push(o.uid);
+      if (!targets.length && pool.length) targets.push(pool[Math.floor(rng() * pool.length)].uid);
+      const hits = targets.map(u => ({ uid: u, frac: (BOSS.lo + rng() * (BOSS.hi - BOSS.lo)) * (move === 'kick' ? BOSS.kick : 1) }));
+      out.push({ t: Math.round(t), side, move, hits });
+      t += iv + rng() * jit;
+    }
+    return out;
+  }
+  // Replays the plan: hp is a fraction of each drone's raid max HP. advance(t, onAttack) fires onAttack(a, results).
+  function droneTracker(r, plan) {
+    const st = {};
+    for (const o of rosterOrder(r)) st[o.uid] = { hp: 1, down: false, downUntil: 0, kos: 0 };
+    let i = 0;
+    const revive = (s, t) => { if (s.down && t >= s.downUntil) { s.down = false; s.hp = BOSS.revive; } };
+    function advance(t, onAttack) {
+      while (i < plan.length && plan[i].t <= t) {
+        const a = plan[i++];
+        const res = [];
+        for (const h of a.hits) {
+          const s = st[h.uid];
+          if (!s) continue;
+          revive(s, a.t);
+          if (s.down) { res.push({ uid: h.uid, dodged: true }); continue; }
+          s.hp = Math.max(0, s.hp - h.frac);
+          let ko = false;
+          if (s.hp <= 0) { s.down = true; s.downUntil = a.t + BOSS.downMs; s.kos++; ko = true; }
+          res.push({ uid: h.uid, frac: h.frac, ko });
+        }
+        if (onAttack) onAttack(a, res);
+      }
+      for (const k in st) revive(st[k], t);
+      return st;
+    }
+    return { st, advance, get index() { return i; } };
+  }
+
+  function setPath(obj, rel, value) {
+    const parts = String(rel).split('/').filter(Boolean);
+    let o = obj;
+    for (let k = 0; k < parts.length - 1; k++) { if (!o[parts[k]] || typeof o[parts[k]] !== 'object') o[parts[k]] = {}; o = o[parts[k]]; }
+    if (value == null) delete o[parts[parts.length - 1]];
+    else o[parts[parts.length - 1]] = value;
+  }
+  // Per-field writes so phones never overwrite each other's damage once the RTDB bridge exists.
+  async function netPatch(id, rel, value) {
+    if (window.WhoopNative && typeof WhoopNative.nwcRaidUpdate === 'function') {
+      try { await WhoopNative.nwcRaidUpdate(dbPath(id), rel, value); return; } catch (e) { /* fall through */ }
+    }
+    if (window.WhoopNative && typeof WhoopNative.nwcRaidSet === 'function') {
+      const st = (await net.load(id)) || {};
+      setPath(st, rel, value);
+      await net.save(id, st);
+      return;
+    }
+    // Local (solo/offline): read-modify-write in one synchronous step so overlapping patches can't drop each other.
+    const k = 'whoopscout.nwcRaid.' + dbPath(id);
+    let st = null;
+    try { st = JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { st = null; }
+    st = st || {};
+    setPath(st, rel, value);
+    try { localStorage.setItem(k, JSON.stringify(st)); } catch (e) { /* ignore */ }
+  }
+
   function ensureRaidState(win, nGuess) {
     const maxHp = raidMaxHp(nGuess || 1);
     return {
@@ -618,39 +770,47 @@
     };
   }
 
-  async function joinRaid(win) {
+  function roundPhase(r, t) {
+    if (!r) return 'none';
+    if (r.result) return r.result;
+    if (t < r.lobbyEnd) return 'lobby';
+    if (t < r.fightEnd) return 'fight';
+    return 'over';
+  }
+  // Open a new lobby when there is none, or the last round ended without a clear.
+  async function ensureRound(win) {
     let st = await net.load(win.id);
-    if (!st || st.id !== win.id) st = ensureRaidState(win, 1);
-    const id = uid();
-    st.pilots = st.pilots || {};
-    if (!st.pilots[id]) st.pilots[id] = { name: pilotName(), dmg: 0 };
-    st.pilots[id].name = pilotName();
-    const n = Math.max(1, Object.keys(st.pilots).length);
-    if (scaledHp() || !st._hpLocked) {
-      const mx = raidMaxHp(n);
-      if (!st._hpLocked) {
-        const lost = st.maxHp - st.hp;
-        st.maxHp = mx;
-        st.hp = Math.max(0, mx - lost);
-        if (n >= quorumNeeded()) st._hpLocked = !scaledHp();
-      }
+    if (!st || st.id !== win.id) { st = ensureRaidState(win, 1); await net.save(win.id, st); }
+    const t = now();
+    const r = st.round;
+    const ph = roundPhase(r, t);
+    if (!st.cleared && (ph === 'none' || ph === 'lost' || ph === 'over')) {
+      const lob = lobbyMs();
+      const nr = { n: ((r && r.n) || 0) + 1, rid: win.id, lobbyStart: t, lobbyEnd: t + lob, fightStart: t + lob, fightEnd: t + lob + roundMs(), roster: {}, dmg: {}, maxHp: 0, result: null };
+      await netPatch(win.id, 'round', nr);
+      st = await net.load(win.id);
     }
-    await net.save(win.id, st);
     return st;
   }
-
-  async function applyDamage(win, amount) {
-    const st = await joinRaid(win);
-    if (st.cleared || st.hp <= 0) return st;
-    const id = uid();
-    const hit = Math.max(0, Math.round(amount));
-    st.hp = Math.max(0, st.hp - hit);
-    st.pilots[id] = st.pilots[id] || { name: pilotName(), dmg: 0 };
-    st.pilots[id].dmg += hit;
-    st.board = Object.keys(st.pilots).map(k => ({ uid: k, name: st.pilots[k].name, dmg: st.pilots[k].dmg }))
-      .sort((a, b) => b.dmg - a.dmg);
-    if (st.hp <= 0) st.cleared = true;
-    await net.save(win.id, st);
+  function roundHp(r) {
+    if (!r || !r.maxHp) return { hp: 0, maxHp: 0 };
+    let dealt = 0;
+    for (const k in (r.dmg || {})) dealt += Math.max(0, Number(r.dmg[k]) || 0);
+    return { hp: Math.max(0, r.maxHp - dealt), maxHp: r.maxHp, dealt };
+  }
+  function fightMaxHp(r) {
+    if (isTest() && !scaledHp()) return raidMaxHp(Object.keys(r.roster || {}).length); // test "Scaled test HP" off: old fixed HP
+    return roundMaxHp(r.roster, r.fightEnd - r.fightStart);
+  }
+  // Legacy fields (pilots/board/hp/maxHp) stay filled so the totals screen and older readers keep working.
+  function syncLegacy(st) {
+    const r = st && st.round;
+    if (!r) return st;
+    const h = roundHp(r);
+    if (h.maxHp) { st.maxHp = h.maxHp; st.hp = h.hp; }
+    st.pilots = {};
+    for (const o of rosterOrder(r)) st.pilots[o.uid] = { name: o.name, dmg: Math.round(Number((r.dmg || {})[o.uid]) || 0), bot: !!o.bot };
+    st.board = Object.keys(st.pilots).map(k => ({ uid: k, name: st.pilots[k].name, dmg: st.pilots[k].dmg })).sort((a, b) => b.dmg - a.dmg);
     return st;
   }
 
@@ -923,157 +1083,579 @@
     setTimeout(go, 2200);
   }
 
-  async function openRaid(win) {
-    const st = await joinRaid(win);
-    const n = Object.keys(st.pilots || {}).length;
-    const need = quorumNeeded(win.start);
-    const save = api.getSave();
-    const drones = (save && save.drones) || [];
-    const active = drones.find(d => save && d.id === save.activeDroneId) || drones[0];
-    if (!active) { if (api.toast) api.toast('You need a drone to fight.', 'warn'); return; }
-    const moves = (api.movesFor && api.movesFor(active)) || [
-      { name: 'Throttle Punch', short: 'Punch', pow: 50 },
-      { name: 'Power Loop', short: 'Loop', pow: 90 }
-    ];
-    const stats = (api.droneStats && api.droneStats(active)) || { dmg: 22, maxHp: 100 };
-    let myHp = stats.maxHp || 100;
-    raid = { win, st, drone: active, moves, stats, myHp, pose: 'idle', busy: false, ending: false, startedAt: now() };
-    preloadKoImage();
+  // Pilot skill model shared by the test-preview bots and tools/shotkit/sim_nwc_raid.js.
+  // p = [perfect, full, half] (rest = miss) on the hard WeBleedMan weave; cycle = seconds per attack incl. animations.
+  const SKILL = {
+    weak: { p: [0.05, 0.35, 0.30], cycle: 3.1 },
+    avg: { p: [0.12, 0.43, 0.25], cycle: 2.6 },
+    strong: { p: [0.22, 0.50, 0.18], cycle: 2.2 }
+  };
+  function sampleTiming(rng, skill) {
+    const s = SKILL[skill] || SKILL.avg;
+    const x = rng();
+    if (x < s.p[0]) return 1.5;
+    if (x < s.p[0] + s.p[1]) return 1;
+    if (x < s.p[0] + s.p[1] + s.p[2]) return 0.5;
+    return 0;
+  }
+  function sampleCycleMs(rng, skill) {
+    const s = SKILL[skill] || SKILL.avg;
+    return s.cycle * 1000 * (0.75 + rng() * 0.5);
+  }
 
-    const html = `<div class="nwc-raid" id="nwc-raid">
+  function usableMoves(drone) {
+    const all = (api.movesFor && api.movesFor(drone)) || [];
+    const dmg = all.filter(m => m && m.pow > 0 && !m.locked);
+    return dmg.length ? dmg : [{ name: 'Throttle Punch', short: 'Punch', pow: 50 }, { name: 'Power Loop', short: 'Loop', pow: 90 }];
+  }
+  function droneLook(d) {
+    const o = {};
+    ['mon', 'sex', 'shiny', 'evolved', 'red', 'nwcVariant', 'golden', 'xmasVariant', 'colors', 'traits', 'name', 'species'].forEach(k => { if (d && d[k] != null) o[k] = d[k]; });
+    return o;
+  }
+  function miniArt(look, size) {
+    try { return (api.droneArt && look) ? api.droneArt(look, size) : ''; } catch (e) { return ''; }
+  }
+
+  // Test preview only: fill the lobby with bot pilots that fight with the average skill model (never on live).
+  function previewParty(n) {
+    if (!allowed() || !isTest()) return false;
+    const t = readTest() || { on: true };
+    t.bots = Math.max(0, Math.min(7, Number(n) || 0));
+    writeTest(t);
+    return true;
+  }
+  function botRecords(me, count) {
+    const mons = (window.WS_MONSTERS || []).filter(m => m && m.num && m.num <= 100 && m.rarity !== 'mythic');
+    const rec = raid && raid.rec;
+    const out = [];
+    const names = ['TinyWhoopTom', 'GateCrasher', 'PropWash Pam', 'BandoBen', 'LoopLiz', 'CineSam', 'YawSpinYuki'];
+    for (let i = 0; i < count; i++) {
+      const sp = mons.length ? mons[(hash32(me + ':' + i) % mons.length)] : null;
+      const f = 0.8 + ((hash32('atk' + i) % 40) / 100);
+      out.push({
+        uid: 'bot-' + i, name: names[i % names.length] + ' (test)', bot: true, owner: me, skill: 'avg',
+        drone: sp ? { mon: sp.num, sex: i % 2 ? 'f' : 'm', shiny: false } : {},
+        atk: Math.round(((rec && rec.atk) || 58) * f), pow: (rec && rec.pow) || 80, maxHp: (rec && rec.maxHp) || 250, lvl: (rec && rec.lvl) || 20
+      });
+    }
+    return out;
+  }
+
+  async function joinLobby(win, rec) {
+    let st = await ensureRound(win);
+    const r = st.round;
+    if (!r) return { st, late: true };
+    const mine = r.roster && r.roster[rec.uid];
+    const instant = !r.maxHp && r.lobbyEnd === r.lobbyStart; // test hook __nwcLobbyMs = 0: no lobby, straight in
+    if (!mine && now() >= r.lobbyEnd && !instant) return { st, late: true };
+    if (!mine) {
+      await netPatch(win.id, 'round/roster/' + rec.uid, Object.assign({}, rec, { joinedAt: now() }));
+      const bots = (isTest() && (readTest() || {}).bots) || 0;
+      if (bots) {
+        let k = 1;
+        for (const b of botRecords(rec.uid, bots)) {
+          if (!(r.roster && r.roster[b.uid])) await netPatch(win.id, 'round/roster/' + b.uid, Object.assign(b, { joinedAt: now() + k++ }));
+        }
+      }
+      st = await net.load(win.id);
+    }
+    return { st, late: false };
+  }
+
+  // ---- screens ----
+  function arenaBg(cls) { return `<div class="nwc-arena-bg${cls ? ' ' + cls : ''}" style="background-image:url('img/nwc/arena.webp')"></div>`; }
+  function lobbyRow(p, meUid) {
+    const d = p.drone || {};
+    const sp = d.mon ? (window.WS_MONSTERS || []).find(m => m && m.num === d.mon) : null;
+    const dn = d.name || d.species || (sp && sp.name) || 'Drone';
+    return `<div class="nwc-lobby-row${p.uid === meUid ? ' me' : ''}" data-uid="${esc(p.uid)}">
+      <div class="nwc-lobby-art">${miniArt(d, 40)}</div>
+      <div class="nwc-lobby-who"><b>${esc(p.name || 'Pilot')}${p.uid === meUid ? ' <span class="nwc-you">YOU</span>' : ''}</b><span>${esc(dn)} · Lv ${Number(p.lvl) || 1} · ATK ${Math.round(p.atk || 0)}</span></div>
+    </div>`;
+  }
+  function renderLobby(host) {
+    host.innerHTML = `<div class="nwc-lobby" id="nwc-lobby">
+      ${arenaBg('dim')}
+      <div class="nwc-lobby-in">
+        <img class="nwc-lobby-logo" src="img/nwc/logo-webleed.webp" alt="weBLEEDfpv">
+        <div class="nwc-lobby-kicker">RAID LOBBY</div>
+        <div class="nwc-lobby-title">WeBleedMan is warming up</div>
+        <div class="nwc-lobby-clock" id="nwc-lobby-clock">--:--</div>
+        <div class="nwc-lobby-sub" id="nwc-lobby-sub">Everyone enters the arena together when the timer hits 0.</div>
+        <div class="nwc-lobby-count" id="nwc-lobby-count"></div>
+        <div class="nwc-lobby-list" id="nwc-lobby-list"></div>
+        <button class="btn-ghost nwc-leave" id="nwc-lobby-leave">Leave lobby</button>
+      </div>
+    </div>`;
+    const leave = host.querySelector('#nwc-lobby-leave');
+    if (leave) leave.onclick = async () => {
+      const r0 = raid;
+      stopRaidTick();
+      if (r0 && r0.win && r0.me) {
+        try {
+          const st = await net.load(r0.win.id);
+          const r = st && st.round;
+          if (r && now() < r.lobbyEnd) {
+            await netPatch(r0.win.id, 'round/roster/' + r0.me, null);
+            for (const k of Object.keys(r.roster || {})) if (r.roster[k] && r.roster[k].bot && r.roster[k].owner === r0.me) await netPatch(r0.win.id, 'round/roster/' + k, null);
+          }
+        } catch (e) { /* ignore */ }
+      }
+      raid = null;
+      if (api.closeTop) api.closeTop();
+    };
+  }
+  function paintLobby(host, st, t) {
+    const r = st.round;
+    const clock = host.querySelector('#nwc-lobby-clock');
+    if (clock) clock.textContent = fmtMs(Math.max(0, r.lobbyEnd - t));
+    const order = rosterOrder(r);
+    const need = quorumNeeded(raid && raid.win && raid.win.start);
+    const cnt = host.querySelector('#nwc-lobby-count');
+    if (cnt) cnt.textContent = order.length >= need
+      ? `${order.length} pilot${order.length === 1 ? '' : 's'} ready · boss HP ${fightMaxHp(Object.assign({}, r)).toLocaleString()}`
+      : `${order.length}/${need} pilots — need ${need - order.length} more to start`;
+    const list = host.querySelector('#nwc-lobby-list');
+    const sig = order.map(o => o.uid).join(',');
+    if (list && list.dataset.sig !== sig) {
+      list.dataset.sig = sig;
+      list.innerHTML = order.map(o => lobbyRow(o, raid && raid.me)).join('');
+    }
+  }
+
+  function renderArena(host) {
+    const r = raid;
+    const moves = r.moves.slice(0, 4);
+    host.innerHTML = `<div class="nwc-raid nwc-arena-mode" id="nwc-raid">
       <div class="nwc-raid-top">
         <div class="nwc-raid-name">WeBleedMan <span class="muted">???</span></div>
-        <div class="nwc-raid-timer" id="nwc-timer"></div>
+        <div class="nwc-raid-timer nwc-fight-clock" id="nwc-timer">--:--</div>
       </div>
       <div class="nwc-hp"><div class="nwc-hp-fill" id="nwc-hp-fill"></div></div>
       <div class="nwc-hp-label" id="nwc-hp-label"></div>
-      <div class="nwc-raid-stage">
-        <img id="nwc-man" class="nwc-man" src="img/nwc/webleedman-idle.webp" alt="WeBleedMan">
+      <div class="nwc-raid-stage nwc-arena" id="nwc-arena">
+        ${arenaBg('')}
+        <div class="nwc-arena-floor"></div>
+        <img id="nwc-man" class="nwc-man nwc-man-giant" src="img/nwc/webleedman-idle.webp" alt="WeBleedMan">
+        <div class="nwc-squad" id="nwc-squad"></div>
+        <div class="nwc-fxl" id="nwc-fxl" aria-hidden="true"></div>
       </div>
       <div class="nwc-quorum" id="nwc-quorum"></div>
       <div class="nwc-me">
         <div class="nwc-me-art" id="nwc-me-art"></div>
         <div class="nwc-me-hp"><div class="nwc-me-hp-fill" id="nwc-me-fill"></div></div>
+        <div class="nwc-me-status" id="nwc-me-status"></div>
       </div>
-      <div class="nwc-fight-hint" id="nwc-fight-hint">Choose a move to attack, then tap when the rings overlap.</div>
-      <div class="nwc-moves" id="nwc-moves"></div>
+      <div class="nwc-fight-hint" id="nwc-fight-hint">Choose a move to attack, then tap when the rings overlap. Knock his HP to 0 before the clock runs out!</div>
+      <div class="nwc-moves" id="nwc-moves">${moves.map((m, i) => `<button class="nwc-move" data-mv="${i}">${esc(m.short || m.name)} <span>${m.pow || 50}</span></button>`).join('')}</div>
       <button class="btn-ghost nwc-leave" id="nwc-leave">Leave raid</button>
       <div id="nwc-timing-host" class="nwc-timing-host"></div>
     </div>`;
-    if (api.openLayer) {
-      const layer = api.openLayer(html, { bags: false });
-      wireRaid(layer, win, need, n);
-    } else {
-      const wrap = document.createElement('div');
-      wrap.className = 'layer-item';
-      wrap.innerHTML = `<div class="gscreen">${html}</div>`;
-      document.body.appendChild(wrap);
-      wireRaid(wrap, win, need, n);
+    const art = host.querySelector('#nwc-me-art');
+    if (art) art.innerHTML = miniArt(r.drone, 64);
+    host.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => useMove(+b.dataset.mv, host));
+    const leave = host.querySelector('#nwc-leave');
+    if (leave) leave.onclick = () => { stopRaidTick(); raid = null; if (api.closeTop) api.closeTop(); };
+    // Decode the attack poses up front so the swaps never flash empty.
+    ['punch', 'kick', 'flinch', 'idle'].forEach(p => { const im = new Image(); im.src = 'img/nwc/webleedman-' + p + '.webp'; if (im.decode) im.decode().catch(() => {}); });
+  }
+  function slotPos(o) {
+    // Two staggered columns per side at WeBleedMan's feet; side 1 mirrors side 0.
+    const col = o.slot % 2, row = Math.floor(o.slot / 2);
+    const x = 3 + col * 14 + (row % 2) * 6;
+    const y = 2 + row * 12;
+    return o.side === 0 ? { left: x, bottom: y } : { left: 100 - x - 13, bottom: y };
+  }
+  function paintSquad(host, st) {
+    const box = host.querySelector('#nwc-squad');
+    if (!box) return;
+    const order = rosterOrder(st.round);
+    const sig = order.map(o => o.uid).join(',');
+    if (box.dataset.sig !== sig) {
+      box.dataset.sig = sig;
+      box.innerHTML = order.map(o => {
+        const p = slotPos(o);
+        return `<div class="nwc-mini side-${o.side ? 'r' : 'l'}${o.uid === raid.me ? ' me' : ''}" data-uid="${esc(o.uid)}" style="left:${p.left}%;bottom:${p.bottom}%;">
+          <div class="nwc-mini-art">${miniArt(o.drone, 44)}</div>
+          <div class="nwc-mini-hp"><i></i></div>
+          <div class="nwc-mini-tag">${o.uid === raid.me ? 'YOU' : esc(String(o.name || 'Pilot').slice(0, 9))}</div>
+        </div>`;
+      }).join('');
+    }
+    const tr = raid.tracker;
+    if (!tr) return;
+    box.querySelectorAll('.nwc-mini').forEach(m => {
+      const s = tr.st[m.dataset.uid];
+      if (!s) return;
+      const bar = m.querySelector('.nwc-mini-hp i');
+      if (bar) bar.style.width = Math.round(100 * s.hp) + '%';
+      m.classList.toggle('down', !!s.down);
+    });
+  }
+  function fxLayer(host) { return host.querySelector('#nwc-fxl'); }
+  function addFx(host, node, ms) {
+    const L = fxLayer(host);
+    if (!L || raid.paused) return;
+    while (L.childElementCount >= MAX_FX) L.firstElementChild.remove();
+    L.appendChild(node);
+    setTimeout(() => node.remove(), ms);
+  }
+  function floatText(host, xPct, yPct, text, cls) {
+    const n = document.createElement('div');
+    n.className = 'nwc-float ' + (cls || '');
+    n.style.left = xPct + '%';
+    n.style.bottom = yPct + '%';
+    n.textContent = text;
+    addFx(host, n, 900);
+  }
+  function sparks(host, xPct, yPct, count) {
+    for (let i = 0; i < count; i++) {
+      const s = document.createElement('i');
+      s.className = 'nwc-spark';
+      s.style.left = xPct + '%';
+      s.style.bottom = yPct + '%';
+      const ang = Math.random() * Math.PI * 2, d = 18 + Math.random() * 22;
+      s.style.setProperty('--dx', Math.round(Math.cos(ang) * d) + 'px');
+      s.style.setProperty('--dy', Math.round(-Math.sin(ang) * d) + 'px');
+      addFx(host, s, 520);
+    }
+  }
+  function setPose(host, pose, flip, ms) {
+    const man = host.querySelector('#nwc-man');
+    if (!man) return;
+    const t = performance.now();
+    if (pose !== 'flinch') raid.poseUntil = t + (ms || 0);
+    else if (raid.poseUntil > t) return; // an attack pose wins over a flinch
+    man.src = 'img/nwc/webleedman-' + pose + '.webp';
+    man.classList.toggle('flip', !!flip);
+    man.classList.remove('lunge');
+    if (pose === 'punch' || pose === 'kick') { void man.offsetWidth; man.classList.add('lunge'); }
+    clearTimeout(raid.poseTimer);
+    raid.poseTimer = setTimeout(() => {
+      if (!man.isConnected) return;
+      man.src = 'img/nwc/webleedman-idle.webp';
+      man.classList.remove('flip', 'lunge');
+    }, ms || 300);
+  }
+  function showBossAttack(host, a, res, fresh) {
+    if (!fresh || raid.paused) return;
+    // Art throws to the right; mirror it to hit the left side.
+    setPose(host, a.move, a.side === 0, 620);
+    setTimeout(() => {
+      if (!host.isConnected || !raid) return;
+      for (const h of res) {
+        const m = host.querySelector(`.nwc-mini[data-uid="${CSS && CSS.escape ? CSS.escape(h.uid) : h.uid}"]`);
+        if (!m) continue;
+        const x = parseFloat(m.style.left) + 6.5, y = parseFloat(m.style.bottom) + 9;
+        if (h.dodged) continue;
+        m.classList.remove('hit'); void m.offsetWidth; m.classList.add('hit');
+        clearTimeout(m._hitT); m._hitT = setTimeout(() => m.classList.remove('hit'), 450);
+        const o = rosterOrder(raid.st.round).find(p => p.uid === h.uid);
+        const dmg = Math.max(1, Math.round(h.frac * ((o && o.maxHp) || 100)));
+        floatText(host, x, y + 6, (h.ko ? 'KO! ' : '−') + (h.ko ? '' : dmg), h.ko ? 'ko' : 'hurt');
+        sparks(host, x, y, h.ko ? 5 : 3);
+        if (h.uid === raid.me) { playNwcSfx('oof'); if (navigator.vibrate) try { navigator.vibrate(30); } catch (e) { /* ignore */ } }
+      }
+    }, 190);
+  }
+
+  function renderWait(host, st) {
+    const r = st.round;
+    host.innerHTML = `<div class="nwc-lobby" id="nwc-wait">${arenaBg('dim')}
+      <div class="nwc-lobby-in">
+        <div class="nwc-lobby-kicker">FIGHT IN PROGRESS</div>
+        <div class="nwc-lobby-title">${rosterOrder(r).length} pilots are battling WeBleedMan</div>
+        <div class="nwc-lobby-clock" id="nwc-wait-clock">--:--</div>
+        <div class="nwc-lobby-sub">If they run out of time, a new lobby opens and you're in it.</div>
+        <button class="btn-ghost nwc-leave" id="nwc-wait-leave">Back to map</button>
+      </div></div>`;
+    const b = host.querySelector('#nwc-wait-leave');
+    if (b) b.onclick = () => { stopRaidTick(); raid = null; if (api.closeTop) api.closeTop(); };
+  }
+
+  function renderLost(host, st) {
+    const r = st.round;
+    const h = roundHp(r);
+    syncLegacy(st);
+    const board = (st.board || []).slice(0, 8).map((p, i) => `<div class="nwc-board-row"><span>${i + 1}. ${esc(p.name)}</span><span>${p.dmg}</span></div>`).join('');
+    const win = raid && raid.win;
+    const canRetry = !!(win && now() < win.end && nwcOn());
+    host.innerHTML = `<div class="nwc-lost" id="nwc-lost">${arenaBg('dim')}
+      <div class="nwc-lobby-in">
+        <div class="nwc-lost-time">TIME!</div>
+        <img class="nwc-lost-man" src="img/nwc/webleedman-shout.webp" alt="">
+        <div class="nwc-cleared-title">WeBleedMan survived</div>
+        <div class="nwc-lost-hp">${h.hp.toLocaleString()} / ${h.maxHp.toLocaleString()} HP left · ${Math.round(100 * h.hp / Math.max(1, h.maxHp))}%</div>
+        <div class="nwc-board"><div class="nwc-board-h">Team damage</div>${board}</div>
+        ${canRetry ? '<button class="btn-primary" id="nwc-lost-retry">Try again</button>' : ''}
+        <button class="btn-ghost" id="nwc-lost-back">Back to map</button>
+      </div></div>`;
+    playNwcSfx('koLine');
+    const back = host.querySelector('#nwc-lost-back');
+    if (back) back.onclick = () => { stopRaidTick(); raid = null; if (api.closeTop) api.closeTop(); };
+    const retry = host.querySelector('#nwc-lost-retry');
+    if (retry) retry.onclick = () => { stopRaidTick(); const w = raid && raid.win; raid = null; if (api.closeTop) api.closeTop(); if (w) openRaid(w); };
+  }
+
+  async function openRaid(win) {
+    const save = api.getSave && api.getSave();
+    const drones = (save && save.drones) || [];
+    const active = drones.find(d => save && d.id === save.activeDroneId) || drones[0];
+    if (!active) { if (api.toast) api.toast('You need a drone to fight.', 'warn'); return; }
+    const moves = usableMoves(active);
+    const stats = (api.droneStats && api.droneStats(active)) || { dmg: 22, maxHp: 100 };
+    const me = uid();
+    const rec = {
+      uid: me, name: pilotName(), drone: droneLook(active), lvl: (save && save.level) || 1,
+      atk: stats.dmg || 22, pow: Math.max(...moves.map(m => m.pow || 50)), maxHp: stats.maxHp || 100
+    };
+    stopRaidTick();
+    raid = { win, st: null, me, rec, drone: active, moves, stats, myHp: rec.maxHp, busy: false, ending: false, startedAt: now(), view: '', paused: false, myDmg: 0, botNext: {} };
+    preloadKoImage();
+    let layer;
+    if (api.openLayer) layer = api.openLayer('<div class="nwc-raid-host" id="nwc-raid-host"></div>', { bags: false });
+    else {
+      layer = document.createElement('div');
+      layer.className = 'layer-item';
+      layer.innerHTML = '<div class="gscreen"><div class="nwc-raid-host" id="nwc-raid-host"></div></div>';
+      document.body.appendChild(layer);
+    }
+    const host = raidHost(layer) || layer;
+    raid.host = host;
+    const j = await joinLobby(win, rec);
+    raid.st = j.st;
+    raid.late = j.late;
+    await raidStep(host, true);
+    if (raid && raid.host === host) raidTimer = setInterval(() => { raidStep(host, false); }, 200);
+    return host;
+  }
+
+  function isTopLayer(host) {
+    const item = host.closest && host.closest('.layer-item');
+    if (!item || !item.parentNode) return true;
+    const sibs = Array.from(item.parentNode.children).filter(c => c.classList && c.classList.contains('layer-item'));
+    return !sibs.length || sibs[sibs.length - 1] === item;
+  }
+
+  async function raidStep(host, first) {
+    const R = raid;
+    if (!R || R.host !== host) return;
+    if (!host.isConnected) { stopRaidTick(); raid = null; return; }
+    if (R.ending || R.stepping) return;
+    R.stepping = true;
+    try {
+      const t = now();
+      R.paused = !!(document.hidden || !isTopLayer(host));
+      const root = host.querySelector('#nwc-raid, #nwc-lobby');
+      if (root) root.classList.toggle('nwc-paused', R.paused);
+      if (first || !R.lastLoad || t - R.lastLoad >= 400) {
+        const fresh = await net.load(R.win.id);
+        if (fresh) R.st = fresh;
+        R.lastLoad = t;
+      }
+      let st = R.st;
+      if (!st || !st.round) return;
+      let r = st.round;
+      let ph = roundPhase(r, t);
+      const inRoster = !!(r.roster && r.roster[R.me]);
+      if (st.cleared && !inRoster) {
+        stopRaidTick(); raid = null;
+        if (api.closeTop) api.closeTop();
+        if (api.toast) api.toast('Other pilots already cleared this raid. Watch for the next one!', 'warn');
+        return;
+      }
+      if (!inRoster) {
+        // Joined while a fight was running: wait, then hop into the next lobby.
+        if (ph === 'lobby') { const j = await joinLobby(R.win, R.rec); R.st = j.st; R.view = ''; return; }
+        if (ph === 'lost' || ph === 'over') { R.st = await ensureRound(R.win); R.view = ''; return; }
+        if (R.view !== 'wait') { renderWait(host, st); R.view = 'wait'; }
+        const c = host.querySelector('#nwc-wait-clock');
+        if (c) c.textContent = fmtMs(Math.max(0, r.fightEnd - t));
+        return;
+      }
+      if (ph === 'lobby') {
+        if (R.view !== 'lobby') { renderLobby(host); R.view = 'lobby'; }
+        paintLobby(host, st, t);
+        return;
+      }
+      if (ph === 'fight' && !r.maxHp) {
+        const need = quorumNeeded(R.win.start);
+        if (rosterOrder(r).length < need) {
+          // Not enough pilots when the countdown hit 0: run the lobby again.
+          const lob = Math.max(lobbyMs(), 1000);
+          await netPatch(R.win.id, 'round/lobbyEnd', t + lob);
+          await netPatch(R.win.id, 'round/fightStart', t + lob);
+          await netPatch(R.win.id, 'round/fightEnd', t + lob + roundMs());
+          R.st = await net.load(R.win.id);
+          if (api.toast) api.toast(`Need ${need} pilots — the lobby timer restarted.`, 'warn');
+          return;
+        }
+        await netPatch(R.win.id, 'round/maxHp', fightMaxHp(r));
+        R.st = st = await net.load(R.win.id);
+        r = st.round;
+      }
+      if (ph === 'fight' || ph === 'over' || ph === 'won' || ph === 'lost') {
+        if (!R.plan || R.planKey !== r.n + ':' + r.fightStart) {
+          R.plan = bossPlan(r, R.win.id);
+          R.planKey = r.n + ':' + r.fightStart;
+          R.tracker = droneTracker(r, R.plan);
+          R.startedAt = r.fightStart;
+          R.myDmg = Math.round(Number((r.dmg || {})[R.me]) || 0);
+        }
+        if (R.view !== 'arena' && ph === 'fight') {
+          renderArena(host); R.view = 'arena';
+          playNwcSfx('catchphrase');
+        }
+      }
+      if (R.view !== 'arena' && (ph === 'over' || ph === 'lost')) {
+        // Came back (or reopened) after the clock ran out.
+        if (ph === 'over') await netPatch(R.win.id, 'round/result', 'lost');
+        stopRaidTick();
+        R.st = (await net.load(R.win.id)) || st;
+        R.view = 'lost';
+        renderLost(host, R.st);
+        return;
+      }
+      if (R.view === 'arena') {
+        // Boss attacks: animate only the fresh ones; catch up silently after a pause.
+        R.tracker.advance(Math.min(t, r.fightEnd), (a, res) => showBossAttack(host, a, res, t - a.t < 1200));
+        const me = R.tracker.st[R.me];
+        if (me) R.myHp = Math.round(me.hp * R.rec.maxHp);
+        stepBots(R, t, r);
+        const h = roundHp(r);
+        paintArena(host, st, t, h);
+        if (h.maxHp && h.hp <= 0 && t <= r.fightEnd + 1500) { await endWon(host); return; }
+        if (t >= r.fightEnd) { await endLost(host); return; }
+      }
+    } finally {
+      if (raid) raid.stepping = false;
     }
   }
 
-  function wireRaid(el, win, need, n) {
-    const paint = () => {
-      const st = raid && raid.st;
-      if (!st) return;
-      const fill = el.querySelector('#nwc-hp-fill');
-      const lab = el.querySelector('#nwc-hp-label');
-      const tmr = el.querySelector('#nwc-timer');
-      const q = el.querySelector('#nwc-quorum');
-      const meF = el.querySelector('#nwc-me-fill');
-      if (fill) fill.style.width = Math.max(0, 100 * st.hp / st.maxHp) + '%';
-      if (lab) lab.textContent = Math.max(0, Math.round(st.hp)) + ' / ' + st.maxHp + ' HP';
-      const left = Math.max(0, win.end - now());
-      if (tmr) tmr.textContent = fmtMs(left);
-      const pn = Object.keys(st.pilots || {}).length;
-      if (q) q.textContent = pn >= need ? `${pn} pilot${pn === 1 ? '' : 's'} in the raid` : `Waiting for pilots (${pn}/${need})`;
-      if (meF && raid) meF.style.width = Math.max(0, 100 * raid.myHp / (raid.stats.maxHp || 100)) + '%';
-      const art = el.querySelector('#nwc-me-art');
-      if (art && api.droneArt && raid && !art.dataset.ready) {
-        art.innerHTML = api.droneArt(raid.drone, 64);
-        art.dataset.ready = '1';
+  function stepBots(R, t, r) {
+    if (!isTest()) return;
+    const order = rosterOrder(r).filter(o => o.bot && o.owner === R.me);
+    if (!order.length) return;
+    R.botRng = R.botRng || rngFrom(hash32(R.me + ':' + r.n));
+    let changed = false;
+    for (const b of order) {
+      let next = R.botNext[b.uid];
+      if (next == null) next = R.botNext[b.uid] = r.fightStart + sampleCycleMs(R.botRng, b.skill);
+      const s = R.tracker.st[b.uid];
+      if (t < next) continue;
+      if (s && s.down) { R.botNext[b.uid] = s.downUntil + 400; continue; }
+      const hit = hitDamage(b.atk, b.pow, sampleTiming(R.botRng, b.skill), R.botRng);
+      R.botNext[b.uid] = next + sampleCycleMs(R.botRng, b.skill);
+      if (hit > 0) {
+        r.dmg = r.dmg || {};
+        r.dmg[b.uid] = (Number(r.dmg[b.uid]) || 0) + hit;
+        changed = true;
+        if (R.view === 'arena' && !R.paused && R.host) floatText(R.host, 38 + Math.random() * 24, 48 + Math.random() * 26, '−' + hit, 'bot');
       }
-    };
-    const movesEl = el.querySelector('#nwc-moves');
-    if (movesEl && raid) {
-      movesEl.innerHTML = raid.moves.slice(0, 4).map((m, i) =>
-        `<button class="nwc-move" data-mv="${i}">${esc(m.short || m.name)} <span>${m.pow || 50}</span></button>`
-      ).join('');
-      movesEl.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => useMove(+b.dataset.mv, el, win, need));
     }
-    const leave = el.querySelector('#nwc-leave');
-    if (leave) leave.onclick = () => { stopRaidTick(); if (api.closeTop) api.closeTop(); };
-    paint();
-    stopRaidTick();
-    raidTimer = setInterval(async () => {
-      // Audit fix: raid screen closed with Android Back -> stop polling the shared raid every 250 ms.
-      if (!el.isConnected) { stopRaidTick(); return; }
-      if (!raid || raid.ending) return;
-      const fresh = await net.load(win.id);
-      if (fresh) raid.st = fresh;
-      paint();
-      if (now() >= win.end && !(raid.st && raid.st.cleared)) {
-        stopRaidTick();
-        failRaid(el);
-      } else if (raid.st && (raid.st.cleared || raid.st.hp <= 0)) {
-        stopRaidTick();
-        winRaid(el, raid.st);
-      }
-    }, 250);
+    if (changed) for (const b of order) netPatch(R.win.id, 'round/dmg/' + b.uid, Math.round(r.dmg[b.uid] || 0));
+  }
+
+  function paintArena(host, st, t, h) {
+    const r = st.round;
+    const fill = host.querySelector('#nwc-hp-fill');
+    const lab = host.querySelector('#nwc-hp-label');
+    const tmr = host.querySelector('#nwc-timer');
+    const q = host.querySelector('#nwc-quorum');
+    if (fill) fill.style.width = Math.max(0, 100 * h.hp / Math.max(1, h.maxHp)) + '%';
+    if (lab) lab.textContent = Math.max(0, Math.round(h.hp)) + ' / ' + h.maxHp + ' HP';
+    const left = Math.max(0, r.fightEnd - t);
+    if (tmr) { tmr.textContent = '⏱ ' + fmtMs(left); tmr.classList.toggle('low', left <= 20000); }
+    const n = rosterOrder(r).length;
+    if (q) q.textContent = `${n} pilot${n === 1 ? '' : 's'} in the arena`;
+    const me = raid.tracker && raid.tracker.st[raid.me];
+    const meF = host.querySelector('#nwc-me-fill');
+    if (meF && me) meF.style.width = Math.round(100 * me.hp) + '%';
+    const stat = host.querySelector('#nwc-me-status');
+    const down = !!(me && me.down);
+    if (stat) stat.textContent = down ? `KO — back in ${Math.max(1, Math.ceil((me.downUntil - t) / 1000))}s` : `${Math.max(0, raid.myHp)} / ${raid.rec.maxHp}`;
+    const root = host.querySelector('#nwc-raid');
+    if (root) root.classList.toggle('me-down', down);
+    host.querySelectorAll('.nwc-move').forEach(b => { b.disabled = down; });
+    paintSquad(host, st);
   }
 
   function stopRaidTick() { if (raidTimer) { clearInterval(raidTimer); raidTimer = null; } }
 
-  async function useMove(i, el, win, need) {
-    if (!raid || raid.busy || raid.ending) return;
-    const st = raid.st;
-    const n = Object.keys(st.pilots || {}).length;
-    if (n < need) { if (api.toast) api.toast(`Need ${need} pilots to start dealing damage.`, 'warn'); return; }
-    if (st.cleared || st.hp <= 0) return;
-    if (now() >= win.end) return;
-    raid.busy = true;
-    const mv = raid.moves[i] || { pow: 50 };
-    openNwcTiming(el, mv, timing => {
-      finishMove(i, el, win, need, timing || { mult: 1, tier: 'full' });
-    });
+  async function useMove(i, host) {
+    const R = raid;
+    if (!R || R.busy || R.ending || R.view !== 'arena') return;
+    const r = R.st && R.st.round;
+    const t = now();
+    if (!r || roundPhase(r, t) !== 'fight' || !r.maxHp) return;
+    const me = R.tracker && R.tracker.st[R.me];
+    if (me && me.down) { if (api.toast) api.toast('Your drone is knocked out — it flies back in a moment.', 'warn'); return; }
+    if (roundHp(r).hp <= 0) return;
+    R.busy = true;
+    const mv = R.moves[i] || { pow: 50 };
+    openNwcTiming(host, mv, timing => finishMove(i, host, timing || { mult: 1, tier: 'full' }));
   }
 
-  async function finishMove(i, el, win, need, timing) {
-    if (!raid || raid.ending) return;
-    const st = raid.st;
-    if (!st || st.cleared || st.hp <= 0) { raid.busy = false; return; }
-    const mv = raid.moves[i] || { pow: 50 };
-    const dmgStat = (raid.stats && raid.stats.dmg) || 22;
-    const base = Math.max(8, Math.round((mv.pow || 50) * (0.35 + dmgStat / 80) * (0.85 + Math.random() * 0.3)));
-    const hit = Math.max(0, Math.round(base * (timing && Number.isFinite(timing.mult) ? timing.mult : 1)));
-    const man = el.querySelector('#nwc-man');
+  async function finishMove(i, host, timing) {
+    const R = raid;
+    if (!R || R.ending) return;
+    const r = R.st && R.st.round;
+    if (!r || now() >= r.fightEnd || roundHp(r).hp <= 0) { R.busy = false; return; }
+    const mv = R.moves[i] || { pow: 50 };
+    const hit = hitDamage(R.rec.atk, mv.pow || 50, timing && Number.isFinite(timing.mult) ? timing.mult : 1);
     if (hit <= 0) {
+      floatText(host, 50, 62, 'MISS', 'miss');
       if (api.toast) api.toast('Miss!', 'warn');
-      raid.busy = false;
+      R.busy = false;
       return;
     }
-    if (man) man.src = 'img/nwc/webleedman-flinch.webp';
+    setPose(host, 'flinch', false, 260);
+    floatText(host, 40 + Math.random() * 20, 55 + Math.random() * 20, '−' + hit, timing && timing.mult >= 1.5 ? 'crit' : 'dmg');
+    sparks(host, 50, 62, 4);
     playNwcSfx('impact');
-    const next = await applyDamage(win, hit);
-    raid.st = next;
-    if (next.cleared || next.hp <= 0) {
-      hideFightMan(el);
-      playNwcSfx('koImpact');
-      stopRaidTick();
-      preloadKoImage();
-      setTimeout(() => { if (raid) raid.busy = false; winRaid(el, next); }, 500);
-      return;
-    }
-    setTimeout(() => {
-      if (!raid || raid.ending) return;
-      if (man) man.src = 'img/nwc/webleedman-punch.webp';
-      playNwcSfx('oof');
-      const back = Math.round(6 + Math.random() * 10);
-      raid.myHp = Math.max(1, raid.myHp - back);
-      const fill = el.querySelector('#nwc-me-fill');
-      if (fill) fill.style.width = Math.max(0, 100 * raid.myHp / (raid.stats.maxHp || 100)) + '%';
-      setTimeout(() => { if (man) man.src = 'img/nwc/webleedman-idle.webp'; if (raid) raid.busy = false; }, 350);
-    }, 280);
+    R.myDmg = (Number((r.dmg || {})[R.me]) || 0) + hit;
+    r.dmg = r.dmg || {};
+    r.dmg[R.me] = R.myDmg;
+    await netPatch(R.win.id, 'round/dmg/' + R.me, R.myDmg);
+    const fresh = await net.load(R.win.id);
+    if (fresh && fresh.round && fresh.round.n === r.n) R.st = fresh;
+    setTimeout(() => { if (raid === R) R.busy = false; }, 280);
+    if (roundHp(R.st.round).hp <= 0) await endWon(host);
+  }
+
+  async function endWon(host) {
+    const R = raid;
+    if (!R || R.ending) return;
+    stopRaidTick();
+    hideFightMan(host);
+    playNwcSfx('koImpact');
+    const st = (await net.load(R.win.id)) || R.st;
+    if (st.round && !st.round.result) st.round.result = 'won';
+    st.cleared = true;
+    syncLegacy(st);
+    st.hp = 0;
+    // Field-level writes so a teammate's last hit isn't overwritten.
+    await netPatch(R.win.id, 'round/result', 'won');
+    await netPatch(R.win.id, 'cleared', true);
+    await netPatch(R.win.id, 'hp', 0);
+    await netPatch(R.win.id, 'maxHp', st.maxHp);
+    await netPatch(R.win.id, 'pilots', st.pilots);
+    await netPatch(R.win.id, 'board', st.board);
+    R.st = st;
+    preloadKoImage();
+    await new Promise(res => setTimeout(res, 500));
+    if (raid === R) winRaid(host, st);
+  }
+  async function endLost(host) {
+    const R = raid;
+    if (!R || R.ending) return;
+    stopRaidTick();
+    await netPatch(R.win.id, 'round/result', 'lost');
+    const st = (await net.load(R.win.id)) || R.st;
+    R.st = st;
+    R.view = 'lost';
+    renderLost(host, st);
   }
 
   function failRaid(el) {
@@ -1084,7 +1666,6 @@
       if (q) q.textContent = 'Raid failed — time is up.';
     }
   }
-
   function fxBits() {
     const bits = [];
     for (let i = 0; i < 36; i++) {
@@ -1356,6 +1937,8 @@
     preloadKoImage, hideFightMan, beginKoFromFight, dropRarityLabel,
     isEventGym, isEventShop, inRaidZone, inRing, cornerBadges, pills,
     speciesName, isWebleedNum, rollDrop, dbPath, raidMaxHp, quorumNeeded,
+    previewParty, roundHp, roundPhase, lobbyMs, roundMs,
+    model: { hitDamage, pilotDps, roundMaxHp, bossPlan, droneTracker, rosterOrder, sampleTiming, sampleCycleMs, powMult, rngFrom, SKILL, SCALE, BOSS, LOBBY_MS, ROUND_MS, MAX_FX },
     dropWeights: { red: TIER_W.red / TIER_SUM, shiny: TIER_W.shiny / TIER_SUM, redshiny: TIER_W.redshiny / TIER_SUM },
     TEE_DEFAULT, TEE_COLORS, SPECIES, JOIN_M, RING_M, LIVE_START, LIVE_END, INN, KEY
   };
