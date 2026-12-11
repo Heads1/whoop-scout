@@ -11552,7 +11552,8 @@
     clockTrusted: () => !CLOCK_GUARD || (typeof serverClockOffset === 'function' && serverClockOffset() != null),
     formatCooldownPill, gymCooldownLeftMs, updateGymMarkerPills,
     timingPosAt, evalTimingOverlap, timingPatternForMove, TIMING_CFG,
-    playSfx, attachShinyTwinkles
+    playSfx, attachShinyTwinkles,
+    openRepairHub, isDronePendingTrade
   });
 
 

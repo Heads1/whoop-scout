@@ -628,13 +628,15 @@
   // multiplayer once the RTDB bridge (WhoopNative.nwcRaidGet/Set/Update) exists — see notes/nwc-firebase-setup.md.
   const LOBBY_MS = 90 * 1000;
   const ROUND_MS = 120 * 1000;
-  // Boss attack rhythm and drone damage (fractions of each drone's raid max HP). A drone at 0 HP is knocked out for
-  // downMs, then flies back in at revive × max HP; while down it can't attack. The real drone in the bag is never hurt.
-  const BOSS = { ivMs: 2600, jitMs: 1000, nRate: 0.06, hitP: 0.65, lo: 0.07, hi: 0.15, kick: 1.2, downMs: 6000, revive: 0.6, firstMs: 1500 };
+  // Boss attack rhythm and drone damage (fractions of the hit drone's max HP; kicks ×1.2). Deaths are permanent for the
+  // fight and the damage lands on the real drone's HP, the same as a normal battle (0 HP = Crashed until repaired).
+  const BOSS = { ivMs: 2600, jitMs: 1000, nRate: 0.06, hitP: 0.65, lo: 0.07, hi: 0.14, kick: 1.2, firstMs: 1500, teamPress: 1.0 };
+  const REENTRY_MIN_MS = 8000;   // re-entry needs at least this much fight clock left
+  const FLY_IN_MS = 1500;        // a (re-)entry lands this long after it's written, so every phone has it before it counts
   // HP = (k + kTeam·(1 − 1/n)) · fightSeconds · Σ_i ref^(1−alpha) · dps_i^alpha, dps_i = atk_i · powMult(pow_i) · (1 + crit/2) · nomMult / cycleS
   // (atk = droneStats().dmg, pow = best usable move power; powMult is the same curve as game.js). alpha < 1: stronger
   // drones still clear faster, weaker ones aren't hopeless. ref = a pilot-level-20 average drone (atk 58, pow 80).
-  const SCALE = { k: 0.79, kTeam: 0.09, alpha: 0.9, refAtk: 58, refPow: 80, nomMult: 0.75, cycleS: 2.6, crit: 0.08 };
+  const SCALE = { k: 0.81, kTeam: 0.04, alpha: 0.9, refAtk: 58, refPow: 80, nomMult: 0.75, cycleS: 2.6, crit: 0.08 };
   const MAX_FX = 24; // cap live particle/floater nodes in the arena
 
   function knob(name, dflt) {
@@ -684,55 +686,114 @@
     const sideCount = [0, 0];
     return list.map((p, i) => { const side = i % 2; const slot = sideCount[side]++; return Object.assign(p, { side, slot, idx: i }); });
   }
-  // Every punch/kick of the round, decided up front from the round seed (identical on every phone).
-  function bossPlan(r, rid) {
+  // Three-drone teams with permanent deaths (pt691u follow-up). The whole fight is a deterministic replay of the
+  // shared raid state: boss swing times come from the round seed, targets from the seed + who is on the floor, and
+  // each pilot's roster entry lists their team(s) with the time they flew in. Every phone replays the same fight.
+  //   roster[uid].entries.eK = { at, team: [{ id, look, atk, pow, maxHp, hp0, moves }] }   (e0 = lobby team, e1+ = re-entries)
+  // A boss hit takes frac × maxHp off the pilot's ACTIVE drone. At 0 it is dead for the rest of the fight and the next
+  // living drone auto-switches in. No living drones = pilot is out (team fights: leave, repair, re-enter with a fresh 3).
+  function entriesOf(rec) {
+    const e = (rec && rec.entries) || {};
+    return Object.keys(e).map(k => Object.assign({ key: k }, e[k]))
+      .filter(x => x && Array.isArray(x.team) && x.team.length && Number.isFinite(x.at))
+      .sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1));
+  }
+  function rosterSig(r) {
+    return rosterOrder(r).map(o => o.uid + '[' + entriesOf(o).map(e => e.key + '@' + e.at + ':' + e.team.map(s => s.id + '/' + s.hp0).join('.')).join(',') + ']').join('|');
+  }
+  function teamPressure(n) {
+    const rate = k => (k <= 1 ? 1 : BOSS.hitP + Math.pow(1 - BOSS.hitP, k) / k);
+    if (n <= 1) return 1;
+    const perPilot = 0.5 * rate(n / 2) * (1 + BOSS.nRate * (n - 1)); // hits per swing-slot on one pilot vs solo's 0.75
+    return Math.min(3, BOSS.teamPress * 0.75 / perPilot);
+  }
+  function teamTracker(r, rid) {
     const order = rosterOrder(r);
     const n = Math.max(1, order.length);
-    const rng = rngFrom(hash32(String(rid || r.rid || '') + ':' + (r.n || 1)));
-    const nL = order.filter(o => o.side === 0).length;
+    const tRng = rngFrom(hash32(String(rid || r.rid || '') + ':' + (r.n || 1) + ':t'));
+    const pRng = rngFrom(hash32(String(rid || r.rid || '') + ':' + (r.n || 1) + ':p'));
     const iv = BOSS.ivMs / (1 + BOSS.nRate * (n - 1));
     const jit = BOSS.jitMs / (1 + BOSS.nRate * (n - 1));
-    const out = [];
-    let t = r.fightStart + BOSS.firstMs;
-    while (t < r.fightEnd && out.length < 2000) {
-      const side = rng() < (nL + 0.5) / (order.length + 1) ? 0 : 1;
-      const move = rng() < 0.5 ? 'punch' : 'kick';
-      const pool = order.filter(o => o.side === side);
-      const targets = [];
-      for (const o of pool) if (rng() < BOSS.hitP) targets.push(o.uid);
-      if (!targets.length && pool.length) targets.push(pool[Math.floor(rng() * pool.length)].uid);
-      const hits = targets.map(u => ({ uid: u, frac: (BOSS.lo + rng() * (BOSS.hi - BOSS.lo)) * (move === 'kick' ? BOSS.kick : 1) }));
-      out.push({ t: Math.round(t), side, move, hits });
-      t += iv + rng() * jit;
-    }
-    return out;
-  }
-  // Replays the plan: hp is a fraction of each drone's raid max HP. advance(t, onAttack) fires onAttack(a, results).
-  function droneTracker(r, plan) {
-    const st = {};
-    for (const o of rosterOrder(r)) st[o.uid] = { hp: 1, down: false, downUntil: 0, kos: 0 };
-    let i = 0;
-    const revive = (s, t) => { if (s.down && t >= s.downUntil) { s.down = false; s.hp = BOSS.revive; } };
-    function advance(t, onAttack) {
-      while (i < plan.length && plan[i].t <= t) {
-        const a = plan[i++];
-        const res = [];
-        for (const h of a.hits) {
-          const s = st[h.uid];
-          if (!s) continue;
-          revive(s, a.t);
-          if (s.down) { res.push({ uid: h.uid, dodged: true }); continue; }
-          s.hp = Math.max(0, s.hp - h.frac);
-          let ko = false;
-          if (s.hp <= 0) { s.down = true; s.downUntil = a.t + BOSS.downMs; s.kos++; ko = true; }
-          res.push({ uid: h.uid, frac: h.frac, ko });
+    // Team fights: more pilots split his swings, so each hit is scaled to keep every pilot under teamPress × solo pressure.
+    const mult = (knob('__nwcBossDmgMult', 1) || 1) * teamPressure(n);
+    const P = {};
+    order.forEach(o => { P[o.uid] = { uid: o.uid, side: o.side, name: o.name, bot: !!o.bot, entryKey: null, slots: [], active: -1, out: false, present: false, outAt: 0, everIn: false, entries: 0 }; });
+    const done = new Set();
+    let nextAtk = r.fightStart + BOSS.firstMs;
+    let lastT = r.fightStart;
+    const attacks = [];
+    function enterDue(t, onEvent) {
+      for (const o of order) {
+        for (const e of entriesOf(r.roster[o.uid])) {
+          const k = o.uid + '/' + e.key;
+          if (done.has(k) || e.at > t) continue;
+          done.add(k);
+          const p = P[o.uid];
+          if (p.present && !p.out && p.entryKey) continue; // still fighting: a stray re-entry is ignored
+          p.entryKey = e.key; p.entries++;
+          p.slots = e.team.map(s => {
+            const mx = Math.max(1, Number(s.maxHp) || 1);
+            const hp = Math.max(0, Math.min(1, (Number(s.hp0 == null ? mx : s.hp0) || 0) / mx));
+            return { id: s.id, hp, dead: hp <= 0, maxHp: mx, look: s.look, atk: s.atk, pow: s.pow, moves: s.moves };
+          });
+          p.active = p.slots.findIndex(s => !s.dead);
+          p.out = p.active < 0; p.present = true; p.everIn = true;
+          if (onEvent) onEvent({ type: 'enter', t: Math.max(e.at, r.fightStart), uid: o.uid, key: e.key });
         }
-        if (onAttack) onAttack(a, res);
       }
-      for (const k in st) revive(st[k], t);
-      return st;
     }
-    return { st, advance, get index() { return i; } };
+    function swing(t, onEvent) {
+      const live = order.filter(o => P[o.uid].present && !P[o.uid].out);
+      const nL = live.filter(o => o.side === 0).length;
+      const side = pRng() < (nL + 0.5) / (live.length + 1) ? 0 : 1;
+      const move = pRng() < 0.5 ? 'punch' : 'kick';
+      const pool = live.filter(o => o.side === side);
+      const targets = [];
+      for (const o of pool) if (pRng() < BOSS.hitP) targets.push(o.uid);
+      if (!targets.length && pool.length) targets.push(pool[Math.floor(pRng() * pool.length)].uid);
+      const hits = [];
+      for (const u of targets) {
+        const p = P[u];
+        const frac = (BOSS.lo + pRng() * (BOSS.hi - BOSS.lo)) * (move === 'kick' ? BOSS.kick : 1) * mult;
+        const s = p.slots[p.active];
+        if (!s) continue;
+        s.hp = Math.max(0, s.hp - frac);
+        const h = { uid: u, entry: p.entryKey, slot: p.active, id: s.id, maxHp: s.maxHp, frac, ko: false, switchedTo: -1, out: false };
+        if (s.hp <= 0) {
+          s.dead = true; h.ko = true;
+          const nx = p.slots.findIndex(x => !x.dead);
+          if (nx < 0) { p.out = true; p.outAt = t; p.active = -1; h.out = true; } else { p.active = nx; h.switchedTo = nx; }
+        }
+        hits.push(h);
+      }
+      const a = { t, side, move, hits };
+      attacks.push(a);
+      if (onEvent) onEvent({ type: 'attack', t, attack: a });
+    }
+    function advance(t, onEvent) {
+      t = Math.min(t, r.fightEnd);
+      while (nextAtk <= t) {
+        enterDue(nextAtk, onEvent);
+        swing(Math.round(nextAtk), onEvent);
+        nextAtk += iv + tRng() * jit;
+      }
+      enterDue(t, onEvent);
+      lastT = Math.max(lastT, t);
+      return P;
+    }
+    // Wipe: nobody on the floor has a living drone and nobody is due to fly back in.
+    function wiped(t) {
+      const ins = order.filter(o => P[o.uid].everIn);
+      if (!ins.length) return false;
+      if (ins.some(o => P[o.uid].present && !P[o.uid].out)) return false;
+      return !order.some(o => entriesOf(r.roster[o.uid]).some(e => !done.has(o.uid + '/' + e.key) && e.at > t));
+    }
+    return { P, advance, wiped, attacks, get lastT() { return lastT; } };
+  }
+  function teamPower(team) {
+    const list = (team || []).filter(s => s && (s.hp0 == null || s.hp0 > 0));
+    if (!list.length) return { atk: 22, pow: 50 };
+    return { atk: Math.round(list.reduce((a, s) => a + (s.atk || 22), 0) / list.length), pow: Math.round(list.reduce((a, s) => a + (s.pow || 50), 0) / list.length) };
   }
 
   function setPath(obj, rel, value) {
@@ -1022,6 +1083,7 @@
       if (api.toast) api.toast(nx ? `Next raid in ${m} min. Use “Spawn raid now” in Test events for a test.` : 'No raid right now.', 'warn');
       return;
     }
+    settleLast();
     startReveal(win);
   }
 
@@ -1116,6 +1178,108 @@
   function miniArt(look, size) {
     try { return (api.droneArt && look) ? api.droneArt(look, size) : ''; } catch (e) { return ''; }
   }
+  function lookName(look) {
+    const d = look || {};
+    const sp = d.mon ? (window.WS_MONSTERS || []).find(m => m && m.num === d.mon) : null;
+    return d.name || d.species || (sp && sp.name) || 'Drone';
+  }
+
+  // ---- three-drone teams ----
+  // A drone can fly in the raid when it has HP left (not Crashed) and isn't sitting in a pending trade.
+  function droneHpNow(d) {
+    const s = api.droneStats && api.droneStats(d);
+    return s ? { hp: s.hp, maxHp: s.maxHp, dmg: s.dmg } : { hp: Number(d && d.hp) || 0, maxHp: 100, dmg: 22 };
+  }
+  function raidReady(d) {
+    if (!d || !d.id) return false;
+    if (api.isDronePendingTrade && api.isDronePendingTrade(d)) return false;
+    return droneHpNow(d).hp > 0;
+  }
+  function slotOf(d) {
+    const s = droneHpNow(d);
+    const moves = usableMoves(d).slice(0, 4).map(m => ({ name: m.name, short: m.short || m.name, pow: m.pow || 50 }));
+    return { id: d.id, look: droneLook(d), atk: s.dmg || 22, pow: Math.max(...moves.map(m => m.pow || 50)), maxHp: s.maxHp || 100, hp0: s.hp, moves };
+  }
+  function slotScore(s) { return pilotDps(s.atk, s.pow) * (0.5 + 0.5 * s.hp0 / Math.max(1, s.maxHp)); }
+  function readyDrones() {
+    const save = api.getSave && api.getSave();
+    return ((save && save.drones) || []).filter(raidReady);
+  }
+  // Pre-pick: the 3 strongest ready drones (damage output, a little weight on current HP).
+  function defaultPick() {
+    return readyDrones().map(d => ({ d, s: slotOf(d) })).sort((a, b) => slotScore(b.s) - slotScore(a.s)).slice(0, 3).map(x => x.d.id);
+  }
+  function teamFromPick(ids) {
+    const save = api.getSave && api.getSave();
+    const list = (save && save.drones) || [];
+    return (ids || []).map(id => list.find(d => d && d.id === id)).filter(raidReady).slice(0, 3).map(slotOf);
+  }
+
+  // Real drone HP: raid hits land on the drone in your bag exactly like a normal battle (0 HP = Crashed until repaired).
+  // Damage is applied as it happens (delta per entry/drone, so a drone repaired while you're out keeps its repair) and
+  // settled again from the shared replay when you come back after closing the app mid-fight.
+  function applyRealHp(R, tr, r) {
+    const save = api.getSave && api.getSave();
+    if (!save || !tr || !R) return;
+    const key = R.win.id + '#' + r.n;
+    if (!save.nwcRaidLast || save.nwcRaidLast.key !== key) save.nwcRaidLast = { key, wid: R.win.id, n: r.n, uid: R.me, applied: {}, ko: {}, settled: false };
+    const L = save.nwcRaidLast;
+    const mine = entriesOf((r.roster || {})[R.me]);
+    const slotMax = {};
+    for (const e of mine) for (const s of e.team) slotMax[e.key + '/' + s.id] = Math.max(1, Number(s.maxHp) || 1);
+    const taken = {}, ko = {};
+    for (const a of tr.attacks) {
+      for (const h of a.hits) {
+        if (h.uid !== R.me) continue;
+        const k = (h.entry || '') + '/' + h.id;
+        taken[k] = (taken[k] || 0) + h.frac * (slotMax[k] || 100);
+        if (h.ko) ko[k] = true;
+      }
+    }
+    let changed = false;
+    for (const k of Object.keys(taken)) {
+      const id = k.slice(k.indexOf('/') + 1);
+      const d = (save.drones || []).find(x => x && x.id === id);
+      const done = L.applied[k] || 0;
+      const want = Math.round(taken[k]);
+      if (d && want > done) {
+        const cur = droneHpNow(d);
+        d.hp = Math.max(0, Math.min(cur.maxHp, cur.hp - (want - done)));
+        changed = true;
+      }
+      if (want > done) L.applied[k] = want;
+      if (ko[k] && !L.ko[k]) {
+        L.ko[k] = true;
+        if (d) { d.hp = 0; changed = true; }
+      }
+    }
+    if (changed) {
+      if (api.persist) api.persist();
+      if (api.refreshDroneViews) try { api.refreshDroneViews(); } catch (e) { /* ignore */ }
+    }
+  }
+  function trackerFor(r, rid) {
+    const tr = teamTracker(r, rid);
+    return tr;
+  }
+  function fightEndT(r) { return Math.min(r.fightEnd, Number(r.wonAt) || Infinity); }
+  // Closed the app mid-fight? Replay the finished round once and bring the bag up to date.
+  async function settleLast() {
+    const save = api.getSave && api.getSave();
+    const L = save && save.nwcRaidLast;
+    if (!L || L.settled || (raid && raid.win && raid.win.id === L.wid)) return;
+    let st = null;
+    try { st = await net.load(L.wid); } catch (e) { st = null; }
+    const r = st && st.round;
+    const t = now();
+    if (!r || r.n !== L.n) { if (!r || (r.n || 0) > L.n) { L.settled = true; if (api.persist) api.persist(); } return; }
+    if (!r.result && t < r.fightEnd) return; // still running — the arena settles it live when you come back
+    const tr = trackerFor(r, L.wid);
+    tr.advance(fightEndT(r));
+    applyRealHp({ win: { id: L.wid }, me: L.uid }, tr, r);
+    save.nwcRaidLast.settled = true;
+    if (api.persist) api.persist();
+  }
 
   // Test preview only: fill the lobby with bot pilots that fight with the average skill model (never on live).
   function previewParty(n) {
@@ -1125,21 +1289,36 @@
     writeTest(t);
     return true;
   }
-  function botRecords(me, count) {
+  function botTeam(me, i, tag, rec) {
     const mons = (window.WS_MONSTERS || []).filter(m => m && m.num && m.num <= 100 && m.rarity !== 'mythic');
-    const rec = raid && raid.rec;
+    const base = (rec && rec.atk) || 58, mx = (rec && rec.maxHp) || 250;
+    return [0, 1, 2].map(j => {
+      const sp = mons.length ? mons[(hash32(me + ':' + i + ':' + j) % mons.length)] : null;
+      const f = 0.8 + ((hash32('atk' + i + ':' + j) % 40) / 100);
+      return { id: 'bot-' + i + '-' + tag + j, look: sp ? { mon: sp.num, sex: (i + j) % 2 ? 'f' : 'm', shiny: false } : {}, atk: Math.round(base * f), pow: (rec && rec.pow) || 80, maxHp: mx, hp0: mx, moves: [] };
+    });
+  }
+  function botRecords(me, count, rec) {
     const out = [];
     const names = ['TinyWhoopTom', 'GateCrasher', 'PropWash Pam', 'BandoBen', 'LoopLiz', 'CineSam', 'YawSpinYuki'];
     for (let i = 0; i < count; i++) {
-      const sp = mons.length ? mons[(hash32(me + ':' + i) % mons.length)] : null;
-      const f = 0.8 + ((hash32('atk' + i) % 40) / 100);
+      const team = botTeam(me, i, 'a', rec);
+      const tp = teamPower(team);
       out.push({
         uid: 'bot-' + i, name: names[i % names.length] + ' (test)', bot: true, owner: me, skill: 'avg',
-        drone: sp ? { mon: sp.num, sex: i % 2 ? 'f' : 'm', shiny: false } : {},
-        atk: Math.round(((rec && rec.atk) || 58) * f), pow: (rec && rec.pow) || 80, maxHp: (rec && rec.maxHp) || 250, lvl: (rec && rec.lvl) || 20
+        drone: team[0].look, atk: tp.atk, pow: tp.pow, maxHp: team[0].maxHp, lvl: (rec && rec.lvl) || 20,
+        entries: { e0: { at: 0, team } }
       });
     }
     return out;
+  }
+  function pilotRec(me, team) {
+    const save = api.getSave && api.getSave();
+    const tp = teamPower(team);
+    return {
+      uid: me, name: pilotName(), lvl: (save && save.level) || 1, drone: (team[0] || {}).look || {},
+      atk: tp.atk, pow: tp.pow, maxHp: (team[0] || {}).maxHp || 100, entries: { e0: { at: 0, team } }
+    };
   }
 
   async function joinLobby(win, rec) {
@@ -1154,7 +1333,7 @@
       const bots = (isTest() && (readTest() || {}).bots) || 0;
       if (bots) {
         let k = 1;
-        for (const b of botRecords(rec.uid, bots)) {
+        for (const b of botRecords(rec.uid, bots, rec)) {
           if (!(r.roster && r.roster[b.uid])) await netPatch(win.id, 'round/roster/' + b.uid, Object.assign(b, { joinedAt: now() + k++ }));
         }
       }
@@ -1162,17 +1341,97 @@
     }
     return { st, late: false };
   }
+  // Lobby: swap your 3 (only before the fight starts).
+  async function setLobbyTeam(ids) {
+    const R = raid;
+    if (!R) return;
+    const team = teamFromPick(ids);
+    if (!team.length) return;
+    R.pick = team.map(s => s.id);
+    const st = await net.load(R.win.id);
+    const r = st && st.round;
+    if (!r || now() >= r.lobbyEnd || r.maxHp) { if (api.toast) api.toast('The fight already started — your team is locked.', 'warn'); return; }
+    const tp = teamPower(team);
+    await netPatch(R.win.id, 'round/roster/' + R.me + '/entries/e0', { at: 0, team });
+    await netPatch(R.win.id, 'round/roster/' + R.me + '/atk', tp.atk);
+    await netPatch(R.win.id, 'round/roster/' + R.me + '/pow', tp.pow);
+    await netPatch(R.win.id, 'round/roster/' + R.me + '/maxHp', team[0].maxHp);
+    await netPatch(R.win.id, 'round/roster/' + R.me + '/drone', team[0].look);
+    R.st = await net.load(R.win.id);
+  }
+  // Re-entry (team fights): a fresh 3 lands FLY_IN_MS after it's written so every phone replays it at the same moment.
+  async function writeReentry(ids) {
+    const R = raid;
+    if (!R) return false;
+    const team = teamFromPick(ids);
+    if (!team.length) { if (api.toast) api.toast('Repair a drone first — every drone in your bag is Crashed.', 'warn'); return false; }
+    const st = await net.load(R.win.id);
+    const r = st && st.round;
+    const t = now();
+    const why = reentryBlock(r, t);
+    if (why) { if (api.toast) api.toast(why, 'warn'); return false; }
+    const next = 'e' + entriesOf(r.roster[R.me]).length;
+    await netPatch(R.win.id, 'round/roster/' + R.me + '/entries/' + next, { at: t + FLY_IN_MS, team });
+    R.st = await net.load(R.win.id);
+    R.pick = team.map(s => s.id);
+    return true;
+  }
+  function reentryBlock(r, t) {
+    if (!r || r.result || t >= r.fightEnd) return 'This fight is over.';
+    if (rosterOrder(r).length < 2) return 'Solo raids have no re-entry.';
+    if (r.fightEnd - t < REENTRY_MIN_MS + FLY_IN_MS) return 'Not enough time left on the clock to fly back in.';
+    return '';
+  }
 
   // ---- screens ----
   function arenaBg(cls) { return `<div class="nwc-arena-bg${cls ? ' ' + cls : ''}" style="background-image:url('img/nwc/arena.webp')"></div>`; }
   function lobbyRow(p, meUid) {
-    const d = p.drone || {};
-    const sp = d.mon ? (window.WS_MONSTERS || []).find(m => m && m.num === d.mon) : null;
-    const dn = d.name || d.species || (sp && sp.name) || 'Drone';
+    const e0 = entriesOf(p)[0];
+    const team = (e0 && e0.team) || [{ look: p.drone || {} }];
+    const names = team.map(s => lookName(s.look)).join(' · ');
     return `<div class="nwc-lobby-row${p.uid === meUid ? ' me' : ''}" data-uid="${esc(p.uid)}">
-      <div class="nwc-lobby-art">${miniArt(d, 40)}</div>
-      <div class="nwc-lobby-who"><b>${esc(p.name || 'Pilot')}${p.uid === meUid ? ' <span class="nwc-you">YOU</span>' : ''}</b><span>${esc(dn)} · Lv ${Number(p.lvl) || 1} · ATK ${Math.round(p.atk || 0)}</span></div>
+      <div class="nwc-lobby-arts">${team.map(s => `<span class="nwc-lobby-art">${miniArt(s.look, 34)}</span>`).join('')}</div>
+      <div class="nwc-lobby-who"><b>${esc(p.name || 'Pilot')}${p.uid === meUid ? ' <span class="nwc-you">YOU</span>' : ''}</b><span>${esc(names)}</span><span>Lv ${Number(p.lvl) || 1} · team ATK ${Math.round(p.atk || 0)}</span></div>
     </div>`;
+  }
+  function teamChips(team) {
+    return team.map(s => {
+      const f = Math.max(0, Math.min(1, (s.hp0 == null ? s.maxHp : s.hp0) / Math.max(1, s.maxHp)));
+      return `<div class="nwc-chip"><div class="nwc-chip-art">${miniArt(s.look, 40)}</div><b>${esc(lookName(s.look))}</b><div class="nwc-chip-hp"><i style="width:${Math.round(100 * f)}%"></i></div><span>ATK ${s.atk} · ${s.hp0}/${s.maxHp}</span></div>`;
+    }).join('') + (team.length < 3 ? `<div class="nwc-chip empty">${team.length ? 'Only ' + team.length + ' ready' : 'No ready drones'}</div>` : '');
+  }
+  // Drone picker (lobby team and re-entry): ready drones by strength, tap to toggle, max 3.
+  function openTeamPicker(host, cur, onDone) {
+    const list = readyDrones().map(d => ({ d, s: slotOf(d) })).sort((a, b) => slotScore(b.s) - slotScore(a.s));
+    let sel = (cur || []).filter(id => list.some(x => x.d.id === id)).slice(0, 3);
+    const box = document.createElement('div');
+    box.className = 'nwc-picker';
+    box.id = 'nwc-picker';
+    const paint = () => {
+      box.innerHTML = `<div class="nwc-picker-card">
+        <div class="nwc-picker-h">Pick your 3 drones <span>${sel.length}/3</span></div>
+        <div class="nwc-picker-sub">Crashed drones and drones in a pending trade can't fly. Repair them first.</div>
+        <div class="nwc-picker-list">${list.map(x => {
+          const on = sel.includes(x.d.id);
+          const f = x.s.hp0 / Math.max(1, x.s.maxHp);
+          return `<button class="nwc-pick${on ? ' on' : ''}" data-pick="${esc(x.d.id)}"><span class="nwc-pick-art">${miniArt(x.s.look, 40)}</span><span class="nwc-pick-who"><b>${esc(lookName(x.s.look))}</b><span>ATK ${x.s.atk} · HP ${x.s.hp0}/${x.s.maxHp}</span><span class="nwc-chip-hp"><i style="width:${Math.round(100 * f)}%"></i></span></span><span class="nwc-pick-tick">${on ? sel.indexOf(x.d.id) + 1 : ''}</span></button>`;
+        }).join('') || '<div class="muted">No ready drones.</div>'}</div>
+        <button class="btn-primary" id="nwc-pick-done" ${sel.length ? '' : 'disabled'}>Use these ${sel.length}</button>
+        <button class="btn-ghost" id="nwc-pick-cancel">Cancel</button>
+      </div>`;
+      box.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
+        const id = b.dataset.pick;
+        if (sel.includes(id)) sel = sel.filter(x => x !== id);
+        else if (sel.length < 3) sel.push(id);
+        else { sel.shift(); sel.push(id); }
+        paint();
+      });
+      box.querySelector('#nwc-pick-done').onclick = () => { box.remove(); onDone(sel.slice()); };
+      box.querySelector('#nwc-pick-cancel').onclick = () => box.remove();
+    };
+    paint();
+    (host.querySelector('.nwc-lobby, .nwc-raid') || host).appendChild(box);
+    return box;
   }
   function renderLobby(host) {
     host.innerHTML = `<div class="nwc-lobby" id="nwc-lobby">
@@ -1183,11 +1442,18 @@
         <div class="nwc-lobby-title">WeBleedMan is warming up</div>
         <div class="nwc-lobby-clock" id="nwc-lobby-clock">--:--</div>
         <div class="nwc-lobby-sub" id="nwc-lobby-sub">Everyone enters the arena together when the timer hits 0.</div>
+        <div class="nwc-team-box">
+          <div class="nwc-team-h">Your team <span>KO'd drones stay down for this fight</span></div>
+          <div class="nwc-chips" id="nwc-my-team"></div>
+          <button class="btn-ghost nwc-team-change" id="nwc-team-change">Change team</button>
+        </div>
         <div class="nwc-lobby-count" id="nwc-lobby-count"></div>
         <div class="nwc-lobby-list" id="nwc-lobby-list"></div>
         <button class="btn-ghost nwc-leave" id="nwc-lobby-leave">Leave lobby</button>
       </div>
     </div>`;
+    const ch = host.querySelector('#nwc-team-change');
+    if (ch) ch.onclick = () => openTeamPicker(host, raid && raid.pick, ids => { setLobbyTeam(ids); });
     const leave = host.querySelector('#nwc-lobby-leave');
     if (leave) leave.onclick = async () => {
       const r0 = raid;
@@ -1217,16 +1483,18 @@
       ? `${order.length} pilot${order.length === 1 ? '' : 's'} ready · boss HP ${fightMaxHp(Object.assign({}, r)).toLocaleString()}`
       : `${order.length}/${need} pilots — need ${need - order.length} more to start`;
     const list = host.querySelector('#nwc-lobby-list');
-    const sig = order.map(o => o.uid).join(',');
+    const sig = rosterSig(r);
     if (list && list.dataset.sig !== sig) {
       list.dataset.sig = sig;
       list.innerHTML = order.map(o => lobbyRow(o, raid && raid.me)).join('');
+      const me = order.find(o => o.uid === (raid && raid.me));
+      const e0 = me && entriesOf(me)[0];
+      const box = host.querySelector('#nwc-my-team');
+      if (box && e0) box.innerHTML = teamChips(e0.team);
     }
   }
 
   function renderArena(host) {
-    const r = raid;
-    const moves = r.moves.slice(0, 4);
     host.innerHTML = `<div class="nwc-raid nwc-arena-mode" id="nwc-raid">
       <div class="nwc-raid-top">
         <div class="nwc-raid-name">WeBleedMan <span class="muted">???</span></div>
@@ -1242,23 +1510,50 @@
         <div class="nwc-fxl" id="nwc-fxl" aria-hidden="true"></div>
       </div>
       <div class="nwc-quorum" id="nwc-quorum"></div>
-      <div class="nwc-me">
-        <div class="nwc-me-art" id="nwc-me-art"></div>
-        <div class="nwc-me-hp"><div class="nwc-me-hp-fill" id="nwc-me-fill"></div></div>
-        <div class="nwc-me-status" id="nwc-me-status"></div>
-      </div>
+      <div class="nwc-team-strip" id="nwc-team-strip"></div>
+      <div class="nwc-me-status" id="nwc-me-status"></div>
       <div class="nwc-fight-hint" id="nwc-fight-hint">Choose a move to attack, then tap when the rings overlap. Knock his HP to 0 before the clock runs out!</div>
-      <div class="nwc-moves" id="nwc-moves">${moves.map((m, i) => `<button class="nwc-move" data-mv="${i}">${esc(m.short || m.name)} <span>${m.pow || 50}</span></button>`).join('')}</div>
+      <div class="nwc-moves" id="nwc-moves"></div>
       <button class="btn-ghost nwc-leave" id="nwc-leave">Leave raid</button>
+      <div class="nwc-out" id="nwc-out" hidden></div>
       <div id="nwc-timing-host" class="nwc-timing-host"></div>
     </div>`;
-    const art = host.querySelector('#nwc-me-art');
-    if (art) art.innerHTML = miniArt(r.drone, 64);
-    host.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => useMove(+b.dataset.mv, host));
     const leave = host.querySelector('#nwc-leave');
     if (leave) leave.onclick = () => { stopRaidTick(); raid = null; if (api.closeTop) api.closeTop(); };
+    raid.movesSig = '';
     // Decode the attack poses up front so the swaps never flash empty.
     ['punch', 'kick', 'flinch', 'idle'].forEach(p => { const im = new Image(); im.src = 'img/nwc/webleedman-' + p + '.webp'; if (im.decode) im.decode().catch(() => {}); });
+  }
+  function myState() { return raid && raid.tracker && raid.tracker.P[raid.me]; }
+  function activeSlot(p) { return p && p.present && !p.out && p.active >= 0 ? p.slots[p.active] : null; }
+  function paintMoves(host) {
+    const s = activeSlot(myState());
+    const moves = (s && s.moves && s.moves.length) ? s.moves : [{ name: 'Throttle Punch', short: 'Punch', pow: 50 }, { name: 'Power Loop', short: 'Loop', pow: 90 }];
+    const sig = (s ? s.id : '-') + ':' + moves.map(m => m.short + m.pow).join(',');
+    if (raid.movesSig === sig) return;
+    raid.movesSig = sig;
+    raid.moves = moves;
+    const box = host.querySelector('#nwc-moves');
+    if (!box) return;
+    box.innerHTML = moves.slice(0, 4).map((m, i) => `<button class="nwc-move" data-mv="${i}">${esc(m.short || m.name)} <span>${m.pow || 50}</span></button>`).join('');
+    box.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => useMove(+b.dataset.mv, host));
+  }
+  function paintTeamStrip(host, p) {
+    const box = host.querySelector('#nwc-team-strip');
+    if (!box || !p) return;
+    const sig = (p.entryKey || '') + ':' + p.slots.map(s => s.id + (s.dead ? 'x' : '')).join(',') + ':' + p.active;
+    if (box.dataset.sig !== sig) {
+      box.dataset.sig = sig;
+      box.innerHTML = p.slots.map((s, i) => `<div class="nwc-ts${s.dead ? ' dead' : ''}${i === p.active ? ' active' : ''}" data-slot="${i}">
+          <div class="nwc-ts-art">${miniArt(s.look, 46)}</div>${s.dead ? '<b class="nwc-ts-x">✖</b>' : ''}
+          <div class="nwc-ts-hp"><i></i></div>
+          <span>${s.dead ? 'DOWN' : i === p.active ? 'FLYING' : 'READY'}</span></div>`).join('');
+    }
+    box.querySelectorAll('.nwc-ts').forEach(el => {
+      const s = p.slots[+el.dataset.slot];
+      const bar = el.querySelector('.nwc-ts-hp i');
+      if (bar && s) bar.style.width = Math.round(100 * s.hp) + '%';
+    });
   }
   function slotPos(o) {
     // Two staggered columns per side at WeBleedMan's feet; side 1 mirrors side 0.
@@ -1267,6 +1562,7 @@
     const y = 2 + row * 12;
     return o.side === 0 ? { left: x, bottom: y } : { left: 100 - x - 13, bottom: y };
   }
+  // Mini drones at his feet: each pilot's CURRENT active drone; out pilots grey out, re-entries fade back in.
   function paintSquad(host, st) {
     const box = host.querySelector('#nwc-squad');
     if (!box) return;
@@ -1277,7 +1573,7 @@
       box.innerHTML = order.map(o => {
         const p = slotPos(o);
         return `<div class="nwc-mini side-${o.side ? 'r' : 'l'}${o.uid === raid.me ? ' me' : ''}" data-uid="${esc(o.uid)}" style="left:${p.left}%;bottom:${p.bottom}%;">
-          <div class="nwc-mini-art">${miniArt(o.drone, 44)}</div>
+          <div class="nwc-mini-art"></div>
           <div class="nwc-mini-hp"><i></i></div>
           <div class="nwc-mini-tag">${o.uid === raid.me ? 'YOU' : esc(String(o.name || 'Pilot').slice(0, 9))}</div>
         </div>`;
@@ -1286,11 +1582,23 @@
     const tr = raid.tracker;
     if (!tr) return;
     box.querySelectorAll('.nwc-mini').forEach(m => {
-      const s = tr.st[m.dataset.uid];
-      if (!s) return;
+      const p = tr.P[m.dataset.uid];
+      if (!p) return;
+      const s = activeSlot(p);
+      const lastAlive = s || (p.slots.length ? p.slots[p.slots.length - 1] : null);
+      const artKey = (s ? s.id : 'out:' + (lastAlive ? lastAlive.id : ''));
+      if (m.dataset.art !== artKey) {
+        m.dataset.art = artKey;
+        const a = m.querySelector('.nwc-mini-art');
+        if (a) a.innerHTML = lastAlive ? miniArt(lastAlive.look, 44) : '';
+      }
       const bar = m.querySelector('.nwc-mini-hp i');
-      if (bar) bar.style.width = Math.round(100 * s.hp) + '%';
-      m.classList.toggle('down', !!s.down);
+      if (bar) bar.style.width = Math.round(100 * (s ? s.hp : 0)) + '%';
+      m.classList.toggle('out', !!p.out);
+      m.classList.toggle('away', !p.present);
+      const tag = m.querySelector('.nwc-mini-tag');
+      const want = (m.dataset.uid === raid.me ? 'YOU' : String(tr.P[m.dataset.uid].name || 'Pilot').slice(0, 9)) + (p.out ? ' · OUT' : '');
+      if (tag && tag.textContent !== want) tag.textContent = want;
     });
   }
   function fxLayer(host) { return host.querySelector('#nwc-fxl'); }
@@ -1338,24 +1646,31 @@
       man.classList.remove('flip', 'lunge');
     }, ms || 300);
   }
-  function showBossAttack(host, a, res, fresh) {
+  function showBossAttack(host, a, fresh) {
     if (!fresh || raid.paused) return;
     // Art throws to the right; mirror it to hit the left side.
     setPose(host, a.move, a.side === 0, 620);
     setTimeout(() => {
       if (!host.isConnected || !raid) return;
-      for (const h of res) {
+      for (const h of a.hits) {
         const m = host.querySelector(`.nwc-mini[data-uid="${CSS && CSS.escape ? CSS.escape(h.uid) : h.uid}"]`);
         if (!m) continue;
         const x = parseFloat(m.style.left) + 6.5, y = parseFloat(m.style.bottom) + 9;
-        if (h.dodged) continue;
         m.classList.remove('hit'); void m.offsetWidth; m.classList.add('hit');
         clearTimeout(m._hitT); m._hitT = setTimeout(() => m.classList.remove('hit'), 450);
-        const o = rosterOrder(raid.st.round).find(p => p.uid === h.uid);
-        const dmg = Math.max(1, Math.round(h.frac * ((o && o.maxHp) || 100)));
-        floatText(host, x, y + 6, (h.ko ? 'KO! ' : '−') + (h.ko ? '' : dmg), h.ko ? 'ko' : 'hurt');
+        const dmg = Math.max(1, Math.round(h.frac * (h.maxHp || 100)));
+        floatText(host, x, y + 6, h.ko ? 'KO!' : '−' + dmg, h.ko ? 'ko' : 'hurt');
         sparks(host, x, y, h.ko ? 5 : 3);
-        if (h.uid === raid.me) { playNwcSfx('oof'); if (navigator.vibrate) try { navigator.vibrate(30); } catch (e) { /* ignore */ } }
+        if (h.uid === raid.me) {
+          playNwcSfx('oof');
+          if (navigator.vibrate) try { navigator.vibrate(h.ko ? 80 : 30); } catch (e) { /* ignore */ }
+          if (h.ko && api.toast) {
+            const p = myState();
+            const dead = p && p.slots[h.slot];
+            const nx = h.switchedTo >= 0 && p ? p.slots[h.switchedTo] : null;
+            api.toast(nx ? `${lookName(dead && dead.look)} is down for this fight — ${lookName(nx.look)} flies in!` : 'Your last drone is down!', 'warn');
+          }
+        }
       }
     }, 190);
   }
@@ -1373,19 +1688,98 @@
     const b = host.querySelector('#nwc-wait-leave');
     if (b) b.onclick = () => { stopRaidTick(); raid = null; if (api.closeTop) api.closeTop(); };
   }
+  // Out of drones, team fight: leave the arena, repair, then tap the red gym again to fly back in.
+  function paintOut(host, p, r, t, tr) {
+    const box = host.querySelector('#nwc-out');
+    if (!box) return;
+    const pending = entriesOf((r.roster || {})[raid.me]).some(e => e.at > t);
+    const state = !p || !p.present ? (pending ? 'flyin' : '') : p.out ? 'out' : '';
+    const root = host.querySelector('#nwc-raid');
+    if (root) root.classList.toggle('me-down', !!state);
+    if (box.dataset.state !== state) {
+      box.dataset.state = state;
+      box.hidden = !state;
+      if (state === 'flyin') box.innerHTML = `<div class="nwc-out-card fly"><div class="nwc-out-h">Flying back in…</div><div class="nwc-out-sub">Your fresh team lands in a moment.</div></div>`;
+      if (state === 'out') {
+        box.innerHTML = `<div class="nwc-out-card">
+          <div class="nwc-out-h">Your team is down</div>
+          <div class="nwc-out-row">${p.slots.map(s => `<span class="nwc-ts dead"><span class="nwc-ts-art">${miniArt(s.look, 40)}</span><b class="nwc-ts-x">✖</b></span>`).join('')}</div>
+          <div class="nwc-out-sub" id="nwc-out-sub"></div>
+          <div class="nwc-out-clock" id="nwc-out-clock"></div>
+          <button class="btn-primary" id="nwc-out-repair">Leave to repair</button>
+          <div class="nwc-out-note">Heal them with Glue or a Soldering Iron (or use other drones), then tap the red gym to fly back in with a fresh 3. Your damage so far still counts.</div>
+        </div>`;
+        const b = box.querySelector('#nwc-out-repair');
+        if (b) b.onclick = () => {
+          stopRaidTick(); raid = null;
+          if (api.closeTop) api.closeTop();
+          if (api.toast) api.toast('Repair up, then tap the red gym to fly back in before the clock runs out.', 'good', 'nwc-raid');
+          if (api.openRepairHub) try { api.openRepairHub(); } catch (e) { /* ignore */ }
+        };
+      }
+    }
+    if (state === 'out') {
+      const left = Math.max(0, r.fightEnd - t);
+      const c = box.querySelector('#nwc-out-clock');
+      if (c) c.textContent = '⏱ ' + fmtMs(left) + ' left';
+      const live = Object.values(tr.P).filter(x => x.present && !x.out).length;
+      const sub = box.querySelector('#nwc-out-sub');
+      const txt = left < REENTRY_MIN_MS + FLY_IN_MS ? `Not enough time to come back — ${live} pilot${live === 1 ? '' : 's'} still fighting.` : `${live} pilot${live === 1 ? ' is' : 's are'} still fighting. Re-entry closes 8 s before the end.`;
+      if (sub && sub.textContent !== txt) sub.textContent = txt;
+    }
+  }
+  // Opened the gym while your team is down: pick a fresh 3 and fly back in.
+  function renderReenter(host, st) {
+    const r = st.round;
+    if (!raid.pick || !raid.pick.length || !teamFromPick(raid.pick).length) raid.pick = defaultPick();
+    host.innerHTML = `<div class="nwc-lobby" id="nwc-reenter">${arenaBg('dim')}
+      <div class="nwc-lobby-in">
+        <div class="nwc-lobby-kicker">FIGHT IN PROGRESS</div>
+        <div class="nwc-lobby-title">Fly back in?</div>
+        <div class="nwc-lobby-clock" id="nwc-re-clock">--:--</div>
+        <div class="nwc-lobby-sub" id="nwc-re-sub"></div>
+        <div class="nwc-team-box">
+          <div class="nwc-team-h">Fresh team <span>pick any 3 ready drones</span></div>
+          <div class="nwc-chips" id="nwc-my-team">${teamChips(teamFromPick(raid.pick))}</div>
+          <button class="btn-ghost nwc-team-change" id="nwc-team-change">Change team</button>
+        </div>
+        <button class="btn-primary" id="nwc-re-go">Fly back in</button>
+        <button class="btn-ghost nwc-leave" id="nwc-re-back">Back to map</button>
+      </div></div>`;
+    const repaint = () => { const b = host.querySelector('#nwc-my-team'); if (b) b.innerHTML = teamChips(teamFromPick(raid.pick)); };
+    host.querySelector('#nwc-team-change').onclick = () => openTeamPicker(host, raid.pick, ids => { raid.pick = ids; repaint(); });
+    host.querySelector('#nwc-re-back').onclick = () => { stopRaidTick(); raid = null; if (api.closeTop) api.closeTop(); };
+    host.querySelector('#nwc-re-go').onclick = async () => {
+      const R = raid;
+      if (!R || R.reBusy) return;
+      R.reBusy = true;
+      const ok = await writeReentry(R.pick);
+      R.reBusy = false;
+      if (ok && raid === R) { R.view = ''; R.trKey = ''; }
+    };
+  }
 
+  // reason: 'time' (clock ran out), 'wipe' (every pilot's team down at once), 'solo' (solo pilot's 3 drones down).
   function renderLost(host, st) {
     const r = st.round;
     const h = roundHp(r);
     syncLegacy(st);
+    const why = (r && r.lostWhy) || 'time';
+    const solo = why === 'wipe' && rosterOrder(r).length <= 1;
     const board = (st.board || []).slice(0, 8).map((p, i) => `<div class="nwc-board-row"><span>${i + 1}. ${esc(p.name)}</span><span>${p.dmg}</span></div>`).join('');
     const win = raid && raid.win;
     const canRetry = !!(win && now() < win.end && nwcOn());
-    host.innerHTML = `<div class="nwc-lost" id="nwc-lost">${arenaBg('dim')}
+    const head = why === 'time' ? 'TIME!' : solo ? 'OUT!' : 'WIPED!';
+    const title = why === 'time' ? 'WeBleedMan survived' : solo ? 'All 3 of your drones are down' : 'Every pilot is down';
+    const sub = why === 'time' ? '' : solo
+      ? '<div class="nwc-lost-sub">Solo raids have no re-entry — that one is a loss. Repair your drones before you try again.</div>'
+      : '<div class="nwc-lost-sub">Nobody was left flying, so the fight ends right here. Repair up for the next lobby.</div>';
+    host.innerHTML = `<div class="nwc-lost${why !== 'time' ? ' wipe' : ''}" id="nwc-lost">${arenaBg('dim')}
       <div class="nwc-lobby-in">
-        <div class="nwc-lost-time">TIME!</div>
+        <div class="nwc-lost-time">${head}</div>
         <img class="nwc-lost-man" src="img/nwc/webleedman-shout.webp" alt="">
-        <div class="nwc-cleared-title">WeBleedMan survived</div>
+        <div class="nwc-cleared-title">${title}</div>
+        ${sub}
         <div class="nwc-lost-hp">${h.hp.toLocaleString()} / ${h.maxHp.toLocaleString()} HP left · ${Math.round(100 * h.hp / Math.max(1, h.maxHp))}%</div>
         <div class="nwc-board"><div class="nwc-board-h">Team damage</div>${board}</div>
         ${canRetry ? '<button class="btn-primary" id="nwc-lost-retry">Try again</button>' : ''}
@@ -1397,21 +1791,30 @@
     const retry = host.querySelector('#nwc-lost-retry');
     if (retry) retry.onclick = () => { stopRaidTick(); const w = raid && raid.win; raid = null; if (api.closeTop) api.closeTop(); if (w) openRaid(w); };
   }
+  function renderNoDrop(host, st) {
+    host.innerHTML = `<div class="nwc-lost" id="nwc-nodrop">${arenaBg('dim')}
+      <div class="nwc-lobby-in">
+        <div class="nwc-lost-time win">K.O.!</div>
+        <div class="nwc-cleared-title">The team took WeBleedMan down</div>
+        <div class="nwc-lost-sub">You didn't land a hit this fight, so there's no drop for you. Land at least one hit next time!</div>
+        <button class="btn-ghost" id="nwc-lost-back">Back to map</button>
+      </div></div>`;
+    const back = host.querySelector('#nwc-lost-back');
+    if (back) back.onclick = () => { stopRaidTick(); raid = null; if (api.closeTop) api.closeTop(); };
+  }
 
   async function openRaid(win) {
-    const save = api.getSave && api.getSave();
-    const drones = (save && save.drones) || [];
-    const active = drones.find(d => save && d.id === save.activeDroneId) || drones[0];
-    if (!active) { if (api.toast) api.toast('You need a drone to fight.', 'warn'); return; }
-    const moves = usableMoves(active);
-    const stats = (api.droneStats && api.droneStats(active)) || { dmg: 22, maxHp: 100 };
     const me = uid();
-    const rec = {
-      uid: me, name: pilotName(), drone: droneLook(active), lvl: (save && save.level) || 1,
-      atk: stats.dmg || 22, pow: Math.max(...moves.map(m => m.pow || 50)), maxHp: stats.maxHp || 100
-    };
+    // Already in this fight (e.g. came back after leaving to repair)? Skip the team check until we know.
+    let pick = defaultPick();
+    let st0 = null;
+    try { st0 = await net.load(win.id); } catch (e) { st0 = null; }
+    const inFight = !!(st0 && st0.round && st0.round.roster && st0.round.roster[me] && !st0.round.result && now() < st0.round.fightEnd);
+    if (!pick.length && !inFight) { if (api.toast) api.toast('All your drones are Crashed — repair at least one to join the raid.', 'warn'); return; }
+    const team = teamFromPick(pick);
+    const rec = team.length ? pilotRec(me, team) : null;
     stopRaidTick();
-    raid = { win, st: null, me, rec, drone: active, moves, stats, myHp: rec.maxHp, busy: false, ending: false, startedAt: now(), view: '', paused: false, myDmg: 0, botNext: {} };
+    raid = { win, st: null, me, rec, pick, moves: [], busy: false, ending: false, startedAt: now(), view: '', paused: false, myDmg: 0, botNext: {}, lastAnimT: 0 };
     preloadKoImage();
     let layer;
     if (api.openLayer) layer = api.openLayer('<div class="nwc-raid-host" id="nwc-raid-host"></div>', { bags: false });
@@ -1423,9 +1826,13 @@
     }
     const host = raidHost(layer) || layer;
     raid.host = host;
-    const j = await joinLobby(win, rec);
-    raid.st = j.st;
-    raid.late = j.late;
+    if (rec) {
+      const j = await joinLobby(win, rec);
+      raid.st = j.st;
+      raid.late = j.late;
+    } else {
+      raid.st = st0;
+    }
     await raidStep(host, true);
     if (raid && raid.host === host) raidTimer = setInterval(() => { raidStep(host, false); }, 200);
     return host;
@@ -1466,6 +1873,7 @@
         return;
       }
       if (!inRoster) {
+        if (!R.rec) { R.rec = pilotRec(R.me, teamFromPick(defaultPick())); if (!R.rec.entries.e0.team.length) { stopRaidTick(); raid = null; if (api.closeTop) api.closeTop(); if (api.toast) api.toast('All your drones are Crashed — repair one first.', 'warn'); return; } }
         // Joined while a fight was running: wait, then hop into the next lobby.
         if (ph === 'lobby') { const j = await joinLobby(R.win, R.rec); R.st = j.st; R.view = ''; return; }
         if (ph === 'lost' || ph === 'over') { R.st = await ensureRound(R.win); R.view = ''; return; }
@@ -1475,7 +1883,7 @@
         return;
       }
       if (ph === 'lobby') {
-        if (R.view !== 'lobby') { renderLobby(host); R.view = 'lobby'; }
+        if (R.view !== 'lobby') { renderLobby(host); R.view = 'lobby'; R.pick = entriesOf(r.roster[R.me])[0] ? entriesOf(r.roster[R.me])[0].team.map(s => s.id) : R.pick; }
         paintLobby(host, st, t);
         return;
       }
@@ -1495,38 +1903,65 @@
         R.st = st = await net.load(R.win.id);
         r = st.round;
       }
-      if (ph === 'fight' || ph === 'over' || ph === 'won' || ph === 'lost') {
-        if (!R.plan || R.planKey !== r.n + ':' + r.fightStart) {
-          R.plan = bossPlan(r, R.win.id);
-          R.planKey = r.n + ':' + r.fightStart;
-          R.tracker = droneTracker(r, R.plan);
-          R.startedAt = r.fightStart;
-          R.myDmg = Math.round(Number((r.dmg || {})[R.me]) || 0);
-        }
-        if (R.view !== 'arena' && ph === 'fight') {
-          renderArena(host); R.view = 'arena';
-          playNwcSfx('catchphrase');
-        }
+      // The whole fight is a replay of the shared state; rebuild whenever the roster/entries change (late sync, re-entry).
+      const key = r.n + ':' + r.fightStart + ':' + rosterSig(r);
+      if (R.trKey !== key) {
+        R.tracker = trackerFor(r, R.win.id);
+        R.trKey = key;
+        R.startedAt = r.fightStart;
+        R.myDmg = Math.round(Number((r.dmg || {})[R.me]) || 0);
+      }
+      const tr = R.tracker;
+      const tEnd = Math.min(t, fightEndT(r));
+      tr.advance(tEnd, ev => { if (ev.type === 'attack' && R.view === 'arena' && ev.t > R.lastAnimT) { showBossAttack(host, ev.attack, t - ev.t < 1200); R.lastAnimT = ev.t; } });
+      R.lastAnimT = Math.max(R.lastAnimT, tEnd);
+      applyRealHp(R, tr, r);
+      const me = tr.P[R.me];
+      if (ph === 'won') {
+        if (R.view === 'arena') { await endWon(host); return; }
+        stopRaidTick();
+        if ((Number((r.dmg || {})[R.me]) || 0) >= 1) { R.ending = false; await winRaid(host, st); }
+        else { R.view = 'nodrop'; renderNoDrop(host, st); }
+        return;
       }
       if (R.view !== 'arena' && (ph === 'over' || ph === 'lost')) {
         // Came back (or reopened) after the clock ran out.
-        if (ph === 'over') await netPatch(R.win.id, 'round/result', 'lost');
+        if (ph === 'over') { await netPatch(R.win.id, 'round/result', 'lost'); await netPatch(R.win.id, 'round/lostWhy', 'time'); }
         stopRaidTick();
         R.st = (await net.load(R.win.id)) || st;
         R.view = 'lost';
         renderLost(host, R.st);
         return;
       }
-      if (R.view === 'arena') {
-        // Boss attacks: animate only the fresh ones; catch up silently after a pause.
-        R.tracker.advance(Math.min(t, r.fightEnd), (a, res) => showBossAttack(host, a, res, t - a.t < 1200));
-        const me = R.tracker.st[R.me];
-        if (me) R.myHp = Math.round(me.hp * R.rec.maxHp);
+      if (ph === 'fight') {
+        const pending = entriesOf(r.roster[R.me]).some(e => e.at > t);
+        // Team is down and you left: pick a fresh 3 (or see why you can't).
+        if (R.view !== 'arena' && me && me.out && !pending) {
+          if (R.view !== 'reenter') { renderReenter(host, st); R.view = 'reenter'; }
+          const c = host.querySelector('#nwc-re-clock');
+          if (c) c.textContent = fmtMs(Math.max(0, r.fightEnd - t));
+          const why = reentryBlock(r, t) || (tr.wiped(t) ? 'Every pilot is down.' : '');
+          const sub = host.querySelector('#nwc-re-sub');
+          const go = host.querySelector('#nwc-re-go');
+          const live = Object.values(tr.P).filter(x => x.present && !x.out).length;
+          const txt = why || `${live} pilot${live === 1 ? ' is' : 's are'} still fighting. Your new team flies in mid-fight.`;
+          if (sub && sub.textContent !== txt) sub.textContent = txt;
+          if (go) go.disabled = !!why || !teamFromPick(R.pick).length;
+          if (!tr.wiped(t)) return;
+        }
+        if (R.view !== 'arena' && R.view !== 'reenter') {
+          renderArena(host); R.view = 'arena';
+          R.lastAnimT = tEnd;
+          playNwcSfx('catchphrase');
+        }
+      }
+      if (R.view === 'arena' || R.view === 'reenter') {
         stepBots(R, t, r);
         const h = roundHp(r);
-        paintArena(host, st, t, h);
-        if (h.maxHp && h.hp <= 0 && t <= r.fightEnd + 1500) { await endWon(host); return; }
-        if (t >= r.fightEnd) { await endLost(host); return; }
+        if (R.view === 'arena') paintArena(host, st, t, h);
+        if (h.maxHp && h.hp <= 0 && t <= r.fightEnd + 1500) { if (R.view === 'arena') await endWon(host); return; }
+        if (ph === 'fight' && tr.wiped(t)) { await endLost(host, 'wipe'); return; }
+        if (t >= r.fightEnd || ph === 'lost') { await endLost(host, r.lostWhy || 'time'); return; }
       }
     } finally {
       if (raid) raid.stepping = false;
@@ -1540,13 +1975,33 @@
     R.botRng = R.botRng || rngFrom(hash32(R.me + ':' + r.n));
     let changed = false;
     for (const b of order) {
+      const p = R.tracker.P[b.uid];
       let next = R.botNext[b.uid];
       if (next == null) next = R.botNext[b.uid] = r.fightStart + sampleCycleMs(R.botRng, b.skill);
-      const s = R.tracker.st[b.uid];
       if (t < next) continue;
-      if (s && s.down) { R.botNext[b.uid] = s.downUntil + 400; continue; }
-      const hit = hitDamage(b.atk, b.pow, sampleTiming(R.botRng, b.skill), R.botRng);
-      R.botNext[b.uid] = next + sampleCycleMs(R.botRng, b.skill);
+      if (!p || !p.present) { R.botNext[b.uid] = t + 400; continue; }
+      if (p.out) {
+        // Test bots "repair" for 30–45 s, then fly back in with a fresh 3 if there's time.
+        const pending = entriesOf(b).some(e => e.at > t);
+        if (!pending && !R.botBack) R.botBack = {};
+        if (!pending && R.botBack[b.uid + p.entryKey] == null) {
+          const at = p.outAt + 30000 + R.botRng() * 15000;
+          R.botBack[b.uid + p.entryKey] = at;
+        }
+        const at = R.botBack && R.botBack[b.uid + p.entryKey];
+        if (!pending && at && t >= at && !reentryBlock(r, t) && !R.tracker.wiped(t)) {
+          const k = 'e' + entriesOf(b).length;
+          const team = botTeam(R.me, +b.uid.replace(/\D/g, '') || 0, k, b);
+          r.roster[b.uid].entries[k] = { at: t + FLY_IN_MS, team };
+          netPatch(R.win.id, 'round/roster/' + b.uid + '/entries/' + k, { at: t + FLY_IN_MS, team });
+          R.botBack[b.uid + p.entryKey] = Infinity;
+        }
+        R.botNext[b.uid] = t + 500;
+        continue;
+      }
+      const s = activeSlot(p);
+      const hit = hitDamage((s && s.atk) || b.atk, (s && s.pow) || b.pow, sampleTiming(R.botRng, b.skill), R.botRng);
+      R.botNext[b.uid] = Math.max(next, t - 1000) + sampleCycleMs(R.botRng, b.skill);
       if (hit > 0) {
         r.dmg = r.dmg || {};
         r.dmg[b.uid] = (Number(r.dmg[b.uid]) || 0) + hit;
@@ -1567,17 +2022,20 @@
     if (lab) lab.textContent = Math.max(0, Math.round(h.hp)) + ' / ' + h.maxHp + ' HP';
     const left = Math.max(0, r.fightEnd - t);
     if (tmr) { tmr.textContent = '⏱ ' + fmtMs(left); tmr.classList.toggle('low', left <= 20000); }
-    const n = rosterOrder(r).length;
-    if (q) q.textContent = `${n} pilot${n === 1 ? '' : 's'} in the arena`;
-    const me = raid.tracker && raid.tracker.st[raid.me];
-    const meF = host.querySelector('#nwc-me-fill');
-    if (meF && me) meF.style.width = Math.round(100 * me.hp) + '%';
+    const tr = raid.tracker;
+    const all = Object.values(tr.P);
+    const live = all.filter(x => x.present && !x.out).length;
+    const n = all.length;
+    if (q) q.textContent = live === n ? `${n} pilot${n === 1 ? '' : 's'} in the arena` : `${live}/${n} pilots flying · ${n - live} out repairing`;
+    const me = tr.P[raid.me];
+    paintTeamStrip(host, me);
+    paintMoves(host);
+    const s = activeSlot(me);
     const stat = host.querySelector('#nwc-me-status');
-    const down = !!(me && me.down);
-    if (stat) stat.textContent = down ? `KO — back in ${Math.max(1, Math.ceil((me.downUntil - t) / 1000))}s` : `${Math.max(0, raid.myHp)} / ${raid.rec.maxHp}`;
-    const root = host.querySelector('#nwc-raid');
-    if (root) root.classList.toggle('me-down', down);
-    host.querySelectorAll('.nwc-move').forEach(b => { b.disabled = down; });
+    const txt = s ? `${lookName(s.look)} · ${Math.max(0, Math.round(s.hp * s.maxHp))} / ${s.maxHp} HP` : me && me.out ? 'Out of drones' : 'Waiting to fly in';
+    if (stat && stat.textContent !== txt) stat.textContent = txt;
+    host.querySelectorAll('.nwc-move').forEach(b => { b.disabled = !s; });
+    paintOut(host, me, r, t, tr);
     paintSquad(host, st);
   }
 
@@ -1589,8 +2047,7 @@
     const r = R.st && R.st.round;
     const t = now();
     if (!r || roundPhase(r, t) !== 'fight' || !r.maxHp) return;
-    const me = R.tracker && R.tracker.st[R.me];
-    if (me && me.down) { if (api.toast) api.toast('Your drone is knocked out — it flies back in a moment.', 'warn'); return; }
+    if (!activeSlot(myState())) { if (api.toast) api.toast('You have no drone in the air right now.', 'warn'); return; }
     if (roundHp(r).hp <= 0) return;
     R.busy = true;
     const mv = R.moves[i] || { pow: 50 };
@@ -1602,8 +2059,10 @@
     if (!R || R.ending) return;
     const r = R.st && R.st.round;
     if (!r || now() >= r.fightEnd || roundHp(r).hp <= 0) { R.busy = false; return; }
+    const s = activeSlot(myState());
+    if (!s) { R.busy = false; if (api.toast) api.toast('Your drone went down before the hit landed.', 'warn'); return; }
     const mv = R.moves[i] || { pow: 50 };
-    const hit = hitDamage(R.rec.atk, mv.pow || 50, timing && Number.isFinite(timing.mult) ? timing.mult : 1);
+    const hit = hitDamage(s.atk, mv.pow || 50, timing && Number.isFinite(timing.mult) ? timing.mult : 1);
     if (hit <= 0) {
       floatText(host, 50, 62, 'MISS', 'miss');
       if (api.toast) api.toast('Miss!', 'warn');
@@ -1628,10 +2087,10 @@
     const R = raid;
     if (!R || R.ending) return;
     stopRaidTick();
-    hideFightMan(host);
-    playNwcSfx('koImpact');
     const st = (await net.load(R.win.id)) || R.st;
+    const t = now();
     if (st.round && !st.round.result) st.round.result = 'won';
+    if (st.round && !st.round.wonAt) { st.round.wonAt = t; await netPatch(R.win.id, 'round/wonAt', t); }
     st.cleared = true;
     syncLegacy(st);
     st.hp = 0;
@@ -1643,16 +2102,28 @@
     await netPatch(R.win.id, 'pilots', st.pilots);
     await netPatch(R.win.id, 'board', st.board);
     R.st = st;
+    const save = api.getSave && api.getSave();
+    if (save && save.nwcRaidLast && save.nwcRaidLast.key === R.win.id + '#' + (st.round && st.round.n)) { save.nwcRaidLast.settled = true; if (api.persist) api.persist(); }
+    // Drop rule: every pilot in the fight who landed at least one hit, even if their team was down at the KO.
+    if ((Number(((st.round || {}).dmg || {})[R.me]) || 0) < 1) { R.view = 'nodrop'; renderNoDrop(host, st); return; }
+    hideFightMan(host);
+    playNwcSfx('koImpact');
     preloadKoImage();
     await new Promise(res => setTimeout(res, 500));
     if (raid === R) winRaid(host, st);
   }
-  async function endLost(host) {
+  async function endLost(host, why) {
     const R = raid;
     if (!R || R.ending) return;
     stopRaidTick();
-    await netPatch(R.win.id, 'round/result', 'lost');
+    const st0 = await net.load(R.win.id);
+    if (!(st0 && st0.round && st0.round.result)) {
+      await netPatch(R.win.id, 'round/result', 'lost');
+      await netPatch(R.win.id, 'round/lostWhy', why || 'time');
+    }
     const st = (await net.load(R.win.id)) || R.st;
+    const save = api.getSave && api.getSave();
+    if (save && save.nwcRaidLast && save.nwcRaidLast.key === R.win.id + '#' + (st.round && st.round.n)) { save.nwcRaidLast.settled = true; if (api.persist) api.persist(); }
     R.st = st;
     R.view = 'lost';
     renderLost(host, st);
@@ -1915,6 +2386,7 @@
 
   function attach(next) {
     api = Object.assign(api, next || {});
+    setTimeout(() => { try { settleLast(); } catch (e) { /* ignore */ } }, 3000);
     try { if (api.refreshSpots) api.refreshSpots(true); } catch (e) { /* map may not be ready yet */ }
     if (window.__ws) {
       Object.assign(window.__ws, {
@@ -1938,7 +2410,7 @@
     isEventGym, isEventShop, inRaidZone, inRing, cornerBadges, pills,
     speciesName, isWebleedNum, rollDrop, dbPath, raidMaxHp, quorumNeeded,
     previewParty, roundHp, roundPhase, lobbyMs, roundMs,
-    model: { hitDamage, pilotDps, roundMaxHp, bossPlan, droneTracker, rosterOrder, sampleTiming, sampleCycleMs, powMult, rngFrom, SKILL, SCALE, BOSS, LOBBY_MS, ROUND_MS, MAX_FX },
+    model: { hitDamage, pilotDps, roundMaxHp, teamTracker, entriesOf, rosterSig, teamPower, rosterOrder, sampleTiming, sampleCycleMs, powMult, rngFrom, SKILL, SCALE, BOSS, LOBBY_MS, ROUND_MS, MAX_FX },
     dropWeights: { red: TIER_W.red / TIER_SUM, shiny: TIER_W.shiny / TIER_SUM, redshiny: TIER_W.redshiny / TIER_SUM },
     TEE_DEFAULT, TEE_COLORS, SPECIES, JOIN_M, RING_M, LIVE_START, LIVE_END, INN, KEY
   };
