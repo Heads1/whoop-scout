@@ -111,6 +111,42 @@ window.WS_DATA = {
   // Robot Lady: rare overworld NPC (0.5% per spawn generation, takes one wild-drone slot). XP = flat 5000
   // (set Dec 1, 2026), plus these Rare items.
   ROBOT_LADY: { chance: 0.005, xp: 5000, items: { props: 2, beacon: 1, iron: 1, vtx: 1 } },
+  // Daily Challenges (from Robot Lady). One per pilot per local day, picked from this pool (seeded by pilot + date, never
+  // yesterday's). Resets at local midnight: an unfinished one is replaced; a finished-but-unclaimed one stays claimable.
+  // Every challenge pays a flat 1000 XP (Stick Time doesn't change it) plus its items and/or a Robot Lady drone encounter.
+  // kind = what is counted (see dailyNote() in game.js). need: 'friend' = needs 1+ friend and 2+ drones, 'evolve' = Lv.15+
+  // with a drone close to evolving, 'gym' = has a Prop Set or is Lv.10+, minLvl = pilot level gate.
+  DAILY_CHALLENGES: {
+    xp: 1000,
+    // Robot Lady encounter: boosted rarity odds (normal wild: Common 55 / Uncommon 28 / Rare 12 / Epic 4 / Mythic ~0).
+    // Tiers above the pilot's level gate (Rare Lv.11, Epic Lv.15, Mythic Lv.20) are skipped and the rest re-weighted.
+    encounterOdds: { uncommon: 45, rare: 37, epic: 16.5, mythic: 1.5 },
+    maxPendingEncounters: 3,
+    pool: [
+      { id: 'perfect5',  icon: '🎯', kind: 'perfectRow', goal: 5,  title: 'Perfect Streak',       text: 'Land 5 PERFECT hits in a row',                 reward: { items: { vtx: 1, iron: 1 } } },
+      { id: 'streak10',  icon: '🔥', kind: 'winRow',     goal: 10, title: 'Hot Props',            text: 'Win 10 battles in a row',                      reward: { items: { beacon: 1 }, encounter: true } },
+      { id: 'gymwin',    icon: '🏆', kind: 'gymWin',     goal: 1,  title: 'Gym Rat',              text: 'Beat a Gym Boss',                              reward: { items: { props: 2, stick: 1 } }, need: 'gym' },
+      { id: 'gymbattle', icon: '🏋️', kind: 'gymBattle',  goal: 1,  title: 'Leg Day',              text: 'Battle at a Community Gym (win or lose)',      reward: { items: { props: 2, lipo: 1 } }, need: 'gym' },
+      { id: 'field3',    icon: '🌳', kind: 'fieldWin',   goal: 3,  title: 'Field Day',            text: 'Win 3 Community Field battles',                reward: { encounter: true } },
+      { id: 'walk2',     icon: '🥾', kind: 'walk',       goal: 3219, title: 'Stretch Your Legs',  text: 'Walk 2 miles',                                 reward: { items: { lipo: 2 }, encounter: true } },
+      { id: 'evolve',    icon: '✨', kind: 'evolve',     goal: 1,  title: 'All Grown Up',         text: 'Evolve a drone',                               reward: { items: { stick: 1, glue: 2 } }, need: 'evolve' },
+      { id: 'gift',      icon: '🎁', kind: 'gift',       goal: 1,  title: 'Sharing Is Caring',    text: 'Gift a drone to a friend',                     reward: { items: { beacon: 1 }, encounter: true }, need: 'friend' },
+      { id: 'trade',     icon: '🔄', kind: 'trade',      goal: 1,  title: 'Swap Meet',            text: 'Trade a drone with a friend',                  reward: { items: { iron: 1 }, encounter: true }, need: 'friend' },
+      { id: 'catchtype', icon: '🛒', kind: 'catchType',  goal: 3,  title: 'Type Collector',       text: 'Catch 3 {type} drones (buy them from wild pilots)', reward: { items: { beacon: 1, lipo: 1 } } },
+      { id: 'wins15',    icon: '⚔️', kind: 'wildWin',    goal: 15, title: 'Wild Ride',            text: 'Win 15 wild battles',                          reward: { encounter: true } },
+      { id: 'spin8',     icon: '🌀', kind: 'spin',       goal: 8,  title: 'Spin Doctor',          text: 'Spin 8 Prop-Stops',                            reward: { items: { props: 1, glue: 2 } } },
+      { id: 'beattype',  icon: '💥', kind: 'beatType',   goal: 6,  title: 'Type Hunter',          text: 'Beat 6 {type} drones in the wild',             reward: { items: { glue: 1 }, encounter: true } },
+      { id: 'beatrare',  icon: '💎', kind: 'beatRare',   goal: 2,  title: 'Big Game Hunter',      text: 'Beat 2 Rare-or-better wild drones',            reward: { items: { vtx: 1 }, encounter: true }, minLvl: 11 },
+      { id: 'bando2',    icon: '🏚️', kind: 'bando',      goal: 2,  title: 'Bando Bandit',         text: 'Search 2 Bandos',                              reward: { items: { iron: 1, vtx: 1 } } }
+    ],
+    // Robot Lady's thank-you lines in the reward cutscene (one is picked per claim)
+    thanks: [
+      "Mission complete! Thank you, pilot. Taka taka take this!",
+      "You did it! Robot Lady is very proud. Here is your reward!",
+      "Beep boop, challenge crushed! Thank you, 90 Percenter!",
+      "Excellent flying! It's dangerous to go alone, so take this!"
+    ]
+  },
   // Xmas update A: daily friend presents. 1 per friend every 24 h (server-checked), receiving is unlimited.
   // Small reward rolled on the receiver's phone from the present id: some $H + 1-2 common/uncommon items, small rare chance.
   FRIEND_PRESENT: { cooldownMs: 24 * 3600 * 1000, bux: [15, 45], itemRolls: [{ n: 1, w: 60 }, { n: 2, w: 40 }],

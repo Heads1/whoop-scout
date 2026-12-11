@@ -1849,6 +1849,7 @@
     if (ssBtn) ssBtn.classList.toggle('hidden', !save.settings.screensaver);
     if (typeof updateBeaconHud === 'function') updateBeaconHud();
     if (typeof updateStickHud === 'function') updateStickHud();
+    try { dailyEnsure(); dailyRefreshUi(); } catch (e) { /* ignore */ }
   }
 
   // ------------------------------------------------------------------ canvases
@@ -2121,6 +2122,7 @@
   const WALK_MILESTONE_M = 500, WALK_MILESTONE_XP = 12, WALK_PART_MILE_M = 1609;
   function awardWalkDistance(d) {
     save.journal.km = Math.round((save.journal.km + d / 1000) * 1000) / 1000;
+    dailyNote('walk', { m: d });
     save.walkXpM = (save.walkXpM || 0) + d;
     let steps = 0;
     while (save.walkXpM >= WALK_MILESTONE_M) { save.walkXpM -= WALK_MILESTONE_M; steps++; }
@@ -4850,6 +4852,324 @@
     const el = openLayer(html, { sheet: true });
     $('#rl-take', el).onclick = () => { closeTop(); claim(); };
   }
+  // ------------------------------------------------------------------ Daily Challenges (from Robot Lady)
+  // One challenge per pilot per local day from D.DAILY_CHALLENGES.pool (seeded by pilot id + date, never yesterday's).
+  // Local midnight is the reset: an unfinished challenge is replaced; a finished one that wasn't claimed yet moves to a
+  // small "still to claim" list, so nothing earned is ever lost. The next one always drops at midnight, never 24 h after
+  // a completion. Claiming (Robot Lady cutscene) pays a flat 1000 XP + the items and/or a boosted-rarity drone encounter.
+  // Claims are one-shot (entry.claimed) and the day never rolls backwards, so a clock set back can't re-open a claim.
+  // State lives in save.daily (part of the normal local + cloud save).
+  const DC = () => D.DAILY_CHALLENGES || { xp: 1000, pool: [], thanks: [] };
+  const DC_TYPES = ['LiPo', 'Digital', 'Brushless', 'Carbon', 'Analog'];
+  const dcTypeIcon = t => { const m = MON.find(x => x.type === t); return (m && m.icon) || '⚙️'; };
+  function dcDayKey(t) { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+  function dcNextMidnight(t) { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 0, 0).getTime(); }
+  const dcDef = id => (DC().pool || []).find(c => c.id === id) || null;
+  function dcState() {
+    if (!save.daily || typeof save.daily !== 'object' || Array.isArray(save.daily)) save.daily = {};
+    const st = save.daily;
+    if (typeof st.day !== 'string') st.day = '';
+    if (!Array.isArray(st.backlog)) st.backlog = [];
+    if (!Array.isArray(st.enc)) st.enc = [];
+    if (st.cur && (typeof st.cur !== 'object' || !dcDef(st.cur.id))) st.cur = null;
+    return st;
+  }
+  function dcFriendsN() {
+    const st = dcState();
+    if (friendsSnap && friendsSnap.status === 'ready') st.friendsN = (friendsSnap.friends || []).length;
+    return Number(st.friendsN) || 0;
+  }
+  function dcEligible(def) {
+    if (!def) return false;
+    if (def.minLvl && save.level < def.minLvl) return false;
+    const drs = save.drones || [];
+    if (def.need === 'friend') return dcFriendsN() >= 1 && drs.length >= 2;
+    if (def.need === 'gym') return (save.items.props || 0) >= 1 || save.level >= 10;
+    if (def.need === 'evolve') {
+      const E = D.EVOLUTION || {}, need = E.parts || 100;
+      if (save.level < (E.minLevel || 15)) return false;
+      return drs.some(d => d && !d.evolved && evoOf(d.mon) && partsCount(d.mon) >= need * 0.6);
+    }
+    if (def.kind === 'catchType') return !!(save.droneBag && save.droneBag.owned);
+    return true;
+  }
+  function dcUid() { return (account && account.uid) || (save.friends && save.friends.code) || 'pilot'; }
+  // Pick today's challenge: eligible pool minus yesterday's, seeded by pilot + day (same pick on every reload/phone).
+  function dcPick(day, prevId) {
+    const pool = (DC().pool || []).filter(dcEligible);
+    const fresh = pool.filter(c => c.id !== prevId);
+    const list = fresh.length ? fresh : pool;
+    if (!list.length) return null;
+    const r = rngFrom(`daily|${dcUid()}|${day}`);
+    const def = list[Math.floor(r() * list.length) % list.length];
+    const cur = { id: def.id, day, goal: def.goal, n: 0, done: 0, claimed: 0, look: ['a', 'b', 'c'][Math.floor(r() * 3) % 3] };
+    if (/\{type\}/.test(def.text)) cur.type = DC_TYPES[Math.floor(r() * DC_TYPES.length) % DC_TYPES.length];
+    return cur;
+  }
+  // Roll the day over if needed. The stored day never goes backwards (clock set back = keep the current challenge).
+  function dailyEnsure(now = trustedNow()) {
+    if (!save || !gameStarted) return null;
+    const st = dcState(), day = dcDayKey(now);
+    if (st.cur && st.day && day <= st.day) return st.cur;
+    if (st.cur && st.cur.done && !st.cur.claimed) {
+      st.backlog.push(st.cur);
+      if (st.backlog.length > 3) st.backlog = st.backlog.slice(-3);
+    }
+    st.prevId = st.cur ? st.cur.id : (st.prevId || '');
+    st.cur = dcPick(day, st.prevId);
+    st.day = day;
+    persist();
+    return st.cur;
+  }
+  function dcText(entry) {
+    const def = dcDef(entry.id); if (!def) return '';
+    let t = def.text.replace('{type}', entry.type || '');
+    if (def.kind === 'walk' && isMetricUnits()) t = 'Walk 3.2 km (2 miles)';
+    return t;
+  }
+  function dcProgressText(entry) {
+    const def = dcDef(entry.id) || {};
+    if (def.kind === 'walk') return `${fmtDist(Math.min(entry.n, entry.goal), { preferMiles: true, miDec: 2, smallMiDec: 2, kmDec: 2 })} / ${isMetricUnits() ? '3.2 km' : '2 mi'}`;
+    return `${fmt(Math.min(entry.n, entry.goal))}/${fmt(entry.goal)}`;
+  }
+  const dcClaimable = () => { const st = dcState(); return (st.cur && st.cur.done && !st.cur.claimed ? 1 : 0) + st.backlog.filter(e => e && e.done && !e.claimed).length; };
+  // Progress hooks. kind: 'hit' {tier} · 'battle' {win, type, rarity, etype} · 'flee' · 'walk' {m} · 'catch' {etype}
+  // · 'evolve' · 'gift' · 'trade' · 'spin' · 'bando'
+  function dailyNote(kind, info = {}) {
+    try {
+      const cur = dailyEnsure();
+      if (!cur || cur.done) return;
+      const def = dcDef(cur.id); if (!def) return;
+      const before = cur.n;
+      const win = !!info.win, wild = info.type === 'wild';
+      switch (def.kind) {
+        case 'perfectRow': if (kind === 'hit') cur.n = info.tier === 'perfect' ? cur.n + 1 : 0; break;
+        case 'winRow': if (kind === 'battle') cur.n = win ? cur.n + 1 : 0; else if (kind === 'flee') cur.n = 0; break;
+        case 'gymWin': if (kind === 'battle' && info.type === 'boss' && win) cur.n++; break;
+        case 'gymBattle': if (kind === 'battle' && info.type === 'boss') cur.n++; break;
+        case 'fieldWin': if (kind === 'battle' && info.type === 'park' && win) cur.n++; break;
+        case 'wildWin': if (kind === 'battle' && wild && win) cur.n++; break;
+        case 'beatType': if (kind === 'battle' && wild && win && info.etype === cur.type) cur.n++; break;
+        case 'beatRare': if (kind === 'battle' && wild && win && D.RARITY.findIndex(r => r.id === info.rarity) >= 2) cur.n++; break;
+        case 'catchType': if (kind === 'catch' && info.etype === cur.type) cur.n++; break;
+        case 'walk': if (kind === 'walk') cur.n = Math.round((cur.n + Math.max(0, Number(info.m) || 0)) * 10) / 10; break;
+        default: if (kind === def.kind) cur.n++;
+      }
+      if (cur.n === before && def.kind !== 'perfectRow' && def.kind !== 'winRow') return;
+      if (cur.n >= cur.goal) {
+        cur.n = cur.goal; cur.done = trustedNow();
+        persist();
+        toast(`🤖 Daily challenge complete! Tap the Daily button to claim from Robot Lady`, 'good', 'daily-done');
+        try { playSfx('super'); } catch (e) { /* ignore */ }
+      } else if (def.kind !== 'walk' || Math.floor(cur.n / 250) !== Math.floor(before / 250)) persist();
+      dailyRefreshUi();
+    } catch (e) { /* never break gameplay */ }
+  }
+  // Robot Lady's drone: boosted rarity (D.DAILY_CHALLENGES.encounterOdds), honoring the pilot-level tier gates,
+  // the NWC-only exclusion (Bleedwing #101) and the region-locked drones (same post-roll swap as everywhere else).
+  function dailyRollEncounter(rng, lvl = save.level, country) {
+    const O = DC().encounterOdds || { uncommon: 45, rare: 37, epic: 16.5, mythic: 1.5 };
+    const tiers = ['uncommon', 'rare', 'epic', 'mythic'].map(id => {
+      const pool = regularSpecies(MON).filter(m => !m.starter && m.rarity === id && monMinLvl(m) <= lvl);
+      return { k: id, pool, w: pool.length ? (Number(O[id]) || 0) : 0 };
+    }).filter(t => t.w > 0);
+    let tier, pool;
+    if (tiers.length) { const t = pickWeighted(tiers, rng); tier = t.k; pool = t.pool; }
+    else { tier = 'common'; pool = regularSpecies(MON).filter(m => !m.starter && m.rarity === 'common'); }
+    let m = pool[Math.floor(rng() * pool.length) % pool.length];
+    const salt = Math.floor(rng() * 1e9);
+    m = regionRareSwap(m, 'daily-enc|' + salt, country, lvl);
+    return { mon: m.num, rarity: m.rarity, tier };
+  }
+  function dcMakeEncounter(entry) {
+    const key = `${dcUid()}|${entry.day}|${entry.id}`;
+    const r = rngFrom('daily-enc|' + key);
+    const pick = dailyRollEncounter(r);
+    return {
+      key: 'daily:' + hash32(key).toString(36) + '-' + entry.day, mon: pick.mon, rarity: pick.rarity,
+      sex: r() < 0.5 ? 'm' : 'f', ivs: [randInt(0, 15, r), randInt(0, 15, r), randInt(0, 15, r)], lvlOff: randInt(0, 2, r),
+      shiny: hash32(key + '|shiny') % shinyOdds() === 0, at: trustedNow()
+    };
+  }
+  // One-shot claim. Pays 1000 XP (flat), the items, and queues the encounter. Returns null if not claimable.
+  function dailyClaim(entry) {
+    const st = dcState();
+    if (!entry || !entry.done || entry.claimed) return null;
+    const def = dcDef(entry.id); if (!def) return null;
+    entry.claimed = trustedNow();
+    st.backlog = st.backlog.filter(e => e !== entry && !(e.day === entry.day && e.id === entry.id));
+    const rw = def.reward || {};
+    const items = Object.assign({}, rw.items || {});
+    let enc = null;
+    if (rw.encounter) {
+      if (st.enc.length < (Number(DC().maxPendingEncounters) || 3)) { enc = dcMakeEncounter(entry); st.enc.push(enc); }
+      else items.beacon = (items.beacon || 0) + 1;   // queue full: a Beacon instead, so the reward is never lost
+    }
+    save.journal.dailyChallenges = (Number(save.journal.dailyChallenges) || 0) + 1;
+    const xp = Number(DC().xp) || 1000;
+    gainXp(xp, { raw: true });
+    if (Object.keys(items).length) awardItems(items);
+    persist();
+    try { flushCloud('force'); } catch (e) { /* ignore */ }
+    try { updateHud(); } catch (e) { /* ignore */ }
+    dailyRefreshUi();
+    return { xp, items, enc };
+  }
+  function dcEncSpawn(enc) {
+    const here = pos || (map ? { lat: map.getCenter().lat, lon: map.getCenter().lng } : { lat: 0, lon: 0 });
+    return { key: enc.key, lat: here.lat, lon: here.lon, rarity: enc.rarity, species: (monByNum(enc.mon) || {}).name, mon: enc.mon,
+      sex: enc.sex, ivs: enc.ivs, lvlOff: enc.lvlOff, seed: hash32(enc.key), shiny: !!enc.shiny, pilot: enc.pilot || undefined, dailyEnc: enc.key };
+  }
+  // Start Robot Lady's drone fight. It stays queued until you beat it (a loss or a flee keeps it for later).
+  function dailyStartEncounter(key) {
+    const st = dcState();
+    const enc = st.enc.find(e => e.key === key) || st.enc[0];
+    if (!enc) return false;
+    if (fight && !fight.over) { toast('Finish your battle first', 'warn'); return false; }
+    if (!canFight()) return false;
+    closeAll();
+    const sp = dcEncSpawn(enc);
+    startWildFight(sp);
+    if (sp.pilot && !enc.pilot) { enc.pilot = sp.pilot; persist(); }
+    return true;
+  }
+  function dailyEncounterWon(sp) {
+    if (!sp || !sp.dailyEnc) return;
+    const st = dcState();
+    st.enc = st.enc.filter(e => e.key !== sp.dailyEnc);
+    dailyRefreshUi();
+  }
+  // ---- UI: floating button (bottom right of the map) + alert dot
+  function dailyRefreshUi() {
+    const b = document.getElementById('hud-daily');
+    if (b) {
+      b.classList.toggle('hidden', !(gameStarted && save && save.starterPicked));
+      const dot = document.getElementById('hud-daily-dot');
+      if (dot) dot.hidden = !(dcClaimable() > 0 || dcState().enc.length > 0);
+    }
+    const top = stack[stack.length - 1];
+    if (top && top.el && top.el._dailyRefresh) top.el._dailyRefresh();
+  }
+  function dcRewardChips(def, entry) {
+    const rw = def.reward || {};
+    const items = Object.entries(rw.items || {}).map(([k, q]) => `<span class="ach-item r-${esc((D.ITEMS[k] || {}).rarity || 'common')}" title="${esc((D.ITEMS[k] || {}).name || k)}">${itemIcon(k, 18)}${q > 1 ? `×${q}` : ''}</span>`).join('');
+    return `<span class="ach-xp">+${fmt(Number(DC().xp) || 1000)} XP</span>${items}${rw.encounter ? '<span class="dc-enc-chip" title="A drone encounter with boosted Rare, Epic and Mythic odds">🎲 Drone encounter · rare odds up</span>' : ''}`;
+  }
+  function dcCard(entry, opts = {}) {
+    const def = dcDef(entry.id); if (!def) return '';
+    const pct = Math.max(0, Math.min(100, Math.round(100 * entry.n / Math.max(1, entry.goal))));
+    const state = entry.claimed ? 'claimed' : entry.done ? 'done' : 'active';
+    const icon = entry.type ? `${def.icon}${dcTypeIcon(entry.type)}` : def.icon;
+    return `<div class="dc-card ${state}" data-dc="${esc(entry.day + '|' + entry.id)}">
+      <div class="dc-card-top">
+        <img class="dc-lady" src="img/npc/robot_lady_${esc(entry.look || 'a')}_portrait.webp" alt="Robot Lady" draggable="false">
+        <div class="grow" style="min-width:0;">
+          <div class="dc-kicker">${opts.kicker || 'Today’s challenge'} · Robot Lady</div>
+          <div class="dc-title"><span class="dc-ic">${icon}</span>${esc(def.title)}</div>
+          <div class="dc-text">${esc(dcText(entry))}</div>
+        </div>
+      </div>
+      <div class="dc-bar"><div class="hp-track" style="height:9px;"><div class="hp-fill-player" style="width:${pct}%"></div></div><span class="dc-prog">${esc(dcProgressText(entry))}</span></div>
+      <div class="ach-reward dc-reward">${dcRewardChips(def, entry)}</div>
+      ${state === 'done' ? `<button class="btn-primary dc-claim" data-claim="${esc(entry.day + '|' + entry.id)}">🎁 Complete! Tap to claim from Robot Lady</button>` : ''}
+      ${state === 'claimed' ? `<div class="dc-claimed">✓ Claimed · next challenge drops at midnight</div>` : ''}
+    </div>`;
+  }
+  function dcFindEntry(ref) {
+    const st = dcState();
+    const all = [st.cur].concat(st.backlog).filter(Boolean);
+    return all.find(e => (e.day + '|' + e.id) === ref) || null;
+  }
+  // Challenges screen. Built from sections so Weekly and Event challenges can slot in later; a section with nothing
+  // in it is not drawn (no placeholder content).
+  function openChallenges() {
+    dailyEnsure();
+    const html = `${header('🎯', 'Challenges', 'From Robot Lady', closeBtn, 'linear-gradient(135deg,#A78BFA,#7C3AED)')}
+      <div class="screen-pad dc-pad" style="gap:10px;" id="dc-pad"></div>`;
+    let timer = 0;
+    const el = openLayer(html, { onClose: () => clearInterval(timer) });
+    wireClose(el);
+    const paint = () => {
+      const st = dcState(), now = trustedNow();
+      const left = Math.max(0, dcNextMidnight(now) - now);
+      const sections = [
+        { id: 'daily', title: 'Daily', sub: `New challenge in <b id="dc-left">${formatHMS(left)}</b>`,
+          body: (st.cur ? dcCard(st.cur) : '<div class="dc-empty">Robot Lady is thinking up your next challenge…</div>')
+            + st.backlog.filter(e => e && e.done && !e.claimed).map(e => dcCard(e, { kicker: 'Still to claim' })).join('') },
+        { id: 'encounters', title: 'Robot Lady’s drones', sub: 'Waits here until you beat it',
+          body: st.enc.map(enc => {
+            return `<div class="dc-enc-row"><div class="dc-enc-q">?</div><div class="grow"><div class="dc-title" style="font-size:14px;">A mystery drone is waiting</div><div class="dc-text">Rare odds boosted · sent by Robot Lady</div></div><button class="btn-primary dc-fly" data-fly="${esc(enc.key)}">⚔️ Fly it</button></div>`;
+          }).join('') },
+        { id: 'weekly', title: 'Weekly', body: '' },   // future: weekly challenges
+        { id: 'event', title: 'Event', body: '' }      // future: event challenges
+      ];
+      $('#dc-pad', el).innerHTML = sections.filter(s => s.body).map(s => `<div class="dc-section" data-section="${s.id}">
+          <div class="dc-sec-head"><span class="dc-sec-title">${esc(s.title)}</span>${s.sub ? `<span class="dc-sec-sub">${s.sub}</span>` : ''}</div>${s.body}</div>`).join('')
+        + '<button class="btn-ghost" data-close>Back</button>';
+      hydrate($('#dc-pad', el));
+      wireClose(el);
+      el.querySelectorAll('[data-claim]').forEach(b => bindTap(b, () => { const e = dcFindEntry(b.dataset.claim); if (e) openRobotLadyCutscene(e); }));
+      el.querySelectorAll('.dc-card.done').forEach(c => bindTap(c, ev => { if (ev && ev.target && ev.target.closest && ev.target.closest('[data-claim]')) return; const e = dcFindEntry(c.dataset.dc); if (e) openRobotLadyCutscene(e); }));
+      el.querySelectorAll('[data-fly]').forEach(b => bindTap(b, () => dailyStartEncounter(b.dataset.fly)));
+    };
+    paint();
+    el._dailyRefresh = paint;
+    timer = setInterval(() => {
+      if (!el.isConnected) { clearInterval(timer); return; }
+      const now = trustedNow(), st = dcState();
+      if (dcDayKey(now) > st.day) { dailyEnsure(now); paint(); dailyRefreshUi(); return; }
+      const lt = $('#dc-left', el); if (lt) lt.textContent = formatHMS(Math.max(0, dcNextMidnight(now) - now));
+    }, 1000);
+    return el;
+  }
+  // ---- Robot Lady reward cutscene: she walks in, thanks you, hands over the XP + items (and the drone encounter).
+  // Nothing is paid until you tap Take it / Fly it, so closing the app mid-scene loses nothing; then it pays once.
+  function openRobotLadyCutscene(entry) {
+    if (!entry || !entry.done || entry.claimed) return null;
+    const def = dcDef(entry.id); if (!def) return null;
+    const lines = DC().thanks || ['Thank you, pilot!'];
+    const line = lines[hash32(entry.day + entry.id) % lines.length];
+    const rw = def.reward || {};
+    const chips = [`<div class="dc-cut-chip xp" style="--d:0">⚡ +${fmt(Number(DC().xp) || 1000)} XP</div>`]
+      .concat(Object.entries(rw.items || {}).map(([k, q], i) => `<div class="dc-cut-chip" style="--d:${i + 1}">${itemIcon(k, 26)}<span>${esc((D.ITEMS[k] || {}).name || k)}${q > 1 ? ` ×${q}` : ''}</span></div>`))
+      .concat(rw.encounter ? [`<div class="dc-cut-chip enc" style="--d:${Object.keys(rw.items || {}).length + 1}"><span class="dc-enc-q sm">?</span><span>Mystery drone · rare odds up</span></div>`] : []);
+    const html = `<div class="dc-cut" id="dc-cut">
+        <div class="dc-cut-rays"></div>
+        <div class="dc-cut-head">🎯 ${esc(def.title)} · Complete!</div>
+        <div class="dc-cut-stage"><img class="dc-cut-lady" src="img/npc/robot_lady_${esc(entry.look || 'a')}.webp" alt="Robot Lady" draggable="false"></div>
+        <div class="dc-cut-bubble"><div class="dc-cut-name">ROBOT LADY</div><div class="dc-cut-line" id="dc-cut-line"></div></div>
+        <div class="dc-cut-gifts">${chips.join('')}</div>
+        <div class="dc-cut-btns">${rw.encounter
+          ? '<button class="btn-primary dc-cut-go" id="dc-cut-fly">⚔️ Take it & fly the drone!</button><button class="btn-ghost dc-cut-later" id="dc-cut-take">Take it · fly the drone later</button>'
+          : '<button class="btn-primary dc-cut-go" id="dc-cut-take">🎁 Take it!</button>'}</div>
+      </div>`;
+    const el = openLayer(html, { locked: true });
+    el.classList.add('dc-cut-layer');
+    try { playSfx('super'); } catch (e) { /* ignore */ }
+    // typewriter line
+    const ln = $('#dc-cut-line', el); let i = 0;
+    const freeze = params.has('dcfreeze');
+    if (freeze) ln.textContent = `“${line}”`;
+    else { const tw = setInterval(() => { if (!el.isConnected) { clearInterval(tw); return; } i++; ln.textContent = `“${line.slice(0, i)}${i < line.length ? '' : '”'}`; if (i >= line.length) clearInterval(tw); }, 28 * SLOWMO); }
+    let done = false;
+    const finish = fly => {
+      if (done) return; done = true;
+      const got = dailyClaim(entry);
+      closeLayerEl(el);
+      if (!got) return;
+      playSfx('levelup');
+      toast(`🤖 Robot Lady: +${fmt(got.xp)} XP${got.enc ? ' · a drone is on its way!' : ''}`, 'good');
+      if (fly && got.enc) {
+        // let any level-up medallion / rewards popup finish first
+        const go = (n = 0) => { if ((levelUpShowing || document.getElementById('levelup-rewards') || levelQueue.length) && n < 120) { setTimeout(() => go(n + 1), 400); return; } dailyStartEncounter(got.enc.key); };
+        setTimeout(go, 350);
+      }
+    };
+    const t = $('#dc-cut-take', el); if (t) bindTap(t, () => finish(false));
+    const f = $('#dc-cut-fly', el); if (f) bindTap(f, () => finish(true));
+    return el;
+  }
+  setInterval(() => { try { if (gameStarted && save) { const st = dcState(), d = st.day; dailyEnsure(); if (dcState().day !== d) dailyRefreshUi(); } } catch (e) { /* ignore */ } }, 15000);
   function interactSpawn(key) {
     const sp = spawns.find(x => x.key === key);
     if (!sp || justDragged() || stack.length || !reachable(sp.lat, sp.lon)) return;
@@ -5299,6 +5619,7 @@
       mover.classList.add(res.tier);
       foot.className = 'f2-timing-foot ' + res.tier;
       foot.textContent = res.tier === 'miss' ? 'MISS!' : `${res.label} (${pct}%)`;
+      dailyNote('hit', { tier: res.tier });
       playSfx((res.tier === 'perfect' || res.tier === 'full') ? 'super' : res.tier === 'half' ? 'hit' : 'miss');
       setTimeout(() => {
         ov.remove();
@@ -5907,6 +6228,8 @@
     j.fights++;
     if (win) { j.wins++; j.streak++; j.bestStreak = Math.max(j.bestStreak, j.streak); }
     else { j.losses++; j.streak = 0; }
+    const df = fight;
+    if (df) dailyNote('battle', { win: !!win, type: df.type, rarity: df.enemy && df.enemy.rarity, etype: df.enemy && df.enemy.type });
   }
   // v0.8 economy: wild wins always pay $H (common ~2.5x old conditional payout), and tough enemies
   // (higher level than your drone or higher rarity) award significantly more XP and $H.
@@ -5947,6 +6270,7 @@
       const rw = wildRewards(f.enemy, f.drone.lvl || L);
       xp = rw.xp; bux = rw.bux; tough = rw.tough; lvlGap = rw.lvlGap;
       save.cleared[f.spawn.key] = Date.now();
+      if (f.spawn.dailyEnc) dailyEncounterWon(f.spawn);
       const rIdx = rw.rIdx;
       const prev = save.journal.rarest ? D.RARITY.findIndex(r => r.id === save.journal.rarest.rarity) : -1;
       if (rIdx > prev) save.journal.rarest = { name: f.enemy.name, rarity: f.enemy.rarity, pilot: f.pilot };
@@ -6117,6 +6441,7 @@
     const cPlace = nearPlace ? nearPlace.label : (f.spawn ? `${f.spawn.lat.toFixed(3)}°, ${f.spawn.lon.toFixed(3)}°` : 'Wild field');
     const isNewDex = !!(e.mon && dexStateOf(dexKey(e.mon, e.evolved)) < 2);
     save.journal.catches = (save.journal.catches || 0) + 1;
+    dailyNote('catch', { etype: (monByNum(e.mon) || {}).type });
     save.drones.push(makeMonDrone(e.mon, { id: 'd-' + f.spawn.key.replace(/:/g, '-'), rarity: e.rarity, sex: e.sex, shiny: e.shiny, ivs: iv, hp: 0, origin: f.pilot, caughtAt: Date.now(), caughtPlace: cPlace, xmasVariant: !!(e.xmasVariant || (f.spawn && f.spawn.xmasVariant)), golden: !!e.golden, nwcVariant: !!(e.nwcVariant || (f.spawn && f.spawn.nwcVariant)), red: !!(e.red || (f.spawn && f.spawn.red)), preview: !!(window.NWC && NWC.isTest && NWC.isTest()), name: (e.nwcVariant || (f.spawn && f.spawn.nwcVariant)) && window.NWC && NWC.speciesName ? NWC.speciesName(e.mon, true) : undefined }));
     if (e.xmasVariant || (f.spawn && f.spawn.xmasVariant)) markDexXmas(e.mon, true, !!(e.evolved && evoOf(e.mon)));
     if (e.evolved && evoOf(e.mon)) { const nd = save.drones[save.drones.length - 1]; nd.evolved = true; nd.name = evoOf(e.mon).name; markDexEvo(e.mon, true, e.shiny); }
@@ -6278,6 +6603,7 @@
     if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
     save.journal.flees++;
     save.journal.streak = 0;
+    dailyNote('flee');
     if (f.type === 'wild' && f.spawn && f.spawn.key) save.cleared[f.spawn.key] = Date.now();
     persist();
     closeTop();
@@ -6341,6 +6667,7 @@
     if (Object.keys(items).length) addItems(items);
     if (items.beacon) save.journal.wildBeacons = (save.journal.wildBeacons || 0) + items.beacon;
     save.journal.bandoSearches = (save.journal.bandoSearches || 0) + 1;
+    dailyNote('bando');
     persist(); updateHud(); renderSpots();
     return { win, finds, items };
   }
@@ -6572,6 +6899,7 @@
       const bux = rand() < 0.25 ? randInt(8, 18) : 0;
       save.spinCooldowns[spinKey] = Date.now() + D.SPIN_COOLDOWN_MS;
       save.journal.spins++;
+      dailyNote('spin');
       if (bux) save.bux += bux;
       awardItems(got);
       gainXp(20);
@@ -6784,6 +7112,7 @@
       save.bux += bux;
       save.spinCooldowns[s.id] = Date.now() + D.SPIN_COOLDOWN_MS;
       save.journal.spins++;
+      dailyNote('spin');
       persist(); renderSpots();
       return { keys, got, bux };
     }
@@ -8379,7 +8708,7 @@
   }
   const achUnlockedCount = () => D.ACHIEVEMENTS.filter(a => save.achievements && save.achievements.unlocked[a.id]).length;
   // Future evolution code should call this once per evolution.
-  function noteEvolution() { save.journal.evolves = (save.journal.evolves || 0) + 1; persist(); }
+  function noteEvolution() { save.journal.evolves = (save.journal.evolves || 0) + 1; persist(); dailyNote('evolve'); }
   var achTimer = null; // var: persist() can run during boot before this line
   // FEATURES.achievements follows the build channel (on: test/dev, off: live until v1)
   function achOn() { return !!(D && D.FEATURES && D.FEATURES.achievements); }
@@ -8740,6 +9069,8 @@
         if (incoming.xmasVariant) markDexXmas(incoming.mon, true, !!incoming.evolved);
       }
     }
+    if (givenId && !result.gift && incoming) dailyNote('trade');
+    else if (givenId && result.gift && !incoming) dailyNote('gift');
     if (result.tradeRevision) save.tradeRevision = Math.max(Number(save.tradeRevision) || 0, Number(result.tradeRevision) || 0);
     else save.tradeRevision = (Number(save.tradeRevision) || 0) + 1;
     if (tradeId) {
@@ -11163,6 +11494,8 @@
     $('#hud-env').onclick = ev => { ev.stopPropagation(); envPopoverOpen = !envPopoverOpen; renderEnvPopover(); };
     document.addEventListener('click', ev => { if (envPopoverOpen && !ev.target.closest('#env-popover') && !ev.target.closest('#hud-env')) closeEnvPopover(); });
     $('#btn-pilot').onclick = () => openPilot();
+    const hdBtn = $('#hud-daily');
+    if (hdBtn) hdBtn.onclick = ev => { if (ev) ev.stopPropagation(); if (!stack.length) openChallenges(); };
     const hb = $('#hud-beacon');
     if (hb) hb.onclick = () => {
       const rem = beaconRemainingMs();
@@ -11186,7 +11519,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
 
 
     // v0.7 hooks
