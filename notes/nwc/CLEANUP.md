@@ -142,7 +142,7 @@ the test controls (`NWC.settingsHtml`, `allowed()`) are off when `WS_CHANNEL ===
 | T2 | The **Test events** card itself and the Xmas Day / New Year's Day previews inside it | `game.js` (~11040) | KEEP | Not NWC. |
 | T3 | Test knobs `__nwcLobbyMs`, `__nwcRoundMs`, `__nwcBossDmgMult`, `__nwcKoHoldMs` | `nwc.js` | REMOVE | Inert on live. |
 | T4 | `D.NWC_EVENT.enabled` kill switch | `data.js` | REMOVE | |
-| T5 | Test-build patch notes (`PATCH_NOTES` version `1.0.3d-test-all2`) that mention the raid preview | `game-web/js/data.js` (marker above the block) | REMOVE | The live 1.0.3d notes are kept as `PATCH_NOTES_1_0_3D`. Test builds only; swap back before any live release. |
+| T5 | Test-build patch notes (`PATCH_NOTES` version `1.0.3d-test-all3`) that mention the raid preview | `game-web/js/data.js` (marker above the block) | REMOVE | The live 1.0.3d notes are kept as `PATCH_NOTES_1_0_3D`. Test builds only; swap back before any live release. |
 
 ## 9. Tools, scripts and tests
 
@@ -168,7 +168,7 @@ the test controls (`NWC.settingsHtml`, `allowed()`) are off when `WS_CHANNEL ===
 |---|---|---|---|---|
 | P1 | Event plan, Firebase setup, arena notes, sim results and screenshots | `notes/nwc-event-plan.md`, `notes/nwc-firebase-setup.md`, `notes/nwc-arena/**`, `notes/nwc-test-shots/**`, `notes/webleed-gym-fix/**` | KEEP | History. `nwc-firebase-setup.md` can go once K9/K10 are done. |
 | P2 | This manifest | `notes/nwc/CLEANUP.md` | REMOVE last | |
-| P3 | b93 test-build check screenshots and packaged-smoke log | `notes/nwc/test-build-b93/**`, `notes/nwc/test-build-b94/**` | KEEP | History, not shipped. |
+| P3 | b93 test-build check screenshots and packaged-smoke log | `notes/nwc/test-build-b93/**`, `notes/nwc/test-build-b94/**`, `notes/nwc/test-build-b95/**` | KEEP | History, not shipped. |
 
 ## Decisions for Heads before cleanup
 - **Bleedwing #101 after the event:** this manifest keeps it owned-only and never spawning. If it should become catchable, remove J3/J4/J5 and set a spawn weight in `monsters.js`.

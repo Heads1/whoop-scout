@@ -541,16 +541,18 @@ window.WS_DATA = {
     ]
   },
 
-  // 1.0.3d-test-all2 (test build b94): in-game patch notes (shown once after updating, and from Settings).
+  // 1.0.3d-test-all3 (test build b95): in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
     // NWC-EVENT (REMOVE: test-build patch notes mention the event preview; before the next live release put the live notes back and drop this block)
-    version: '1.0.3d-test-all2',
+    version: '1.0.3d-test-all3',
     sections: [
       { icon: '🔴', title: "What's New", bullets: [
-        'TEST BUILD (b94): everything coming in the next update, plus the Northeast Whoop Champs preview.',
+        'TEST BUILD (b95): everything coming in the next update, plus the Northeast Whoop Champs preview.',
         'Robot Lady has a Challenge for you. Tap her face on the map, finish it, and claim 1,000 XP and goodies.',
         'Two new drones live in their home countries: Screagle in the USA and Flannelbeaver in Canada.',
-        'The Gym Bosses button has a fresh dumbbell icon, and the game runs smoother and easier on your battery.'
+        'The Gym Bosses button has a fresh dumbbell icon, and the game runs smoother and easier on your battery.',
+        'Streak Heat: a flame meter on the fight screen shows your win streak. 3 wins in a row earns a Prop Set, 5 earns a LiPo, and 10+ is Hot Props!',
+        'Bando Ambush: watch out! Searching a Bando can wake a hostile drone. Beat it to keep the loot, maybe with a bonus find.'
       ] },
       { icon: '🥋', title: 'WeBleedMan raid (test)', bullets: [
         'Settings → Test events → Start test event here, then Spawn raid now and tap the giant red gym.',
