@@ -17,12 +17,12 @@ printf "// Written by tools/web/stage_www.sh. Do not edit.\nwindow.WS_CHANNEL = 
 echo "web channel: $CHANNEL"
 
 # NWC-EVENT (KEEP: generic script; the version string checked here is just this test build's name)
-# In-app patch notes come from game-web/js/data.js (1.0.3b-test-nwc4 What's New).
-if ! grep -q "version: '1.0.3b-test-nwc4'" "$WWW/js/data.js"; then
-  echo 'staged data.js is missing the 1.0.3b-test-nwc4 patch notes' >&2
+# In-app patch notes come from game-web/js/data.js (1.0.3d-test-all1 What's New).
+if ! grep -q "version: '1.0.3d-test-all1'" "$WWW/js/data.js"; then
+  echo 'staged data.js is missing the 1.0.3d-test-all1 patch notes' >&2
   exit 1
 fi
-echo 'staged patch notes: 1.0.3b-test-nwc4'
+echo 'staged patch notes: 1.0.3d-test-all1'
 
 node "$LIVE_TOOLS/web/build_legacy.mjs" "$WWW"
 

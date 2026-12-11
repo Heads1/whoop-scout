@@ -541,8 +541,27 @@ window.WS_DATA = {
     ]
   },
 
-  // 1.0.3d: in-game patch notes (shown once after updating, and from Settings).
+  // 1.0.3d-test-all1 (test build b93): in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
+    // NWC-EVENT (REMOVE: test-build patch notes mention the event preview; before the next live release put the live notes back and drop this block)
+    version: '1.0.3d-test-all1',
+    sections: [
+      { icon: '🔴', title: "What's New", bullets: [
+        'TEST BUILD (b93): everything coming in the next update, plus the Northeast Whoop Champs preview.',
+        'Robot Lady has a Daily Challenge for you. Tap the DAILY button on the map, finish it, and claim 1,000 XP and goodies.',
+        'Two new drones live in their home countries: Screagle in the USA and Flannelbeaver in Canada.',
+        'The Gym Bosses button has a fresh dumbbell icon, and the game runs smoother and easier on your battery.'
+      ] },
+      { icon: '🥋', title: 'WeBleedMan raid (test)', bullets: [
+        'Settings → Test events → Start test event here, then Spawn raid now and tap the giant red gym.',
+        'Pick your 3 best drones. A knocked-out drone stays down for the fight and your next one flies in. All 3 down? Leave, repair, and fly back in.',
+        'Rewards from this preview are saved to your real cloud save and tagged NWC TEST.'
+      ] }
+    ]
+  },
+
+  // 1.0.3d (live) kept for reference; the in-game screen reads PATCH_NOTES only.
+  PATCH_NOTES_1_0_3D: {
     version: '1.0.3d',
     sections: [
       { icon: '', title: 'Hotfix', bullets: [] }

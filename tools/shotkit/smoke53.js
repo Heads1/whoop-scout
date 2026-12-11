@@ -387,9 +387,11 @@ function seedBag() {
 
   // Patch notes draft present, not live
   const pn = await p.evaluate(() => {
-    const live = JSON.stringify(WS_DATA.PATCH_NOTES);
+    // Test builds swap PATCH_NOTES for the test notes; the live 1.0.3d notes then sit in PATCH_NOTES_1_0_3D and are what this guards.
+    const N = /-test-/.test(WS_DATA.PATCH_NOTES.version) && WS_DATA.PATCH_NOTES_1_0_3D ? WS_DATA.PATCH_NOTES_1_0_3D : WS_DATA.PATCH_NOTES;
+    const live = JSON.stringify(N);
     return {
-      live: WS_DATA.PATCH_NOTES.version,
+      live: N.version,
       old: WS_DATA.PATCH_NOTES_1_0_0 && WS_DATA.PATCH_NOTES_1_0_0.version,
       prev: WS_DATA.PATCH_NOTES_1_0_1 && WS_DATA.PATCH_NOTES_1_0_1.version,
       v103: WS_DATA.PATCH_NOTES_1_0_3 && WS_DATA.PATCH_NOTES_1_0_3.version,
@@ -398,7 +400,7 @@ function seedBag() {
       v103c: WS_DATA.PATCH_NOTES_1_0_3C && WS_DATA.PATCH_NOTES_1_0_3C.version,
       bagsC: /50 more slots/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3C || '')) && /already own/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3C || '')),
       friendsC: /friends list/i.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3C || '')) && /bare outfits/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3C || '')),
-      hotfixOnly: (() => { const n = WS_DATA.PATCH_NOTES; const secs = n.sections || []; return secs.length === 1 && secs[0].title === 'Hotfix' && !(secs[0].bullets || []).length && !/drone|bucket|hat|bleed/i.test(JSON.stringify(secs)); })(),
+      hotfixOnly: (() => { const n = N; const secs = n.sections || []; return secs.length === 1 && secs[0].title === 'Hotfix' && !(secs[0].bullets || []).length && !/drone|bucket|hat|bleed/i.test(JSON.stringify(secs)); })(),
       lipo: /LiPo/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_1)),
       xmas: /Christmas Update/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3)) && /Buff Santa/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3)),
       winter: /festive designs/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3A)) && /Evolved sort/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3A)),
@@ -410,7 +412,7 @@ function seedBag() {
       app: __ws.APP_VERSION
     };
   });
-  check('t511: live notes are 1.0.3d (just "Hotfix", nothing else); 1.0.3c kept as PATCH_NOTES_1_0_3C (bags +50, friends list smoother), 1.0.3b kept as PATCH_NOTES_1_0_3B, 1.0.3a as PATCH_NOTES_1_0_3A, 1.0.3 as PATCH_NOTES_1_0_3, 1.0.1 as PATCH_NOTES_1_0_1 (LiPo), 1.0.0 as PATCH_NOTES_1_0_0', pn.live === '1.0.3d' && pn.v103c === '1.0.3c' && pn.bagsC && pn.friendsC && pn.hotfixOnly && pn.v103b === '1.0.3b' && pn.v103a === '1.0.3a' && pn.v103 === '1.0.3' && pn.prev === '1.0.1' && pn.old === '1.0.0' && pn.lipo && pn.xmas && pn.winter && pn.zoomKept && pn.noHoliday && pn.noBug && pn.app === '1.0.3d', JSON.stringify(pn));
+  check('t511: live notes are 1.0.3d (just "Hotfix", nothing else); 1.0.3c kept as PATCH_NOTES_1_0_3C (bags +50, friends list smoother), 1.0.3b kept as PATCH_NOTES_1_0_3B, 1.0.3a as PATCH_NOTES_1_0_3A, 1.0.3 as PATCH_NOTES_1_0_3, 1.0.1 as PATCH_NOTES_1_0_1 (LiPo), 1.0.0 as PATCH_NOTES_1_0_0', pn.live === '1.0.3d' && pn.v103c === '1.0.3c' && pn.bagsC && pn.friendsC && pn.hotfixOnly && pn.v103b === '1.0.3b' && pn.v103a === '1.0.3a' && pn.v103 === '1.0.3' && pn.prev === '1.0.1' && pn.old === '1.0.0' && pn.lipo && pn.xmas && pn.winter && pn.zoomKept && pn.noHoliday && pn.noBug && (pn.app === '1.0.3d' || /^1\.0\.3d-test-/.test(pn.app)), JSON.stringify(pn));
 
   check('No page errors', errs.length === 0, errs.join(' | '));
   await b.close(); srv.close();
