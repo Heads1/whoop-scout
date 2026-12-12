@@ -780,7 +780,7 @@
       badges: {}, cosmetics: [], ownedClothes: [],
       recentPilots: [], cleared: {}, spinCooldowns: {}, parkCooldowns: {}, gymCooldowns: {}, gymLastBeaten: {},
       lastMove: {},            // v0.7: remembered move index per drone id
-      starterPicked: false, dex: {}, dexShiny: {}, dexEvo: {}, dexEvoShiny: {}, dexXmas: {}, dexEvoXmas: {}, leadersMet: {}, walkXpM: 0, walkPartM: 0, parts: {}, bagMigratedV092: true, bagMigratedV095B35: true, bagPlus20T324: true, bagPlus50: true, lastRewardedLevel: 1, shopBought: {}, welcomed: false, beginnerBundleClaimed: false,
+      starterPicked: false, dex: {}, dexShiny: {}, dexEvo: {}, dexEvoShiny: {}, dexXmas: {}, dexEvoXmas: {}, leadersMet: {}, walkXpM: 0, walkPartM: 0, parts: {}, bagMigratedV092: true, bagMigratedV095B35: true, bagPlus20T324: true, bagPlus50: true, lastRewardedLevel: 1, shopBought: {}, welcomed: false, beginnerBundleClaimed: false, tutorial: '',
       friends: { code: '', handle: '', handleClaimed: false, seenRequestIds: [], appliedTradeIds: [], confirmedTradeIds: [], outgoingOffers: {} },
       tradeRevision: 0,
       settings: { anyDistance: false, weatherFx: true, demoTime: 'auto', demoWeather: 'auto', radio: true, radioVol: 0.5, sfx: true, sfxVol: 0.7, screensaver: false, droneSort: 'recent', units: 'freedom' },
@@ -885,6 +885,8 @@
       s.welcomed = !!s.welcomed;
       s.beginnerBundleClaimed = !!s.beginnerBundleClaimed;
     }
+    // pt724u: Robot Lady tutorial state. Saves from before it have none, so they never get the auto-start (Settings can replay it).
+    if (!['pending', 'done', 'skipped'].includes(s.tutorial)) s.tutorial = '';
     // Level-up reward idempotency: existing saves start from their current level (no retroactive flood)
     const curLvl = clamp(Math.floor(Number(s.level) || 1), 1, D.MAX_LEVEL);
     s.lastRewardedLevel = hasLastRewarded ? clamp(Math.floor(Number(obj.lastRewardedLevel)), 1, D.MAX_LEVEL) : curLvl;
@@ -2009,6 +2011,7 @@
   }
   function closeAll() { while (stack.length) closeTop(); }
   window.onNativeBack = function () {
+    if (tutorialEl) { endTutorial('skipped'); return true; }   // pt724u: Back skips Robot Lady's tour
     if (loginEl && stack.length && stack[stack.length - 1].el === loginEl) return false; // let Android leave the app from the title screen
     if (stack.length && stack[stack.length - 1].opts.locked) return true;            // starter picker: a choice is required
     if (fight && !fight.over && stack.length && stack[stack.length - 1].opts.fight) {
@@ -11310,6 +11313,8 @@
           Map renderer: <b>MapLibre GL JS</b> (BSD-3-Clause)<br/>
           Places: OSM data via the <b>Overpass API</b><br/>
           Spots marked "demo spot" are generated when few real places are found. The small ⓘ in the map corner shows the same credits.</div></div>
+        <div class="card" id="st-tutorial-card"><div class="card-title">🎓 Tutorial</div>
+          <div class="row" style="margin-top:8px;"><div class="grow"><div style="font-size:13px;font-weight:900;">Robot Lady's tour</div><div class="muted">Replay the quick how-to-play walkthrough</div></div><button class="btn-ghost pn-open-btn" id="st-tutorial">Replay</button></div></div>
         <div class="card" id="st-patch-card"><div class="card-title">📰 Patch Notes</div>
           <div class="row" style="margin-top:8px;"><div class="grow"><div style="font-size:13px;font-weight:900;">What's New in ${esc(/^\d/.test(APP_VERSION) ? APP_VERSION : (D.PATCH_NOTES ? D.PATCH_NOTES.version : ''))}</div><div class="muted">See everything that changed in this update</div></div><button class="btn-ghost pn-open-btn" id="st-patch">Patch Notes</button></div></div>
         <div class="card" id="st-storage-card"><div class="card-title">🧹 Storage</div>
@@ -11382,6 +11387,7 @@
       onConfirm: () => signOutNow()
     });
     $('#st-patch', el).onclick = () => openPatchNotes();
+    $('#st-tutorial', el).onclick = () => startTutorial();
     const cleanupStatus = $('#st-cleanup-status', el);
     const cleanupBtn = $('#st-cleanup', el);
     if (cleanupBtn) cleanupBtn.onclick = () => {
@@ -11817,6 +11823,177 @@
   });
 
 
+  // ------------------------------------------------------------------ Robot Lady tutorial (pt724u)
+  // Brief interactive tour narrated by Robot Lady. New pilots get it once, right after the welcome/Beginner Bundle and the
+  // starter + look setup. Skip is on every step; Settings has a Replay button. save.tutorial: '' (never) | 'pending' | 'done' | 'skipped'.
+  // Every step points at a real piece of UI (spotlight ring) and moves on with a tap. Nothing here changes game state except save.tutorial.
+  let tutorialEl = null, tutorialStep = 0, tutorialTimer = 0, tutorialOpenedPilot = null, tutorialAt = 0, tutorialSteps = [], tutorialQueued = false, tutorialScrolled = -1;
+  const TUT_ART = 'img/tutorial/robot_lady_tut_';
+  const TUT_POSES = ['greet', 'point', 'excited', 'think', 'thumbsup', 'mystery'];
+  // How many challenges a day Robot Lady hands out (follows the Challenges code, so the line is always true).
+  const tutChallengesPerDay = () => (typeof DC_PER_DAY === 'number' && DC_PER_DAY > 0 ? DC_PER_DAY : 1);
+  function tutVisible(el, strict) {
+    if (!el || !el.isConnected) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) return null;
+    const vw = innerWidth, vh = innerHeight;
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const m = strict ? 70 : 6;   // map markers must be clear of the HUD edges; fixed HUD buttons only need to be on screen
+    if (cx < 8 || cx > vw - 8 || cy < m || cy > vh - m) return null;
+    return r;
+  }
+  // First on-screen element that matches (map markers come and go, so these steps fall back to a plain dim when none is in view).
+  const tutFirst = (sel, inner) => () => {
+    const hero = tutVisible(document.getElementById('hero'));
+    const hx = hero ? hero.left + hero.width / 2 : innerWidth / 2, hy = hero ? hero.top + hero.height / 2 : innerHeight / 2;
+    let best = null, bd = 1e9;
+    for (const m of document.querySelectorAll(sel)) {
+      if (m.style.display === 'none') continue;
+      const el = (inner && m.querySelector(inner)) || m;
+      const r = tutVisible(el, true);
+      if (!r) continue;
+      const d = Math.hypot(r.left + r.width / 2 - hx, r.top + r.height / 2 - hy);
+      if (d < bd) { bd = d; best = el; }
+    }
+    return best;
+  };
+  const tutById = (...ids) => () => {
+    for (const id of ids) { const el = document.getElementById(id); if (tutVisible(el)) return el; }
+    for (const id of ids) { const el = document.getElementById(id); const r = el && el.isConnected ? el.getBoundingClientRect() : null; if (r && r.width > 4 && r.height > 4) return el; }   // laid out but scrolled off (Pilot screen on a short phone)
+    return null;
+  };
+  function tutBuildSteps() {
+    const reach = fmtDist(D.REACH_M);
+    const per = tutChallengesPerDay();
+    const xp = fmt(Number((D.DAILY_CHALLENGES || {}).xp) || 1000);
+    return [
+      { pose: 'greet', text: "Hey, pilot! Glad you showed up. I'm Robot Lady, and I'll give you the quick tour. Tap Skip anytime if you'd rather fly solo. You can replay this from Settings." },
+      { pose: 'point', target: tutById('hero'), round: true, text: "This is your real neighborhood. Walk around and wild whoops pop up on the map. Get within " + reach + " and tap one to meet it." },
+      { pose: 'point', target: tutFirst('.whoop-marker', '.wm-img'), text: "Tap a wild whoop to start a battle. Pick a move, then tap when the timing is right. Nail it for a PERFECT hit, worth 1.5x damage." },
+      { pose: 'excited', text: "Keep winning and your Streak Heat flame meter climbs. 3 wins in a row earns a Prop Set, and 5 earns a LiPo. Hit 10 and you're on Hot Props!" },
+      { pose: 'thumbsup', text: "Beat a wild whoop and its pilot may offer you the drone. Tap Buy and spend $H to add it to your Drone Bag. Your Beginner Bag lets you start buying right away." },
+      { pose: 'point', screen: 'pilot', target: tutById('pl-journal'), text: "Every whoop you spot or catch goes in your dex, inside the Journal on your Pilot screen. Spot one on the map to reveal its silhouette, then catch it to fill in the real thing." },
+      { pose: 'point', target: tutById('btn-dronebag'), round: true, text: "Your Battle Team holds up to 3 drones. Open your Drone Bag to pick your favorites and keep them repaired." },
+      { pose: 'point', text: "Mid-fight, tap SWAP on your turn to tag in another healthy drone from your Battle Team." },
+      { pose: 'greet', target: tutFirst('.spot-marker.kind-battle', 'canvas'), text: "Community Fields are Battle Grounds where you can fight a local pilot for free." },
+      { pose: 'excited', screen: 'pilot', target: tutById('pl-leaders'), text: "Community Gyms are home to the FPV Gym Bosses. A boss fight costs 1 Prop Set, and leaders rotate every 2 hours. Beat one to earn their badge and unlock their outfit!" },
+      { pose: 'mystery', text: "Psst... one boss on the Gym Bosses list is only a silhouette. Who could that be? You'll have to face him to find out. Some say he's a long lost Infinity Loops member." },
+      { pose: 'think', target: tutFirst('.spot-marker.kind-bando', 'canvas'), text: "Search a Bando for loot, but watch out! Sometimes a hostile drone wakes up and ambushes you. Beat it to keep the loot, and you might score a bonus find." },
+      { pose: 'point', target: tutById('btn-itembag'), round: true, text: "Swipe the prop at a Prop-Stop to flick out items for your Item Bag. Clothing stores sell outfits and Drone Bag upgrades for $H, and walking earns XP and Parts too." },
+      { pose: 'excited', target: tutById('hud-stick', 'btn-itembag'), round: true, text: "Stick Time is a rare find. Use it and it doubles all XP you earn for 30 minutes. Use another while it's running and you get 30 more." },
+      { pose: 'greet', target: tutById('hud-daily'), round: true, text: "Tap my face for your Challenges. You get " + (per > 1 ? per + ' new ones' : 'a new one') + " every day, and they reset at midnight. Finish one for " + xp + " XP plus items or a special drone encounter." },
+      { pose: 'thumbsup', screen: 'pilot', target: tutById('pl-ach'), text: "Achievements track your big moments and pay out XP and items. Find them on your Pilot screen." },
+      { pose: 'thumbsup', target: tutById('btn-settings'), round: true, last: true, text: "That's the tour! You can replay it anytime from Settings. It's dangerous to go alone!! Taka taka take this!" }
+    ];
+  }
+  function tutClosePilot() {
+    const el = tutorialOpenedPilot;
+    tutorialOpenedPilot = null;
+    if (el && el.isConnected) closeLayerEl(el);
+  }
+  function tutLayout() {
+    const el = tutorialEl; if (!el) return;
+    const st = tutorialSteps[tutorialStep]; if (!st) return;
+    const spot = $('.tut-spot', el), dim = $('.tut-dim', el);
+    const tgt = st.target ? st.target() : null;
+    let r = tgt ? tutVisible(tgt) : null;
+    // A Pilot-screen button that sits below the fold: scroll it into view once (the list scrolls on short phones).
+    if (!r && tgt && st.screen && tutorialScrolled !== tutorialStep && tgt.isConnected) {
+      tutorialScrolled = tutorialStep;
+      try { tgt.scrollIntoView({ block: 'center' }); } catch (e) { }
+      r = tutVisible(tgt);
+    }
+    let top = false;
+    if (r) {
+      const pad = st.round ? 7 : 6;
+      spot.hidden = false;
+      spot.style.left = (r.left - pad) + 'px'; spot.style.top = (r.top - pad) + 'px';
+      spot.style.width = (r.width + pad * 2) + 'px'; spot.style.height = (r.height + pad * 2) + 'px';
+      spot.style.borderRadius = st.round ? '50%' : '16px';
+      top = (r.top + r.height / 2) > innerHeight * 0.5;
+    } else spot.hidden = true;
+    dim.classList.toggle('off', !!r);
+    el.classList.toggle('at-top', top);
+    el.dataset.target = r ? '1' : '0';
+  }
+  function tutRender() {
+    const el = tutorialEl; if (!el) return;
+    const st = tutorialSteps[tutorialStep]; if (!st) return;
+    // Pilot-screen steps open the real Pilot screen (and close it again when the tour moves on).
+    if (st.screen === 'pilot') {
+      if (!(tutorialOpenedPilot && tutorialOpenedPilot.isConnected)) {
+        closeAll();
+        openPilot();
+        tutorialOpenedPilot = stack.length ? stack[stack.length - 1].el : null;
+      }
+    } else if (tutorialOpenedPilot) tutClosePilot();
+    const lady = $('.tut-lady', el);
+    lady.classList.remove('pop'); void lady.offsetWidth;
+    lady.src = TUT_ART + st.pose + '.webp';
+    lady.classList.add('pop');
+    $('.tut-line', el).textContent = st.text;
+    $('.tut-bar-fill', el).style.width = Math.round(100 * (tutorialStep + 1) / tutorialSteps.length) + '%';
+    const nx = $('.tut-next', el);
+    nx.textContent = st.last ? "Let's go!" : 'Next';
+    nx.classList.toggle('go', !!st.last);
+    el.dataset.step = String(tutorialStep);
+    el.dataset.pose = st.pose;
+    tutLayout();
+    setTimeout(tutLayout, 260); setTimeout(tutLayout, 700);   // the Pilot screen fades in; re-aim once it has settled
+  }
+  function tutAdvance() {
+    if (!tutorialEl || performance.now() - tutorialAt < 260) return;
+    tutorialAt = performance.now();
+    if (tutorialStep >= tutorialSteps.length - 1) { endTutorial('done'); return; }
+    tutorialStep++;
+    tutRender();
+  }
+  function endTutorial(state) {
+    if (!tutorialEl) return false;
+    clearInterval(tutorialTimer); tutorialTimer = 0;
+    tutorialEl.remove(); tutorialEl = null;
+    tutClosePilot();
+    if (save) { save.tutorial = state === 'done' ? 'done' : 'skipped'; persist(); }
+    return true;
+  }
+  function startTutorial() {
+    if (!save || tutorialEl) return false;
+    closeAll();
+    tutorialSteps = tutBuildSteps();
+    tutorialStep = 0; tutorialScrolled = -1; tutorialAt = performance.now();
+    TUT_POSES.forEach(p => { const im = new Image(); im.src = TUT_ART + p + '.webp'; });
+    const el = document.createElement('div');
+    el.id = 'tut'; el.className = 'tut';
+    el.innerHTML = '<div class="tut-dim"></div><div class="tut-spot" hidden></div>'
+      + '<div class="tut-stage"><img class="tut-lady" alt="Robot Lady" draggable="false">'
+      + '<div class="tut-card"><button type="button" class="tut-skip" id="tut-skip">Skip</button>'
+      + '<div class="wl-who">ROBOT LADY</div><div class="tut-line"></div>'
+      + '<div class="tut-foot"><div class="tut-bar"><div class="tut-bar-fill"></div></div><button type="button" class="tut-next" id="tut-next">Next</button></div></div></div>';
+    document.getElementById('app').appendChild(el);
+    tutorialEl = el;
+    el.addEventListener('click', e => { if (e.target.closest('#tut-skip')) return; tutAdvance(); });
+    $('#tut-skip', el).addEventListener('click', e => { e.stopPropagation(); endTutorial('skipped'); });
+    tutorialTimer = setInterval(tutLayout, 150);
+    tutRender();
+    return true;
+  }
+  // Auto-start for brand-new pilots (save.tutorial === 'pending'), once nothing else is on screen.
+  function maybeStartTutorial(tries = 0) {
+    if (!save || save.tutorial !== 'pending' || tutorialEl || !gameStarted) return false;
+    if (tutorialQueued && tries === 0) return false;
+    if (stack.length || (fight && !fight.over) || needsStarter()) {
+      if (tries < 40) { tutorialQueued = true; setTimeout(() => { tutorialQueued = false; maybeStartTutorial(tries + 1); }, 1500); }
+      return false;
+    }
+    tutorialQueued = true;
+    setTimeout(() => {
+      tutorialQueued = false;
+      if (save && save.tutorial === 'pending' && !tutorialEl && !stack.length && !(fight && !fight.over)) startTutorial();
+      else maybeStartTutorial(tries + 1);
+    }, 700);
+    return true;
+  }
+
   // t342u: first-run Robot Lady welcome + Beginner Bundle (once). ?welcome=1 forces the screen for tests.
   function beginnerBundleItems() {
     return Object.assign({}, (D.BEGINNER_BUNDLE && D.BEGINNER_BUNDLE.items) || { lipo: 1, glue: 2, iron: 1, beacon: 1 });
@@ -11846,6 +12023,7 @@
     save.welcomed = true;
     // They already received a Beacon in the bundle, so skip the follow-up Heads gift.
     save.beaconGiftClaimed = true;
+    if (!save.tutorial) save.tutorial = 'pending';   // pt724u: Robot Lady's tour runs once after onboarding
     persist();
     updateHud();
     refreshBagBar();
@@ -12008,9 +12186,9 @@
   function maybePromptBeaconGift() {
     if (maybePromptPatchNotes(() => setTimeout(() => maybePromptBeaconGift(), 250))) return true;
     if (!gameStarted || !save) return false;
-    if (save.beaconGiftClaimed) return maybePromptXmasGift();   // hidden Xmas Day gift box comes after the patch notes and the Beacon gift
+    if (save.beaconGiftClaimed) { const xg = maybePromptXmasGift(); maybeStartTutorial(); return xg; }   // hidden Xmas Day gift box comes after the patch notes and the Beacon gift; then Robot Lady's tour (new pilots)
     const suppressed = params.get('shot') || params.get('starter') || params.get('fresh') || params.get('seedlegacy') || params.get('autologin');
-    if (suppressed && params.get('beacongift') !== '1') return maybePromptXmasGift();
+    if (suppressed && params.get('beacongift') !== '1') { const xg = maybePromptXmasGift(); maybeStartTutorial(); return xg; }
     if (stack.length || (fight && !fight.over) || needsStarter()) return false;
     openBeaconGift();
     return true;
@@ -12368,6 +12546,8 @@
   }
 
   // Bando Ambush test hooks (kept apart from the big __ws literal above)
+  // Robot Lady tutorial test hooks (pt724u)
+  Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({ startTutorial, endTutorial, maybeStartTutorial, tutAdvance, get tutorialActive() { return !!tutorialEl; }, get tutorialStep() { return tutorialStep; }, get tutorialSteps() { return tutorialSteps.map(t => ({ pose: t.pose, text: t.text, screen: t.screen || '', last: !!t.last })); } }));
   Object.assign(window.__ws, { startBandoSearch, bandoAmbushRoll, bandoAmbushFoe, loseFight, setBandoAmbush: m => { bandoAmbushMode = m || null; } });
 
   Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({

@@ -3119,3 +3119,53 @@ html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
 .f2-heat.hot .f2-heat-flame path.in { fill: #FDE047; }
 .f2-heat.hot .f2-heat-txt { color: #FEF3C7; }
 .f2-heat.hot .f2-heat-segs i.on { background: #FBBF24; }
+/* pt724u: Robot Lady tutorial. Dim + glowing spotlight ring on the real UI, her standing above a speech card (a small avatar card when the target is in the lower half). */
+.tut { position: absolute; inset: 0; z-index: 100; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+.tut-dim { position: absolute; inset: 0; background: rgba(20, 10, 50, .5); transition: opacity .25s; }
+.tut-dim.off { opacity: 0; }
+.tut-spot {
+  position: absolute; box-sizing: border-box; pointer-events: none; border: 3px solid #A5F3FC;
+  box-shadow: 0 0 16px 3px rgba(34, 211, 238, .8), inset 0 0 12px rgba(34, 211, 238, .55), 0 0 0 200vmax rgba(20, 10, 50, .62);
+  transition: left .22s ease, top .22s ease, width .22s ease, height .22s ease, border-radius .22s ease;
+}
+.tut-spot::after {
+  content: ''; position: absolute; inset: -9px; border-radius: inherit; border: 2px solid rgba(165, 243, 252, .85);
+  animation: tutRing 1.3s ease-out infinite;
+}
+@keyframes tutRing { 0% { transform: scale(.9); opacity: .95; } 100% { transform: scale(1.22); opacity: 0; } }
+.tut-stage {
+  --tut-h: clamp(210px, 34vh, 300px);
+  position: absolute; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); pointer-events: none;
+}
+.tut.at-top .tut-stage { bottom: auto; top: calc(10px + env(safe-area-inset-top)); }
+.tut-lady {
+  position: absolute; left: 6px; bottom: calc(100% - var(--tut-h) * .24); height: var(--tut-h); width: auto; z-index: 0;
+  filter: drop-shadow(0 8px 14px rgba(20, 10, 50, .45)); pointer-events: none;
+}
+.tut-lady.pop { animation: tutPop .38s cubic-bezier(.2, 1.25, .4, 1); }
+@keyframes tutPop { 0% { transform: translateY(14px) scale(.95); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.tut.at-top .tut-lady {
+  left: 22px; top: 22px; bottom: auto; width: 86px; height: 112px; z-index: 2; object-fit: cover; object-position: 50% 0%;
+  border-radius: 16px; border: 2px solid #8B5CF6; background: #EDE9FE; filter: none;
+}
+.tut-card {
+  position: relative; z-index: 1; pointer-events: auto; box-sizing: border-box; min-height: 118px;
+  background: linear-gradient(135deg, #F5F3FF, #FFFFFF); border: 2px solid #C4B5FD; border-radius: 20px;
+  padding: 12px 14px 12px; box-shadow: 0 10px 28px rgba(46, 16, 101, .5);
+}
+.tut.at-top .tut-card { padding-left: 120px; min-height: 140px; }
+.tut-card .wl-who { letter-spacing: .6px; }
+.tut-line { font-size: 14px; font-weight: 800; color: #1E293B; line-height: 1.38; margin-top: 3px; }
+.tut-foot { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.tut-bar { flex: 1; height: 6px; border-radius: 999px; background: #EDE9FE; overflow: hidden; }
+.tut-bar-fill { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, #A78BFA, #7C3AED); transition: width .3s ease; }
+.tut-next {
+  border: none; border-radius: 999px; padding: 8px 22px; font-size: 13px; font-weight: 900; color: #FFFFFF; cursor: pointer;
+  background: linear-gradient(180deg, #A78BFA, #7C3AED); box-shadow: 0 3px 0 #5B21B6;
+}
+.tut-next:active { transform: translateY(2px); box-shadow: 0 1px 0 #5B21B6; }
+.tut-skip {
+  position: absolute; right: 10px; top: 9px; border-radius: 999px; padding: 5px 12px; font-size: 11px; font-weight: 900; cursor: pointer;
+  color: #6D28D9; background: #EDE9FE; border: 1.5px solid #C4B5FD;
+}
+@media (prefers-reduced-motion: reduce) { .tut-spot::after, .tut-lady.pop { animation: none; } .tut-spot, .tut-dim { transition: none; } }
