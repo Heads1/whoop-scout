@@ -3,9 +3,9 @@
 // game.js owns the locked layer, the once-per-pilot flag, the failsafe timer and Back; this file draws, waits for taps and calls onDone() at the end.
 // Tap to continue: whenever a dialog box is on screen the scene clock stops once its text is fully typed, and only a tap moves on.
 // A tap while the text is still typing just finishes the text. Nothing on screen says so. Non-dialog moments keep their timers.
-// Failsafe: game.js arms a 45 s timer that would close the scene. That timer is taken over here and turned into a watchdog that only closes the
-// scene when it is stuck (no frame drawn for 45 s while playing, or art that never loads). It never counts while a dialog waits for a tap or the app is in the background.
-// API: WhoopCosmic.play({ root, onDone, speed }) -> { pause(), resume(), destroy(), time(), waiting() }
+// Failsafe: the only one is the stuck-scene watchdog in play(). It closes the scene only when it is stuck (no frame drawn for 45 s while playing,
+// or art that never loads). It never counts while a dialog waits for a tap or the app is in the background. opts.stuckMs (tests) shortens the 45 s.
+// API: WhoopCosmic.play({ root, onDone, speed, stuckMs }) -> { pause(), resume(), destroy(), time(), waiting() }
 (function () {
   'use strict';
   var W0 = 390, H0 = 844, TOTAL = 39.0;
@@ -42,24 +42,12 @@
     return false;
   }
 
-  // ---- failsafe takeover: game.js arms setTimeout(endCosmicIntro, 45000) (and re-arms it after a background pause). Remember that timer
-  // instead of letting it fire, so a slow reader is never closed. The scene then runs its own stuck-watchdog (see play()).
-  var fsIds = [], fsHooked = false, fsMs = 0;
-  function isFailsafe(fn) { try { return typeof fn === 'function' && /endCosmicIntro/.test(Function.prototype.toString.call(fn)); } catch (e) { return false; } }
-  function hookFailsafe() {
-    if (fsHooked) return; fsHooked = true;
-    var st = window.setTimeout, ct = window.clearTimeout;
-    window.setTimeout = function (fn, ms) { if (isFailsafe(fn)) { fsMs = Number(ms) > 0 ? Number(ms) : 0; var id = st.call(window, function () {}, 2147483000); fsIds.push(id); return id; } return st.apply(window, arguments); };
-    window.clearTimeout = function (id) { var i = fsIds.indexOf(id); if (i >= 0) fsIds.splice(i, 1); return ct.apply(window, arguments); };
-  }
-  function dropFailsafes() { fsIds.slice().forEach(function (id) { window.clearTimeout(id); }); fsIds = []; }
-  hookFailsafe();
-
   var STUCK_MS = 45000, LOAD_STUCK_MS = 30000;
 
   function play(opts) {
     opts = opts || {};
     var root = opts.root, speed = Number(opts.speed) > 0 ? Number(opts.speed) : 1;
+    var stuckMs = Number(opts.stuckMs) > 0 ? Number(opts.stuckMs) : STUCK_MS;
     var weak = opts.weak != null ? !!opts.weak : isWeak(), Q = weak ? 0.5 : 1;
     var n = function (k) { return Math.max(2, Math.round(k * Q)); };
     root.innerHTML = '<canvas class="cc-cv"></canvas><div class="tut-card cc-card"><img class="cc-portrait" alt="" draggable="false"><div class="wl-who"></div><div class="tut-line"></div></div>';
@@ -293,7 +281,7 @@
     // ---- loop: the clock only advances while the app is on screen (pause/resume), long frame gaps are clamped
     function finish() {
       if (ended) return; ended = true; clearTimeout(loadTimer); if (raf) cancelAnimationFrame(raf); raf = 0; clearInterval(wd); wd = 0;
-      root.removeEventListener('pointerdown', onDown); root.removeEventListener('pointerup', onUp); dropFailsafes();
+      root.removeEventListener('pointerdown', onDown); root.removeEventListener('pointerup', onUp);
       try { if (opts.onDone) opts.onDone(); } catch (e) { /* ignore */ }
     }
     function frame(now) {
@@ -321,7 +309,7 @@
       if (paused || document.visibilityState === 'hidden') { beat = Date.now(); return; }
       if (!started) { if (Date.now() - loadAt > LOAD_STUCK_MS) finish(); return; }
       if (waiting) { beat = Date.now(); return; }
-      if (Date.now() - beat > (fsMs || STUCK_MS)) finish();
+      if (Date.now() - beat > stuckMs) finish();
     }
     function begin() {
       if (started || ended) return; started = true; clearTimeout(loadTimer);

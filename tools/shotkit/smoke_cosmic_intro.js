@@ -27,7 +27,7 @@ const check = (name, ok, info = '') => { if (!ok) fails++; console.log((ok ? 'PA
 (async () => {
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const port = srv.address().port;
-  const baseNo = 'http://127.0.0.1:' + port + '/index.html?mock=40.7812,-73.9665&nooverpass=1&noweather=1&noradio=1&hour=13&autologin=1&any=1&ach=1';
+  const baseNo = 'http://127.0.0.1:' + port + '/index.html?mock=40.7812,-73.9665&nooverpass=1&noweather=1&noradio=1&hour=13&autologin=1&any=1&ach=1&gen2=1';   // gen2=1: Gen 2 (and this intro) is locked until Jan 2, 2027 (smoke_gen2_lock.js)
   const base = baseNo + '&cosmicintro=1';
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const p = await b.newPage();
@@ -66,7 +66,8 @@ const check = (name, ok, info = '') => { if (!ok) fails++; console.log((ok ? 'PA
   const s0 = await st();
   check('Without the test override the existing popup-suppress params keep it from firing (other smokes unaffected)', !s0.active && s0.flag === false, JSON.stringify(s0));
   const src = await p.evaluate(() => fetch('js/game.js').then(r => r.text()));
-  check('Hidden failsafe is 45 s', /const COSMIC_FAILSAFE_MS = 45000;/.test(src));
+  const csrc = await p.evaluate(() => fetch('js/cutscene_cosmic.js').then(r => r.text()));
+  check('Hidden failsafe is the 45 s stuck-scene watchdog only (no close timer in game.js, no setTimeout takeover)', /var STUCK_MS = 45000/.test(csrc) && !/COSMIC_FAILSAFE_MS|cosmicFsArm/.test(src) && !/window\.setTimeout\s*=|isFailsafe/.test(csrc));
 
   // ---- 2a. old save with the key stripped from storage plays once
   // strip the key from the stored save before the next page's scripts run (the running page would just write it back)

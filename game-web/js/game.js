@@ -12145,10 +12145,10 @@
   // ------------------------------------------------------------------ Cosmic Invasion intro (Gen 2 cutscene)
   // Plays once per pilot: save.cosmicIntroSeen. The flag is saved BEFORE the scene starts, so a crash or force-close mid-scene can never loop it.
   // Waits until nothing else is on screen (welcome, patch notes, Beacon gift, starter/look setup, Robot Lady's tour, fights, popups), then covers
-  // the game in a locked layer: no close button, Back does nothing. A hidden 45 s failsafe always closes it. Pauses while the app is in the background.
-  // Test builds only: ?cosmicintro=1 lets it run in tests that suppress popups; ?cosmicspeed=N plays faster; ?cosmicfs=MS shortens the failsafe.
-  let cosmicEl = null, cosmicHandle = null, cosmicFsTimer = 0, cosmicFsLeft = 0, cosmicFsAt = 0, cosmicIdle = 0, cosmicPollTimer = 0;
-  const COSMIC_FAILSAFE_MS = 45000;
+  // the game in a locked layer: no close button, Back does nothing. The only failsafe is the stuck-scene watchdog inside cutscene_cosmic.js (it never closes
+  // the scene while a dialog waits for a tap). Pauses while the app is in the background.
+  // Test builds only: ?cosmicintro=1 lets it run in tests that suppress popups; ?cosmicspeed=N plays faster; ?cosmicfs=MS shortens the watchdog's stuck time.
+  let cosmicEl = null, cosmicHandle = null, cosmicIdle = 0, cosmicPollTimer = 0;
   function cosmicBlocked() {
     if (!save || !gameStarted || !window.WhoopCosmic || cosmicEl) return true;
     if (save.cosmicIntroSeen) return true;
@@ -12170,23 +12170,16 @@
     cosmicIdle = 0;
     return openCosmicIntro();
   }
-  function cosmicFsArm(ms) {
-    clearTimeout(cosmicFsTimer); cosmicFsLeft = ms; cosmicFsAt = Date.now();
-    cosmicFsTimer = setTimeout(() => endCosmicIntro(), ms);
-  }
   function cosmicPause() {
     if (!cosmicEl) return;
     if (cosmicHandle) cosmicHandle.pause();
-    if (cosmicFsTimer) { clearTimeout(cosmicFsTimer); cosmicFsTimer = 0; cosmicFsLeft = Math.max(500, cosmicFsLeft - (Date.now() - cosmicFsAt)); }
   }
   function cosmicResume() {
     if (!cosmicEl) return;
     if (cosmicHandle) cosmicHandle.resume();
-    if (!cosmicFsTimer) cosmicFsArm(cosmicFsLeft || COSMIC_FAILSAFE_MS);
   }
   function endCosmicIntro() {
     const el = cosmicEl; if (!el) return false;
-    clearTimeout(cosmicFsTimer); cosmicFsTimer = 0;
     cosmicEl = null;
     const h = cosmicHandle; cosmicHandle = null;
     try { if (h) h.destroy(); } catch (e) { /* ignore */ }
@@ -12196,14 +12189,13 @@
   function openCosmicIntro() {
     if (!save || cosmicEl || !window.WhoopCosmic) return false;
     save.cosmicIntroSeen = true; persist(); persistLocal();             // flag first: even a crash right now can't replay it
-    const el = openLayer('<div class="cc-root"></div>', { locked: true, onClose: () => { if (cosmicEl === el) { cosmicEl = null; clearTimeout(cosmicFsTimer); cosmicFsTimer = 0; try { if (cosmicHandle) cosmicHandle.destroy(); } catch (e) { } cosmicHandle = null; } } });
+    const el = openLayer('<div class="cc-root"></div>', { locked: true, onClose: () => { if (cosmicEl === el) { cosmicEl = null; try { if (cosmicHandle) cosmicHandle.destroy(); } catch (e) { } cosmicHandle = null; } } });
     el.classList.add('cc-layer');
     cosmicEl = el;
     const testMs = testHooksAllowed() ? Number(params.get('cosmicfs')) : 0;
-    cosmicFsArm(testMs > 0 ? testMs : COSMIC_FAILSAFE_MS);
     try {
       const sp = testHooksAllowed() ? Number(params.get('cosmicspeed')) : 0;
-      cosmicHandle = window.WhoopCosmic.play({ root: el.querySelector('.cc-root'), speed: sp > 0 ? sp : 1, onDone: () => endCosmicIntro() });
+      cosmicHandle = window.WhoopCosmic.play({ root: el.querySelector('.cc-root'), speed: sp > 0 ? sp : 1, stuckMs: testMs > 0 ? testMs : 0, onDone: () => endCosmicIntro() });
     } catch (e) { console.warn('cosmic intro', e); endCosmicIntro(); return false; }
     return true;
   }
