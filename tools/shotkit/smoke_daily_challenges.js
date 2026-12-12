@@ -388,6 +388,62 @@ const { launch, check, w } = require('./xmas_smoke_lib');
     wrap('pt721u: a real repair (applyRepair) counts for Tune Up', nw.repairReal, JSON.stringify(nw.repairDetail));
     wrap('pt721u: reward chips show +1,000 XP normally and +2,000 XP during Stick Time', nw.chipsOff.every(t => /\+1,000 XP/.test(t)) && nw.chipsOff.length === 3 && nw.chipsOn.every(t => /\+2,000 XP/.test(t)), JSON.stringify({ off: nw.chipsOff, on: nw.chipsOn }));
     wrap('pt721u: cutscene XP chip shows the doubled amount during Stick Time', /\+2,000/.test(nw.cutOn) && /\+1,000/.test(nw.cutOff), JSON.stringify({ on: nw.cutOn, off: nw.cutOff }));
+    // ---- pt728u: claiming re-renders right away (no exit + reopen): the claimed card's orange claim button goes,
+    // and the orange dot on the Challenges button clears only once nothing claimable (and no waiting drone) is left.
+    const claimRefresh = await p.evaluate(async () => {
+      const nap = ms => new Promise(r => setTimeout(r, ms));
+      const st = __ws.daily, D = WS_DATA.DAILY_CHALLENGES, S = __ws.save;
+      const mk = (id, done, day) => { const d = D.pool.find(c => c.id === id); return { id, day: day || st.day, goal: d.goal, n: done ? d.goal : 0, done: done ? Date.now() : 0, claimed: 0, look: 'a' }; };
+      const dot = () => !document.getElementById('hud-daily-dot').hidden;
+      const claims = () => [...document.querySelectorAll('#dc-pad .dc-claim')].map(b => b.dataset.claim);
+      const cardState = ref => { const c = [...document.querySelectorAll('#dc-pad .dc-card')].find(c => c.dataset.dc === ref); return c ? [...c.classList].filter(x => x !== 'dc-card').join(',') : 'missing'; };
+      const claimVia = async ref => {
+        const b = [...document.querySelectorAll('#dc-pad .dc-claim')].find(b => b.dataset.claim === ref);
+        if (!b) return false;
+        b.click(); await nap(700);
+        const t = document.querySelector('#dc-cut-take'); if (!t) return false;
+        t.click(); await nap(1000);
+        return !document.querySelector('#dc-cut');
+      };
+      const keepStick = S.stickTimeUntil; S.stickTimeUntil = 0;
+      const out = {};
+      // 3 per day: two of today's three are done and claimable
+      st.backlog = []; st.enc = []; st.curs = [mk('spin8', true), mk('perfect5', true), mk('wins15', false)]; st.cur = st.curs[0];
+      __ws.closeAll(); __ws.dailyRefreshUi(); __ws.openChallenges(); await nap(400);
+      const day = st.day;
+      out.start = { claims: claims(), dot: dot() };
+      out.took1 = await claimVia(day + '|spin8');
+      out.after1 = { claimed: !!st.curs[0].claimed, claims: claims(), card: cardState(day + '|spin8'), dot: dot(), screenOpen: !!document.getElementById('dc-pad') };
+      out.took2 = await claimVia(day + '|perfect5');
+      out.after2 = { claimed: !!st.curs[1].claimed, claims: claims(), card: cardState(day + '|perfect5'), dot: dot(), enc: st.enc.length };
+      // last claimable one rewards a drone encounter: dot stays on for the waiting drone (existing rule)
+      st.backlog = []; st.enc = []; st.curs = [mk('wins15', true), mk('spin8', false), mk('perfect5', false)]; st.cur = st.curs[0];
+      __ws.closeAll(); __ws.dailyRefreshUi(); __ws.openChallenges(); await nap(400);
+      out.tookEnc = await claimVia(day + '|wins15');
+      out.afterEnc = { claims: claims(), dot: dot(), enc: st.enc.length };
+      // legacy 1-per-day save (no st.curs): today's challenge + an older backlog one, both claimable
+      st.enc = []; delete st.curs; st.cur = mk('spin8', true); st.backlog = [mk('perfect5', true, '2026-12-11')];
+      __ws.closeAll(); __ws.dailyRefreshUi(); __ws.openChallenges(); await nap(400);
+      out.legacyStart = { claims: claims(), dot: dot() };
+      out.tookL1 = await claimVia(day + '|spin8');
+      out.legacyAfter1 = { claimed: !!st.cur.claimed, claims: claims(), dot: dot() };
+      out.tookL2 = await claimVia('2026-12-11|perfect5');
+      out.legacyAfter2 = { claims: claims(), dot: dot(), backlog: st.backlog.length };
+      S.stickTimeUntil = keepStick;
+      __ws.closeAll();
+      return out;
+    });
+    const cr = claimRefresh;
+    wrap('pt728u: 3/day, right after claiming one of two claimable (no reopen): its claim button is gone, its card shows claimed, the other claim button stays, dot stays on',
+      cr.start.claims.length === 2 && cr.start.dot && cr.took1 && cr.after1.claimed && cr.after1.screenOpen && cr.after1.claims.length === 1 && /perfect5$/.test(cr.after1.claims[0]) && cr.after1.card === 'claimed' && cr.after1.dot, JSON.stringify(cr));
+    wrap('pt728u: 3/day, right after claiming the last claimable one (no reopen): no claim buttons left and the dot clears',
+      cr.took2 && cr.after2.claimed && cr.after2.claims.length === 0 && cr.after2.card === 'claimed' && cr.after2.enc === 0 && !cr.after2.dot, JSON.stringify(cr.after2));
+    wrap('pt728u: last claim that sends a Robot Lady drone: claim button gone right away, dot stays for the waiting drone',
+      cr.tookEnc && cr.afterEnc.claims.length === 0 && cr.afterEnc.enc === 1 && cr.afterEnc.dot, JSON.stringify(cr.afterEnc));
+    wrap('pt728u: legacy 1/day carry-over, right after claiming today\'s (no reopen): its button gone, backlog claim button stays, dot stays',
+      cr.legacyStart.claims.length === 2 && cr.tookL1 && cr.legacyAfter1.claimed && cr.legacyAfter1.claims.length === 1 && /perfect5$/.test(cr.legacyAfter1.claims[0]) && cr.legacyAfter1.dot, JSON.stringify({ s: cr.legacyStart, a: cr.legacyAfter1 }));
+    wrap('pt728u: legacy 1/day carry-over, right after claiming the backlog one (no reopen): no claim buttons, backlog empty, dot clears',
+      cr.tookL2 && cr.legacyAfter2.claims.length === 0 && cr.legacyAfter2.backlog === 0 && !cr.legacyAfter2.dot, JSON.stringify(cr.legacyAfter2));
     wrap('no page errors', L.errs.length === 0, L.errs.join(' | '));
   } catch (e) { wrap('smoke ran without throwing', false, e && e.stack); }
   await L.close();

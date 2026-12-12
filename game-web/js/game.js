@@ -5127,8 +5127,9 @@
       const dot = document.getElementById('hud-daily-dot');
       if (dot) dot.hidden = !(dcClaimable() > 0 || dcState().enc.length > 0);
     }
-    const top = stack[stack.length - 1];
-    if (top && top.el && top.el._dailyRefresh) top.el._dailyRefresh();
+    // Repaint every open Challenges screen, not only the top layer: a claim happens inside Robot Lady's cutscene,
+    // which sits on top of the Challenges screen, so the claimed card's button must update underneath it.
+    for (const it of stack) if (it && it.el && it.el._dailyRefresh) it.el._dailyRefresh();
   }
   function dcRewardChips(def, entry) {
     const rw = def.reward || {};
