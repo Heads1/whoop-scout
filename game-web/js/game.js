@@ -171,7 +171,7 @@
   const REGION_NUMS = new Set(Object.values(REGION_DRONE_OF).map(Number));
   const isRegionSpecies = m => REGION_NUMS.has(Number(m && typeof m === 'object' ? m.num : m));
   // GEN2-LOCK (pt756u): every Gen 2 drone (#104-#128) stays fully hidden until the New Year event is over, then goes live at
-  // local midnight starting Jan 2, 2027 (D.GEN2_RELEASE). isGen2Live() (below trustedNow) decides; gen2LiveState is its latest
+  // 2027-01-02T05:00:00Z, midnight Eastern Time on Jan 2, 2027 (D.GEN2_RELEASE.utc). isGen2Live() (below trustedNow) decides; gen2LiveState is its latest
   // answer, refreshed by syncGen2() every second. While it is off, MON (every roll pool is built from it) holds no Gen 2
   // species, so spawns, gyms, NPC duels, GoodBang, Bandos, Robot Lady and Parts roll exactly as they did before Gen 2.
   // MON is rebuilt in place (same array) when the state flips, so code holding MON sees the change.
@@ -1731,8 +1731,9 @@
     return t;
   }
   // GEN2-LOCK (pt756u): same clock as the New Year (Golden Day) event: the pilot's local calendar, judged with trustedNow(),
-  // i.e. the server-checked clock on the phone. Gen 2 goes live at local midnight starting D.GEN2_RELEASE (Jan 2, 2027), the
-  // moment the New Year's Day event ends. On the phone with no server time yet it stays OFF (like Golden Day). Once this phone
+  // i.e. the server-checked absolute (UTC) time on the phone. Gen 2 goes live at the single UTC instant in
+  // D.GEN2_RELEASE.utc (2027-01-02T05:00:00Z = midnight Eastern Time, Jan 2, 2027), the same moment everywhere, whatever
+  // the phone's time zone or clock says. Golden Day itself keeps its own local-calendar timing. On the phone with no server time yet it stays OFF (like Golden Day). Once this phone
   // has seen it live on server time it stays live (GEN2_LATCH_KEY), so a pilot who later plays offline keeps their Gen 2 drones.
   // Test builds only (never live): ?gen2=1 forces it on, ?gen2=0 forces it off.
   // Clothing (and any other shop item) for Gen 2: tag the catalog entry gen2: true; gen2ItemLocked(item) keeps it out of every store.
@@ -1743,8 +1744,8 @@
     return v === '1' ? true : v === '0' ? false : null;
   }
   function gen2LiveAtMs() {
-    const G = D.GEN2_RELEASE || {};
-    return new Date(Number(G.year) || 2027, (Number(G.month) || 1) - 1, Number(G.day) || 2).getTime();
+    const t = Date.parse(((D.GEN2_RELEASE || {}).utc) || '2027-01-02T05:00:00Z');
+    return Number.isFinite(t) ? t : Date.UTC(2027, 0, 2, 5);
   }
   // now given: pure date check (tests). No now: live check (latch, server time).
   function isGen2Live(now) {

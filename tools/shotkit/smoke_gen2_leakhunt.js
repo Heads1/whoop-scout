@@ -9,8 +9,9 @@ const fs = require('fs'), path = require('path');
 let fails = 0;
 const check = (n, ok, d) => { rawCheck(n, ok, d); if (!ok) fails++; };
 const PRE = new Date(2026, 11, 31, 23, 59, 0).getTime();
-const LAST = new Date(2027, 0, 1, 23, 59, 52, 0).getTime();
-const UNLOCK = new Date(2027, 0, 2, 0, 0, 0, 0).getTime();
+const UNLOCK_AT = Date.parse('2027-01-02T05:00:00Z');   // midnight Eastern Time, Jan 2, 2027
+const LAST = UNLOCK_AT - 8000;                                  // 04:59:52Z
+const UNLOCK = UNLOCK_AT;
 const ROOT = path.resolve(__dirname, '../../game-web');
 const win = {}; new Function('window', fs.readFileSync(ROOT + '/js/monsters.js', 'utf8'))(win);
 const ALL = win.WS_MONSTERS, G2 = ALL.filter(m => m.num >= 104 && m.num <= 128);
@@ -147,7 +148,7 @@ async function liveOpen(L, extra) {
     check('live: the saved JSON still carries the owned Gen 2 drones (nothing dropped)', res.json);
 
     await p.close();
-    // boundary on the live channel (server time): sample every 100 ms across Jan 1 23:59:5x -> Jan 2 00:00:0x
+    // boundary on the live channel (server time): sample every 100 ms across 04:59:5xZ -> 05:00:0xZ on Jan 2
     const p2 = (await liveOpen(L, at(LAST))).p;
     const bnd = await p2.evaluate(async (unlock) => {
       const W = __ws, out = { early: [], firstLive: null, samples: 0, hiddenSeen: 0 };
@@ -163,8 +164,8 @@ async function liveOpen(L, extra) {
       out.dex = W.visibleDexList().filter(e => e.num >= 104 && e.num <= 128).length; out.latch = localStorage.getItem('ws-gen2-live');
       return out;
     }, UNLOCK);
-    check('boundary: every sample before Jan 2 00:00:00 local (server time) on live is hidden (no pool, no latch)', bnd.early.length === 0 && bnd.hiddenSeen > 3, JSON.stringify({ early: bnd.early.slice(0, 3), hidden: bnd.hiddenSeen }));
-    check('boundary: unlocks by itself within ~1 s of Jan 2 00:00:00: pool + 25 Dex entries + latch', bnd.firstLive != null && bnd.firstLive >= -150 && bnd.firstLive < 1200 && bnd.dex === 25 && bnd.latch === '1', JSON.stringify({ firstLiveMs: bnd.firstLive, dex: bnd.dex, latch: bnd.latch }));
+    check('boundary: every sample before 2027-01-02T05:00:00Z (server time) on live is hidden (no pool, no latch)', bnd.early.length === 0 && bnd.hiddenSeen > 3, JSON.stringify({ early: bnd.early.slice(0, 3), hidden: bnd.hiddenSeen }));
+    check('boundary: unlocks by itself within ~1 s of 2027-01-02T05:00:00Z: pool + 25 Dex entries + latch', bnd.firstLive != null && bnd.firstLive >= -150 && bnd.firstLive < 1200 && bnd.dex === 25 && bnd.latch === '1', JSON.stringify({ firstLiveMs: bnd.firstLive, dex: bnd.dex, latch: bnd.latch }));
     await p2.close();
     // the phone side of the clock: ServerClock.java must not let a phone clock change after a server fetch move "real now"
     // (that was the early-unlock leak: set the date to Jan 2 within 10 min of opening the app -> Gen 2 latched for good)

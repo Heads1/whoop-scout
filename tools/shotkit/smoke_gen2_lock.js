@@ -9,7 +9,8 @@ let fails = 0;
 const check = (n, ok, d) => { rawCheck(n, ok, d); if (!ok) fails++; };
 const PRE = new Date(2026, 11, 31, 23, 58, 0).getTime();      // last minutes of the New Year's Eve
 const JAN1 = new Date(2027, 0, 1, 15, 0, 0).getTime();         // New Year's Day (Golden Day) itself
-const POST = new Date(2027, 0, 2, 0, 0, 30).getTime();         // 30 s after the unlock
+const UNLOCK = Date.parse('2027-01-02T05:00:00Z');                           // midnight Eastern Time, Jan 2, 2027 (one worldwide moment)
+const POST = UNLOCK + 30 * 1000;                              // 30 s after the unlock
 const LATCH = 'ws-gen2-live';
 const g2 = n => Number(n) >= 104 && Number(n) <= 128;
 
@@ -62,11 +63,21 @@ async function rollEverything(p) {
     let p = await L.open(at(PRE));
     const gate = await p.evaluate((ts) => ts.map(t => __ws.isGen2Live(t)), [
       new Date(2026, 11, 12, 12).getTime(), new Date(2026, 11, 25, 12).getTime(), JAN1, new Date(2027, 0, 1, 23, 59, 59, 999).getTime(),
-      new Date(2027, 0, 2, 0, 0, 0, 0).getTime(), POST, new Date(2027, 5, 1).getTime()]);
-    check('date gate: OFF on Dec 12, Dec 25, Jan 1 and Jan 1 23:59:59.999', gate.slice(0, 4).every(x => x === false), JSON.stringify(gate));
-    check('date gate: ON from Jan 2 00:00:00.000 local and after', gate.slice(4).every(x => x === true), JSON.stringify(gate));
+      UNLOCK - 100, UNLOCK, new Date(2027, 0, 2, 0, 0, 0, 0).getTime(), POST, new Date(2027, 5, 1).getTime()]);
+    check('date gate: OFF on Dec 12, Dec 25, Jan 1, Jan 1 23:59:59.999 ET and 04:59:59.9Z Jan 2', gate.slice(0, 5).every(x => x === false), JSON.stringify(gate));
+    check('date gate: ON from 2027-01-02T05:00:00.000Z (= midnight ET Jan 2) and after', gate.slice(5).every(x => x === true), JSON.stringify(gate));
     const golden = await p.evaluate(() => ({ g1: !!__ws.goldenDayCtx(new Date(2027, 0, 1, 23, 59, 59, 999).getTime()), g2: !!__ws.goldenDayCtx(new Date(2027, 0, 2).getTime()), at: __ws.gen2LiveAtMs() }));
-    check('unlock moment = the New Year event\'s end (Golden Day on at Jan 1 23:59:59.999, off at Jan 2 00:00)', golden.g1 && !golden.g2 && golden.at === new Date(2027, 0, 2).getTime(), JSON.stringify(golden));
+    check('unlock moment = 2027-01-02T05:00:00Z (midnight Eastern); Golden Day timing unchanged (on at Jan 1 23:59:59.999 local, off at Jan 2 00:00 local)', golden.g1 && !golden.g2 && golden.at === UNLOCK, JSON.stringify(golden));
+    // a phone whose time zone is UTC+14 (Kiribati): even late on its local Jan 2, Gen 2 is still hidden before 05:00Z
+    const tzp = await p.browser().newPage();
+    await tzp.emulateTimezone('Pacific/Kiritimati');
+    const tzSrv = Date.parse('2027-01-01T23:59:00Z');   // local Jan 2, 13:59 in UTC+14
+    const tzAt = ts => '&clockguard=1&srvoffset=' + Math.round(ts - Date.now());
+    await tzp.goto('http://127.0.0.1:' + L.port + '/index.html?mock=40.7812,-73.9665&nooverpass=1&noweather=1&noradio=1&fresh=1&autologin=1&any=1&starter=1' + tzAt(tzSrv), { waitUntil: 'domcontentloaded' });
+    await tzp.waitForFunction(() => window.__ws && __ws.save, { timeout: 45000 });
+    const tz = await tzp.evaluate((u) => { localStorage.removeItem('ws-gen2-live'); return { tz: Intl.DateTimeFormat().resolvedOptions().timeZone, off: new Date().getTimezoneOffset(), local: new Date(__ws.trustedNow()).toString().slice(0, 24), live: __ws.syncGen2(), latch: localStorage.getItem('ws-gen2-live'), before: __ws.isGen2Live(u - 100), at: __ws.isGen2Live(u) }; }, UNLOCK);
+    check('UTC+14 phone: local Jan 2 (Jan 1 23:59Z server time) still shows nothing, no latch; hidden at 04:59:59.9Z, live at 05:00:00Z', tz.off === -840 && /^Sat Jan 02 2027 13:59/.test(tz.local) && !tz.live && tz.latch == null && tz.before === false && tz.at === true, JSON.stringify(tz));
+    await tzp.close();
     await p.close();
     p = await L.open('&clockguard=1');   // phone clock guard on, server time unknown
     const unk = await p.evaluate(() => { localStorage.removeItem('ws-gen2-live'); return { live: __ws.isGen2Live(), pure: __ws.isGen2Live(Date.UTC(2030, 0, 1)) }; });

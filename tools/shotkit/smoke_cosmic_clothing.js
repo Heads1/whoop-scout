@@ -8,7 +8,7 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto');
 let fails = 0;
 const check = (n, ok, d) => { rawCheck(n, ok, d); if (!ok) fails++; };
 const PRE = new Date(2026, 11, 31, 23, 58, 0).getTime();
-const POST = new Date(2027, 0, 2, 0, 0, 30).getTime();
+const POST = Date.parse('2027-01-02T05:00:00Z') + 30 * 1000;   // 30 s after the worldwide unlock (midnight Eastern)
 const ITEMS = [
   ['top', 'cosmic_nebula_hoodie', 'Nebula Drift Hoodie', 220], ['top', 'cosmic_starfield_zip', 'Constellation Zip Hoodie', 200],
   ['top', 'cosmic_rocket_varsity', 'Rocket Club Varsity', 210], ['top', 'cosmic_supernova_flannel', 'Supernova Flannel', 115],

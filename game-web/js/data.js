@@ -70,8 +70,9 @@ window.WS_DATA = {
   // hash, independent of shiny) to be GOLDEN: a cosmetic per-drone flag (like shiny), no stat change, no Whoopdex entry.
   GOLDEN_DAY: { enabled: true, month: 1, day: 1, odds: 200 },
   // GEN2-LOCK (pt756u): every Gen 2 drone (#104-#128), the Cosmic Invasion intro and anything tagged gen2: true (e.g. a
-  // CLOTHES_CATALOG entry) stay hidden until local midnight starting this date, when the New Year's Day event ends.
-  GEN2_RELEASE: { year: 2027, month: 1, day: 2 },
+  // CLOTHES_CATALOG entry) stay hidden until ONE worldwide moment: midnight Eastern Time on Jan 2, 2027 (05:00 UTC; EST is
+  // UTC-5). Heads' decision after the leak hunt: the phone's time zone no longer moves the unlock (UTC+14 saw it ~19 h early).
+  GEN2_RELEASE: { utc: '2027-01-02T05:00:00Z' },
   XMAS_EVENT: {
     enabled: true,
     ignoreWindow: false,        // live: December window + Firebase (unset remote => window). Test used true (year-round).
