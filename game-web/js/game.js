@@ -7406,11 +7406,25 @@
     const cat = D.CLOTHES_CATALOG || [];
     const bySlot = {};
     // NWC-EVENT (KEEP: item.nwc keeps event clothes out of every regular store forever; they only came from raid drops and the pop-up shop)
-    for (const item of cat) { if (item.merch || item.xmas || item.nwc) continue; (bySlot[item.slot] = bySlot[item.slot] || []).push(item); }   // Northeast Whoop Champs items are sold only in the event pop-up shop
+    for (const item of cat) { if (item.merch || item.xmas || item.nwc || isNewCloth(item)) continue; (bySlot[item.slot] = bySlot[item.slot] || []).push(item); }   // Northeast Whoop Champs items are sold only in the event pop-up shop; NEW CLOTHING is added on top (newClothStock) so existing stock is unchanged
     const out = {};
     for (const sl of Object.keys(bySlot)) {
       const list = bySlot[sl].slice().sort((a, b) => (hash32(s.id + '|carry|' + a.key) - hash32(s.id + '|carry|' + b.key)) || a.key.localeCompare(b.key));
       out[sl] = list.slice(0, Math.max(1, Math.ceil(list.length * 0.67)));
+    }
+    return out;
+  }
+  // NEW CLOTHING (pt737u): the new store items are stocked ON TOP of a store's normal stock, never instead of an existing
+  // item, so every existing item keeps exactly the stores and days it had. A new item is carried by ~2/3 of the regular
+  // stores whose profile sells its slot, and each carrying store stocks it on ~1/2 of days (store id + local date).
+  const isNewCloth = item => !!(window.WS_PLAYER && Array.isArray(WS_PLAYER.NEW_CLOTHING) && WS_PLAYER.NEW_CLOTHING.some(n => n.slot === item.slot && n.id === item.id));
+  function newClothStock(s, winId, profile) {
+    const out = [];
+    for (const it of (D.CLOTHES_CATALOG || [])) {
+      if (!isNewCloth(it) || it.merch || !(profile.mix[it.slot] > 0)) continue;
+      if (hash32(s.id + '|newcarry|' + it.key) % 3 === 0) continue;
+      if (hash32(s.id + '|' + winId + '|newstock|' + it.key) % 2 === 0) continue;
+      out.push(it);
     }
     return out;
   }
@@ -7441,6 +7455,7 @@
     for (const [sl, n] of Object.entries(profile.mix)) for (let i = 0; i < n; i++) pickOne(carried[sl]);
     // Xmas update I: during the event every clothing store also carries 1 winter style (same all day for that store).
     if (typeof xmasOn === 'function' && xmasOn()) pickOne((D.CLOTHES_CATALOG || []).filter(x => x.xmas));
+    for (const it of newClothStock(s, winId, profile)) if (!seen.has(it.key)) { seen.add(it.key); picked.push(it); }   // NEW CLOTHING
     const stock = {};
     for (const it of picked) stock[it.key] = 1;
     return { winId, nextInMs, items: picked, stock, profile: profile.id, profileName: profile.name };

@@ -15,7 +15,7 @@ const srv = http.createServer((q, s) => {
 (async () => {
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox'] });
-  const p = await b.newPage(); if (process.env.STAGE) await p.evaluateOnNewDocument(() => { window.WS_CLOTHING_STAGING = true; });
+  const p = await b.newPage();
   await p.goto(`http://127.0.0.1:${srv.address().port}/index.html?nomap=1&noradio=1&noweather=1&nooverpass=1`, { waitUntil: 'domcontentloaded' });
   await p.evaluate((s, bg) => { window.__SC = s; if (bg) window.__BG = bg; }, SC, process.env.BG || ''); await p.waitForFunction(() => window.WS_PLAYER, { timeout: 20000 });
   const data = await p.evaluate(async (avatars, angles, crop) => {

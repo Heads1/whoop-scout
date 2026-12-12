@@ -1,4 +1,4 @@
-// Evaluate an expression in the game page (with WS_CLOTHING_STAGING on unless STAGE=0) and print the JSON result.
+// Evaluate an expression in the game page and print the JSON result.
 // usage: node stage_eval.js '<js expression returning JSON-able>'
 const http = require('http'), fs = require('fs'), path = require('path'), puppeteer = require('puppeteer-core');
 const ROOT = path.resolve(__dirname, '../../game-web');
@@ -12,7 +12,6 @@ const srv = http.createServer((q, s) => {
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox'] });
   const p = await b.newPage();
-  if (process.env.STAGE !== '0') await p.evaluateOnNewDocument(() => { window.WS_CLOTHING_STAGING = true; });
   await p.goto('http://127.0.0.1:' + srv.address().port + '/index.html?nomap=1&noradio=1&noweather=1&nooverpass=1', { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => window.WS_PLAYER && window.WS_DATA, { timeout: 20000 });
   const out = await p.evaluate(process.argv[2]);
