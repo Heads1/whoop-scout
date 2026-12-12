@@ -387,8 +387,9 @@ function seedBag() {
 
   // Patch notes draft present, not live
   const pn = await p.evaluate(() => {
-    // Test builds swap PATCH_NOTES for the test notes; the live 1.0.3d notes then sit in PATCH_NOTES_1_0_3D and are what this guards.
-    const N = /-test-/.test(WS_DATA.PATCH_NOTES.version) && WS_DATA.PATCH_NOTES_1_0_3D ? WS_DATA.PATCH_NOTES_1_0_3D : WS_DATA.PATCH_NOTES;
+    // 1.0.4: PATCH_NOTES is the live 1.0.4 notes; 1.0.3d (just "Hotfix") is kept as PATCH_NOTES_1_0_3D.
+    const N = WS_DATA.PATCH_NOTES;
+    const D3 = WS_DATA.PATCH_NOTES_1_0_3D;
     const live = JSON.stringify(N);
     return {
       live: N.version,
@@ -400,19 +401,19 @@ function seedBag() {
       v103c: WS_DATA.PATCH_NOTES_1_0_3C && WS_DATA.PATCH_NOTES_1_0_3C.version,
       bagsC: /50 more slots/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3C || '')) && /already own/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3C || '')),
       friendsC: /friends list/i.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3C || '')) && /bare outfits/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3C || '')),
-      hotfixOnly: (() => { const n = N; const secs = n.sections || []; return secs.length === 1 && secs[0].title === 'Hotfix' && !(secs[0].bullets || []).length && !/drone|bucket|hat|bleed/i.test(JSON.stringify(secs)); })(),
+      v103d: D3 && D3.version,
+      hotfixOnly: (() => { const secs = (D3 && D3.sections) || []; return secs.length === 1 && secs[0].title === 'Hotfix' && !(secs[0].bullets || []).length; })(),
+      has104: /Robot Lady/.test(live) && /Streak Heat/.test(live) && /Bando Ambush/.test(live) && /Stick Time/.test(live),
       lipo: /LiPo/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_1)),
       xmas: /Christmas Update/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3)) && /Buff Santa/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3)),
       winter: /festive designs/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3A)) && /Evolved sort/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3A)),
       zoomKept: /zoom the overworld/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3B)) && /silhouettes/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3B)),
-      bags: /50 more slots/.test(live) && /already own/.test(live),
-      friends: /friends list/i.test(live) && /bare outfits/.test(live),
-      noHoliday: !/xmas|christmas|new year|golden|spirit|gift|champs|whoop champ|nwc|webleed|test/i.test(live),
+      noHoliday: !/xmas|christmas|new year|golden|spirit|gift|champs|whoop champ|nwc|webleed|raid|multiprops|test/i.test(live),
       noBug: !/bug fix/i.test(live),
       app: __ws.APP_VERSION
     };
   });
-  check('t511: live notes are 1.0.3d (just "Hotfix", nothing else); 1.0.3c kept as PATCH_NOTES_1_0_3C (bags +50, friends list smoother), 1.0.3b kept as PATCH_NOTES_1_0_3B, 1.0.3a as PATCH_NOTES_1_0_3A, 1.0.3 as PATCH_NOTES_1_0_3, 1.0.1 as PATCH_NOTES_1_0_1 (LiPo), 1.0.0 as PATCH_NOTES_1_0_0', pn.live === '1.0.3d' && pn.v103c === '1.0.3c' && pn.bagsC && pn.friendsC && pn.hotfixOnly && pn.v103b === '1.0.3b' && pn.v103a === '1.0.3a' && pn.v103 === '1.0.3' && pn.prev === '1.0.1' && pn.old === '1.0.0' && pn.lipo && pn.xmas && pn.winter && pn.zoomKept && pn.noHoliday && pn.noBug && (pn.app === '1.0.3d' || /^1\.0\.3d-test-/.test(pn.app)), JSON.stringify(pn));
+  check('t511: live notes are 1.0.4 (fun features only, no holiday/NWC/test words); 1.0.3d (just "Hotfix") kept as PATCH_NOTES_1_0_3D; 1.0.3c kept as PATCH_NOTES_1_0_3C (bags +50, friends list smoother), 1.0.3b kept as PATCH_NOTES_1_0_3B, 1.0.3a as PATCH_NOTES_1_0_3A, 1.0.3 as PATCH_NOTES_1_0_3, 1.0.1 as PATCH_NOTES_1_0_1 (LiPo), 1.0.0 as PATCH_NOTES_1_0_0', pn.live === '1.0.4' && pn.has104 && pn.v103d === '1.0.3d' && pn.v103c === '1.0.3c' && pn.bagsC && pn.friendsC && pn.hotfixOnly && pn.v103b === '1.0.3b' && pn.v103a === '1.0.3a' && pn.v103 === '1.0.3' && pn.prev === '1.0.1' && pn.old === '1.0.0' && pn.lipo && pn.xmas && pn.winter && pn.zoomKept && pn.noHoliday && pn.noBug && (pn.app === '1.0.4' || /^1\.0\.3d-test-/.test(pn.app)), JSON.stringify(pn));
 
   check('No page errors', errs.length === 0, errs.join(' | '));
   await b.close(); srv.close();

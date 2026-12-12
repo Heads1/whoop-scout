@@ -549,24 +549,22 @@ window.WS_DATA = {
     ]
   },
 
-  // 1.0.3d-test-all3 (test build b95): in-game patch notes (shown once after updating, and from Settings).
+  // 1.0.4: in-game patch notes (shown once after updating, and from Settings). Simplified and fun-only: no fixes, no hidden event features.
   PATCH_NOTES: {
-    // NWC-EVENT (REMOVE: test-build patch notes mention the event preview; before the next live release put the live notes back and drop this block)
-    version: '1.0.3d-test-all3',
+    version: '1.0.4',
     sections: [
-      { icon: '🔴', title: "What's New", bullets: [
-        'TEST BUILD (b95): everything coming in the next update, plus the Northeast Whoop Champs preview.',
-        'Robot Lady has a Challenge for you. Tap her face on the map, finish it, and claim 1,000 XP and goodies.',
-        'Two new drones live in their home countries: Screagle in the USA and Flannelbeaver in Canada.',
-        'The Gym Bosses button has a fresh dumbbell icon, and the game runs smoother and easier on your battery.',
+      { icon: '🤖', title: "What's New", bullets: [
+        'Robot Lady has a quick interactive tour that shows you around the game. New pilots get it automatically, and you can skip it or replay it any time from Settings.',
+        'Robot Lady now brings you 3 Challenges every day, from a bigger pool than ever. Tap her face on the map, finish them, and claim 1,000 XP and goodies for each one.',
+        'Stick Time now doubles all the XP you earn while it is running.',
         'Streak Heat: a flame meter on the fight screen shows your win streak. 3 wins in a row earns a Prop Set, 5 earns a LiPo, and 10+ is Hot Props!',
         'Bando Ambush: watch out! Searching a Bando can wake a hostile drone. Beat it to keep the loot, maybe with a bonus find.'
       ] },
-      { icon: '🥋', title: 'WeBleedMan raid (test)', bullets: [
-        'Settings → Test events → Start test event here, then Spawn raid now and tap the giant red gym.',
-        'Pick your 3 best drones. A knocked-out drone stays down for the fight and your next one flies in. All 3 down? Leave, repair, and fly back in.',
-        'New: a big championship finale when WeBleedMan goes down, and an Item bag button in the raid lobby to heal up before the fight.',
-        'Rewards from this preview are saved to your real cloud save and tagged NWC TEST.'
+      { icon: '🌎', title: 'Also New', bullets: [
+        'Two new drones live in their home countries: Screagle in the USA and Flannelbeaver in Canada.',
+        'Something big has moved into the gyms. Check the Gym Bosses list for a mystery silhouette, and see if you can find him.',
+        'A new achievement is waiting for anyone who tracks him down.',
+        'The Gym Bosses button has a fresh dumbbell icon.'
       ] }
     ]
   },

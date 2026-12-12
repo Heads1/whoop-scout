@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the signed LIVE APK from this branch copy. Does not touch /workspace/fpv-gps-game.
 set -eo pipefail
-ROOT=/workspace/fpv-gps-game-stick-time
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LIVE_TOOLS=/workspace/fpv-gps-game/tools
 export JAVA_HOME=/workspace/android/jdk17 ANDROID_HOME=/workspace/android/sdk
 export PATH=$JAVA_HOME/bin:/workspace/android/gradle-8.7/bin:$PATH
@@ -16,12 +16,12 @@ if [ -d "$ROOT/game-web/audio" ]; then cp -r "$ROOT/game-web/audio" "$WWW/"; fi
 printf "// Written by tools/web/stage_www.sh. Do not edit.\nwindow.WS_CHANNEL = '%s';\n" "$CHANNEL" > "$WWW/js/channel.js"
 echo "web channel: $CHANNEL"
 
-# In-app patch notes come from game-web/js/data.js (1.0.3d What's New). Never ship stale or test notes.
-if ! grep -q "version: '1.0.3d'" "$WWW/js/data.js" || ! grep -q "title: 'Hotfix', bullets: \[\]" "$WWW/js/data.js"; then
-  echo 'staged data.js is missing the 1.0.3d patch notes' >&2
+# In-app patch notes come from game-web/js/data.js (1.0.4 What's New). Never ship stale or test-label notes.
+if ! grep -q "version: '1.0.4'," "$WWW/js/data.js" || grep -q "version: '[0-9.]*[a-z]*-test" "$WWW/js/data.js"; then
+  echo 'staged data.js is missing the 1.0.4 patch notes' >&2
   exit 1
 fi
-echo 'staged patch notes: 1.0.3d'
+echo 'staged patch notes: 1.0.4'
 
 node "${LEGACY_TOOLS:-/workspace/friends-fix-tools}/build_legacy.mjs" "$WWW"
 
