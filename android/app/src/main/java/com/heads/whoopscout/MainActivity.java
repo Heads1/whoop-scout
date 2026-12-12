@@ -284,7 +284,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             return cloud == null ? "" : cloud.xmasEventFlag();
         }
         @JavascriptInterface public String serverTimeOffsetMs() {
-            return serverOffsetKnown ? String.valueOf(serverOffsetMs) : "";
+            return serverClock.offsetMs(System.currentTimeMillis(), android.os.SystemClock.elapsedRealtime());   // GEN2-LOCK: live, not a stale fixed offset
         }
         // Fix D: durable second copy of the save (SharedPreferences apply() is flushed before the activity stops,
         // unlike WebView localStorage, which commits a few seconds later and can lose the last write when the app is closed).
@@ -537,8 +537,8 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     // Fix #17: timers (Beacon, Bando restock, GiftCard delivery, Stick Time) no longer trust the phone clock alone.
     // We read the Date header of a tiny HTTPS request and keep the difference; the game uses it as "real now".
-    private volatile long serverOffsetMs = 0;
-    private volatile boolean serverOffsetKnown = false;
+    // GEN2-LOCK (leak hunt): anchored to elapsedRealtime, so changing the phone clock after a fetch can't move "real now" (ServerClock.java).
+    private final ServerClock serverClock = new ServerClock();
     private volatile long serverOffsetCheckedAt = 0;
     private void refreshServerClock() {
         long nowMono = android.os.SystemClock.elapsedRealtime();
@@ -548,19 +548,16 @@ public class MainActivity extends Activity implements SensorEventListener {
             @Override public void run() {
                 java.net.HttpURLConnection c = null;
                 try {
-                    long t0 = System.currentTimeMillis();
+                    long m0 = android.os.SystemClock.elapsedRealtime();
                     c = (java.net.HttpURLConnection) new java.net.URL("https://www.gstatic.com/generate_204").openConnection();
                     c.setRequestMethod("HEAD");
                     c.setConnectTimeout(5000);
                     c.setReadTimeout(5000);
                     c.setUseCaches(false);
                     c.getResponseCode();
-                    long t1 = System.currentTimeMillis();
+                    long m1 = android.os.SystemClock.elapsedRealtime();
                     long date = c.getHeaderFieldDate("Date", 0L);
-                    if (date > 0) {
-                        serverOffsetMs = (date + 500L) - (t0 + t1) / 2L;   // Date has 1 s resolution
-                        serverOffsetKnown = true;
-                    }
+                    if (date > 0) serverClock.set(date + 500L, (m0 + m1) / 2L);   // Date has 1 s resolution
                 } catch (Exception e) {
                     serverOffsetCheckedAt = 0;   // try again on the next resume
                 } finally {
