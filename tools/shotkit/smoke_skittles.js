@@ -22,7 +22,12 @@ const clean = p => p.evaluate(() => { document.querySelectorAll('.toast, #toasts
       others: WS_DATA.LEADERS.filter(l => l.id !== 'skittles').map(l => l.id) };
     out.art = S ? { full: await load(S.full), bust: await load(S.bust), sil: await load(S.silhouette) } : null;
     const files = {};
-    for (const d of ['', 'front34/', 'side/', 'back34/', 'back/']) for (const g of ['m', 'f']) files[d + g] = await load('img/player/' + d + 'top_' + g + '_leader_skittles_hoodie.webp');
+    for (const d of ['']) for (const g of ['m', 'f']) files[d + g] = await load('img/player/' + d + 'top_' + g + '_leader_skittles_hoodie.webp');
+    // front view only (pt743u): the extra angle files are gone, like the other front-only clothing
+    const angles = {};
+    for (const d of ['front34/', 'side/', 'back34/', 'back/']) for (const g of ['m', 'f']) angles[d + g] = await load('img/player/' + d + 'top_' + g + '_leader_skittles_hoodie.webp');
+    out.angleFilesGone = Object.values(angles).every(v => v === null);
+    out.frontOnly = !!(out.top && out.top.frontOnly);
     files.icon = await load('img/items/clothing/top_leader_skittles_hoodie.webp');
     out.files = files;
     out.squad = S ? __ws.buildBossSquad(S, { id: 'sk-gym-squad', tier: 2 }).map(e => ({ mon: e.mon, name: e.name, species: e.speciesName, lvl: e.lvl, rarity: e.rarity, evolved: !!e.evolved })) : null;
@@ -37,7 +42,7 @@ const clean = p => p.evaluate(() => { document.querySelectorAll('.toast, #toasts
   check('0c. team is 3 existing Dex drones [77 Tooki, 45 Groundstation, 80 Dymera], usual boss setup (rare, epic, evolved epic ace), no numbers in names',
     S.team && S.team.join() === '77,45,80' && d0.squad.map(e => e.mon).join() === '77,45,80' && d0.squad[2].evolved && !d0.squad[0].evolved && names.every(n => !/\d/.test(n)) && d0.squad.every(e => /^Skittles's /.test(e.name)), JSON.stringify(d0.squad));
   check('0d. squad levels match the other big bosses at the same gym (same level formula as The Mist)', d0.squad && d0.squad.map(e => e.lvl).join() === d0.mist.map(e => e.lvl).join(), JSON.stringify({ sk: d0.squad.map(e => e.lvl), mist: d0.mist.map(e => e.lvl) }));
-  check('0e. Skittles Hoodie cosmetic (top) + wardrobe entry + all layer files and icon load', d0.C && d0.C.slot === 'top' && d0.C.leaderId === 'skittles' && d0.top && d0.top.cosmetic === 'Skittles Hoodie' && Object.values(d0.files).every(Boolean), JSON.stringify(d0.files));
+  check('0e. Skittles Hoodie cosmetic (top) + wardrobe entry + front layer files and icon load; front-only: no side/back angle art', d0.C && d0.C.slot === 'top' && d0.C.leaderId === 'skittles' && d0.top && d0.top.cosmetic === 'Skittles Hoodie' && d0.frontOnly && Object.values(d0.files).every(Boolean) && d0.angleFilesGone, JSON.stringify({ files: d0.files, frontOnly: d0.frontOnly, angleFilesGone: d0.angleFilesGone }));
   check('0f. achievement "Taste the Rainbow" exists (beat Skittles)', d0.ach && d0.ach.name === 'Taste the Rainbow' && d0.ach.stat === 'skittles' && d0.ach.goal === 1, JSON.stringify(d0.ach));
   check('0g. the other bosses are all still there', ['heads', 'og', 'themist', 'multiprops', 'santa', 'botgrinder'].every(id => d0.others.includes(id)), d0.others.join(','));
 
