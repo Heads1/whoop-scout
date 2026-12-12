@@ -1,9 +1,10 @@
 // Cosmic Invasion intro smoke (Gen 2 cutscene, cutscene_cosmic.js).
-// 1. An old save without the flag plays it once (natural speed, phone portrait), it can't be skipped (Back, swipes, taps do nothing),
+// 1. An old save without the flag plays it once (natural speed, phone portrait), it can't be skipped (Back and swipes do nothing),
+//    each dialog box waits for a tap (a tap while typing only finishes the text), it
 //    pauses while the app is in the background, uses launch/crit/super/levelup, ends by itself and the map works afterwards; no replay after reload.
 // 2. normalizeSave defaults to unseen; a stored save with the key stripped plays once, not again.
 // 3. A brand-new pilot sees it only after the welcome flow and Robot Lady's tour (never together with them).
-// 4. The hidden failsafe closes it even when the animation loop is dead (default is 45 s).
+// 4. The failsafe never closes it while a dialog waits for a tap, and still closes it when the animation loop is dead (default is 45 s).
 // 5. It waits for popups and fights.
 // Screenshots (phone portrait, outside the repo): /workspace/cutscene-preview/wired/*.png (override with COSMIC_SHOTS=dir)
 // Run: NODE_PATH=/workspace/bag50/node_modules node tools/shotkit/smoke_cosmic_intro.js
@@ -40,6 +41,22 @@ const check = (name, ok, info = '') => { if (!ok) fails++; console.log((ok ? 'PA
   const waitGone = ms => p.waitForFunction(() => !__ws.cosmicActive, { timeout: ms, polling: 100 }).then(() => true, () => false);
   const waitT = (sec, ms = 60000) => p.waitForFunction(s => __ws.cosmicTime >= s || !__ws.cosmicActive, { timeout: ms, polling: 50 }, sec);
   const click = sel => p.evaluate(s => { const e = document.querySelector(s); if (e) e.click(); return !!e; }, sel);
+  // dialog helpers (tap to continue)
+  const card = () => p.evaluate(() => { const c = document.querySelector('.cc-card'); return { text: c ? c.querySelector('.tut-line').textContent : null, op: c ? Number(c.style.opacity) : 0, who: c ? c.querySelector('.wl-who').textContent : null }; });
+  const lines = () => p.evaluate(() => WhoopCosmic.LINES.map(l => l.text));
+  const tap = () => p.touchscreen.tap(195, 300);
+  const waitCard = (txt, ms = 20000) => p.waitForFunction(x => { const c = document.querySelector('.cc-card'); return c && Number(c.style.opacity) > 0.9 && c.querySelector('.tut-line').textContent === x; }, { timeout: ms, polling: 50 }, txt).then(() => true, () => false);
+  // tap through every dialog: waits for each box to be fully typed, taps once
+  const tapThrough = async (maxMs = 90000) => {
+    const L = await lines(); const t0 = Date.now(); let k = 0;
+    while (Date.now() - t0 < maxMs) {
+      if (!(await st()).active) return k;
+      const c = await card();
+      if (k < L.length && c.op > 0.9 && c.text === L[k]) { await tap(); k++; await w(250); continue; }
+      await w(100);
+    }
+    return k;
+  };
   const noReplay = async (label, ms = 6000) => { const a = await waitActive(ms); const s = await st(); check(label, !a && !s.active && s.flag === true, JSON.stringify(s)); };
 
   // ---- 0. data: old saves default to unseen
@@ -62,7 +79,8 @@ const check = (name, ok, info = '') => { if (!ok) fails++; console.log((ok ? 'PA
   check('Old save (no flag) plays the cutscene', act2);
   const fl2 = await localFlag();
   check('The flag is saved to storage as soon as it starts', fl2.length > 0 && fl2.every(v => v === true), JSON.stringify(fl2));
-  check('It ends by itself (8x test speed)', await waitGone(15000));
+  const k2 = await tapThrough(30000);
+  check('It ends after every dialog box was tapped through (8x test speed)', k2 === 9 && await waitGone(15000), 'boxes tapped: ' + k2);
   await p.goto(base + '&cosmicspeed=8', { waitUntil: 'domcontentloaded' }); await ready();
   await noReplay('Reload: it does not play again');
 
@@ -75,13 +93,29 @@ const check = (name, ok, info = '') => { if (!ok) fails++; console.log((ok ? 'PA
   check('Full-screen locked layer: canvas fills the phone, tutorial-style card, NO buttons / close / skip', a1.layer && a1.canvas && a1.w === 390 && a1.h === 844 && a1.buttons === 0 && a1.card, JSON.stringify(a1));
   check('Flag saved the moment it starts (a crash cannot loop it)', (await st()).flag === true && (await localFlag()).every(v => v === true));
   const hist0 = await p.evaluate(() => window.WhoopSfx ? window.WhoopSfx.state().history.length : -1);
-  // Back / swipe / taps do nothing
+  const L = await lines();
+  // first dialog box
+  check('Dialog 1 appears and finishes typing', await waitCard(L[0]));
+  const d1 = await st(); await w(4000); const d1b = await st(); const c1 = await card();
+  check('It WAITS without a tap: scene clock frozen, same box still fully shown after 4 s', d1b.active && Math.abs(d1b.t - d1.t) < 0.08 && c1.text === L[0] && c1.op > 0.9, 'clock ' + d1.t.toFixed(2) + ' -> ' + d1b.t.toFixed(2) + ' ' + JSON.stringify(c1));
+  // Back / swipe do nothing
   const back = await p.evaluate(() => ({ r: window.onNativeBack(), r2: window.onNativeBack() }));
   await p.touchscreen.touchStart(3, 420); await p.touchscreen.touchMove(220, 430); await p.touchscreen.touchEnd();
   await p.touchscreen.touchStart(195, 700); await p.touchscreen.touchMove(195, 200); await p.touchscreen.touchEnd();
-  await p.touchscreen.tap(195, 420); await p.keyboard.press('Escape'); await w(300);
-  const sb = await st();
-  check('Back (twice), edge swipe, swipe up, tap and Escape do nothing: still playing, still one locked layer', back.r === true && back.r2 === true && sb.active && sb.layers === 1, JSON.stringify([back, sb]));
+  await p.keyboard.press('Escape'); await w(400);
+  const sb = await st(); const cb = await card();
+  check('Back (twice), edge swipe, swipe up and Escape do nothing: still waiting on the same box, still one locked layer', back.r === true && back.r2 === true && sb.active && sb.layers === 1 && cb.text === L[0] && Math.abs(sb.t - d1.t) < 0.08, JSON.stringify([back, sb, cb]));
+  await tap(); await w(500);
+  const d2 = await st();
+  check('A tap on the fully shown box ADVANCES: clock runs again', d2.active && d2.t > d1.t + 0.3, 'clock ' + d1.t.toFixed(2) + ' -> ' + d2.t.toFixed(2));
+  // second dialog: tap while typing only finishes the text
+  await p.waitForFunction(x => { const c = document.querySelector('.cc-card'); const tx = c && c.querySelector('.tut-line').textContent; return c && Number(c.style.opacity) > 0.5 && tx.length > 0 && tx.length < x.length && x.startsWith(tx); }, { timeout: 20000, polling: 20 }, L[1]).catch(() => {});
+  const typing = await card();
+  await tap(); await w(300);
+  const after = await card(); await w(1200); const d3 = await st(); await w(1500); const d3b = await st();
+  check('A tap while the text is still typing finishes the text and does NOT skip ahead (then waits)', typing.text.length < L[1].length && after.text === L[1] && d3b.active && Math.abs(d3b.t - d3.t) < 0.01, JSON.stringify([typing.text, after.text, d3.t, d3b.t]));
+  await tap(); await w(400);
+  check('Next tap advances to the comet moment', (await st()).t > d3.t + 0.2);
   await waitT(4.6); await w(150); await shot('1-comet.png');
   // background / foreground
   const t1 = (await st()).t;
@@ -93,12 +127,15 @@ const check = (name, ok, info = '') => { if (!ok) fails++; console.log((ok ? 'PA
   const t3 = (await st()).t;
   check('Pauses while backgrounded (clock frozen 2 s), resumes after', t2 - t1 < 0.2 && t3 - t2 > 0.6, 'bg ' + (t2 - t1).toFixed(2) + 's, fg ' + (t3 - t2).toFixed(2) + 's');
   await waitT(7.9); await shot('2-impact-robot-lady.png');
-  await waitT(17.0); await w(250); await shot('3-brainulo.png');
+  check('Dialog 3 waits for a tap', await waitCard(L[2])); await tap();
+  check('Dialog 4 waits for a tap', await waitCard(L[3])); await tap();
+  await waitCard(L[4]); await w(250); await shot('3-brainulo.png');
+  for (let q = 4; q < 9; q++) { check('Dialog ' + (q + 1) + ' waits for a tap', await waitCard(L[q])); await tap(); await w(300); }
   await waitT(34.5); await w(300); await shot('4-end-card.png');
   const hist1 = await p.evaluate(() => window.WhoopSfx ? window.WhoopSfx.state().history.slice() : []);
   const names = hist1.map(h => (h && h.name) || h); const played = ['launch', 'crit', 'super', 'levelup'].filter(n => names.includes(n));
   check('Plays the game sounds launch, crit, super, levelup', played.length === 4, JSON.stringify(names.slice(-12)));
-  check('It ends by itself at the end of the scene', await waitGone(20000));
+  check('It ends by itself after the last dialog was tapped', await waitGone(20000));
   await w(600);
   const end1 = await st();
   check('Layer removed, nothing left on the stack, flag stays true', !end1.active && end1.layers === 0 && end1.stack === 0 && end1.flag === true, JSON.stringify(end1));
@@ -132,20 +169,27 @@ const check = (name, ok, info = '') => { if (!ok) fails++; console.log((ok ? 'PA
   check('After the tour ends it plays', await waitActive(20000));
   const tourDone = await p.evaluate(() => __ws.save.tutorial);
   check('...and the tour had finished (skipped/done) by then', tourDone === 'skipped' || tourDone === 'done', tourDone);
-  await waitGone(20000);
+  await tapThrough(30000); await waitGone(20000);
   const lg = await p.evaluate(() => window.__log);
   const overlap = lg.filter(x => x.c && (x.t || x.w)).length;
   const firstC = lg.findIndex(x => x.c), lastT = lg.map(x => x.t).lastIndexOf(true);
   check('Never on screen at the same time as the welcome screen or the tour; always after them', overlap === 0 && firstC > lastT && firstC > 0, 'overlap=' + overlap + ' firstC=' + firstC + ' lastTour=' + lastT);
 
-  // ---- 4. failsafe closes it even with a dead animation loop
+  // ---- 4. failsafe: never while waiting for a tap; still closes a dead loop
   await p.goto(base + '&fresh=1&starter=1&bag=1&lvl=16&cosmicfs=3000', { waitUntil: 'domcontentloaded' }); await ready();
   check('(failsafe run) starts', await waitActive(30000));
+  const Lf = await lines();
+  check('(failsafe run) first dialog is waiting for a tap', await waitCard(Lf[0]));
+  await w(9000);
+  const fw = await st(); const fc = await card();
+  check('Failsafe does NOT fire while a dialog waits for a tap (9 s with a 3 s test timer, well past it)', fw.active && fw.layers === 1 && fc.text === Lf[0], JSON.stringify([fw, fc]));
+  // dead loop while NOT waiting: tap through... kill the loop right after a tap advances, before the next box
+  await tap(); await w(200);
   const f0 = Date.now();
   await p.evaluate(() => { window.requestAnimationFrame = () => 0; });
   const closed = await waitGone(12000); const dt = Date.now() - f0;
   const sf = await st();
-  check('Failsafe closes it by itself even when the draw loop is dead (3 s test timer)', closed && dt < 5000 && !sf.active && sf.layers === 0 && sf.stack === 0 && sf.flag === true, 'closed after ' + dt + ' ms ' + JSON.stringify(sf));
+  check('Failsafe closes it by itself when the draw loop is dead (3 s test timer)', closed && dt < 6000 && !sf.active && sf.layers === 0 && sf.stack === 0 && sf.flag === true, 'closed after ' + dt + ' ms ' + JSON.stringify(sf));
 
   // ---- 5. waits for popups and fights
   await p.goto(base + '&fresh=1&starter=1&bag=1&lvl=16&cosmicspeed=8', { waitUntil: 'domcontentloaded' });
@@ -156,7 +200,7 @@ const check = (name, ok, info = '') => { if (!ok) fails++; console.log((ok ? 'PA
   check('A screen is open: cutscene waits', !pop.active && pop.flag === false && pop.stack === 1, JSON.stringify(pop));
   await p.evaluate(() => __ws.closeAll());
   check('...and plays once it is closed', await waitActive(12000));
-  await waitGone(15000);
+  await tapThrough(30000); await waitGone(15000);
   await p.evaluate(() => { __ws.save.cosmicIntroSeen = false; });
   await p.evaluate(async () => {
     const W = __ws, m = W.MON.find(x => x.num === 1) || W.MON[0];
@@ -170,7 +214,7 @@ const check = (name, ok, info = '') => { if (!ok) fails++; console.log((ok ? 'PA
   check('In a fight: cutscene waits', ft.fight && !ft.active, JSON.stringify(ft));
   await p.evaluate(() => { __ws.winFight(); __ws.closeAll(); });
   check('...and plays after the fight is over', await waitActive(15000));
-  await waitGone(15000);
+  await tapThrough(30000); await waitGone(15000);
 
   check('No page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
   await b.close(); srv.close();

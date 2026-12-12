@@ -1,7 +1,11 @@
 // Cosmic Invasion intro: the Gen 2 introduction cutscene (about 39 s, no skip). Robot Lady sees a comet hit the ground near her,
 // you go and look, Brainulo climbs out of the crater and says the new drones are here. One canvas scene plus the tutorial's dialogue card.
-// game.js owns the locked layer, the once-per-pilot flag, the 45 s failsafe and Back; this file only draws and calls onDone() at the end.
-// API: WhoopCosmic.play({ root, onDone, speed }) -> { pause(), resume(), destroy(), time() }
+// game.js owns the locked layer, the once-per-pilot flag, the failsafe timer and Back; this file draws, waits for taps and calls onDone() at the end.
+// Tap to continue: whenever a dialog box is on screen the scene clock stops once its text is fully typed, and only a tap moves on.
+// A tap while the text is still typing just finishes the text. Nothing on screen says so. Non-dialog moments keep their timers.
+// Failsafe: game.js arms a 45 s timer that would close the scene. That timer is taken over here and turned into a watchdog that only closes the
+// scene when it is stuck (no frame drawn for 45 s while playing, or art that never loads). It never counts while a dialog waits for a tap or the app is in the background.
+// API: WhoopCosmic.play({ root, onDone, speed }) -> { pause(), resume(), destroy(), time(), waiting() }
 (function () {
   'use strict';
   var W0 = 390, H0 = 844, TOTAL = 39.0;
@@ -38,6 +42,21 @@
     return false;
   }
 
+  // ---- failsafe takeover: game.js arms setTimeout(endCosmicIntro, 45000) (and re-arms it after a background pause). Remember that timer
+  // instead of letting it fire, so a slow reader is never closed. The scene then runs its own stuck-watchdog (see play()).
+  var fsIds = [], fsHooked = false, fsMs = 0;
+  function isFailsafe(fn) { try { return typeof fn === 'function' && /endCosmicIntro/.test(Function.prototype.toString.call(fn)); } catch (e) { return false; } }
+  function hookFailsafe() {
+    if (fsHooked) return; fsHooked = true;
+    var st = window.setTimeout, ct = window.clearTimeout;
+    window.setTimeout = function (fn, ms) { if (isFailsafe(fn)) { fsMs = Number(ms) > 0 ? Number(ms) : 0; var id = st.call(window, function () {}, 2147483000); fsIds.push(id); return id; } return st.apply(window, arguments); };
+    window.clearTimeout = function (id) { var i = fsIds.indexOf(id); if (i >= 0) fsIds.splice(i, 1); return ct.apply(window, arguments); };
+  }
+  function dropFailsafes() { fsIds.slice().forEach(function (id) { window.clearTimeout(id); }); fsIds = []; }
+  hookFailsafe();
+
+  var STUCK_MS = 45000, LOAD_STUCK_MS = 30000;
+
   function play(opts) {
     opts = opts || {};
     var root = opts.root, speed = Number(opts.speed) > 0 ? Number(opts.speed) : 1;
@@ -49,6 +68,10 @@
     var IMG = {}, SIL = {}, TITLE = null;
     var cssW = 0, cssH = 0, S = 1, dpr = 1, Wl = W0, Hl = H0, OX = 0, OY = 0, L = 0, R = W0, TOP = 0, STARS = [];
     var t = 0, last = 0, paused = false, ended = false, raf = 0, started = false, curLine = null, fired = {}, loadTimer = 0;
+    // dialog waits
+    var li = 0, waiting = false, typedAll = false, releaseT = -1, closing = null, wall = 0, closeT = 0;
+    var beat = Date.now(), loadAt = Date.now(), wd = 0;
+    var fullAt = function (Ln) { return Ln.s + 0.22 + Ln.text.length / 36 + 0.05; };
 
     // ---- layout: 390-wide design, bottom anchored; taller phones get more sky, wider screens more side scenery
     function layout() {
@@ -204,14 +227,46 @@
     }
 
     // ---- dialogue card (DOM; same look as the tutorial's card)
+    function showLine(Ln) {
+      if (curLine !== Ln) { curLine = Ln; who.textContent = Ln.who; portrait.className = 'cc-portrait' + (Ln.pose.charAt(0) === 'm' ? ' drone' : ''); portrait.src = ART[Ln.pose]; }
+    }
     function updateCard(tt) {
       var Ln = null, i;
       for (i = 0; i < LINES.length; i++) if (tt >= LINES[i].s && tt < LINES[i].e) { Ln = LINES[i]; break; }
+      if (Ln && i < li) Ln = null;                                   // already dismissed by a tap
+      if (!Ln && closing) {                                           // fade the dismissed box out over 0.2 s (wall clock, scene clock may be held)
+        var k = (wall - closing.at) / 0.2;
+        if (k < 1) { card.style.opacity = (1 - sstep(k)).toFixed(3); return; }
+        closing = null;
+      }
       if (!Ln) { card.style.opacity = 0; curLine = null; return; }
-      if (curLine !== Ln) { curLine = Ln; who.textContent = Ln.who; portrait.className = 'cc-portrait' + (Ln.pose.charAt(0) === 'm' ? ' drone' : ''); portrait.src = ART[Ln.pose]; }
-      var inK = sstep((tt - Ln.s) / 0.22), outK = 1 - sstep((tt - (Ln.e - 0.2)) / 0.2);
+      showLine(Ln);
+      var inK = sstep((tt - Ln.s) / 0.22), outK = (Ln.e - tt < 0.2 && !waiting && releaseT < 0) ? 1 - sstep((tt - (Ln.e - 0.2)) / 0.2) : 1;
       card.style.opacity = Math.min(inK, outK).toFixed(3); card.style.transform = 'translateY(' + ((1 - inK) * 16).toFixed(1) + 'px)';
-      line.textContent = Ln.text.slice(0, Math.max(0, Math.floor((tt - Ln.s - 0.22) * 36)));
+      var n = typedAll ? Ln.text.length : Math.max(0, Math.floor((tt - Ln.s - 0.22) * 36));
+      line.textContent = Ln.text.slice(0, n);
+    }
+
+    // ---- tap to continue
+    function currentLine() { var Ln = LINES[li]; return Ln && t >= Ln.s && t < Ln.e ? Ln : null; }
+    var downX = 0, downY = 0, downOk = false;
+    function onDown(ev) { downOk = true; downX = ev.clientX; downY = ev.clientY; }
+    function onUp(ev) {
+      if (!downOk) return; downOk = false;
+      if (Math.abs(ev.clientX - downX) > 12 || Math.abs(ev.clientY - downY) > 12) return;   // a swipe is not a tap
+      onTap();
+    }
+    function onTap() {
+      if (ended || paused) return;
+      var Ln = currentLine(); if (!Ln) return;                         // nothing to advance outside a dialog box
+      if (!waiting) {                                                  // still typing: finish the text, never skip ahead
+        if (t >= Ln.s + 0.22) typedAll = true;                          // show the rest of the text; the clock keeps its own pace
+        return;
+      }
+      // fully shown: move on
+      waiting = false; typedAll = false; li++;
+      closing = { at: wall };
+      releaseT = Ln.e;                                                 // let the scene clock run on from the line's own end
     }
     function sfx(name, at, tt) { if (tt >= at && !fired[name]) { fired[name] = 1; try { if (window.WhoopSfx) window.WhoopSfx.play(name); } catch (e) { /* silent */ } } }
 
@@ -237,19 +292,36 @@
 
     // ---- loop: the clock only advances while the app is on screen (pause/resume), long frame gaps are clamped
     function finish() {
-      if (ended) return; ended = true; clearTimeout(loadTimer); if (raf) cancelAnimationFrame(raf); raf = 0;
+      if (ended) return; ended = true; clearTimeout(loadTimer); if (raf) cancelAnimationFrame(raf); raf = 0; clearInterval(wd); wd = 0;
+      root.removeEventListener('pointerdown', onDown); root.removeEventListener('pointerup', onUp); dropFailsafes();
       try { if (opts.onDone) opts.onDone(); } catch (e) { /* ignore */ }
     }
     function frame(now) {
       raf = 0; if (ended || paused) return;
       if (!root.isConnected) { finish(); return; }
       if (weak && last && now - last < 30) { raf = requestAnimationFrame(frame); return; }
-      var dt = last ? Math.min(0.1, (now - last) / 1000) : 0; last = now; t += dt * speed;
+      var dt = last ? Math.min(0.1, (now - last) / 1000) : 0; last = now; wall += dt;
+      beat = Date.now();
       try {
+        if (!waiting) {
+          t += dt * speed;
+          var Ln = LINES[li];
+          if (Ln && t >= fullAt(Ln)) { t = fullAt(Ln); waiting = true; typedAll = true; }   // (also catches a slow frame that jumped past the line)   // hold on the fully typed box
+          if (releaseT >= 0 && t >= releaseT) releaseT = -1;
+        }
         if (t >= TOTAL) { draw(TOTAL); finish(); return; }
         draw(t);
       } catch (e) { try { console.warn('cosmic intro', e); } catch (e2) { /* ignore */ } finish(); return; }
       raf = requestAnimationFrame(frame);
+    }
+    // watchdog: closes the scene only if it is stuck. Not while a dialog waits for a tap, not while the app is in the background.
+    function watchdog() {
+      if (ended) return;
+      if (!root.isConnected) { finish(); return; }
+      if (paused || document.visibilityState === 'hidden') { beat = Date.now(); return; }
+      if (!started) { if (Date.now() - loadAt > LOAD_STUCK_MS) finish(); return; }
+      if (waiting) { beat = Date.now(); return; }
+      if (Date.now() - beat > (fsMs || STUCK_MS)) finish();
     }
     function begin() {
       if (started || ended) return; started = true; clearTimeout(loadTimer);
@@ -259,11 +331,14 @@
     var keys = Object.keys(ART), left = keys.length;
     keys.forEach(function (k) { var im = new Image(); im.onload = im.onerror = function () { if (im.naturalWidth) IMG[k] = im; if (--left === 0) begin(); }; im.src = ART[k]; });
     loadTimer = setTimeout(begin, 4000);
+    root.addEventListener('pointerdown', onDown); root.addEventListener('pointerup', onUp);
+    wd = setInterval(watchdog, 1000);
     return {
       pause: function () { if (paused || ended) return; paused = true; if (raf) cancelAnimationFrame(raf); raf = 0; },
-      resume: function () { if (!paused || ended) return; paused = false; last = 0; if (started && !raf) raf = requestAnimationFrame(frame); },
-      destroy: function () { if (ended) return; ended = true; clearTimeout(loadTimer); if (raf) cancelAnimationFrame(raf); raf = 0; },
+      resume: function () { if (!paused || ended) return; paused = false; last = 0; beat = Date.now(); if (started && !raf) raf = requestAnimationFrame(frame); },
+      destroy: function () { if (ended) return; ended = true; clearTimeout(loadTimer); if (raf) cancelAnimationFrame(raf); raf = 0; clearInterval(wd); wd = 0; root.removeEventListener('pointerdown', onDown); root.removeEventListener('pointerup', onUp); },
       time: function () { return t; },
+      waiting: function () { return waiting; },
       get ended() { return ended; }
     };
   }
