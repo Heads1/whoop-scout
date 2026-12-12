@@ -43,6 +43,7 @@
     else localStorage.removeItem(KEY);
   }
   function isTest() {
+    if (hardOff()) return false;
     if (!allowed()) return false;
     const t = readTest();
     return !!(t && t.on);
@@ -53,7 +54,10 @@
   }
   function now() { return (api.trustedNow ? api.trustedNow() : Date.now()); }
 
+  // NWC-EVENT (HARD OFF SWITCH: NWC_EVENT.hardOff in data.js; true locks the event off everywhere. Default locked if the field is missing.)
+  function hardOff() { return G().hardOff !== false; }
   function nwcOn() {
+    if (hardOff()) return false;
     if (G().enabled === false) return false;
     if (isTest()) return true;
     if (!clockTrusted()) return false;
@@ -313,7 +317,7 @@
 
   // NWC-EVENT (REMOVE: test-event controls, Settings block and the nwcTest localStorage key)
   function startTestHere() {
-    if (!allowed()) return false;
+    if (!allowed() || hardOff()) return false;
     const p = pos();
     if (!p || !Number.isFinite(p.lat)) {
       if (api.toast) api.toast('Turn on location first, then try again.', 'warn');
@@ -366,7 +370,7 @@
   }
 
   function settingsHtml() {
-    if (!allowed()) return '';
+    if (!allowed() || hardOff()) return '';
     const t = readTest() || {};
     const on = !!(t.on);
     return `<div class="nwc-test-block" id="st-nwc-block" style="margin-top:16px;padding-top:12px;border-top:1px dashed #CBD5E1;">
@@ -392,7 +396,7 @@
     </div>`;
   }
   function wireSettings(el) {
-    if (!el || !allowed()) return;
+    if (!el || !allowed() || hardOff()) return;
     const start = el.querySelector('#st-nwc-start');
     const end = el.querySelector('#st-nwc-end');
     const nowBtn = el.querySelector('#st-nwc-now');
@@ -1135,6 +1139,7 @@
   }
 
   function startReveal(win) {
+    if (hardOff()) return;
     if (revealEl) return;
     const el = document.createElement('div');
     el.id = 'nwc-reveal';
@@ -1859,6 +1864,7 @@
   }
 
   async function openRaid(win) {
+    if (hardOff()) return;
     const me = uid();
     // Already in this fight (e.g. came back after leaving to repair)? Skip the team check until we know.
     let pick = defaultPick();
@@ -2602,7 +2608,7 @@
     gymCoolingMs, setGymCooldown, clearGymCooldown, showKoScene, showTotals, showCleared, fillRaid, bindButton, openNwcTiming, nwcTimingConfig,
     preloadKoImage, hideFightMan, beginKoFromFight, dropRarityLabel,
     isEventGym, isEventShop, inRaidZone, inRing, cornerBadges, pills,
-    speciesName, isWebleedNum, rollDrop, dbPath, raidMaxHp, quorumNeeded,
+    hardOff, speciesName, isWebleedNum, rollDrop, dbPath, raidMaxHp, quorumNeeded,
     previewParty, roundHp, roundPhase, lobbyMs, roundMs,
     model: { hitDamage, pilotDps, roundMaxHp, teamTracker, entriesOf, rosterSig, teamPower, rosterOrder, sampleTiming, sampleCycleMs, powMult, rngFrom, SKILL, SCALE, BOSS, LOBBY_MS, ROUND_MS, MAX_FX },
     dropWeights: { red: TIER_W.red / TIER_SUM, shiny: TIER_W.shiny / TIER_SUM, redshiny: TIER_W.redshiny / TIER_SUM },

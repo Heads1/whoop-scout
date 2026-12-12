@@ -121,6 +121,7 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: path.joi
 
   // ---- raid untouched
   // (the raid is a replayed shared fight with its own auto-switch, so mid-fight swaps are deliberately not part of it)
+  // NWC-EVENT (KEEP: checks the raid keeps its own team system)
   const nwcSrc = fs.readFileSync(path.resolve(__dirname, '../../game-web/js/nwc.js'), 'utf8');
   check('NWC raid keeps its own team system (no mid-fight swap hooks in nwc.js)', !/battleSwap|swapDroneIntoFight/.test(nwcSrc));
 

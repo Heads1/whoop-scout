@@ -1,8 +1,9 @@
 // NWC-EVENT (REMOVE: NWC raid/shop/KO/drop test)
 // Northeast Whoop Champs: test-event controls, live inertness, drop math, gym pin, raid path.
 const { launch, check, w, at } = require('./xmas_smoke_lib');
+// NWC-EVENT hard off switch: this smoke tests the event itself, so it unlocks the kill flag in-test (shipped default stays locked).
 (async () => {
-  const L = await launch();
+  const L = await launch({ nwcUnlock: true });
   let fails = 0;
   const wrap = (name, ok, detail) => { check(name, ok, detail); if (!ok) fails++; };
   try {

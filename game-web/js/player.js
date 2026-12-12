@@ -1100,6 +1100,7 @@
   function nwcRandomizeAllowed() {
     const N = window.NWC;
     try {
+      if (N && typeof N.hardOff === 'function' && N.hardOff()) return false;   // NWC-EVENT hard off switch: event clothes stay out of Randomize
       if (N && typeof N.on === 'function' && N.on()) return true;   // live event window or test preview
       const t = (typeof window.wsTrustedNow === 'function') ? window.wsTrustedNow() : Date.now();   // game.js exposes its trusted clock
       const end = (N && Number.isFinite(N.LIVE_END)) ? N.LIVE_END : Date.parse('2027-03-08T00:00:00-05:00');

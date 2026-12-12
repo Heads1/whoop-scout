@@ -4,10 +4,11 @@
 // solo out-for-good, time-up loss, win → KO/totals. Also saves screenshots to notes/nwc-arena/shots.
 const path = require('path'), fs = require('fs');
 const { launch, check, w } = require('./xmas_smoke_lib');
+// NWC-EVENT hard off switch: this smoke tests the event itself, so it unlocks the kill flag in-test (shipped default stays locked).
 const SHOTS = path.resolve(__dirname, '../../notes/nwc-arena/shots');
 fs.mkdirSync(SHOTS, { recursive: true });
 (async () => {
-  const L = await launch();
+  const L = await launch({ nwcUnlock: true });
   let fails = 0;
   const wrap = (name, ok, detail) => { check(name, ok, detail); if (!ok) fails++; };
   try {

@@ -1,4 +1,4 @@
-// 1.0.4 (b96) packaged-build check: serves the www extracted from the signed APK (live channel) and checks NWC dormancy, test controls hidden,
+// 1.0.4 (b96, extended for b97 with the NWC hard off switch checks) packaged-build check: serves the www extracted from the signed APK (live channel) and checks NWC dormancy, test controls hidden,
 // hidden Xmas Day / New Year / golden still work on their dates, and screenshots the patch notes screen.
 // Run: PKG_ROOT=<extracted assets/www> OUT=<dir> NODE_PATH=/workspace/bag50/node_modules node pkg_check.js
 const { launch, check, w, at } = require('/workspace/nwc-finale/pkg95/lib_pkg');
@@ -48,7 +48,20 @@ const OUT = process.env.OUT || '/tmp/rel104/shots/';
   C('Dec 11: Xmas season on (Buff Santa gym boss listed), but Xmas Day surprise not active, NWC off', res.plain.xmasOn && res.plain.santaListed && !res.plain.xmasDay && !res.plain.nwc, JSON.stringify(res.plain));
   C('Dec 25: hidden Xmas Day surprise active', res.xmasDay.xmasDay && res.xmasDay.xmasOn, JSON.stringify(res.xmasDay));
   C('Jan 1: hidden Golden Day active, 1-in-200 odds', res.nyd.golden && res.nyd.odds === 200, JSON.stringify(res.nyd));
-  console.log('INFO  Mar 6 2027 (event window) with a trusted clock: NWC.on() = ' + res.nwcWindow.nwc + ' (date gate only; same as live b92)');
+  // b97: NWC hard off switch. The packaged data must ship hardOff: true, and inside the Mar 6 2027 window (trusted clock) NWC must stay off and hidden.
+  const hq = await L.open(at(dates.nwcWindow), { fresh: true, mock: '43.02852,-76.01872' });
+  const ho = await hq.evaluate(() => {
+    localStorage.setItem('whoopscout.nwcTest', JSON.stringify({ on: true, lat: 43.02852, lon: -76.01872, intervalMin: 10, forceAt: Date.now() }));
+    const r = { flag: WS_DATA.NWC_EVENT.hardOff, hardOff: !!(NWC.hardOff && NWC.hardOff()), on: !!NWC.on(), isTest: !!NWC.isTest(), win: !!NWC.currentWindow(), kinds: [...new Set(__ws.spots.map(s => s.kind))] };
+    __ws.closeAll(); __ws.openSettings();
+    r.controls = ['st-test-events-card', 'st-nwc-block', 'st-nwc-start', 'st-nwc-end', 'st-nwc-now'].filter(i => document.getElementById(i));
+    r.settingsHit = (document.body.innerText.match(/test event|northeast|whoop champs|nwc|webleed/ig) || []);
+    localStorage.removeItem('whoopscout.nwcTest');
+    return r;
+  });
+  await hq.close();
+  C('packaged build: NWC hard off switch is shipped ON (NWC_EVENT.hardOff === true)', ho.flag === true && ho.hardOff === true, JSON.stringify({ flag: ho.flag }));
+  C('Mar 6 2027 (event window, trusted clock, at the inn, test preview planted): NWC stays off and hidden, no gym/shop pins, no NWC/Test events controls', !res.nwcWindow.nwc && !ho.on && !ho.isTest && !ho.win && !ho.kinds.some(k => /nwc/i.test(k)) && ho.controls.length === 0 && ho.settingsHit.length === 0, JSON.stringify(ho));
   console.log('page errors: ' + L.errs.length + (L.errs.length ? ' ' + L.errs.slice(0, 3).join(' | ') : ''));
   console.log(bad ? bad + ' FAIL' : 'ALL PASS');
   await L.close();

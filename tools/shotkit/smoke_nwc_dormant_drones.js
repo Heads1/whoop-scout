@@ -48,9 +48,43 @@ const { launch, check, at } = require('./xmas_smoke_lib');
     wrap('live, event dormant: no Bleedwing parts from snowmen', r.snow101 === 0, JSON.stringify({ snow101: r.snow101, snowN: r.snowN }));
     wrap('live, event dormant: Bleedwing hidden in the WhoopDex for pilots who never saw it', r.dexHas101 === false, JSON.stringify({ dexHas101: r.dexHas101, dexCells: r.dexCells }));
 
-    // Event on (Mar 6 2027, live channel, trusted clock): Dex shows Bleedwing again
+    // HARD OFF SWITCH shipped locked (WS_DATA.NWC_EVENT.hardOff = true): even inside the Mar 6 2027 window with a trusted clock,
+    // on the live channel and with a planted test preview, NWC stays off and hidden (no gym/shop pins, no Bleedwing in the Dex, no test controls).
     const MAR = new Date('2027-03-06T14:00:00-05:00').getTime();
+    const INN = 'mock=43.02852,-76.01872';
+    for (const [label, extra, plant] of [['live channel', '', false], ['test preview planted', '', true]]) {
+      const h = await L.open(at(MAR), { mock: '43.02852,-76.01872' });
+      if (plant) {
+        await h.evaluate(() => localStorage.setItem('whoopscout.nwcTest', JSON.stringify({ on: true, lat: 43.02852, lon: -76.01872, intervalMin: 10, scaledHp: true, forceAt: Date.now() })));
+        await h.reload({ waitUntil: 'domcontentloaded' });
+        await h.waitForFunction(() => window.__ws && __ws.map && __ws.save, { timeout: 45000 });
+        await new Promise(r => setTimeout(r, 1500));
+      }
+      const ho = await h.evaluate(() => {
+        window.WS_CHANNEL = 'live';
+        try { __ws.refreshSpots(true); } catch (e) {}
+        __ws.openJournal && __ws.openJournal();
+        const cells = [...document.querySelectorAll('.dex-cell')].map(b => b.dataset.dex);
+        __ws.closeAll && __ws.closeAll();
+        __ws.openSettings();
+        const kinds = [...new Set((__ws.spots || []).map(s => s.kind))];
+        const out = {
+          flag: WS_DATA.NWC_EVENT.hardOff, hardOff: NWC.hardOff(), on: NWC.on(), isTest: NWC.isTest(),
+          win: !!NWC.currentWindow(), pins: kinds.filter(k => /nwc/i.test(k)), dexHas101: cells.includes('101'),
+          controls: ['st-nwc-block', 'st-nwc-start', 'st-nwc-end', 'st-nwc-now'].filter(i => document.getElementById(i)),
+          dom: document.querySelectorAll('[id^="nwc-"], .nwc-banner, .nwc-badge').length
+        };
+        return out;
+      });
+      await h.screenshot({ path: require('path').resolve(__dirname, '../../notes/release-1.0.4/shots/hardoff-' + (plant ? 'test-preview' : 'live') + '-mar6-2027.png') }).catch(() => {});
+      wrap('HARD OFF: ' + label + ', Mar 6 2027 trusted clock at the inn: NWC stays off and hidden', ho.flag === true && ho.hardOff === true && ho.on === false && ho.isTest === false && !ho.win && ho.pins.length === 0 && ho.dexHas101 === false && ho.controls.length === 0 && ho.dom === 0, JSON.stringify(ho));
+      await h.close();
+    }
+
+    // Event on (Mar 6 2027, live channel, trusted clock): Dex shows Bleedwing again.
+    // NWC-EVENT hard off switch: unlock the kill flag in-test on this page so the event itself is still tested.
     const q = await L.open(at(MAR));
+    await q.evaluate(() => { WS_DATA.NWC_EVENT.hardOff = false; });
     const ev = await q.evaluate(() => {
       __ws.openJournal && __ws.openJournal();
       const cells = [...document.querySelectorAll('.dex-cell')].map(b => b.dataset.dex);

@@ -2,8 +2,9 @@
 // Settings → Test events: test/pre-release only (never live). Toggles are local, mutually exclusive,
 // and drive the Xmas Day / New Year's Day previews (light stays out; golden odds 1 in 3).
 const { launch, check, w, at } = require('./xmas_smoke_lib');
+// NWC-EVENT hard off switch: this smoke tests the event itself, so it unlocks the kill flag in-test (shipped default stays locked).
 (async () => {
-  const L = await launch();
+  const L = await launch({ nwcUnlock: true });
   try {
     let p = await L.open('');
     await p.evaluate(() => { try { localStorage.removeItem('whoopscout.testEvent'); } catch (e) {} __ws.setTestEventPreview(''); });

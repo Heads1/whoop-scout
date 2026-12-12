@@ -390,6 +390,9 @@ window.WS_DATA = {
   // NWC-EVENT (REMOVE: event config. enabled, venue, startMs/endMs, joinM/ringM, fightMs, intervalMs, redWildOdds, species. Removed together with nwc.js; Date.parse of LIVE_END is also duplicated in player.js NWC_START_MS fallback and nwc.js LIVE_START/LIVE_END)
   NWC_EVENT: {
     enabled: true,
+    // NWC-EVENT (KEEP until the event is cleared to go live): HARD OFF SWITCH. true = Northeast Whoop Champs stays dormant and hidden on every channel,
+    // whatever the date, clock or test preview says. Flip to false (this one line) to let the date/test gates work again. Smokes may set it false in-test.
+    hardOff: true,
     name: 'Northeast Whoop Champs 2027',
     venue: { lat: 43.02852, lon: -76.01872, name: 'The Craftsman Inn', city: 'Fayetteville, NY' },
     startMs: Date.parse('2027-03-05T00:00:00-05:00'),
