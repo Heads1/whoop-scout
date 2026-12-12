@@ -170,7 +170,22 @@
   const REGION_DRONE_OF = Object.assign({ US: 102, CA: 103 }, (D.REGION_DRONES && D.REGION_DRONES.byCountry) || {});
   const REGION_NUMS = new Set(Object.values(REGION_DRONE_OF).map(Number));
   const isRegionSpecies = m => REGION_NUMS.has(Number(m && typeof m === 'object' ? m.num : m));
-  const MON = MON_ALL.filter(m => !isRegionSpecies(m));
+  // GEN2-LOCK (pt756u): every Gen 2 drone (#104-#128) stays fully hidden until the New Year event is over, then goes live at
+  // local midnight starting Jan 2, 2027 (D.GEN2_RELEASE). isGen2Live() (below trustedNow) decides; gen2LiveState is its latest
+  // answer, refreshed by syncGen2() every second. While it is off, MON (every roll pool is built from it) holds no Gen 2
+  // species, so spawns, gyms, NPC duels, GoodBang, Bandos, Robot Lady and Parts roll exactly as they did before Gen 2.
+  // MON is rebuilt in place (same array) when the state flips, so code holding MON sees the change.
+  const GEN2_FIRST_NUM = 104, GEN2_LAST_NUM = 128;
+  const isGen2Num = x => { const n = Number(x && typeof x === 'object' ? x.num : x); return n >= GEN2_FIRST_NUM && n <= GEN2_LAST_NUM; };
+  let gen2LiveState = false;
+  const gen2Hidden = x => !gen2LiveState && isGen2Num(x);
+  const isGen2Drone = d => !!(d && isGen2Num(d.mon));
+  const MON = MON_ALL.filter(m => !isRegionSpecies(m) && !isGen2Num(m));
+  function rebuildMonPool() {
+    MON.length = 0;
+    MON_ALL.forEach(m => { if (!isRegionSpecies(m) && !gen2Hidden(m)) MON.push(m); });
+    regionRareN = 0;   // rare count changes with Gen 2 in/out
+  }
   const monByNum = n => MON_ALL.find(m => m.num === Number(n)) || null;
   // Gen 2 (#104-#128) joins MON, so it rolls in every regular pool alongside Gen 1. GEN1_LAST_NUM marks the split for the
   // few places that must keep Gen 1-only behaviour (Xmas snowman Parts).
@@ -249,7 +264,7 @@
   // this pilot already spotted or owns it (e.g. from the test event), so nothing they earned disappears. Numbers unchanged.
   function visibleDexList() {
     const nwcOn = !!(window.NWC && NWC.on && NWC.on());
-    return DEX_LIST.filter(e => !isNwcOnlySpecies(e.num) || nwcOn || dexStateOf(e.key) >= 1);
+    return DEX_LIST.filter(e => !gen2Hidden(e.num) && (!isNwcOnlySpecies(e.num) || nwcOn || dexStateOf(e.key) >= 1));   // GEN2-LOCK
   }
   const dexKey = (num, evolved) => (evolved && evoOf(num) ? 'e' : '') + Number(num);
   const dexKeyOf = x => (typeof x === 'string' && /^e\d+$/.test(x)) ? x : String(Number(x));
@@ -1437,6 +1452,7 @@
     if (Date.now() - lastBackupAt >= BAK_EVERY_MS) { lastBackupAt = Date.now(); rotateBackup(account.uid, json, progressScore(save)); }
   }
   function persist() {
+    try { gen2SweepDrones(); } catch (e) { }   // GEN2-LOCK: a Gen 2 drone that just arrived is held, never dropped
     // prune old cleared spawns (> 1 day)
     const cutoff = Date.now() - 86400000;
     for (const k in save.cleared) if (save.cleared[k] < cutoff) delete save.cleared[k];
@@ -1714,6 +1730,100 @@
     if (high && t < high - 600000 && high - t < 3 * 86400000) t = high;
     return t;
   }
+  // GEN2-LOCK (pt756u): same clock as the New Year (Golden Day) event: the pilot's local calendar, judged with trustedNow(),
+  // i.e. the server-checked clock on the phone. Gen 2 goes live at local midnight starting D.GEN2_RELEASE (Jan 2, 2027), the
+  // moment the New Year's Day event ends. On the phone with no server time yet it stays OFF (like Golden Day). Once this phone
+  // has seen it live on server time it stays live (GEN2_LATCH_KEY), so a pilot who later plays offline keeps their Gen 2 drones.
+  // Test builds only (never live): ?gen2=1 forces it on, ?gen2=0 forces it off.
+  // Clothing (and any other shop item) for Gen 2: tag the catalog entry gen2: true; gen2ItemLocked(item) keeps it out of every store.
+  const GEN2_LATCH_KEY = 'ws-gen2-live';
+  function gen2Override() {
+    if (!testHooksAllowed()) return null;
+    const v = params.get('gen2');
+    return v === '1' ? true : v === '0' ? false : null;
+  }
+  function gen2LiveAtMs() {
+    const G = D.GEN2_RELEASE || {};
+    return new Date(Number(G.year) || 2027, (Number(G.month) || 1) - 1, Number(G.day) || 2).getTime();
+  }
+  // now given: pure date check (tests). No now: live check (latch, server time).
+  function isGen2Live(now) {
+    const ov = gen2Override();
+    if (ov != null) return ov;
+    if (now != null) return (!CLOCK_GUARD || serverClockOffset() != null) && now >= gen2LiveAtMs();
+    try { if (localStorage.getItem(GEN2_LATCH_KEY) === '1') return true; } catch (e) { }
+    if (CLOCK_GUARD && serverClockOffset() == null) return false;       // phone without server time: stays hidden
+    const live = trustedNow() >= gen2LiveAtMs();
+    if (live && CLOCK_GUARD) { try { localStorage.setItem(GEN2_LATCH_KEY, '1'); } catch (e) { } }
+    return live;
+  }
+  const gen2ItemLocked = item => !!(item && item.gen2) && !gen2LiveState;
+  // Owned Gen 2 drones (test builds) are hidden from the bag, team, buddy and Dex while Gen 2 is off. They are moved out of
+  // save.drones into a holder kept on the save object (not enumerable), and save.toJSON puts them back exactly where they were,
+  // so every phone, mirror, backup and cloud write still carries the full, unchanged save. Nothing is ever deleted.
+  const GEN2_HELD = new WeakMap();
+  function gen2Merged(sv) {
+    const H = GEN2_HELD.get(sv);
+    const out = { drones: (sv.drones || []).slice(), battleTeam: Array.isArray(sv.battleTeam) ? sv.battleTeam.slice() : sv.battleTeam, activeDroneId: sv.activeDroneId };
+    if (!H) return out;
+    H.items.slice().sort((a, b) => a.idx - b.idx).forEach(it => { if (!out.drones.some(d => d && d.id === it.d.id)) out.drones.splice(Math.min(it.idx, out.drones.length), 0, it.d); });
+    const ids = new Set(out.drones.map(d => d && d.id));
+    const runT = Array.isArray(sv.battleTeam) ? sv.battleTeam : [];
+    if (runT.length === H.teamVisible.length && runT.every((x, i) => x === H.teamVisible[i])) out.battleTeam = H.team.filter(id => ids.has(id));
+    else { const t = runT.slice(); for (const id of H.team) if (t.length < 3 && !t.includes(id) && ids.has(id)) t.push(id); out.battleTeam = t; }
+    if (H.activeSub != null && sv.activeDroneId === H.activeSub) out.activeDroneId = H.active;
+    return out;
+  }
+  function gen2SaveJSON() { return Object.assign({}, this, gen2Merged(this)); }
+  function gen2Release(sv = save) {
+    if (!sv || !GEN2_HELD.has(sv)) return false;
+    const m = gen2Merged(sv);
+    GEN2_HELD.delete(sv);
+    try { delete sv.toJSON; } catch (e) { }
+    sv.drones = m.drones; sv.battleTeam = m.battleTeam; sv.activeDroneId = m.activeDroneId;
+    return true;
+  }
+  function gen2Stash(sv = save) {
+    if (!sv || !Array.isArray(sv.drones) || !sv.drones.some(isGen2Drone)) return false;
+    gen2Release(sv);
+    const items = [], vis = [];
+    sv.drones.forEach((d, i) => { if (isGen2Drone(d)) items.push({ idx: i, d }); else vis.push(d); });
+    if (!vis.length) return false;            // never leave a pilot with no drone at all
+    const held = new Set(items.map(it => it.d && it.d.id));
+    const team = Array.isArray(sv.battleTeam) ? sv.battleTeam.slice() : [];
+    const H = { items, team, teamVisible: team.filter(id => !held.has(id)), active: sv.activeDroneId, activeSub: null };
+    sv.drones = vis;
+    sv.battleTeam = H.teamVisible.slice();
+    if (held.has(sv.activeDroneId)) { H.activeSub = sv.battleTeam[0] || vis[0].id; sv.activeDroneId = H.activeSub; }
+    if (!sv.battleTeam.length && sv.activeDroneId) { sv.battleTeam = [sv.activeDroneId]; H.teamVisible = sv.battleTeam.slice(); }
+    GEN2_HELD.set(sv, H);
+    Object.defineProperty(sv, 'toJSON', { value: gen2SaveJSON, configurable: true, writable: true, enumerable: false });
+    return true;
+  }
+  function gen2HeldCount(sv = save) { const H = sv && GEN2_HELD.get(sv); return H ? H.items.length : 0; }
+  function gen2SweepDrones() {
+    if (!save) return false;
+    if (gen2LiveState) return gen2Release(save);
+    return gen2Stash(save);
+  }
+  function syncGen2(force) {
+    const on = !!isGen2Live();
+    const flipped = on !== gen2LiveState;
+    gen2LiveState = on;
+    if (flipped || force) rebuildMonPool();
+    let moved = false;
+    try { moved = gen2SweepDrones(); } catch (e) { console.warn('gen2 sweep', e); }
+    if (flipped || moved) {
+      try {
+        if (gameStarted && mapReady) { spawnBucket = null; renderSpawns(); }
+        if (gameStarted) { refreshDroneViews(); updateHud(); dailyRefreshUi(); }
+      } catch (e) { }
+    }
+    return on;
+  }
+  window.wsIsGen2Live = () => gen2LiveState;
+  window.wsGen2ItemLocked = gen2ItemLocked;
+  try { syncGen2(true); } catch (e) { console.warn('gen2 init', e); }
   function stickTimeRemainingMs(now = trustedNow()) { return Math.max(0, (Number(save && save.stickTimeUntil) || 0) - now); }
   function isStickTimeActive(now = trustedNow()) { return stickTimeRemainingMs(now) > 0; }
   function boostXp(n, now = trustedNow()) { return isStickTimeActive(now) ? Math.round(n * (Number(D.STICK_TIME_XP_MULT) || 2)) : n; }
@@ -3937,7 +4047,7 @@
     if (!gameStarted || !save || !Array.isArray(save.giftOrders) || !save.giftOrders.length) return null;
     if (giftArrivalEl && giftArrivalEl.isConnected) return null;
     if (fight && !fight.over) return null;
-    const due = save.giftOrders.filter(o => o.readyAt <= now).sort((a, b) => a.readyAt - b.readyAt);
+    const due = save.giftOrders.filter(o => o.readyAt <= now && !gen2Hidden(o.drone && o.drone.mon)).sort((a, b) => a.readyAt - b.readyAt);   // GEN2-LOCK: a Gen 2 order waits for the unlock
     if (!due.length) return null;
     if (!giftBagSpace()) {
       if (!giftFullNoticed) {
@@ -5107,9 +5217,12 @@
       sex: enc.sex, ivs: enc.ivs, lvlOff: enc.lvlOff, seed: hash32(enc.key), shiny: !!enc.shiny, pilot: enc.pilot || undefined, dailyEnc: enc.key };
   }
   // Start Robot Lady's drone fight. It stays queued until you beat it (a loss or a flee keeps it for later).
+  // GEN2-LOCK: a queued Robot Lady drone that is Gen 2 (test builds) waits, kept in the save, until Gen 2 is live
+  const dcEncList = st => (st.enc || []).filter(e => !gen2Hidden(e && e.mon));
   function dailyStartEncounter(key) {
     const st = dcState();
-    const enc = st.enc.find(e => e.key === key) || st.enc[0];
+    const encs = dcEncList(st);
+    const enc = encs.find(e => e.key === key) || encs[0];
     if (!enc) return false;
     if (fight && !fight.over) { toast('Finish your battle first', 'warn'); return false; }
     if (!canFight()) return false;
@@ -5131,7 +5244,7 @@
     if (b) {
       b.classList.toggle('hidden', !(gameStarted && save && save.starterPicked));
       const dot = document.getElementById('hud-daily-dot');
-      if (dot) dot.hidden = !(dcClaimable() > 0 || dcState().enc.length > 0);
+      if (dot) dot.hidden = !(dcClaimable() > 0 || dcEncList(dcState()).length > 0);
     }
     // Repaint every open Challenges screen, not only the top layer: a claim happens inside Robot Lady's cutscene,
     // which sits on top of the Challenges screen, so the claimed card's button must update underneath it.
@@ -5184,7 +5297,7 @@
           body: (dcToday(st).length ? dcToday(st).map(e => dcCard(e)).join('') : '<div class="dc-empty">Robot Lady is thinking up your next challenge…</div>')
             + st.backlog.filter(e => e && e.done && !e.claimed).map(e => dcCard(e, { kicker: 'Still to claim' })).join('') },
         { id: 'encounters', title: 'Robot Lady’s drones', sub: 'Waits here until you beat it',
-          body: st.enc.map(enc => {
+          body: dcEncList(st).map(enc => {
             return `<div class="dc-enc-row"><div class="dc-enc-q">?</div><div class="grow"><div class="dc-title" style="font-size:14px;">A mystery drone is waiting</div><div class="dc-text">Rare odds boosted · sent by Robot Lady</div></div><button class="btn-primary dc-fly" data-fly="${esc(enc.key)}">⚔️ Fly it</button></div>`;
           }).join('') },
         { id: 'weekly', title: 'Weekly', body: '' },   // future: weekly challenges
@@ -7412,7 +7525,7 @@
     const cat = D.CLOTHES_CATALOG || [];
     const bySlot = {};
     // NWC-EVENT (KEEP: item.nwc keeps event clothes out of every regular store forever; they only came from raid drops and the pop-up shop)
-    for (const item of cat) { if (item.merch || item.xmas || item.nwc || isNewCloth(item)) continue; (bySlot[item.slot] = bySlot[item.slot] || []).push(item); }   // Northeast Whoop Champs items are sold only in the event pop-up shop; NEW CLOTHING is added on top (newClothStock) so existing stock is unchanged
+    for (const item of cat) { if (item.merch || item.xmas || item.nwc || gen2ItemLocked(item) || isNewCloth(item)) continue; (bySlot[item.slot] = bySlot[item.slot] || []).push(item); }   // Northeast Whoop Champs items are sold only in the event pop-up shop; NEW CLOTHING is added on top (newClothStock) so existing stock is unchanged
     const out = {};
     for (const sl of Object.keys(bySlot)) {
       const list = bySlot[sl].slice().sort((a, b) => (hash32(s.id + '|carry|' + a.key) - hash32(s.id + '|carry|' + b.key)) || a.key.localeCompare(b.key));
@@ -7427,7 +7540,7 @@
   function newClothStock(s, winId, profile) {
     const out = [];
     for (const it of (D.CLOTHES_CATALOG || [])) {
-      if (!isNewCloth(it) || it.merch || !(profile.mix[it.slot] > 0)) continue;
+      if (!isNewCloth(it) || it.merch || gen2ItemLocked(it) || !(profile.mix[it.slot] > 0)) continue;   // GEN2-LOCK
       if (hash32(s.id + '|newcarry|' + it.key) % 3 === 0) continue;
       if (hash32(s.id + '|' + winId + '|newstock|' + it.key) % 2 === 0) continue;
       out.push(it);
@@ -7443,7 +7556,7 @@
     const midnight = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1, 0, 0, 0, 0).getTime();
     const nextInMs = Math.max(1000, midnight - now);
     if (s.kind === 'merch') {  // t239u: merch stores always carry the full (small) Infinity Loops & 90%er line
-      const items = (D.CLOTHES_CATALOG || []).filter(x => x.merch);
+      const items = (D.CLOTHES_CATALOG || []).filter(x => x.merch && !gen2ItemLocked(x));   // GEN2-LOCK
       const stock = {}; for (const it of items) stock[it.key] = 1;
       return { winId, nextInMs, items, stock, profile: 'merch', profileName: 'Infinity Loops Merch', merch: true };
     }
@@ -7460,7 +7573,7 @@
     };
     for (const [sl, n] of Object.entries(profile.mix)) for (let i = 0; i < n; i++) pickOne(carried[sl]);
     // Xmas update I: during the event every clothing store also carries 1 winter style (same all day for that store).
-    if (typeof xmasOn === 'function' && xmasOn()) pickOne((D.CLOTHES_CATALOG || []).filter(x => x.xmas));
+    if (typeof xmasOn === 'function' && xmasOn()) pickOne((D.CLOTHES_CATALOG || []).filter(x => x.xmas && !gen2ItemLocked(x)));
     for (const it of newClothStock(s, winId, profile)) if (!seen.has(it.key)) { seen.add(it.key); picked.push(it); }   // NEW CLOTHING
     const stock = {};
     for (const it of picked) stock[it.key] = 1;
@@ -8054,6 +8167,7 @@
     return el;
   }
   function openDroneDetail(d, opts = {}) {
+    if (d && gen2Hidden(d.mon)) return null;   // GEN2-LOCK
     const hostEl = opts.inPlaceEl || null;
     const el = hostEl || openLayer('<div class="dd-host"></div>', { bags: false });
     const gscreen = el.querySelector('.gscreen');
@@ -8966,8 +9080,8 @@
     if (key === 'km') return Number(j.km) || 0;
     if (key === 'hemmingson') return (j.pilotsMet && Object.keys(j.pilotsMet).some(n => n.toLowerCase() === 'hemmingsonfpv' && j.pilotsMet[n] > 0)) ? 1 : 0;
     if (key === 'evolves') return Math.max(Number(j.evolves) || 0, (save.drones || []).filter(d => d && d.evolved).length);
-    if (key === 'dexOwned') return DEX_LIST.filter(e => dexStateOf(e.key) >= 2).length;   // t316u: evo entries count too
-    if (key === 'shinies') return Object.keys(save.dexShiny || {}).length;
+    if (key === 'dexOwned') return DEX_LIST.filter(e => !gen2Hidden(e.num) && dexStateOf(e.key) >= 2).length;   // GEN2-LOCK   // t316u: evo entries count too
+    if (key === 'shinies') return Object.keys(save.dexShiny || {}).filter(k => !gen2Hidden(k)).length;   // GEN2-LOCK
     if (key === 'bossWins') return Math.max(Number(j.bossWins) || 0, Object.keys(save.badges || {}).length);
     if (key === 'level') return save.level || 1;
     if (key === 'multiprops') return (save.badges && save.badges.multiprops) ? 1 : 0;   // MULTIPROPS: first win
@@ -9397,7 +9511,8 @@
   function pumpTradeCompleteQueue() {
     if (tradeCompleteShowing && document.getElementById('trade-complete-modal')) return;
     tradeCompleteShowing = false;
-    const next = tradeCompleteQueue.shift();
+    let next = tradeCompleteQueue.shift();
+    while (next && next.received && gen2Hidden(next.received.mon)) next = tradeCompleteQueue.shift();   // GEN2-LOCK: kept in the save, not shown
     if (!next) return;
     tradeCompleteShowing = true;
     showTradeComplete(next.received, next.given, next.gift, next.friendName, next.tradeId);
@@ -9591,7 +9706,8 @@
     return !!(resetAt && created > 0 && created < resetAt);
   }
   function friendsPending() {
-    return (friendsSnap.requests || []).filter(r => r && r.status !== 'accepted' && r.status !== 'declined' && r.status !== 'cancelled' && !isTradeExpired(r) && !isPreResetOffer(r));
+    return (friendsSnap.requests || []).filter(r => r && r.status !== 'accepted' && r.status !== 'declined' && r.status !== 'cancelled' && !isTradeExpired(r) && !isPreResetOffer(r)
+      && !gen2ReqHidden(r));   // GEN2-LOCK
   }
   function friendsPendingCount() { return friendsPending().length; }
   function friendsListsLoaded() {
@@ -9645,7 +9761,10 @@
     if (req.type === 'trade') return name + ' sent a trade request';
     return name + ' sent a friend request';
   }
+  // GEN2-LOCK: a trade/gift carrying a Gen 2 drone (from a test build) is not shown while Gen 2 is hidden
+  const gen2ReqHidden = r => !!(r && r.payload && (gen2Hidden(r.payload.drone && r.payload.drone.mon) || gen2Hidden(r.payload.offered && r.payload.offered.mon)));
   function showFriendsBanner(req) {
+    if (gen2ReqHidden(req)) return;
     friendsBannerQueue.push(req);
     if (!friendsBannerShowing) friendsNextBanner();
   }
@@ -9920,6 +10039,7 @@
   }
   // t511: the offerer's confirmation screen. B replied with a drone; nothing swaps until the offerer taps Accept here.
   function openTradeConfirm(req) {
+    if (gen2ReqHidden(req)) return false;   // GEN2-LOCK
     const reply = req && req.payload && req.payload.drone;           // what they would send us
     const offered = req && req.payload && req.payload.offered;        // what we would give
     const friendName = (req && req.fromName) || 'your friend';
@@ -9986,6 +10106,7 @@
     return el;
   }
   function openIncomingOffer(req) {
+    if (gen2ReqHidden(req)) return false;   // GEN2-LOCK
     if (!req) { toast('That offer is no longer available.', 'warn'); return false; }
     if (isTradeExpired(req)) { toast('That offer is more than 7 days old, so it expired.', 'warn'); return false; }
     const live = findFriendsRequest(req.id) || req;
@@ -10052,7 +10173,7 @@
     try { if (P && P.normalizeAvatar) avatar = P.normalizeAvatar(lk.avatar, safeGear); } catch (e) { return null; }
     let buddy = null;
     const b = lk.buddy;
-    if (b && typeof b === 'object' && Number(b.mon) > 0 && monByNum(Number(b.mon))) {
+    if (b && typeof b === 'object' && Number(b.mon) > 0 && monByNum(Number(b.mon)) && !gen2Hidden(b.mon)) {   // GEN2-LOCK
       buddy = { id: 'friend-buddy', mon: Number(b.mon), name: String(b.name || '').slice(0, 24) || monByNum(Number(b.mon)).name, shiny: !!b.shiny, ...(b.golden ? { golden: true } : {}), evolved: !!b.evolved, rarity: String(b.rarity || ''), sex: b.sex === 'f' ? 'f' : 'm' };
     }
     return { avatar, gear: safeGear, buddy, badges: Math.max(0, Number(lk.badges) || 0) };
@@ -11133,8 +11254,9 @@
           </div>`).join('')}</div>`;
   }
   function openDexEntry(num, listOrder, opts = {}) {
+    if (gen2Hidden(String(num).replace(/^e/, ''))) return null;   // GEN2-LOCK
     // t316u: entries are Dex keys ("N" base, "eN" evolved form); plain species numbers still work.
-    const order = ((Array.isArray(listOrder) && listOrder.length) ? listOrder : visibleDexList().map(x => x.key)).map(dexKeyOf).filter(k => DEX_BY_KEY[k]);
+    const order = ((Array.isArray(listOrder) && listOrder.length) ? listOrder : visibleDexList().map(x => x.key)).map(dexKeyOf).filter(k => DEX_BY_KEY[k] && !gen2Hidden(DEX_BY_KEY[k].num));
     const el = opts.inPlaceEl || openLayer('<div class="dex-host"></div>', { bags: false });
     const gscreen = el.querySelector('.gscreen');
 
@@ -11588,6 +11710,7 @@
     if (!chosen.updatedAt) chosen.updatedAt = Date.now();
     if (o.loser) saveConflictCopy(o.loser, o.why);
     save = chosen; saveLoaded = true; lastBackupAt = 0;
+    try { gen2SweepDrones(); } catch (e) { }   // GEN2-LOCK
     applyTestHooks();
     persistLocal();
     if (cand && cand.migrated) { try { localStorage.removeItem(LEGACY_KEY); } catch (e) { } }
@@ -11624,7 +11747,7 @@
       if (d.loser) saveConflictCopy(d.loser, d.why);
       if (d.chosen === cloud) d.chosen.updatedAt = Number(cloudTs) || d.chosen.updatedAt;
       d.chosen.ownerUid = account.uid;
-      save = d.chosen; persistLocal(); updateHud(); drawHudPortrait(); if (mapReady) renderSpots();
+      save = d.chosen; try { gen2SweepDrones(); } catch (e) { } persistLocal(); updateHud(); drawHudPortrait(); if (mapReady) renderSpots();
       noteCloudAhead(d.loser);
     }
     setCloudStatus('synced');
@@ -12029,6 +12152,7 @@
   function cosmicBlocked() {
     if (!save || !gameStarted || !window.WhoopCosmic || cosmicEl) return true;
     if (save.cosmicIntroSeen) return true;
+    if (!gen2LiveState) return true;                                                     // GEN2-LOCK: only once Gen 2 is live
     const suppressed = params.get('shot') || params.get('starter') || params.get('fresh') || params.get('seedlegacy') || params.get('autologin');
     if (suppressed && !(params.get('cosmicintro') === '1' && testHooksAllowed())) return true;
     if (document.visibilityState === 'hidden' || !mapReady) return true;
@@ -12566,7 +12690,7 @@
   }
   let goldWarmed = false;
   function goldenTick() { if (!goldWarmed && gameStarted && save) { goldWarmed = true; setTimeout(goldPrewarm, 800); } }   // pre-warm golden art once (cache; no jank in lists)
-  setInterval(() => { try { xmasDayTick(); xmasFlipWatch(); goldenTick(); } catch (e) { } }, 1000);
+  setInterval(() => { try { xmasDayTick(); xmasFlipWatch(); goldenTick(); } catch (e) { } try { syncGen2(); } catch (e) { } }, 1000);
   function openIconLegend() {
     const items = [
       ['battle', 'Battle Ground', 'NPC pilots'],
@@ -12640,6 +12764,8 @@
   // Bando Ambush test hooks (kept apart from the big __ws literal above)
   // Robot Lady tutorial test hooks (pt724u)
   Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({ startTutorial, endTutorial, maybeStartTutorial, tutAdvance, get tutorialActive() { return !!tutorialEl; }, get cosmicActive() { return !!cosmicEl; }, get cosmicTime() { return cosmicHandle ? cosmicHandle.time() : -1; }, maybePlayCosmicIntro, endCosmicIntro, get tutorialStep() { return tutorialStep; }, get tutorialSteps() { return tutorialSteps.map(t => ({ pose: t.pose, text: t.text, screen: t.screen || '', last: !!t.last })); } }));
+  // GEN2-LOCK test hooks
+  Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({ isGen2Live, syncGen2, isGen2Num, gen2Hidden, persist, gen2ItemLocked, gen2LiveAtMs, gen2HeldCount, gen2SweepDrones, visibleDexList, friendsPending, checkGiftOrders, pumpTradeCompleteQueue, friendLookOf, dcEncList, storeCarried, cosmicBlocked, GEN2_LATCH_KEY, get gen2Live() { return gen2LiveState; }, get tradeCompleteQueueRef() { return tradeCompleteQueue; }, gen2ReqHidden, openIncomingOffer, endFightFlee }));
   Object.assign(window.__ws, { startBandoSearch, bandoAmbushRoll, bandoAmbushFoe, loseFight, setBandoAmbush: m => { bandoAmbushMode = m || null; } });
 
   Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({

@@ -69,6 +69,9 @@ window.WS_DATA = {
   // server-checked trustedNow(); hard-off when the phone has no server time). Each wild encounter has a 1-in-`odds` chance (seeded
   // hash, independent of shiny) to be GOLDEN: a cosmetic per-drone flag (like shiny), no stat change, no Whoopdex entry.
   GOLDEN_DAY: { enabled: true, month: 1, day: 1, odds: 200 },
+  // GEN2-LOCK (pt756u): every Gen 2 drone (#104-#128), the Cosmic Invasion intro and anything tagged gen2: true (e.g. a
+  // CLOTHES_CATALOG entry) stay hidden until local midnight starting this date, when the New Year's Day event ends.
+  GEN2_RELEASE: { year: 2027, month: 1, day: 2 },
   XMAS_EVENT: {
     enabled: true,
     ignoreWindow: false,        // live: December window + Firebase (unset remote => window). Test used true (year-round).
@@ -889,7 +892,7 @@ window.wsXmasEventOn = function (opts) {
     P.NEW_CLOTHING.forEach(function (it) {
       var merch = it.sold === 'merch';
       WS_DATA.CLOTHES_CATALOG.push({ key: it.slot + ':' + it.id, slot: it.slot, id: it.id, cat: merch ? 'Merch' : CAT[it.slot], merch: merch || undefined,
-        name: it.label, price: it.price, desc: it.desc });
+        name: it.label, price: it.price, desc: it.desc, gen2: it.gen2 ? true : undefined });
     });
   } catch (e) { /* ignore */ }
 })();

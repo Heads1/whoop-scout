@@ -11,7 +11,7 @@ const G2 = Array.from({ length: 25 }, (_, i) => 104 + i);
   let fails = 0;
   const wrap = (name, ok, detail) => { check(name, ok, detail); if (!ok) fails++; };
   try {
-    const p = await L.open('&lvl=30');
+    const p = await L.open('&lvl=30&gen2=1');   // Gen 2 is locked until Jan 2, 2027 (smoke_gen2_lock.js); test builds force it on
     // ---- 1. data + art
     const data = await p.evaluate(async (G2) => {
       const W = __ws, all = window.WS_MONSTERS, by = n => all.find(m => m.num === n);
