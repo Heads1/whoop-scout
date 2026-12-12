@@ -858,3 +858,19 @@ window.wsXmasEventOn = function (opts) {
     if (window.wsXmasEventOn()) document.documentElement.classList.add('ws-xmas');
   } catch (e) { /* ignore */ }
 })();
+
+// CLOTHING-STAGING (pt731u): staged clothing is only added to the catalog when window.WS_CLOTHING_STAGING === true (see player.js).
+// With the flag off (the default, every player build) this does nothing, so no staged item is in any store or wardrobe.
+(function () {
+  try {
+    var P = window.WS_PLAYER;
+    if (!P || !P.STAGING_ON || !Array.isArray(P.STAGED_CLOTHING)) return;
+    var CAT = { top: 'Top', bottom: 'Bottom', shoe: 'Footwear', hat: 'Hat' };
+    P.STAGED_CLOTHING.forEach(function (it) {
+      var merch = it.sold === 'merch';
+      WS_DATA.CLOTHES_CATALOG.push({ key: it.slot + ':' + it.id, slot: it.slot, id: it.id, cat: merch ? 'Merch' : CAT[it.slot], merch: merch || undefined,
+        staged: true, rarity: it.rarity, name: it.label, price: it.price, desc: it.desc });
+    });
+  } catch (e) { /* ignore */ }
+})();
+

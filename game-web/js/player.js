@@ -239,6 +239,45 @@
     { id: 'camo',    label: 'Camo Backpack',      tintable: false, cosmetic: 'Camo Backpack' }   // MULTIPROPS
   ];
 
+
+  // ------------------------------------------------------------------ CLOTHING-STAGING (pt731u)
+  // New clothing options prepared but NOT shown to players. Every item re-uses an existing garment template (same shape,
+  // outline and shading as its base layer) with a new colourway / pattern / trim, so there are no new silhouettes.
+  // FRONT VIEW ONLY: the art is img/player/{top_m_,top_f_,bot_m_,bot_f_,shoe_m_,shoe_f_,hat_}<id>.webp. Any other
+  // angle falls back to the base template tinted with baseColor (see listLayers), so no back/side art exists.
+  // OFF by default. Nothing below is added to the wardrobe, the shops or the catalog unless window.WS_CLOTHING_STAGING === true is set
+  // before this script loads (the contact-sheet / smoke tools do that). To release: set STAGING_ON = true (or delete the flag check),
+  // then the items appear in the Outfit Changer once owned and in the stores listed in 'sold'.
+  // rarity is a proposal only: the clothing catalog has no rarity field today. sold: 'stores' = rotating clothing stores, 'merch' = Infinity Loops Merch stores.
+  const STAGED_CLOTHING = [
+    { slot: 'top',  id: 'toxic_hex_hoodie',      label: 'Toxic Hex Hoodie',      base: 'pullover_hoodie', baseColor: '#15121E', hoodColor: '#15121E', rarity: 'epic',     price: 230, sold: 'merch',  desc: 'Black pullover with a toxic-green hex print and purple ribbed trim.' },
+    { slot: 'top',  id: 'zeon_zip_hoodie',       label: 'Zeon Zip Hoodie',       base: 'zip_hoodie',      baseColor: '#1E2A78', hoodColor: '#1E2A78', rarity: 'epic',     price: 240, sold: 'merch',  desc: 'Navy zip hoodie with a magenta tee, a yellow zigzag stripe and yellow trim.' },
+    { slot: 'top',  id: 'diamondback_tee',       label: 'Diamondback Tee',       base: 'tee',             baseColor: '#101014', hoodColor: '#101014', rarity: 'rare',     price: 120, sold: 'merch',  desc: 'Black tee with a crimson diamond-lattice chest band.' },
+    { slot: 'top',  id: 'hivis_windbreaker',     label: 'Hi-Vis Windbreaker',    base: 'windbreaker',     baseColor: '#1F2937', hoodColor: '#1F2937', rarity: 'uncommon', price: 160, sold: 'stores', desc: 'Charcoal flight shell with hi-vis lime panels so you never lose your pilot.' },
+    { slot: 'top',  id: 'prop_wash_jersey',      label: 'Prop Wash Jersey',      base: 'jersey',          baseColor: '#0F766E', hoodColor: '#0F766E', rarity: 'uncommon', price: 135, sold: 'stores', desc: 'Deep teal race jersey with orange racing stripes.' },
+    { slot: 'top',  id: 'loops_varsity',         label: 'Loops Varsity Jacket',  base: 'varsity',         baseColor: '#111827', hoodColor: '#111827', rarity: 'rare',     price: 195, sold: 'stores', desc: 'Black varsity jacket with purple sleeves and trim.' },
+    { slot: 'top',  id: 'redline_flannel',       label: 'Redline Flannel',       base: 'flannel',         baseColor: '#B91C1C', hoodColor: '#B91C1C', rarity: 'uncommon', price: 105, sold: 'stores', desc: 'Black and red buffalo-check flannel for cold field days.' },
+    { slot: 'hat',  id: 'toxic_hex_snapback',    label: 'Toxic Hex Snapback',    base: 'cap_fwd',         baseColor: '#15121E',                         rarity: 'rare',     price: 115, sold: 'merch',  desc: 'Black snapback with a toxic-green hex print.' },
+    { slot: 'hat',  id: 'zeon_beanie',           label: 'Zeon Beanie',           base: 'beanie',          baseColor: '#C026D3',                         rarity: 'uncommon', price: 95,  sold: 'merch',  desc: 'Magenta knit beanie with a yellow cuff.' },
+    { slot: 'hat',  id: 'diamondback_field_hat', label: 'Diamondback Field Hat', base: 'bush',            baseColor: '#18181B',                         rarity: 'rare',     price: 125, sold: 'stores', desc: 'Black wide-brim field hat with a crimson band.' },
+    { slot: 'bottom', id: 'urban_camo_cargo',    label: 'Urban Camo Cargo Pants', base: 'cargo',          baseColor: '#4B5563',                         rarity: 'rare',     price: 135, sold: 'stores', desc: 'Grey digital-camo cargo pants with all the pockets.' },
+    { slot: 'bottom', id: 'zeon_joggers',        label: 'Zeon Track Joggers',    base: 'joggers',         baseColor: '#1E2A78',                         rarity: 'uncommon', price: 110, sold: 'stores', desc: 'Navy joggers with magenta and yellow side stripes.' },
+    { slot: 'bottom', id: 'acid_wash_jeans',     label: 'Acid Wash Jeans',       base: 'jeans',           baseColor: '#2F5FA8',                         rarity: 'common',   price: 90,  sold: 'stores', desc: 'Faded, blotchy acid-wash denim.' },
+    { slot: 'shoe', id: 'toxic_hightops',        label: 'Toxic High-Tops',       base: 'hightops',        baseColor: '#1C1917',                         rarity: 'rare',     price: 125, sold: 'stores', desc: 'Black high-tops with toxic-green panels.' }
+  ];
+  const STAGING_ON = (typeof window !== 'undefined' && window.WS_CLOTHING_STAGING === true);
+  const STAGED_BY_ID = {};
+  for (const it of STAGED_CLOTHING) STAGED_BY_ID[it.slot + ':' + it.id] = it;
+  if (STAGING_ON) {
+    for (const it of STAGED_CLOTHING) {
+      const meta = { id: it.id, label: it.label, staged: true, base: it.base, baseColor: it.baseColor };
+      if (it.slot === 'top') TOPS.push(Object.assign(meta, { tintable: false, hoodColor: it.hoodColor, cosmetic: null, merch: it.sold === 'merch' }));
+      else if (it.slot === 'hat') HATS.push(Object.assign(meta, { tintable: false, cosmetic: null, merch: it.sold === 'merch' }));
+      else if (it.slot === 'bottom') BOTTOMS.push(Object.assign(meta, { bodies: ['m', 'f'] }));
+      else if (it.slot === 'shoe') SHOES.push(Object.assign(meta, { tintable: false }));
+    }
+  }
+
   const CLOTHING_COLORS = {
     top:    ['#FF7A45', '#E11D48', '#0EA5E9', '#14B8A6', '#6366F1', '#22C55E', '#F59E0B', '#334155'],
     bottom: ['#1E3A8A', '#334155', '#475569', '#78716C', '#0F172A', '#3B82F6', '#7C2D12', '#15803D'],
@@ -430,13 +469,17 @@
     if (a.nwcSocks) push('acc_nwc_socks', null);
 
     // 4. Shoes (under pants cuffs). Fixed-color event shoes (Red Crocs) keep their own art.
-    push(`shoe_${g}_${a.shoe}`, (shoeObj && shoeObj.tintable === false) ? null : a.shoeColor);
+    if (shoeObj && shoeObj.staged) push(`shoe_${g}_${ang === 'front' ? shoeObj.id : shoeObj.base}`, ang === 'front' ? null : shoeObj.baseColor);   // CLOTHING-STAGING: front art only, other angles = base template
+    else push(`shoe_${g}_${a.shoe}`, (shoeObj && shoeObj.tintable === false) ? null : a.shoeColor);
 
     // 5. Bottoms (under shirt hem)
-    push(`bot_${g}_${a.bottom}`, a.bottomColor);
+    const botObj = BOTTOMS.find(b => b.id === a.bottom);
+    if (botObj && botObj.staged) push(`bot_${g}_${ang === 'front' ? botObj.id : botObj.base}`, ang === 'front' ? null : botObj.baseColor);   // CLOTHING-STAGING
+    else push(`bot_${g}_${a.bottom}`, a.bottomColor);
 
     // 6. Top
-    push(`top_${g}_${(topObj && topObj.layer) || a.top}`, (topObj && topObj.tintable) ? a.topColor : (topObj && topObj.fixedColor) || null);
+    if (topObj && topObj.staged) push(`top_${g}_${ang === 'front' ? topObj.id : topObj.base}`, ang === 'front' ? null : topObj.baseColor);   // CLOTHING-STAGING
+    else push(`top_${g}_${(topObj && topObj.layer) || a.top}`, (topObj && topObj.tintable) ? a.topColor : (topObj && topObj.fixedColor) || null);
     // NWC-EVENT (KEEP: Champs Tee print layers, draws only when worn)
     // NWC Champs Tee: navy (or light-on-dark) print sits on top of the tinted fabric.
     if (a.top === 'nwc_champs_tee') {
@@ -517,7 +560,8 @@
 
     // 13. Hat (optional; hidden when hood is pulled up so caps never poke through the hood)
     if (a.hat && a.hat !== "none" && a.hair !== "hoodup") {
-      push(`hat_${(hatObj && hatObj.layer) || a.hat}`, (hatObj && hatObj.tintable) ? a.hatColor : (hatObj && hatObj.fixedColor) || null, { isHat: true });
+      if (hatObj && hatObj.staged) push(`hat_${ang === 'front' ? hatObj.id : hatObj.base}`, ang === 'front' ? null : hatObj.baseColor, { isHat: true });   // CLOTHING-STAGING
+      else push(`hat_${(hatObj && hatObj.layer) || a.hat}`, (hatObj && hatObj.tintable) ? a.hatColor : (hatObj && hatObj.fixedColor) || null, { isHat: true });
     }
 
     // 14. Forehead FPV goggles & Headphones
@@ -1179,7 +1223,7 @@
   window.WS_PLAYER = {
     W, H,
     BODIES, SKIN_TONES, FACES, HAIRSTYLES, HAIR_COLORS, FACIAL_HAIR,
-    EYEWEAR, TOGGLE_ACCESSORIES, TOPS, BOTTOMS, SHOES, HATS, PACKS,
+    EYEWEAR, TOGGLE_ACCESSORIES, TOPS, BOTTOMS, SHOES, HATS, PACKS, STAGED_CLOTHING, STAGING_ON,
     CLOTHING_COLORS, BG_PASTELS, COSMETIC_TO_LAYER,
     defaultAvatar, normalizeAvatar, resolveAvatar, resolveHoodColor, listLayers,
     syncHatAndSweatband, SWEATBAND_FIT,
