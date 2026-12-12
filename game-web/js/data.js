@@ -31,7 +31,9 @@ window.WS_DATA = {
   //   'regular' = Bando pool + Community Field wins (behaves like the other rare items)
   //   'snowman' = Xmas event: NO regular drops; cards come ONLY from snowmen (see XMAS_EVENT.snowmen.giftcardChance).
   //   Snowmen can give cards in both modes. Live 1.0.3 uses 'snowman' for the December event.
-  GIFTCARD_SOURCE: 'snowman',
+  //   EVENT-BOUND (event shut-off): the value for 'snowman' lives in EVENTS.xmas.rules.giftcardSource ({ event: 'snowman',
+  //   normal: 'regular' }); while the Xmas event is off the game uses the normal value. WS_DATA.GIFTCARD_SOURCE (below the
+  //   literal) is a read/write view of the event value, kept for older tests.
   GIFTCARD: {
     delayMs: 24 * 3600 * 1000,
     // Drone pool: uncommon..epic only (no common, no mythic; starters excluded). Natural spawn weights are 28/12/4
@@ -39,10 +41,11 @@ window.WS_DATA = {
     // Xmas update G: Rare/Epic nudged up (was 55/33/12).
     rarityWeights: { uncommon: 50, rare: 36, epic: 14 },
     maxOpenOrders: 10,          // Xmas update G: an 11th order is refused and the card is kept
-    // Xmas update G: during XMAS_EVENT, GiftCard drones roll shiny 2x as often, and the 3 Xmas-variant species
+    // Xmas update G: during the Xmas event, GiftCard drones roll shiny 2x as often, and the 3 Xmas-variant species
     // (#048 Peep, #083 Teepug-u, #034 Rahlie) show up a bit more and roll shiny 4x as often. Those three arrive as
     // Xmas variants (base + shiny art; same art for both sexes). Teepug-u is common, so it is added to the pool.
-    xmas: { shinyMult: 2, variantSpecies: [48, 83, 34], variantWeight: 3, variantShinyMult: 4 },
+    // These numbers now live in EVENTS.xmas.rules (event value next to the normal value); GIFTCARD.xmas (below the
+    // literal) is a read-only view of the event values, kept for older tests.
     fullHpChance: 0.5,          // share of deliveries that arrive at full HP; the rest arrive crashed (HP 0, repair before flying)
     shinyOdds: null,            // null = use the game's normal shiny odds (1 in 4096, 1 in 2048 on a 10+ win streak)
     parkDropRate: 0.01          // Community Field win, only when GIFTCARD_SOURCE === 'regular' (Stick Time is 1%, Beacon 1.875%)
@@ -59,7 +62,7 @@ window.WS_DATA = {
   // (save.xmasDay[year]). The Spirit (golden light) is out for one 15-min window inside every clock hour until it is tapped or local
   // midnight; the window start is a seeded hash of uid + year + hour, so restarts don't reroll it.
   XMAS_DAY: {
-    enabled: true, month: 12, day: 25,
+    month: 12, day: 25,   // on/off = EVENTS.xmas.on (the master switch, see EVENTS below the literal)
     windowMs: 15 * 60 * 1000, hourMs: 60 * 60 * 1000,
     species: [48, 83, 34],      // Peep, Teepug-u, Rahlie (random one, shiny Xmas variant, full HP)
     ivMin: 12, ivMax: 15,
@@ -68,18 +71,17 @@ window.WS_DATA = {
   // Hidden New Year's Day surprise (NOT in the patch notes). Active only on Jan 1 (pilot's local calendar day, judged with the
   // server-checked trustedNow(); hard-off when the phone has no server time). Each wild encounter has a 1-in-`odds` chance (seeded
   // hash, independent of shiny) to be GOLDEN: a cosmetic per-drone flag (like shiny), no stat change, no Whoopdex entry.
-  GOLDEN_DAY: { enabled: true, month: 1, day: 1, odds: 200 },
+  GOLDEN_DAY: { month: 1, day: 1, odds: 200 },   // on/off = EVENTS.newyear.on (the master switch, see EVENTS below the literal)
   // GEN2-LOCK (pt756u): every Gen 2 drone (#104-#128), the Cosmic Invasion intro and anything tagged gen2: true (e.g. a
   // CLOTHES_CATALOG entry) stay hidden until ONE worldwide moment: midnight Eastern Time on Jan 2, 2027 (05:00 UTC; EST is
   // UTC-5). Heads' decision after the leak hunt: the phone's time zone no longer moves the unlock (UTC+14 saw it ~19 h early).
   GEN2_RELEASE: { utc: '2027-01-02T05:00:00Z' },
   XMAS_EVENT: {
-    enabled: true,
+    // on/off = EVENTS.xmas.on (the master switch, below the literal). weather / variants.wildRate / variants.weightBoost are
+    // event rules: they live in EVENTS.xmas.rules next to their normal values (views are attached below the literal).
     ignoreWindow: false,        // live: December window + Firebase (unset remote => window). Test used true (year-round).
     windowStart: [12, 1],
     windowEnd: [12, 31],
-    weather: 'snow',            // null = keep live weather
-    variants: { species: [48, 83, 34], wildRate: 1, weightBoost: 2 },
     snowmen: {
       countWeights: [{ n: 1, w: 50 }, { n: 2, w: 50 }],  // per ~670 m map tile (halved: was 2-4 / ~24 nearby; now 1-2 / ~14)
       respawnMs: 6 * 3600 * 1000, // a new set of snowmen is built every 6 h (per-tile stagger); collected ones stay gone until then
@@ -846,6 +848,50 @@ window.WS_DATA = {
   // today is last-drone (you must keep at least one whoop).
   TRADING: { blockShiny: false, blockGolden: false, blockMythic: false, blockLastDrone: true, serverless: true, expireDays: 7 }
 };
+// =====================================================================================================================
+// EVENTS: ONE master switch per holiday + every rule the holiday changes, next to its normal value.
+// To end an event: set its  on  to false (one line). That removes everything the event adds; it never touches what a
+// player already owns (Xmas drones / clothing / Santa Hat / Sleigh Badge, golden drones stay in the save, Dex and bag and keep
+// working). Timing is NOT changed here: the December window is XMAS_EVENT.windowStart/windowEnd (+ Firebase config/xmasEvent),
+// Xmas Day is XMAS_DAY (Dec 25), Golden Day is GOLDEN_DAY (Jan 1). The Gen 2 lock (GEN2_RELEASE) is separate and unaffected.
+// docs/EVENT_SHUTOFF.md lists what each switch controls.
+// =====================================================================================================================
+WS_DATA.EVENTS = {
+  xmas: {
+    on: true,                       // <<< MASTER SWITCH (Xmas): snow, snowmen, Buff Santa, Xmas drones, lights, loading screen, winter clothing in stores, Xmas Day
+    species: [48, 83, 34],          // Peep, Teepug-u, Rahlie: the species that have Xmas art (structural: stays so owned Xmas drones keep their art)
+    rules: {                        // every gameplay value the event changes: { event: while on, normal: when off }
+      giftcardSource:         { event: 'snowman',  normal: 'regular' },  // GoodBang GiftCards: only from snowmen (event) vs Bando pool + Community Field wins (normal)
+      giftcardShinyMult:      { event: 2,          normal: 1 },          // GiftCard drones roll shiny this many times as often
+      giftcardVariantSpecies: { event: [48, 83, 34], normal: [] },       // GiftCard pool: these species join the pool as Xmas forms (Teepug-u joins the uncommon tier)
+      giftcardVariantWeight:  { event: 3,          normal: 1 },          // ... with this pool weight
+      giftcardVariantShinyMult: { event: 4,        normal: 1 },          // ... and roll shiny this many times as often
+      wildVariantRate:        { event: 1,          normal: 0 },          // share of wild Peep / Teepug-u / Rahlie that spawn as Xmas forms
+      wildVariantWeightBoost: { event: 2,          normal: 1 },          // spawn-weight multiplier of those three species
+      weather:                { event: 'snow',     normal: null }        // map weather while on (null = the live weather)
+    }
+  },
+  newyear: {
+    on: true,                       // <<< MASTER SWITCH (New Year): Golden Day (1-in-200 wild encounters are Golden on Jan 1)
+    rules: {}                       // Golden Day changes no gameplay number: golden is cosmetic only
+  }
+};
+(function (D) {
+  var E = D.EVENTS.xmas, N = D.EVENTS.newyear, R = E.rules;
+  // Old names stay as views of the master switches / rule table (older tests read and write them). One source of truth.
+  [[D.XMAS_EVENT, E], [D.XMAS_DAY, E], [D.GOLDEN_DAY, N]].forEach(function (p) {
+    Object.defineProperty(p[0], 'enabled', { enumerable: true, configurable: true, get: function () { return !!p[1].on; }, set: function (v) { p[1].on = !!v; } });
+  });
+  Object.defineProperty(D, 'GIFTCARD_SOURCE', { enumerable: true, configurable: true, get: function () { return R.giftcardSource.event; }, set: function (v) { R.giftcardSource.event = v; } });
+  Object.defineProperty(D.GIFTCARD, 'xmas', { enumerable: true, configurable: true, get: function () {
+    return { shinyMult: R.giftcardShinyMult.event, variantSpecies: R.giftcardVariantSpecies.event, variantWeight: R.giftcardVariantWeight.event, variantShinyMult: R.giftcardVariantShinyMult.event };
+  } });
+  Object.defineProperty(D.XMAS_EVENT, 'weather', { enumerable: true, configurable: true, get: function () { return R.weather.event; }, set: function (v) { R.weather.event = v; } });
+  Object.defineProperty(D.XMAS_EVENT, 'variants', { enumerable: true, configurable: true, get: function () {
+    return { species: E.species, wildRate: R.wildVariantRate.event, weightBoost: R.wildVariantWeightBoost.event };
+  } });
+})(WS_DATA);
+
 // Xmas update: event loading screen (css: html.ws-xmas .title-screen) + shared on/off helper.
 // ?xmas=0 / ?xmas=1 wins in browser and test builds only (ignored when WS_CHANNEL is live).
 // Firebase remote "1"/"0" (Android.xmasEventFlag) is next. Then the December window,
@@ -869,11 +915,12 @@ window.wsXmasEventOn = function (opts) {
     var q = /[?&]xmas=([01])/.exec(location.search);
     var live = typeof window.WS_CHANNEL === 'string' && window.WS_CHANNEL === 'live';
     if (q && !live) return q[1] === '1';
+    if (window.WS_DATA && WS_DATA.EVENTS && WS_DATA.EVENTS.xmas.on === false) return false;   // master switch beats the Firebase flag
     var remote = opts.remote;
     if (remote === '1' || remote === true) return true;
     if (remote === '0' || remote === false) return false;
     var ev = window.WS_DATA && WS_DATA.XMAS_EVENT;
-    if (!ev || ev.enabled === false) return false;
+    if (!ev || ev.enabled === false) return false;   // master switch: EVENTS.xmas.on
     if (ev.ignoreWindow) return true;
     return window.wsXmasInWindow(opts.now || Date.now());
   } catch (e) { return false; }

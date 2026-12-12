@@ -231,9 +231,7 @@
   const EVO = window.WS_EVOLUTIONS || {};
   const evoOf = num => EVO[Number(num)] || null;
   const xmasSpecies = () => {
-    const ev = D.XMAS_EVENT && D.XMAS_EVENT.variants;
-    const g = D.GIFTCARD && D.GIFTCARD.xmas;
-    return (ev && ev.species) || (g && g.variantSpecies) || [48, 83, 34];
+    return (D.EVENTS && D.EVENTS.xmas && D.EVENTS.xmas.species) || [48, 83, 34];   // structural: which species have Xmas art (stays whatever the event switch says)
   };
   const isXmasSpecies = num => xmasSpecies().includes(Number(num));
   const monSrc = (num, sex, shiny, evolved, xmas, extra) => {
@@ -405,7 +403,7 @@
   }
   function goldenDayCtx(now) {
     const G = D.GOLDEN_DAY;
-    if (!G || G.enabled === false) return null;
+    if (!G || !(D.EVENTS && D.EVENTS.newyear.on)) return null;   // master switch: EVENTS.newyear.on
     return localDayCtx(G, now, goldenOverride());
   }
   // Preview New Year's Day raises the roll to 1 in 3 so a golden can actually be seen; live / off is 1 in 200.
@@ -3621,7 +3619,7 @@
     const fx = !(save && save.settings && save.settings.weatherFx === false);
     return E.computeState({ pos, demoTime: dt, demoWeather: dw, fxEnabled: fx, eventWeather: xmasEventWeather() });
   }
-  // Xmas event switch (data.js XMAS_EVENT). ?xmas=0 / ?xmas=1 override it for tests.
+  // Xmas event switch: master = D.EVENTS.xmas.on (data.js; off beats every other flag). ?xmas=0 / ?xmas=1 override it for tests (never on live).
   // Then a Firebase flag (Android.xmasEventFlag / __xmasRemote), then the December window (or ignoreWindow on the test branch).
   function xmasRemoteFlag() {
     try {
@@ -3651,11 +3649,18 @@
     if (prev === 'xmasday') return true;     // Preview Xmas Day: Dec 25, event is on
     const remote = xmasRemoteFlag();
     const now = (typeof trustedNow === 'function') ? trustedNow() : Date.now();
-    return window.wsXmasEventOn ? window.wsXmasEventOn({ remote, now }) : !!(D.XMAS_EVENT && D.XMAS_EVENT.enabled);
+    return window.wsXmasEventOn ? window.wsXmasEventOn({ remote, now }) : !!(D.EVENTS && D.EVENTS.xmas.on);
+  }
+  // Event rules (D.EVENTS.xmas.rules): the event value while the Xmas event is on, the normal value when it is off.
+  // forceOn: tests / giftRollDrone's override. Turning EVENTS.xmas.on off restores every normal rule at once.
+  function xmasRule(name, forceOn) {
+    const r = D.EVENTS && D.EVENTS.xmas && D.EVENTS.xmas.rules && D.EVENTS.xmas.rules[name];
+    if (!r) return undefined;
+    return (forceOn != null ? forceOn : xmasOn()) ? r.event : r.normal;
   }
   // Refresh the loading-screen class once the full event helper (and any native remote flag) is available.
   try { syncXmasClass(); } catch (e) {}
-  function xmasEventWeather() { return (xmasOn() && params.get('xmasweather') !== '0' && D.XMAS_EVENT && D.XMAS_EVENT.weather) || null; }
+  function xmasEventWeather() { return (xmasOn() && params.get('xmasweather') !== '0' && xmasRule('weather')) || null; }
   function closeEnvPopover() {
     envPopoverOpen = false;
     const pop = document.getElementById('env-popover');
@@ -3764,10 +3769,7 @@
     }
     if (m.starter) w *= (sb.starterFactor || e.starterFactor || 0.25);
     else if (e.starterFactor) w *= e.starterFactor;
-    if (xmasOn() && isXmasSpecies(m.num)) {
-      const boost = (D.XMAS_EVENT && D.XMAS_EVENT.variants && D.XMAS_EVENT.variants.weightBoost) || 2;
-      w *= boost;
-    }
+    if (isXmasSpecies(m.num)) w *= xmasRule('wildVariantWeightBoost');   // event 2 / normal 1 (D.EVENTS.xmas.rules)
     return w;
   }
   function activeBoostedNames(ctx) {
@@ -3971,7 +3973,7 @@
     return el;
   }
   // ---- GoodBang GiftCard: always orders 1 drone (uncommon..epic, shiny possible) that arrives 24 h later.
-  const giftCardRegular = () => (D.GIFTCARD_SOURCE || 'regular') === 'regular';   // 'snowman' = event-only drops (see data.js)
+  const giftCardRegular = () => (xmasRule('giftcardSource') || 'regular') === 'regular';   // 'snowman' = event-only drops while the Xmas event is on; normal = regular (D.EVENTS.xmas.rules)
   function giftDelayMs() { return (D.GIFTCARD && D.GIFTCARD.delayMs) || 24 * 3600 * 1000; }
   function rollParkGiftDrop(rngFn = rand) {
     if (!giftCardRegular()) return null;
@@ -3982,17 +3984,17 @@
   function giftRollDrone(rng = rand, xmasOverride) {
     const W = (D.GIFTCARD && D.GIFTCARD.rarityWeights) || { uncommon: 50, rare: 36, epic: 14 };
     const tier = pickWeighted(['uncommon', 'rare', 'epic'].map(id => ({ k: id, w: Number(W[id]) || 0 })).filter(x => x.w > 0), rng).k;
-    const X = (D.GIFTCARD && D.GIFTCARD.xmas) || null;
-    const xm = !!X && (xmasOverride != null ? !!xmasOverride : xmasOn());
-    const variants = xm ? (X.variantSpecies || []) : [];
+    const xm = (xmasOverride != null ? !!xmasOverride : xmasOn());
+    const XR = k => xmasRule(k, xm);   // event value while the Xmas event is on, normal value otherwise (D.EVENTS.xmas.rules)
+    const variants = XR('giftcardVariantSpecies') || [];
     // Xmas: the variant species join their tier (a common one joins the uncommon tier) with extra weight.
     const pool = MON.filter(m => !m.starter && (m.rarity === tier || (tier === 'uncommon' && m.rarity === 'common' && variants.includes(m.num))))
-      .map(m => ({ k: m, w: variants.includes(m.num) ? (Number(X.variantWeight) || 1) : 1 }));
+      .map(m => ({ k: m, w: variants.includes(m.num) ? (Number(XR('giftcardVariantWeight')) || 1) : 1 }));
     // NWC-EVENT (KEEP: swapNwcOnly call, gift card)
     const m = regionRareSwap(swapNwcOnly((pool.length ? pickWeighted(pool, rng).k : null) || MON.find(x => !x.starter && x.rarity === tier), pool.map(e => e.k), 'giftcard|' + tier), () => 'giftcard|' + Math.random());   // not rng: a swap must never shift the shiny / sex / IV rolls after it
     const isVariant = variants.includes(m.num);
     const baseOdds = Number(D.GIFTCARD && D.GIFTCARD.shinyOdds) || shinyOdds();
-    const odds = xm ? baseOdds / (isVariant ? (Number(X.variantShinyMult) || 1) : (Number(X.shinyMult) || 1)) : baseOdds;
+    const odds = baseOdds / (isVariant ? (Number(XR('giftcardVariantShinyMult')) || 1) : (Number(XR('giftcardShinyMult')) || 1));
     const shiny = rng() * odds < 1;
     const sex = rng() < 0.5 ? 'f' : 'm';
     const ivs = [Math.floor(rng() * 12), Math.floor(rng() * 12), Math.floor(rng() * 12)];
@@ -4525,7 +4527,7 @@
     // from the Drone Bag (guaranteed 12-15 IVs, see evolveDrone) is the better way to get a strong evolution.
     // Xmas variants: while the event is on, wild Peep / Teepug-u / Rahlie spawn as Xmas forms (rate from config, default all of them).
     if (xmasOn()) {
-      const rate = (D.XMAS_EVENT && D.XMAS_EVENT.variants && D.XMAS_EVENT.variants.wildRate != null) ? Number(D.XMAS_EVENT.variants.wildRate) : 1;
+      const rate = Number(xmasRule('wildVariantRate'));
       for (const sp of out) if (sp && isXmasSpecies(sp.mon) && (rate >= 1 || hash32(`${D.WORLD_SEED}|${sp.key}|xmas`) / 0xFFFFFFFF < rate)) sp.xmasVariant = true;
     }
     for (const sp of out) if (sp && sp.mon && sp.evolved == null) {
@@ -12427,7 +12429,7 @@
   }
   function xmasDayCtx(now) {
     const X = D.XMAS_DAY;
-    if (!X || X.enabled === false) return null;
+    if (!X || !(D.EVENTS && D.EVENTS.xmas.on)) return null;   // master switch: EVENTS.xmas.on
     return localDayCtx(X, now, xmasDayOverride());
   }
   const xdFlag = (ctx, k) => !!(save && save.xmasDay && save.xmasDay[ctx.year] && save.xmasDay[ctx.year][k]);
@@ -12761,7 +12763,7 @@
   // Robot Lady tutorial test hooks (pt724u)
   Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({ startTutorial, endTutorial, maybeStartTutorial, tutAdvance, get tutorialActive() { return !!tutorialEl; }, get cosmicActive() { return !!cosmicEl; }, get cosmicTime() { return cosmicHandle ? cosmicHandle.time() : -1; }, maybePlayCosmicIntro, endCosmicIntro, get tutorialStep() { return tutorialStep; }, get tutorialSteps() { return tutorialSteps.map(t => ({ pose: t.pose, text: t.text, screen: t.screen || '', last: !!t.last })); } }));
   // GEN2-LOCK test hooks
-  Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({ isGen2Live, syncGen2, isGen2Num, gen2Hidden, persist, gen2ItemLocked, gen2LiveAtMs, gen2HeldCount, gen2SweepDrones, visibleDexList, friendsPending, checkGiftOrders, pumpTradeCompleteQueue, friendLookOf, dcEncList, storeCarried, cosmicBlocked, GEN2_LATCH_KEY, get gen2Live() { return gen2LiveState; }, get tradeCompleteQueueRef() { return tradeCompleteQueue; }, gen2ReqHidden, openIncomingOffer, endFightFlee }));
+  Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({ xmasRule, isGen2Live, syncGen2, isGen2Num, gen2Hidden, persist, gen2ItemLocked, gen2LiveAtMs, gen2HeldCount, gen2SweepDrones, visibleDexList, friendsPending, checkGiftOrders, pumpTradeCompleteQueue, friendLookOf, dcEncList, storeCarried, cosmicBlocked, GEN2_LATCH_KEY, get gen2Live() { return gen2LiveState; }, get tradeCompleteQueueRef() { return tradeCompleteQueue; }, gen2ReqHidden, openIncomingOffer, endFightFlee }));
   Object.assign(window.__ws, { startBandoSearch, bandoAmbushRoll, bandoAmbushFoe, loseFight, setBandoAmbush: m => { bandoAmbushMode = m || null; } });
 
   Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({
