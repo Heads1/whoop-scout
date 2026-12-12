@@ -9419,5 +9419,2409 @@ window.WS_MONSTERS = [
    "why": "Canada only. Never in the regular worldwide spawn pool.",
    "minLvl": 1
   }
+ },
+ {
+  "num": 104,
+  "slug": "rocketot",
+  "name": "Rocketot",
+  "type": "LiPo",
+  "icon": "⚡",
+  "rarity": "common",
+  "rarityLabel": "Common",
+  "starter": false,
+  "evo": "",
+  "creature": "living retro rocket",
+  "desc": "Counts down from ten every time it takes off, and always launches on 'three' because it gets too excited.",
+  "stats": {
+   "hp": 76,
+   "dmg": 19,
+   "def": 13,
+   "spd": 22
+  },
+  "partsColor": {
+   "p": "#D03921",
+   "a": "#20486E"
+  },
+  "moves": [
+   {
+    "name": "Countdown Zip",
+    "short": "Countdown",
+    "pow": 50,
+    "text": "Launches on 'three', 95% accuracy; always strikes first.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95,
+     "first": 1
+    }
+   },
+   {
+    "name": "Exhaust Blast",
+    "short": "Exhaust",
+    "pow": 78,
+    "text": "Hot exhaust blast, 90% accuracy: enemy DEF -15% for 2 turns.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.9,
+     "down": {
+      "def": 0.15
+     },
+     "downT": 2
+    }
+   },
+   {
+    "name": "Fuel Top-Off",
+    "short": "Top-Off",
+    "pow": 0,
+    "text": "Tops off its fuel tanks: heals 25% HP.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.25
+    }
+   },
+   {
+    "name": "Liftoff Slam",
+    "short": "Liftoff",
+    "pow": 90,
+    "text": "Full-thrust liftoff slam, 85% accuracy.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.85
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "day"
+   ],
+   "timeBoost": 1.8,
+   "spawnWeather": [
+    "clear"
+   ],
+   "weatherBoost": 1.6,
+   "w": 10,
+   "why": "Launches on clear sunny days.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 105,
+  "slug": "cometeer",
+  "name": "Cometeer",
+  "type": "Brushless",
+  "icon": "🌀",
+  "rarity": "common",
+  "rarityLabel": "Common",
+  "starter": false,
+  "evo": "",
+  "creature": "living comet",
+  "desc": "Grins into the wind at full throttle and leaves a sparkly ice trail on every punch-out.",
+  "stats": {
+   "hp": 74,
+   "dmg": 18,
+   "def": 13,
+   "spd": 24
+  },
+  "partsColor": {
+   "p": "#093173",
+   "a": "#6DCCF1"
+  },
+  "moves": [
+   {
+    "name": "Ice Trail",
+    "short": "Ice Trail",
+    "pow": 50,
+    "text": "Sparkly ice-trail swipe, 95% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95
+    }
+   },
+   {
+    "name": "Comet Punch-Out",
+    "short": "Punch-Out",
+    "pow": 80,
+    "text": "Full-throttle punch-out dive, 88% accuracy; +15% dodge next turn.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.88,
+     "up": {
+      "dodge": 0.15
+     },
+     "upT": 2
+    }
+   },
+   {
+    "name": "Tail Glide",
+    "short": "Tail Glide",
+    "pow": 0,
+    "text": "Glides on its glittering tail: dodge +30% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "up": {
+      "dodge": 0.3
+     },
+     "upT": 2
+    }
+   },
+   {
+    "name": "Perihelion Dash",
+    "short": "Perihelion",
+    "pow": 90,
+    "text": "Slingshots around the sun, 85% accuracy; high critical chance.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.85,
+     "crit": 0.3
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "dawn",
+    "night"
+   ],
+   "timeBoost": 2.0,
+   "spawnWeather": [
+    "wind",
+    "clear"
+   ],
+   "weatherBoost": 1.8,
+   "w": 10,
+   "why": "Streaks past at dawn and at night, best on clear or windy skies.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 106,
+  "slug": "grumoon",
+  "name": "Grumoon",
+  "type": "Carbon",
+  "icon": "🛡️",
+  "rarity": "common",
+  "rarityLabel": "Common",
+  "starter": false,
+  "evo": "",
+  "creature": "grumpy full moon",
+  "desc": "Has been stared at by every pilot on Earth for a billion years and is completely over it.",
+  "stats": {
+   "hp": 86,
+   "dmg": 17,
+   "def": 19,
+   "spd": 13
+  },
+  "partsColor": {
+   "p": "#20355E",
+   "a": "#EECF74"
+  },
+  "moves": [
+   {
+    "name": "Crater Bonk",
+    "short": "Crater Bonk",
+    "pow": 50,
+    "text": "Grumpy crater headbutt, 95% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95
+    }
+   },
+   {
+    "name": "Moonfall",
+    "short": "Moonfall",
+    "pow": 82,
+    "text": "Drops like a moon rock, 85% accuracy; ignores 20% DEF.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.85,
+     "pierce": 0.2
+    }
+   },
+   {
+    "name": "Dark Side",
+    "short": "Dark Side",
+    "pow": 0,
+    "text": "Turns its dark side out: incoming damage -40% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "up": {
+      "def": 0.6
+     },
+     "upT": 2
+    }
+   },
+   {
+    "name": "Grumpy Glare",
+    "short": "Grumpy Glare",
+    "pow": 85,
+    "text": "A billion-year glare, 85% accuracy: 40% chance to lower enemy DEF 20% for 2 turns.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.85,
+     "downChance": 0.4,
+     "down": {
+      "def": 0.2
+     },
+     "downT": 2
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "night"
+   ],
+   "timeBoost": 2.2,
+   "spawnWeather": [
+    "clear"
+   ],
+   "weatherBoost": 1.5,
+   "w": 10,
+   "why": "Grumbles out at night, best under clear skies.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 107,
+  "slug": "ringbo",
+  "name": "Ringbo",
+  "type": "Digital",
+  "icon": "🎥",
+  "rarity": "uncommon",
+  "rarityLabel": "Uncommon",
+  "starter": false,
+  "evo": "",
+  "creature": "ringed planet with attitude",
+  "desc": "Wears its planetary ring like a hat and tips it at every pilot it passes.",
+  "stats": {
+   "hp": 88,
+   "dmg": 20,
+   "def": 17,
+   "spd": 18
+  },
+  "partsColor": {
+   "p": "#7D5BB4",
+   "a": "#B34F0A"
+  },
+  "moves": [
+   {
+    "name": "Ring Toss",
+    "short": "Ring Toss",
+    "pow": 54,
+    "text": "Flings its ring like a frisbee, 95% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95
+    }
+   },
+   {
+    "name": "Giant Slam",
+    "short": "Giant Slam",
+    "pow": 86,
+    "text": "Heavy gas-giant body slam, 88% accuracy; 15% chance to stun 1 turn.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.88,
+     "stun": 0.15,
+     "stunT": 1
+    }
+   },
+   {
+    "name": "Hat Tip",
+    "short": "Hat Tip",
+    "pow": 0,
+    "text": "Tips its ring like a hat: heals 25% HP and DEF +25% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.25,
+     "up": {
+      "def": 0.25
+     },
+     "upT": 2
+    }
+   },
+   {
+    "name": "Ring Boomerang",
+    "short": "Boomerang",
+    "pow": 92,
+    "text": "Throws its ring out and back, 90% accuracy: hits twice.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.9,
+     "hits": [
+      2,
+      2
+     ]
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "dusk"
+   ],
+   "timeBoost": 1.8,
+   "spawnWeather": [
+    "clear"
+   ],
+   "weatherBoost": 1.6,
+   "w": 5.2,
+   "why": "Rolls out at dusk on clear evenings.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 108,
+  "slug": "sputnix",
+  "name": "Sputnix",
+  "type": "Analog",
+  "icon": "📡",
+  "rarity": "common",
+  "rarityLabel": "Common",
+  "starter": false,
+  "evo": "",
+  "creature": "cheerful satellite",
+  "desc": "Waves its solar-panel arms at everyone and beams back every message it overhears.",
+  "stats": {
+   "hp": 78,
+   "dmg": 18,
+   "def": 15,
+   "spd": 19
+  },
+  "partsColor": {
+   "p": "#3699E5",
+   "a": "#1D5289"
+  },
+  "moves": [
+   {
+    "name": "Beep Ping",
+    "short": "Beep Ping",
+    "pow": 50,
+    "text": "Cheerful radio ping, 98% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.98
+    }
+   },
+   {
+    "name": "Panel Slap",
+    "short": "Panel Slap",
+    "pow": 85,
+    "text": "Swings its solar panels, 85% accuracy; high critical chance.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.85,
+     "crit": 0.3
+    }
+   },
+   {
+    "name": "Orbit Reboot",
+    "short": "Reboot",
+    "pow": 0,
+    "text": "Reboots from orbit: heals 25% HP and clears debuffs.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.25,
+     "clear": 1
+    }
+   },
+   {
+    "name": "Static Downlink",
+    "short": "Downlink",
+    "pow": 75,
+    "text": "Beams down a wall of static, 90% accuracy: enemy accuracy -25% for 2 turns.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.9,
+     "down": {
+      "acc": 0.25
+     },
+     "downT": 2
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "day",
+    "dusk"
+   ],
+   "timeBoost": 1.6,
+   "spawnWeather": [
+    "cloudy"
+   ],
+   "weatherBoost": 1.5,
+   "w": 10,
+   "why": "Beeps around by day and dusk, likes overcast skies.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 109,
+  "slug": "glintwick",
+  "name": "Glintwick",
+  "type": "LiPo",
+  "icon": "⚡",
+  "rarity": "common",
+  "rarityLabel": "Common",
+  "starter": false,
+  "evo": "",
+  "creature": "four-point twinkle star",
+  "desc": "Twinkles so hard when it's happy that its video feed turns to sparkles.",
+  "stats": {
+   "hp": 72,
+   "dmg": 19,
+   "def": 12,
+   "spd": 23
+  },
+  "partsColor": {
+   "p": "#0D62A4",
+   "a": "#6CCDF3"
+  },
+  "moves": [
+   {
+    "name": "Twinkle Flash",
+    "short": "Twinkle",
+    "pow": 50,
+    "text": "Sparkle flash, 95% accuracy: 20% chance to lower enemy accuracy 20% for 2 turns.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95,
+     "downChance": 0.2,
+     "down": {
+      "acc": 0.2
+     },
+     "downT": 2
+    }
+   },
+   {
+    "name": "Star Prick",
+    "short": "Star Prick",
+    "pow": 78,
+    "text": "Two quick star-point jabs, 90% accuracy: hits twice.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.9,
+     "hits": [
+      2,
+      2
+     ]
+    }
+   },
+   {
+    "name": "Starlight Sip",
+    "short": "Starlight",
+    "pow": 0,
+    "text": "Soaks up starlight: heals 25% HP and DMG +30% next turn.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.25,
+     "up": {
+      "dmg": 0.3
+     },
+     "upT": 1
+    }
+   },
+   {
+    "name": "Twinkle Burst",
+    "short": "Burst",
+    "pow": 90,
+    "text": "Bursts into a shower of sparks, 85% accuracy: hits 2 to 3 times.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.85,
+     "hits": [
+      2,
+      3
+     ]
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "night"
+   ],
+   "timeBoost": 2.4,
+   "spawnWeather": [
+    "clear"
+   ],
+   "weatherBoost": 1.8,
+   "w": 10,
+   "why": "Twinkles on clear nights.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 110,
+  "slug": "gulpix",
+  "name": "Gulpix",
+  "type": "Brushless",
+  "icon": "🌀",
+  "rarity": "epic",
+  "rarityLabel": "Epic",
+  "starter": false,
+  "evo": "",
+  "creature": "hungry little black hole",
+  "desc": "Will eat props, zip ties and batteries, and is still hungry afterwards.",
+  "stats": {
+   "hp": 104,
+   "dmg": 26,
+   "def": 16,
+   "spd": 24
+  },
+  "partsColor": {
+   "p": "#511F78",
+   "a": "#E88728"
+  },
+  "moves": [
+   {
+    "name": "Little Gulp",
+    "short": "Little Gulp",
+    "pow": 58,
+    "text": "Takes a bite out of the enemy, 95% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95
+    }
+   },
+   {
+    "name": "Event Horizon",
+    "short": "Horizon",
+    "pow": 100,
+    "text": "Pulls the enemy past the point of no return, 82% accuracy; ignores 25% DEF.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.82,
+     "pierce": 0.25
+    }
+   },
+   {
+    "name": "Spaghettify",
+    "short": "Spaghettify",
+    "pow": 0,
+    "text": "Stretches the enemy like spaghetti: enemy DEF -25% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "down": {
+      "def": 0.25
+     },
+     "downT": 2
+    }
+   },
+   {
+    "name": "Singularity",
+    "short": "Singularity",
+    "pow": 108,
+    "text": "Swallows everything nearby, 82% accuracy: drains 35% of the damage dealt back as HP.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.82,
+     "drain": 0.35
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "night"
+   ],
+   "timeBoost": 2.2,
+   "spawnWeather": [
+    "heavy_rain",
+    "thunderstorm"
+   ],
+   "weatherBoost": 2.0,
+   "w": 0.75,
+   "why": "Swallows storms at night.",
+   "minLvl": 4
+  }
+ },
+ {
+  "num": 111,
+  "slug": "saucerby",
+  "name": "Saucerby",
+  "type": "Digital",
+  "icon": "🎥",
+  "rarity": "uncommon",
+  "rarityLabel": "Uncommon",
+  "starter": false,
+  "evo": "",
+  "creature": "living flying saucer",
+  "desc": "Lands in fields at midnight just to see if anyone notices, and always grins when they do.",
+  "stats": {
+   "hp": 80,
+   "dmg": 21,
+   "def": 14,
+   "spd": 24
+  },
+  "partsColor": {
+   "p": "#2A5370",
+   "a": "#4ED4ED"
+  },
+  "moves": [
+   {
+    "name": "Tractor Tap",
+    "short": "Tractor Tap",
+    "pow": 52,
+    "text": "Tickling tractor beam, 95% accuracy: enemy accuracy -15% for 2 turns.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95,
+     "down": {
+      "acc": 0.15
+     },
+     "downT": 2
+    }
+   },
+   {
+    "name": "Midnight Landing",
+    "short": "Landing",
+    "pow": 84,
+    "text": "Drops out of the sky on top of the enemy, 88% accuracy.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.88
+    }
+   },
+   {
+    "name": "Cloak Field",
+    "short": "Cloak",
+    "pow": 0,
+    "text": "Shimmers out of sight: dodge +25% for 3 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "up": {
+      "dodge": 0.25
+     },
+     "upT": 3
+    }
+   },
+   {
+    "name": "Probe Beam",
+    "short": "Probe Beam",
+    "pow": 95,
+    "text": "Full-power abduction beam, 85% accuracy; ignores 30% DEF.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.85,
+     "pierce": 0.3
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "night"
+   ],
+   "timeBoost": 2.5,
+   "spawnWeather": [
+    "fog"
+   ],
+   "weatherBoost": 2.0,
+   "w": 5.2,
+   "why": "Hovers over foggy fields late at night.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 112,
+  "slug": "brainulo",
+  "name": "Brainulo",
+  "type": "Analog",
+  "icon": "📡",
+  "rarity": "uncommon",
+  "rarityLabel": "Uncommon",
+  "starter": false,
+  "evo": "",
+  "creature": "big-brained alien",
+  "desc": "Thinks it's the smartest pilot in the galaxy, and its ray gun only shoots bubbles.",
+  "stats": {
+   "hp": 82,
+   "dmg": 22,
+   "def": 13,
+   "spd": 21
+  },
+  "partsColor": {
+   "p": "#F7D733",
+   "a": "#37525B"
+  },
+  "moves": [
+   {
+    "name": "Bubble Pop",
+    "short": "Bubble Pop",
+    "pow": 52,
+    "text": "Pops a bubble in the enemy's face, 95% accuracy; 20% chance to stun 1 turn.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95,
+     "stun": 0.2,
+     "stunT": 1
+    }
+   },
+   {
+    "name": "Brain Wave",
+    "short": "Brain Wave",
+    "pow": 85,
+    "text": "Psychic static pulse, 88% accuracy: enemy DMG -15% for 2 turns.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.88,
+     "down": {
+      "dmg": 0.15
+     },
+     "downT": 2
+    }
+   },
+   {
+    "name": "Big Think",
+    "short": "Big Think",
+    "pow": 0,
+    "text": "Thinks really hard: clears debuffs, DMG +25% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "up": {
+      "dmg": 0.25
+     },
+     "upT": 2,
+     "clear": 1
+    }
+   },
+   {
+    "name": "Mind Meld",
+    "short": "Mind Meld",
+    "pow": 85,
+    "text": "Locks minds with the enemy, 85% accuracy; 35% chance to stun 1 turn.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.85,
+     "stun": 0.35,
+     "stunT": 1
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "night"
+   ],
+   "timeBoost": 2.0,
+   "spawnWeather": [
+    "thunderstorm"
+   ],
+   "weatherBoost": 2.4,
+   "w": 5.2,
+   "why": "Picks up thunderstorm static at night.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 113,
+  "slug": "helmo",
+  "name": "Helmo",
+  "type": "Digital",
+  "icon": "🎥",
+  "rarity": "uncommon",
+  "rarityLabel": "Uncommon",
+  "starter": false,
+  "evo": "",
+  "creature": "living astronaut helmet",
+  "desc": "There's a whole galaxy inside its visor, and it smiles back at you.",
+  "stats": {
+   "hp": 86,
+   "dmg": 19,
+   "def": 18,
+   "spd": 18
+  },
+  "partsColor": {
+   "p": "#C7762D",
+   "a": "#21355F"
+  },
+  "moves": [
+   {
+    "name": "Visor Glint",
+    "short": "Visor Glint",
+    "pow": 52,
+    "text": "Flashes its visor, 98% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.98
+    }
+   },
+   {
+    "name": "Moonwalk Kick",
+    "short": "Moonwalk",
+    "pow": 82,
+    "text": "Moonwalk kick, 88% accuracy; always strikes first.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.88,
+     "first": 1
+    }
+   },
+   {
+    "name": "Oxygen Refill",
+    "short": "O2 Refill",
+    "pow": 0,
+    "text": "Tops up its air: heals 30% HP.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.3
+    }
+   },
+   {
+    "name": "Galaxy Gaze",
+    "short": "Galaxy Gaze",
+    "pow": 90,
+    "text": "Shows the enemy the galaxy in its visor, 85% accuracy: enemy accuracy -25% for 2 turns.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.85,
+     "down": {
+      "acc": 0.25
+     },
+     "downT": 2
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "dawn",
+    "day"
+   ],
+   "timeBoost": 1.7,
+   "spawnWeather": [
+    "clear"
+   ],
+   "weatherBoost": 1.5,
+   "w": 5.2,
+   "why": "Bounces around on clear mornings and days.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 114,
+  "slug": "orbitron",
+  "name": "Orbitron",
+  "type": "Brushless",
+  "icon": "🌀",
+  "rarity": "rare",
+  "rarityLabel": "Rare",
+  "starter": false,
+  "evo": "",
+  "creature": "living space station",
+  "desc": "A tiny orbital hotel that welcomes every stray drone aboard for a recharge.",
+  "stats": {
+   "hp": 96,
+   "dmg": 23,
+   "def": 18,
+   "spd": 20
+  },
+  "partsColor": {
+   "p": "#2F4058",
+   "a": "#E77D1E"
+  },
+  "moves": [
+   {
+    "name": "Docking Bump",
+    "short": "Docking Bump",
+    "pow": 58,
+    "text": "Bumps in like a docking module, 95% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95
+    }
+   },
+   {
+    "name": "Orbital Burn",
+    "short": "Orbit Burn",
+    "pow": 92,
+    "text": "Full-speed thruster pass, 85% accuracy; +15% dodge next turn.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.85,
+     "up": {
+      "dodge": 0.15
+     },
+     "upT": 2
+    }
+   },
+   {
+    "name": "Recharge Bay",
+    "short": "Recharge",
+    "pow": 0,
+    "text": "Docks to recharge: heals 30% HP and clears debuffs.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.3,
+     "clear": 1
+    }
+   },
+   {
+    "name": "Ring Spin",
+    "short": "Ring Spin",
+    "pow": 95,
+    "text": "Spins up its whole habitat ring, 85% accuracy: hits 2 to 3 times.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.85,
+     "hits": [
+      2,
+      3
+     ]
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "day",
+    "night"
+   ],
+   "timeBoost": 1.6,
+   "spawnWeather": [
+    "clear"
+   ],
+   "weatherBoost": 1.8,
+   "w": 2.3,
+   "why": "Orbits overhead under clear skies, day or night.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 115,
+  "slug": "rubbleby",
+  "name": "Rubbleby",
+  "type": "Carbon",
+  "icon": "🛡️",
+  "rarity": "common",
+  "rarityLabel": "Common",
+  "starter": false,
+  "evo": "",
+  "creature": "goofy crystalline asteroid",
+  "desc": "A faceted blue-violet asteroid that giggles at nothing while its little pebbles circle it like moons.",
+  "stats": {
+   "hp": 82,
+   "dmg": 17,
+   "def": 20,
+   "spd": 13
+  },
+  "partsColor": {
+   "p": "#576FA4",
+   "a": "#2A4279"
+  },
+  "moves": [
+   {
+    "name": "Pebble Toss",
+    "short": "Pebble Toss",
+    "pow": 52,
+    "text": "Flings one of its orbiting pebbles, 95% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95
+    }
+   },
+   {
+    "name": "Facet Slam",
+    "short": "Facet Slam",
+    "pow": 82,
+    "text": "Crashes in edge-first, 88% accuracy.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.88
+    }
+   },
+   {
+    "name": "Crystal Veins",
+    "short": "Crystal",
+    "pow": 0,
+    "text": "Hardens its crystal veins: heals 25% HP and DEF +25% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.25,
+     "up": {
+      "def": 0.25
+     },
+     "upT": 2
+    }
+   },
+   {
+    "name": "Meteor Shower",
+    "short": "Meteor",
+    "pow": 88,
+    "text": "Calls down its pebble moons, 85% accuracy; ignores 25% DEF.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.85,
+     "pierce": 0.25
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "night"
+   ],
+   "timeBoost": 1.6,
+   "spawnWeather": [
+    "wind"
+   ],
+   "weatherBoost": 1.6,
+   "w": 10,
+   "why": "Tumbles in on windy nights.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 116,
+  "slug": "nebulon",
+  "name": "Nebulon",
+  "type": "Digital",
+  "icon": "🎥",
+  "rarity": "common",
+  "rarityLabel": "Common",
+  "starter": false,
+  "evo": "",
+  "creature": "sentient nebula cloud",
+  "desc": "A puff of newborn nebula that sparkles brighter every time you smile at it.",
+  "stats": {
+   "hp": 84,
+   "dmg": 18,
+   "def": 16,
+   "spd": 15
+  },
+  "partsColor": {
+   "p": "#DB6ECA",
+   "a": "#3E2789"
+  },
+  "moves": [
+   {
+    "name": "Stardust Puff",
+    "short": "Stardust",
+    "pow": 50,
+    "text": "Sparkly dust puff, 95% accuracy: enemy accuracy -15% for 2 turns.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95,
+     "down": {
+      "acc": 0.15
+     },
+     "downT": 2
+    }
+   },
+   {
+    "name": "Nebula Wash",
+    "short": "Nebula Wash",
+    "pow": 80,
+    "text": "Rolling gas-cloud slam, 88% accuracy: DEF +15% for 2 turns.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.88,
+     "up": {
+      "def": 0.15
+     },
+     "upT": 2
+    }
+   },
+   {
+    "name": "Star Nursery",
+    "short": "Nursery",
+    "pow": 0,
+    "text": "Forms a few new stars: heals 30% HP.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.3
+    }
+   },
+   {
+    "name": "Cosmic Haze",
+    "short": "Cosmic Haze",
+    "pow": 0,
+    "text": "Wraps itself in glowing gas: clears stun and status, heals 30% HP, DEF +30% for 2 turns.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.3,
+     "up": {
+      "def": 0.3
+     },
+     "upT": 2,
+     "clear": 1
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "dusk",
+    "night"
+   ],
+   "timeBoost": 1.8,
+   "spawnWeather": [
+    "fog",
+    "cloudy"
+   ],
+   "weatherBoost": 2.0,
+   "w": 10,
+   "why": "Drifts in with fog and cloud at dusk and night.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 117,
+  "slug": "roverly",
+  "name": "Roverly",
+  "type": "Analog",
+  "icon": "📡",
+  "rarity": "rare",
+  "rarityLabel": "Rare",
+  "starter": false,
+  "evo": "",
+  "creature": "living Mars rover",
+  "desc": "Takes a selfie of every rock it finds and is very proud of its photo album.",
+  "stats": {
+   "hp": 94,
+   "dmg": 23,
+   "def": 19,
+   "spd": 17
+  },
+  "partsColor": {
+   "p": "#ED5225",
+   "a": "#92250F"
+  },
+  "moves": [
+   {
+    "name": "Selfie Flash",
+    "short": "Selfie",
+    "pow": 58,
+    "text": "Snaps a selfie in the enemy's face, 95% accuracy: enemy accuracy -15% for 2 turns.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95,
+     "down": {
+      "acc": 0.15
+     },
+     "downT": 2
+    }
+   },
+   {
+    "name": "Six-Wheel Rush",
+    "short": "Wheel Rush",
+    "pow": 90,
+    "text": "Charges in on all six wheels, 85% accuracy.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.85
+    }
+   },
+   {
+    "name": "Rock Sample",
+    "short": "Rock Sample",
+    "pow": 70,
+    "text": "Drills out a rock sample, 95% accuracy; high critical chance.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95,
+     "crit": 0.3
+    }
+   },
+   {
+    "name": "Dust Devil",
+    "short": "Dust Devil",
+    "pow": 96,
+    "text": "Whips up a Martian dust devil, 85% accuracy: enemy accuracy -30% for 2 turns.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.85,
+     "down": {
+      "acc": 0.3
+     },
+     "downT": 2
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "day"
+   ],
+   "timeBoost": 2.0,
+   "spawnWeather": [
+    "wind"
+   ],
+   "weatherBoost": 2.2,
+   "w": 2.3,
+   "why": "Rolls around on windy days.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 118,
+  "slug": "plutini",
+  "name": "Plutini",
+  "type": "Brushless",
+  "icon": "🌀",
+  "rarity": "uncommon",
+  "rarityLabel": "Uncommon",
+  "starter": false,
+  "evo": "",
+  "creature": "shy dwarf planet",
+  "desc": "Still a little hurt about being called a dwarf planet, but its moon buddy never leaves its side.",
+  "stats": {
+   "hp": 82,
+   "dmg": 20,
+   "def": 15,
+   "spd": 23
+  },
+  "partsColor": {
+   "p": "#65ABD5",
+   "a": "#376181"
+  },
+  "moves": [
+   {
+    "name": "Moon Buddy",
+    "short": "Moon Buddy",
+    "pow": 52,
+    "text": "Its little moon bonks the enemy, 95% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95
+    }
+   },
+   {
+    "name": "Icy Orbit",
+    "short": "Icy Orbit",
+    "pow": 84,
+    "text": "Frosty orbit sweep, 88% accuracy: enemy DEF -15% for 2 turns.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.88,
+     "down": {
+      "def": 0.15
+     },
+     "downT": 2
+    }
+   },
+   {
+    "name": "Frost Shake",
+    "short": "Frost Shake",
+    "pow": 0,
+    "text": "Shakes off the frost: heals 25% HP and clears debuffs.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.25,
+     "clear": 1
+    }
+   },
+   {
+    "name": "Still a Planet",
+    "short": "Still Planet",
+    "pow": 96,
+    "text": "Furious full-speed spin, 85% accuracy; high critical chance.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.85,
+     "crit": 0.3
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "night"
+   ],
+   "timeBoost": 2.2,
+   "spawnWeather": [
+    "snow"
+   ],
+   "weatherBoost": 2.6,
+   "w": 5.2,
+   "why": "Comes out on cold snowy nights.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 119,
+  "slug": "landerkin",
+  "name": "Landerkin",
+  "type": "Carbon",
+  "icon": "🛡️",
+  "rarity": "rare",
+  "rarityLabel": "Rare",
+  "starter": false,
+  "evo": "",
+  "creature": "nervous lunar lander",
+  "desc": "Every landing is the scariest moment of its life, even though it has never missed one.",
+  "stats": {
+   "hp": 96,
+   "dmg": 22,
+   "def": 21,
+   "spd": 18
+  },
+  "partsColor": {
+   "p": "#95340D",
+   "a": "#E96C12"
+  },
+  "moves": [
+   {
+    "name": "Leg Kick",
+    "short": "Leg Kick",
+    "pow": 58,
+    "text": "Wobbly landing-leg kick, 95% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95
+    }
+   },
+   {
+    "name": "Hard Landing",
+    "short": "Hard Landing",
+    "pow": 92,
+    "text": "Drops in a little too hard, 85% accuracy; ignores 25% DEF.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.85,
+     "pierce": 0.25
+    }
+   },
+   {
+    "name": "Retro Thrusters",
+    "short": "Retro",
+    "pow": 0,
+    "text": "Fires its retro thrusters to steady itself: heals 25% HP and DEF +30% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.25,
+     "up": {
+      "def": 0.3
+     },
+     "upT": 2
+    }
+   },
+   {
+    "name": "Touchdown",
+    "short": "Touchdown",
+    "pow": 100,
+    "text": "Panicked touchdown right on the enemy, 85% accuracy; 30% chance to stun 1 turn.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.85,
+     "stun": 0.3,
+     "stunT": 1
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "dusk"
+   ],
+   "timeBoost": 1.8,
+   "spawnWeather": [
+    "fog"
+   ],
+   "weatherBoost": 2.0,
+   "w": 2.3,
+   "why": "Wobbles down at dusk, often in fog.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 120,
+  "slug": "aurorine",
+  "name": "Aurorine",
+  "type": "Analog",
+  "icon": "📡",
+  "rarity": "rare",
+  "rarityLabel": "Rare",
+  "starter": false,
+  "evo": "",
+  "creature": "aurora curtain spirit",
+  "desc": "Dances across the polar night sky and hums softly when the props spin in sync.",
+  "stats": {
+   "hp": 88,
+   "dmg": 25,
+   "def": 14,
+   "spd": 27
+  },
+  "partsColor": {
+   "p": "#2784D7",
+   "a": "#59E1D8"
+  },
+  "moves": [
+   {
+    "name": "Shimmer Lash",
+    "short": "Shimmer",
+    "pow": 58,
+    "text": "Ribbons of light lash out, 95% accuracy: hits 2 to 3 times.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95,
+     "hits": [
+      2,
+      3
+     ]
+    }
+   },
+   {
+    "name": "Polar Glow",
+    "short": "Polar Glow",
+    "pow": 88,
+    "text": "Dazzling curtain of light, 85% accuracy: enemy DMG -20% for 2 turns.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.85,
+     "down": {
+      "dmg": 0.2
+     },
+     "downT": 2
+    }
+   },
+   {
+    "name": "Night Hum",
+    "short": "Night Hum",
+    "pow": 0,
+    "text": "Hums and fades into the dark: dodge +25% for 3 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "up": {
+      "dodge": 0.25
+     },
+     "upT": 3
+    }
+   },
+   {
+    "name": "Solar Wind",
+    "short": "Solar Wind",
+    "pow": 98,
+    "text": "Rides a blast of solar wind, 85% accuracy: drains 30% of the damage dealt back as HP.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.85,
+     "drain": 0.3
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "night"
+   ],
+   "timeBoost": 2.6,
+   "spawnWeather": [
+    "snow",
+    "clear"
+   ],
+   "weatherBoost": 1.8,
+   "w": 2.3,
+   "why": "Glows on cold clear or snowy nights.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 121,
+  "slug": "constelly",
+  "name": "Constelly",
+  "type": "Digital",
+  "icon": "🎥",
+  "rarity": "rare",
+  "rarityLabel": "Rare",
+  "starter": false,
+  "evo": "",
+  "creature": "constellation critter",
+  "desc": "Its star dots rearrange into a new pose every night, and it's always smiling.",
+  "stats": {
+   "hp": 92,
+   "dmg": 25,
+   "def": 15,
+   "spd": 26
+  },
+  "partsColor": {
+   "p": "#A66E0F",
+   "a": "#21327B"
+  },
+  "moves": [
+   {
+    "name": "Star Dot",
+    "short": "Star Dot",
+    "pow": 60,
+    "text": "Connects the dots, never misses.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0
+    }
+   },
+   {
+    "name": "Starline Strike",
+    "short": "Starline",
+    "pow": 92,
+    "text": "Draws a star line straight through the enemy, 85% accuracy; high critical chance.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.85,
+     "crit": 0.3
+    }
+   },
+   {
+    "name": "New Pose",
+    "short": "New Pose",
+    "pow": 0,
+    "text": "Rearranges its stars: heals 25% HP and DEF +15% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.25,
+     "up": {
+      "def": 0.15
+     },
+     "upT": 2
+    }
+   },
+   {
+    "name": "Star Map",
+    "short": "Star Map",
+    "pow": 95,
+    "text": "Plots a perfect course: never misses and ignores 20% DEF.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 1.0,
+     "pierce": 0.2
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "night"
+   ],
+   "timeBoost": 2.4,
+   "spawnWeather": [
+    "clear"
+   ],
+   "weatherBoost": 2.0,
+   "w": 2.3,
+   "why": "Only really shines on clear nights.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 122,
+  "slug": "solsmirk",
+  "name": "Solsmirk",
+  "type": "LiPo",
+  "icon": "⚡",
+  "rarity": "epic",
+  "rarityLabel": "Epic",
+  "starter": false,
+  "evo": "",
+  "creature": "cool little sun",
+  "desc": "Too cool to shine at full power, so it wears sunglasses to protect everyone else.",
+  "stats": {
+   "hp": 108,
+   "dmg": 25,
+   "def": 19,
+   "spd": 21
+  },
+  "partsColor": {
+   "p": "#F7BC19",
+   "a": "#89130B"
+  },
+  "moves": [
+   {
+    "name": "Sunbeam",
+    "short": "Sunbeam",
+    "pow": 58,
+    "text": "Lazy sunbeam, 95% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95
+    }
+   },
+   {
+    "name": "Solar Flare",
+    "short": "Solar Flare",
+    "pow": 102,
+    "text": "Too-cool solar flare, 82% accuracy: burns the enemy 8% HP per turn for 3 turns.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.82,
+     "burn": 0.08,
+     "burnT": 3
+    }
+   },
+   {
+    "name": "Shades On",
+    "short": "Shades On",
+    "pow": 0,
+    "text": "Puts on its shades: DMG +30% for 3 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "up": {
+      "dmg": 0.3
+     },
+     "upT": 3
+    }
+   },
+   {
+    "name": "Full Power",
+    "short": "Full Power",
+    "pow": 106,
+    "text": "Takes the shades off for one blinding second, 84% accuracy; high critical chance.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.84,
+     "crit": 0.3
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "day"
+   ],
+   "timeBoost": 2.4,
+   "spawnWeather": [
+    "clear"
+   ],
+   "weatherBoost": 2.2,
+   "w": 0.75,
+   "why": "Shows off on hot clear days.",
+   "minLvl": 4
+  }
+ },
+ {
+  "num": 123,
+  "slug": "marzle",
+  "name": "Marzle",
+  "type": "LiPo",
+  "icon": "⚡",
+  "rarity": "epic",
+  "rarityLabel": "Epic",
+  "starter": false,
+  "evo": "",
+  "creature": "mischievous red planet",
+  "desc": "Kicks up dust storms to cover its tracks after a prank, and its two moons are in on it.",
+  "stats": {
+   "hp": 102,
+   "dmg": 26,
+   "def": 17,
+   "spd": 23
+  },
+  "partsColor": {
+   "p": "#73361B",
+   "a": "#CC5620"
+  },
+  "moves": [
+   {
+    "name": "Red Dust",
+    "short": "Red Dust",
+    "pow": 58,
+    "text": "Kicks red dust in the enemy's eyes, 95% accuracy: enemy accuracy -15% for 2 turns.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95,
+     "down": {
+      "acc": 0.15
+     },
+     "downT": 2
+    }
+   },
+   {
+    "name": "Moon Prank",
+    "short": "Moon Prank",
+    "pow": 90,
+    "text": "Its two moons tag-team the enemy, 85% accuracy: hits twice.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.85,
+     "hits": [
+      2,
+      2
+     ]
+    }
+   },
+   {
+    "name": "Dust Cover",
+    "short": "Dust Cover",
+    "pow": 0,
+    "text": "Kicks up a dust storm to hide in: dodge +40% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "up": {
+      "dodge": 0.4
+     },
+     "upT": 2
+    }
+   },
+   {
+    "name": "Dust Storm",
+    "short": "Dust Storm",
+    "pow": 105,
+    "text": "Planet-wide dust storm, 82% accuracy: enemy accuracy -30% for 2 turns.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.82,
+     "down": {
+      "acc": 0.3
+     },
+     "downT": 2
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "dusk"
+   ],
+   "timeBoost": 1.8,
+   "spawnWeather": [
+    "wind"
+   ],
+   "weatherBoost": 2.4,
+   "w": 0.75,
+   "why": "Kicks up dust on windy evenings.",
+   "minLvl": 4
+  }
+ },
+ {
+  "num": 124,
+  "slug": "kaboomi",
+  "name": "Kaboomi",
+  "type": "LiPo",
+  "icon": "⚡",
+  "rarity": "epic",
+  "rarityLabel": "Epic",
+  "starter": false,
+  "evo": "",
+  "creature": "surprised supernova",
+  "desc": "Exploded once and has looked shocked about it ever since.",
+  "stats": {
+   "hp": 98,
+   "dmg": 28,
+   "def": 14,
+   "spd": 22
+  },
+  "partsColor": {
+   "p": "#5B36BD",
+   "a": "#231167"
+  },
+  "moves": [
+   {
+    "name": "Pop",
+    "short": "Pop",
+    "pow": 60,
+    "text": "Startled little pop, 95% accuracy; 20% chance to stun 1 turn.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95,
+     "stun": 0.2,
+     "stunT": 1
+    }
+   },
+   {
+    "name": "Shockwave",
+    "short": "Shockwave",
+    "pow": 104,
+    "text": "Blasts out a ring of star-stuff, 82% accuracy; 10% recoil.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.82,
+     "recoil": 0.1
+    }
+   },
+   {
+    "name": "Deep Breath",
+    "short": "Deep Breath",
+    "pow": 0,
+    "text": "Takes a deep, shocked breath: heals 35% HP and DMG +20% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.35,
+     "up": {
+      "dmg": 0.2
+     },
+     "upT": 2
+    }
+   },
+   {
+    "name": "Supernova",
+    "short": "Supernova",
+    "pow": 108,
+    "text": "Goes off all over again, 80% accuracy: burns the enemy 8% HP per turn for 3 turns.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.8,
+     "burn": 0.08,
+     "burnT": 3
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "night"
+   ],
+   "timeBoost": 1.8,
+   "spawnWeather": [
+    "thunderstorm"
+   ],
+   "weatherBoost": 3.0,
+   "w": 0.75,
+   "why": "Goes off in thunderstorms.",
+   "minLvl": 4
+  }
+ },
+ {
+  "num": 125,
+  "slug": "hatchnova",
+  "name": "Hatchnova",
+  "type": "Analog",
+  "icon": "📡",
+  "rarity": "epic",
+  "rarityLabel": "Epic",
+  "starter": false,
+  "evo": "",
+  "creature": "baby star hatching from a cosmic egg",
+  "desc": "A newborn star peeks out of its egg to wink at pilots, then hides again.",
+  "stats": {
+   "hp": 116,
+   "dmg": 22,
+   "def": 24,
+   "spd": 15
+  },
+  "partsColor": {
+   "p": "#233C67",
+   "a": "#41C7EE"
+  },
+  "moves": [
+   {
+    "name": "Peekaboo",
+    "short": "Peekaboo",
+    "pow": 56,
+    "text": "Peeks out and bonks, 98% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.98
+    }
+   },
+   {
+    "name": "Shell Roll",
+    "short": "Shell Roll",
+    "pow": 90,
+    "text": "Rolls at the enemy inside its cosmic egg, 85% accuracy; 20% chance to stun 1 turn.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.85,
+     "stun": 0.2,
+     "stunT": 1
+    }
+   },
+   {
+    "name": "Shell Hide",
+    "short": "Shell Hide",
+    "pow": 0,
+    "text": "Ducks back into its egg: heals 30% HP and DEF +35% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.3,
+     "up": {
+      "def": 0.35
+     },
+     "upT": 2
+    }
+   },
+   {
+    "name": "First Light",
+    "short": "First Light",
+    "pow": 0,
+    "text": "Shines for the very first time: heals 35% HP, clears burns, DMG +25% for 2 turns.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.35,
+     "up": {
+      "dmg": 0.25
+     },
+     "upT": 2,
+     "clear": 1
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "dawn"
+   ],
+   "timeBoost": 2.5,
+   "spawnWeather": [
+    "clear"
+   ],
+   "weatherBoost": 1.6,
+   "w": 0.75,
+   "why": "Hatches at first light on clear mornings.",
+   "minLvl": 4
+  }
+ },
+ {
+  "num": 126,
+  "slug": "junkbolt",
+  "name": "Junkbolt",
+  "type": "Carbon",
+  "icon": "🛡️",
+  "rarity": "common",
+  "rarityLabel": "Common",
+  "starter": false,
+  "evo": "",
+  "creature": "space-junk satellite",
+  "desc": "Built itself from bits that fell off other satellites and is very proud of its mismatched eyes.",
+  "stats": {
+   "hp": 80,
+   "dmg": 18,
+   "def": 17,
+   "spd": 16
+  },
+  "partsColor": {
+   "p": "#DA843A",
+   "a": "#753613"
+  },
+  "moves": [
+   {
+    "name": "Bolt Toss",
+    "short": "Bolt Toss",
+    "pow": 50,
+    "text": "Lobs a loose bolt, 95% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95
+    }
+   },
+   {
+    "name": "Scrap Ram",
+    "short": "Scrap Ram",
+    "pow": 75,
+    "text": "Clangs into the enemy, 90% accuracy: enemy DMG -15% for 2 turns.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.9,
+     "down": {
+      "dmg": 0.15
+     },
+     "downT": 2
+    }
+   },
+   {
+    "name": "Duct-Tape Patch",
+    "short": "Patch",
+    "pow": 0,
+    "text": "Tapes on spare panels: clears stun, DEF +30% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "up": {
+      "def": 0.3
+     },
+     "upT": 2,
+     "clear": 1
+    }
+   },
+   {
+    "name": "Junk Orbit",
+    "short": "Junk Orbit",
+    "pow": 90,
+    "text": "Whirls a ring of space junk, 85% accuracy: 30% chance to lower enemy DEF 20% for 2 turns.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.85,
+     "downChance": 0.3,
+     "down": {
+      "def": 0.2
+     },
+     "downT": 2
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "day"
+   ],
+   "timeBoost": 1.5,
+   "spawnWeather": [
+    "rain",
+    "drizzle"
+   ],
+   "weatherBoost": 1.8,
+   "w": 10,
+   "why": "Clatters around on rainy days.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 127,
+  "slug": "amethyx",
+  "name": "Amethyx",
+  "type": "Carbon",
+  "icon": "🛡️",
+  "rarity": "uncommon",
+  "rarityLabel": "Uncommon",
+  "starter": false,
+  "evo": "",
+  "creature": "living space crystal",
+  "desc": "A brave little crystal that grew on a comet and refuses to be chipped.",
+  "stats": {
+   "hp": 90,
+   "dmg": 20,
+   "def": 21,
+   "spd": 15
+  },
+  "partsColor": {
+   "p": "#3F1177",
+   "a": "#702BBC"
+  },
+  "moves": [
+   {
+    "name": "Shard Flick",
+    "short": "Shard Flick",
+    "pow": 55,
+    "text": "Flicks a crystal shard, 95% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.95
+    }
+   },
+   {
+    "name": "Geode Crash",
+    "short": "Geode Crash",
+    "pow": 88,
+    "text": "Rolls in point-first, 85% accuracy; ignores 20% DEF.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.85,
+     "pierce": 0.2
+    }
+   },
+   {
+    "name": "Unchippable",
+    "short": "Unchippable",
+    "pow": 0,
+    "text": "Refuses to chip: heals 25% HP and DEF +35% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.25,
+     "up": {
+      "def": 0.35
+     },
+     "upT": 2
+    }
+   },
+   {
+    "name": "Prism Beam",
+    "short": "Prism Beam",
+    "pow": 94,
+    "text": "Splits starlight into a blinding beam, 85% accuracy; 25% chance to stun 1 turn.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": true,
+    "fx": {
+     "acc": 0.85,
+     "stun": 0.25,
+     "stunT": 1
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "dawn"
+   ],
+   "timeBoost": 2.0,
+   "spawnWeather": [
+    "snow",
+    "clear"
+   ],
+   "weatherBoost": 1.6,
+   "w": 5.2,
+   "why": "Sparkles at dawn, best in snow or clear frost.",
+   "minLvl": 1
+  }
+ },
+ {
+  "num": 128,
+  "slug": "galaxion",
+  "name": "Galaxion",
+  "type": "Digital",
+  "icon": "🎥",
+  "rarity": "mythic",
+  "rarityLabel": "Legendary",
+  "starter": false,
+  "evo": "Legendary · does not evolve",
+  "creature": "regal spiral galaxy",
+  "desc": "A legendary galaxy no bigger than a whoop, ruling a hundred billion tiny stars from its glowing core.",
+  "stats": {
+   "hp": 116,
+   "dmg": 28,
+   "def": 21,
+   "spd": 24
+  },
+  "partsColor": {
+   "p": "#2E1B6E",
+   "a": "#663DC6"
+  },
+  "moves": [
+   {
+    "name": "Starlight Scepter",
+    "short": "Scepter",
+    "pow": 62,
+    "text": "Royal starlight strike, 98% accuracy; ignores 20% DEF.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.98,
+     "pierce": 0.2
+    }
+   },
+   {
+    "name": "Spiral Arm",
+    "short": "Spiral Arm",
+    "pow": 110,
+    "text": "Sweeps a whole spiral arm across the field, 85% accuracy.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.85
+    }
+   },
+   {
+    "name": "Galactic Core",
+    "short": "Core Glow",
+    "pow": 0,
+    "text": "Its glowing core flares: heals 30% HP and clears debuffs.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.3,
+     "clear": 1
+    }
+   },
+   {
+    "name": "Hundred Billion Stars",
+    "short": "100B Stars",
+    "pow": 108,
+    "text": "Summons a hundred billion stars at once, 90% accuracy; 25% chance to stun 1 turn.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.9,
+     "stun": 0.25,
+     "stunT": 1
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "night"
+   ],
+   "timeBoost": 2.0,
+   "spawnWeather": [
+    "clear"
+   ],
+   "weatherBoost": 1.5,
+   "w": 0.2,
+   "why": "Legendary galaxy. Stronger on clear nights. Very rare, Pilot Lv.20+.",
+   "minLvl": 20
+  }
  }
 ];

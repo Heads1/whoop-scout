@@ -1,0 +1,381 @@
+{
+ "_note": "Gen 2 roster approved by Heads with the v3 art (names, types, rarities, dex text, parts colours). Source: gen2-drones/gen2_data_staging.json. Stats/moves/spawns live in build_gen2.py.",
+ "generation": 2,
+ "drones": [
+  {
+   "num": 104,
+   "slug": "rocketot",
+   "name": "Rocketot",
+   "type": "LiPo",
+   "icon": "⚡",
+   "rarity": "common",
+   "creature": "living retro rocket",
+   "theme": "living retro rocket",
+   "desc": "Counts down from ten every time it takes off, and always launches on 'three' because it gets too excited.",
+   "partsColor": {
+    "p": "#D03921",
+    "a": "#20486E"
+   }
+  },
+  {
+   "num": 105,
+   "slug": "cometeer",
+   "name": "Cometeer",
+   "type": "Brushless",
+   "icon": "🌀",
+   "rarity": "common",
+   "creature": "living comet",
+   "theme": "living comet",
+   "desc": "Grins into the wind at full throttle and leaves a sparkly ice trail on every punch-out.",
+   "partsColor": {
+    "p": "#093173",
+    "a": "#6DCCF1"
+   }
+  },
+  {
+   "num": 106,
+   "slug": "grumoon",
+   "name": "Grumoon",
+   "type": "Carbon",
+   "icon": "🛡️",
+   "rarity": "common",
+   "creature": "grumpy full moon",
+   "theme": "grumpy full moon",
+   "desc": "Has been stared at by every pilot on Earth for a billion years and is completely over it.",
+   "partsColor": {
+    "p": "#20355E",
+    "a": "#EECF74"
+   }
+  },
+  {
+   "num": 107,
+   "slug": "ringbo",
+   "name": "Ringbo",
+   "type": "Digital",
+   "icon": "🎥",
+   "rarity": "uncommon",
+   "creature": "ringed planet with attitude",
+   "theme": "ringed planet with attitude",
+   "desc": "Wears its planetary ring like a hat and tips it at every pilot it passes.",
+   "partsColor": {
+    "p": "#7D5BB4",
+    "a": "#B34F0A"
+   }
+  },
+  {
+   "num": 108,
+   "slug": "sputnix",
+   "name": "Sputnix",
+   "type": "Analog",
+   "icon": "📡",
+   "rarity": "common",
+   "creature": "cheerful satellite",
+   "theme": "cheerful satellite",
+   "desc": "Waves its solar-panel arms at everyone and beams back every message it overhears.",
+   "partsColor": {
+    "p": "#3699E5",
+    "a": "#1D5289"
+   }
+  },
+  {
+   "num": 109,
+   "slug": "glintwick",
+   "name": "Glintwick",
+   "type": "LiPo",
+   "icon": "⚡",
+   "rarity": "common",
+   "creature": "four-point twinkle star",
+   "theme": "four-point twinkle star",
+   "desc": "Twinkles so hard when it's happy that its video feed turns to sparkles.",
+   "partsColor": {
+    "p": "#0D62A4",
+    "a": "#6CCDF3"
+   }
+  },
+  {
+   "num": 110,
+   "slug": "gulpix",
+   "name": "Gulpix",
+   "type": "Brushless",
+   "icon": "🌀",
+   "rarity": "epic",
+   "creature": "hungry little black hole",
+   "theme": "hungry little black hole",
+   "desc": "Will eat props, zip ties and batteries, and is still hungry afterwards.",
+   "partsColor": {
+    "p": "#511F78",
+    "a": "#E88728"
+   }
+  },
+  {
+   "num": 111,
+   "slug": "saucerby",
+   "name": "Saucerby",
+   "type": "Digital",
+   "icon": "🎥",
+   "rarity": "uncommon",
+   "creature": "living flying saucer",
+   "theme": "living flying saucer",
+   "desc": "Lands in fields at midnight just to see if anyone notices, and always grins when they do.",
+   "partsColor": {
+    "p": "#2A5370",
+    "a": "#4ED4ED"
+   }
+  },
+  {
+   "num": 112,
+   "slug": "brainulo",
+   "name": "Brainulo",
+   "type": "Analog",
+   "icon": "📡",
+   "rarity": "uncommon",
+   "creature": "big-brained alien",
+   "theme": "big-brained alien",
+   "desc": "Thinks it's the smartest pilot in the galaxy, and its ray gun only shoots bubbles.",
+   "partsColor": {
+    "p": "#F7D733",
+    "a": "#37525B"
+   }
+  },
+  {
+   "num": 113,
+   "slug": "helmo",
+   "name": "Helmo",
+   "type": "Digital",
+   "icon": "🎥",
+   "rarity": "uncommon",
+   "creature": "living astronaut helmet",
+   "theme": "living astronaut helmet",
+   "desc": "There's a whole galaxy inside its visor, and it smiles back at you.",
+   "partsColor": {
+    "p": "#C7762D",
+    "a": "#21355F"
+   }
+  },
+  {
+   "num": 114,
+   "slug": "orbitron",
+   "name": "Orbitron",
+   "type": "Brushless",
+   "icon": "🌀",
+   "rarity": "rare",
+   "creature": "living space station",
+   "theme": "living space station",
+   "desc": "A tiny orbital hotel that welcomes every stray drone aboard for a recharge.",
+   "partsColor": {
+    "p": "#2F4058",
+    "a": "#E77D1E"
+   }
+  },
+  {
+   "num": 115,
+   "slug": "rubbleby",
+   "name": "Rubbleby",
+   "type": "Carbon",
+   "icon": "🛡️",
+   "rarity": "common",
+   "creature": "goofy crystalline asteroid",
+   "theme": "goofy crystalline asteroid",
+   "desc": "A faceted blue-violet asteroid that giggles at nothing while its little pebbles circle it like moons.",
+   "partsColor": {
+    "p": "#576FA4",
+    "a": "#2A4279"
+   }
+  },
+  {
+   "num": 116,
+   "slug": "nebulon",
+   "name": "Nebulon",
+   "type": "Digital",
+   "icon": "🎥",
+   "rarity": "common",
+   "creature": "sentient nebula cloud",
+   "theme": "sentient nebula cloud",
+   "desc": "A puff of newborn nebula that sparkles brighter every time you smile at it.",
+   "partsColor": {
+    "p": "#DB6ECA",
+    "a": "#3E2789"
+   }
+  },
+  {
+   "num": 117,
+   "slug": "roverly",
+   "name": "Roverly",
+   "type": "Analog",
+   "icon": "📡",
+   "rarity": "rare",
+   "creature": "living Mars rover",
+   "theme": "living Mars rover",
+   "desc": "Takes a selfie of every rock it finds and is very proud of its photo album.",
+   "partsColor": {
+    "p": "#ED5225",
+    "a": "#92250F"
+   }
+  },
+  {
+   "num": 118,
+   "slug": "plutini",
+   "name": "Plutini",
+   "type": "Brushless",
+   "icon": "🌀",
+   "rarity": "uncommon",
+   "creature": "shy dwarf planet",
+   "theme": "shy dwarf planet",
+   "desc": "Still a little hurt about being called a dwarf planet, but its moon buddy never leaves its side.",
+   "partsColor": {
+    "p": "#65ABD5",
+    "a": "#376181"
+   }
+  },
+  {
+   "num": 119,
+   "slug": "landerkin",
+   "name": "Landerkin",
+   "type": "Carbon",
+   "icon": "🛡️",
+   "rarity": "rare",
+   "creature": "nervous lunar lander",
+   "theme": "nervous lunar lander",
+   "desc": "Every landing is the scariest moment of its life, even though it has never missed one.",
+   "partsColor": {
+    "p": "#95340D",
+    "a": "#E96C12"
+   }
+  },
+  {
+   "num": 120,
+   "slug": "aurorine",
+   "name": "Aurorine",
+   "type": "Analog",
+   "icon": "📡",
+   "rarity": "rare",
+   "creature": "aurora curtain spirit",
+   "theme": "aurora curtain spirit",
+   "desc": "Dances across the polar night sky and hums softly when the props spin in sync.",
+   "partsColor": {
+    "p": "#2784D7",
+    "a": "#59E1D8"
+   }
+  },
+  {
+   "num": 121,
+   "slug": "constelly",
+   "name": "Constelly",
+   "type": "Digital",
+   "icon": "🎥",
+   "rarity": "rare",
+   "creature": "constellation critter",
+   "theme": "constellation critter",
+   "desc": "Its star dots rearrange into a new pose every night, and it's always smiling.",
+   "partsColor": {
+    "p": "#A66E0F",
+    "a": "#21327B"
+   }
+  },
+  {
+   "num": 122,
+   "slug": "solsmirk",
+   "name": "Solsmirk",
+   "type": "LiPo",
+   "icon": "⚡",
+   "rarity": "epic",
+   "creature": "cool little sun",
+   "theme": "cool little sun",
+   "desc": "Too cool to shine at full power, so it wears sunglasses to protect everyone else.",
+   "partsColor": {
+    "p": "#F7BC19",
+    "a": "#89130B"
+   }
+  },
+  {
+   "num": 123,
+   "slug": "marzle",
+   "name": "Marzle",
+   "type": "LiPo",
+   "icon": "⚡",
+   "rarity": "epic",
+   "creature": "mischievous red planet",
+   "theme": "mischievous red planet",
+   "desc": "Kicks up dust storms to cover its tracks after a prank, and its two moons are in on it.",
+   "partsColor": {
+    "p": "#73361B",
+    "a": "#CC5620"
+   }
+  },
+  {
+   "num": 124,
+   "slug": "kaboomi",
+   "name": "Kaboomi",
+   "type": "LiPo",
+   "icon": "⚡",
+   "rarity": "epic",
+   "creature": "surprised supernova",
+   "theme": "surprised supernova",
+   "desc": "Exploded once and has looked shocked about it ever since.",
+   "partsColor": {
+    "p": "#5B36BD",
+    "a": "#231167"
+   }
+  },
+  {
+   "num": 125,
+   "slug": "hatchnova",
+   "name": "Hatchnova",
+   "type": "Analog",
+   "icon": "📡",
+   "rarity": "epic",
+   "creature": "baby star hatching from a cosmic egg",
+   "theme": "baby star hatching from a cosmic egg",
+   "desc": "A newborn star peeks out of its egg to wink at pilots, then hides again.",
+   "partsColor": {
+    "p": "#233C67",
+    "a": "#41C7EE"
+   }
+  },
+  {
+   "num": 126,
+   "slug": "junkbolt",
+   "name": "Junkbolt",
+   "type": "Carbon",
+   "icon": "🛡️",
+   "rarity": "common",
+   "creature": "space-junk satellite",
+   "theme": "space-junk satellite",
+   "desc": "Built itself from bits that fell off other satellites and is very proud of its mismatched eyes.",
+   "partsColor": {
+    "p": "#DA843A",
+    "a": "#753613"
+   }
+  },
+  {
+   "num": 127,
+   "slug": "amethyx",
+   "name": "Amethyx",
+   "type": "Carbon",
+   "icon": "🛡️",
+   "rarity": "uncommon",
+   "creature": "living space crystal",
+   "theme": "living space crystal",
+   "desc": "A brave little crystal that grew on a comet and refuses to be chipped.",
+   "partsColor": {
+    "p": "#3F1177",
+    "a": "#702BBC"
+   }
+  },
+  {
+   "num": 128,
+   "slug": "galaxion",
+   "name": "Galaxion",
+   "type": "Digital",
+   "icon": "🎥",
+   "rarity": "mythic",
+   "creature": "regal spiral galaxy",
+   "theme": "regal spiral galaxy",
+   "desc": "A legendary galaxy no bigger than a whoop, ruling a hundred billion tiny stars from its glowing core.",
+   "partsColor": {
+    "p": "#2E1B6E",
+    "a": "#663DC6"
+   }
+  }
+ ]
+}

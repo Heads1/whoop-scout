@@ -172,6 +172,9 @@
   const isRegionSpecies = m => REGION_NUMS.has(Number(m && typeof m === 'object' ? m.num : m));
   const MON = MON_ALL.filter(m => !isRegionSpecies(m));
   const monByNum = n => MON_ALL.find(m => m.num === Number(n)) || null;
+  // Gen 2 (#104-#128) joins MON, so it rolls in every regular pool alongside Gen 1. GEN1_LAST_NUM marks the split for the
+  // few places that must keep Gen 1-only behaviour (Xmas snowman Parts).
+  const GEN1_LAST_NUM = 103;
   // NWC-EVENT (KEEP: Bleedwing #101 must stay out of regular pools after the event) NWC_ONLY_SPECIES, isNwcOnlySpecies, regularSpecies, swapNwcOnly below, plus every swapNwcOnly()/regularSpecies() call. Rename to EVENT_ONLY_SPECIES if you like; do not delete.
   // Bleedwing (#101) is a Northeast Whoop Champs species ("The WeBleed moth of Northeast Whoop Champs"). It joined the
   // shared species list with the NWC test event, and the rarity-tier spawn balance overrides its spawn weight of 0, so it
@@ -3405,7 +3408,8 @@
     for (let i = 0; i < rolls; i++) { const k = pickWeighted(C.itemPool || [{ k: 'glue', w: 1 }], r).k; items[k] = (items[k] || 0) + 1; }
     let parts = null;
     if (r() < (C.partsChance == null ? 0.6 : C.partsChance)) {
-      const pool = MON.filter(m => !m.starter && (m.rarity === 'common' || m.rarity === 'uncommon' || m.rarity === 'rare'));
+      // Xmas snowman Parts stay on the Gen 1 pool (num <= GEN1_LAST_NUM) so the event's rolls are unchanged by Gen 2
+      const pool = MON.filter(m => m.num <= GEN1_LAST_NUM && !m.starter && (m.rarity === 'common' || m.rarity === 'uncommon' || m.rarity === 'rare'));
       // NWC-EVENT (KEEP: swapNwcOnly call, snowman drops)
       const m = regionRareSwap(swapNwcOnly(pool[Math.floor(r() * pool.length) % pool.length], pool, 'snow|' + sm.id), 'snow|' + sm.id);
       const [p0, p1] = C.parts || [2, 5];
@@ -7031,7 +7035,7 @@
         xmasVariant: xmasNums.has(sp.m.num) && isXmasSpecies(sp.m.num)
       });
       en.speciesName = evoName;
-      en.evolved = sp.evolved;
+      en.evolved = sp.evolved && !!evoOf(sp.m.num);   // Gen 2 has no evolutions yet: never mark a species with no evo form as evolved
       en.moves = movesFor(en);
       return en;
     });
