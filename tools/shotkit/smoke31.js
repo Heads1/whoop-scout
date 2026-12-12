@@ -96,15 +96,15 @@ const DEX = path.resolve(__dirname, '../../dex');
     __ws.openShop(ms); await new Promise(r => setTimeout(r, 600));
     const imgs = [...document.querySelectorAll('#layer .layer-item:last-child .cloth-icon-img')];
     await Promise.all(imgs.map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
-    const iconsOk = imgs.length === 5 && imgs.every(i => i.naturalWidth > 0);
+    const iconsOk = imgs.length === 8 && imgs.every(i => i.naturalWidth > 0);
     const banner = !!document.querySelector('#merch-banner'), themed = !!document.querySelector('.gscreen.merch-shop');
     const noBeanie = !mi.items.some(i => /beanie/.test(i.id));
     const regularNoMerch = !ri.items.some(i => /^merch_/.test(i.id));
     return { n: mi.items.length, keys: mi.items.map(i => i.key), iconsOk, banner, themed, noBeanie, regularNoMerch };
   });
   await p.screenshot({ path: path.join(DEX, 't245_merch_store.png') });
-  check('9. Merch store lists the 5 merch items with icons, IL banner, purple theme; no beanie; regular stores carry no merch',
-    m3.n === 5 && m3.iconsOk && m3.banner && m3.themed && m3.noBeanie && m3.regularNoMerch, JSON.stringify(m3));
+  check('9. Merch store lists the 5 merch items + the 3 new merch items (pt737u) with icons, IL banner, purple theme; no beanie; regular stores carry no merch',
+    m3.n === 8 && ['top:merch_stickerbomb', 'top:merch_il_tee', 'top:merch_90_hoodie', 'top:merch_90_tee', 'hat:merch_il_snapback'].every(k => m3.keys.includes(k)) && m3.iconsOk && m3.banner && m3.themed && m3.noBeanie && m3.regularNoMerch, JSON.stringify(m3));
   const m4 = await p.evaluate(async () => {
     const bux0 = __ws.save.bux;
     const btn = document.querySelector('[data-buy-cloth="top:merch_stickerbomb"]'); btn.click();
