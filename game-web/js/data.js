@@ -121,7 +121,7 @@ window.WS_DATA = {
     // Robot Lady encounter: boosted rarity odds (normal wild: Common 55 / Uncommon 28 / Rare 12 / Epic 4 / Mythic ~0).
     // Tiers above the pilot's level gate (Rare Lv.11, Epic Lv.15, Mythic Lv.20) are skipped and the rest re-weighted.
     encounterOdds: { uncommon: 45, rare: 37, epic: 16.5, mythic: 1.5 },
-    maxPendingEncounters: 3,
+    maxPendingEncounters: 9,   // pt721u: 3 challenges a day, so up to 9 drones can wait (a full queue pays a Beacon instead)
     pool: [
       { id: 'perfect5',  icon: '🎯', kind: 'perfectRow', goal: 5,  title: 'Perfect Streak',       text: 'Land 5 PERFECT hits in a row',                 reward: { items: { vtx: 1, iron: 1 } } },
       { id: 'streak10',  icon: '🔥', kind: 'winRow',     goal: 10, title: 'Hot Props',            text: 'Win 10 wild battles in a row',                      reward: { items: { beacon: 1 }, encounter: true } },
@@ -137,7 +137,13 @@ window.WS_DATA = {
       { id: 'spin8',     icon: '🌀', kind: 'spin',       goal: 8,  title: 'Spin Doctor',          text: 'Spin 8 Prop-Stops',                            reward: { items: { props: 1, glue: 2 } } },
       { id: 'beattype',  icon: '💥', kind: 'beatType',   goal: 6,  title: 'Type Hunter',          text: 'Beat 6 {type} drones in the wild',             reward: { items: { glue: 1 }, encounter: true } },
       { id: 'beatrare',  icon: '💎', kind: 'beatRare',   goal: 2,  title: 'Big Game Hunter',      text: 'Beat 2 Rare-or-better wild drones',            reward: { items: { vtx: 1 }, encounter: true }, minLvl: 11 },
-      { id: 'bando2',    icon: '🏚️', kind: 'bando',      goal: 2,  title: 'Bando Bandit',         text: 'Search 2 Bandos',                              reward: { items: { iron: 1, vtx: 1 } } }
+      { id: 'bando2',    icon: '🏚️', kind: 'bando',      goal: 2,  title: 'Bando Bandit',         text: 'Search 2 Bandos',                              reward: { items: { iron: 1, vtx: 1 } } },
+      // pt721u: 5 more challenges in the random pool
+      { id: 'catchwild3', icon: '🛍️', kind: 'catchWild',  goal: 3,  title: 'Drone Haul',           text: 'Catch 3 wild drones',                          reward: { items: { lipo: 1, glue: 1 } } },
+      { id: 'perfect10', icon: '✨', kind: 'perfectHits', goal: 10, title: 'Clean Hits',          text: 'Land 10 PERFECT hits in wild battles',         reward: { items: { vtx: 1 } } },
+      { id: 'teardown3', icon: '♻️', kind: 'teardown',   goal: 3,  title: 'Scrap Yard',           text: 'Tear down 3 drones for Parts',                 reward: { items: { glue: 2 } } },
+      { id: 'repair2',   icon: '🔧', kind: 'repair',     goal: 2,  title: 'Tune Up',              text: 'Repair a drone 2 times',                       reward: { items: { lipo: 2 } } },
+      { id: 'item3',     icon: '🔋', kind: 'item',       goal: 3,  title: 'Gear Check',           text: 'Use 3 items in battle',                        reward: { items: { glue: 1 }, encounter: true } }
     ],
     // Robot Lady's thank-you lines in the reward cutscene (one is picked per claim)
     thanks: [

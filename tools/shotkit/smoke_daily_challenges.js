@@ -1,14 +1,17 @@
-// Daily Challenges (Robot Lady): assignment, midnight reset/replacement, progress for each of the 15 challenge kinds,
+// Daily Challenges (Robot Lady): assignment, midnight reset/replacement, progress for each of the 20 challenge kinds,
 // completion dot, one-shot claim, flat 1000 XP, boosted-rarity encounter, encounter fight flow, cutscene, save round trip.
 // Run: NODE_PATH=/workspace/bag50/node_modules node tools/shotkit/smoke_daily_challenges.js
 const { launch, check, w } = require('./xmas_smoke_lib');
 (async () => {
+  // pt721u: today's challenges live in st.curs (st.cur mirrors the first). Test setups replace the whole day with one challenge.
+  const HELPER = `window.setCur = (st, e) => { st.cur = e; st.curs = e ? [e] : []; return e; };`;
   const L = await launch();
   let fails = 0;
   const wrap = (name, ok, detail) => { check(name, ok, detail); if (!ok) fails++; };
   try {
     const p = await L.open('&lvl=30');
     await w(800);
+    await p.evaluate(HELPER);
     // ---- 1. assignment
     const a = await p.evaluate(() => {
       const D = WS_DATA.DAILY_CHALLENGES, st = __ws.daily;
@@ -34,13 +37,13 @@ const { launch, check, w } = require('./xmas_smoke_lib');
       const gymFieldPicked = ['gymwin', 'gymbattle', 'field3'].every(id => picked[id] > 0);
       // an unfinished Gym/Field challenge assigned today stays as it is
       const st0 = __ws.daily; const keepCur = st0.cur;
-      st0.cur = { id: 'field3', day: st0.day, goal: 3, n: 1, done: 0, claimed: 0, look: 'a' }; const keptCur = __ws.dailyEnsure();
+      setCur(st0, { id: 'field3', day: st0.day, goal: 3, n: 1, done: 0, claimed: 0, look: 'a' }); const keptCur = __ws.dailyEnsure();
       const fieldKept = !!keptCur && keptCur.id === 'field3' && keptCur.n === 1;
-      st0.cur = keepCur;
+      setCur(st0, keepCur);
       S.level = keepLvl; S.items.props = keepProps;
       return { n: D.pool.length, uniq: new Set(ids).size, xp: D.xp, cur: st.cur, inPool: !!(st.cur && ids.includes(st.cur.id)), same: JSON.stringify(p1) === JSON.stringify(p2), repeats, kinds: Object.keys(seen).length, friendNo, friendYes, low, gymFieldEligible, gymFieldPicked, fieldKept, picked };
     });
-    wrap('pool has 15 unique challenges, flat 1000 XP', a.n === 15 && a.uniq === 15 && a.xp === 1000, JSON.stringify({ n: a.n, xp: a.xp }));
+    wrap('pool has 20 unique challenges (15 + 5 new), flat 1000 XP', a.n === 20 && a.uniq === 20 && a.xp === 1000, JSON.stringify({ n: a.n, xp: a.xp }));
     wrap('a challenge is assigned on load, from the pool', a.inPool && a.cur.n === 0 && !a.cur.done && !a.cur.claimed, JSON.stringify(a.cur));
     wrap('pick is deterministic per pilot + day', a.same);
     wrap('never repeats yesterday\'s challenge (60 days) and rotates through the pool', a.repeats === 0 && a.kinds >= 8, JSON.stringify({ repeats: a.repeats, kinds: a.kinds }));
@@ -67,7 +70,7 @@ const { launch, check, w } = require('./xmas_smoke_lib');
       const c3 = __ws.dailyEnsure(mid2 + 1000);
       out.backlog = st.backlog.length === 1 && st.backlog[0] === c2 && c3 !== c2 && c3.id !== c2.id;
       // put things back to "today"
-      st.backlog = []; st.cur = null; st.day = ''; __ws.dailyEnsure(now);
+      st.backlog = []; setCur(st, null); st.day = ''; __ws.dailyEnsure(now);
       return out;
     });
     wrap('next reset is the coming local midnight', r.midOk);
@@ -79,7 +82,7 @@ const { launch, check, w } = require('./xmas_smoke_lib');
     // ---- 3. progress for every challenge kind
     const pr = await p.evaluate(() => {
       const D = WS_DATA.DAILY_CHALLENGES, st = __ws.daily, res = {};
-      const set = (id, type) => { const d = D.pool.find(c => c.id === id); st.cur = { id, day: st.day, goal: d.goal, n: 0, done: 0, claimed: 0, look: 'a', type }; return st.cur; };
+      const set = (id, type) => { const d = D.pool.find(c => c.id === id); setCur(st, { id, day: st.day, goal: d.goal, n: 0, done: 0, claimed: 0, look: 'a', type }); return st.cur; };
       const N = (k, i) => __ws.dailyNote(k, i);
       const B = (win, type, rarity, etype) => N('battle', { win, type, rarity, etype });
       let c;
@@ -136,7 +139,7 @@ const { launch, check, w } = require('./xmas_smoke_lib');
       const total = () => { let t = S.xp; for (let l = 1; l < S.level; l++) t += __ws.xpNeed(l); return t; };
       const out = { btnShown: !btn.classList.contains('hidden') && getComputedStyle(btn).display !== 'none' };
       st.enc = []; st.backlog = [];
-      const set = id => { const d = D.pool.find(c => c.id === id); st.cur = { id, day: st.day, goal: d.goal, n: 0, done: 0, claimed: 0, look: 'b' }; return st.cur; };
+      const set = id => { const d = D.pool.find(c => c.id === id); setCur(st, { id, day: st.day, goal: d.goal, n: 0, done: 0, claimed: 0, look: 'b' }); return st.cur; };
       let cur = set('spin8'); __ws.dailyRefreshUi(); out.dotOff = dot.hidden;
       for (let i = 0; i < 8; i++) __ws.dailyNote('spin'); out.dotOn = !dot.hidden;
       const r0 = btn.getBoundingClientRect(); out.btn = { x: r0.left, y: r0.top, w: r0.width, h: r0.height, vw: innerWidth, vh: innerHeight };
@@ -171,7 +174,7 @@ const { launch, check, w } = require('./xmas_smoke_lib');
       // keep the pilot far from level-ups / max level so totals are exact
       S.level = 5; S.xp = 0;
       const measure = (stick, fn) => { S.stickTimeUntil = stick ? Date.now() + 3600000 : 0; const a = total(); fn(); return total() - a; };
-      const claimDone = () => { const d = D.pool.find(c => c.id === 'spin8'); st.backlog = []; st.cur = { id: 'spin8', day: st.day, goal: d.goal, n: d.goal, done: Date.now(), claimed: 0, look: 'a' }; __ws.dailyClaim(st.cur); };
+      const claimDone = () => { const d = D.pool.find(c => c.id === 'spin8'); st.backlog = []; setCur(st, { id: 'spin8', day: st.day, goal: d.goal, n: d.goal, done: Date.now(), claimed: 0, look: 'a' }); __ws.dailyClaim(st.cur); };
       out.claimOff = measure(false, claimDone); out.claimOn = measure(true, claimDone);
       out.gainOff = measure(false, () => __ws.gainXp(20)); out.gainOn = measure(true, () => __ws.gainXp(20));   // Prop-Stop spins pay 20 via gainXp
       // walking milestone XP (boostXp + raw)
@@ -190,12 +193,12 @@ const { launch, check, w } = require('./xmas_smoke_lib');
     // real wild fight win on a fresh page: XP doubled once during Stick Time; the wild win counts for Wild Ride
     const runRealWild = async stick => {
       const pg = await L.open('&lvl=30'); await w(800);
-      await pg.bringToFront();
+      await pg.evaluate(HELPER); await pg.bringToFront();
       return pg.evaluate(async stick => {
         const S = __ws.save, st = __ws.daily, D = WS_DATA.DAILY_CHALLENGES;
         const total = () => { let t = S.xp; for (let l = 1; l < S.level; l++) t += __ws.xpNeed(l); return t; };
         const d = D.pool.find(c => c.id === 'wins15');
-        st.cur = { id: 'wins15', day: st.day, goal: d.goal, n: 0, done: 0, claimed: 0, look: 'a' };
+        setCur(st, { id: 'wins15', day: st.day, goal: d.goal, n: 0, done: 0, claimed: 0, look: 'a' });
         const e = __ws.dailyRollEncounter(Math.random, 10, null);
         st.enc = [{ key: 'smoke-fw', day: st.day, mon: e.mon, rarity: e.rarity, sex: 'm', ivs: [5, 5, 5], lvlOff: 0 }];
         __ws.dailyStartEncounter('smoke-fw');
@@ -245,7 +248,7 @@ const { launch, check, w } = require('./xmas_smoke_lib');
     const cs = await p.evaluate(async () => {
       const st = __ws.daily, D = WS_DATA.DAILY_CHALLENGES;
       const d = D.pool.find(c => c.id === 'perfect5');
-      st.cur = { id: 'perfect5', day: st.day, goal: 5, n: 5, done: Date.now(), claimed: 0, look: 'c' };
+      setCur(st, { id: 'perfect5', day: st.day, goal: 5, n: 5, done: Date.now(), claimed: 0, look: 'c' });
       const el = __ws.openRobotLadyCutscene(st.cur);
       const img = el && el.querySelector('.dc-cut-lady');
       await new Promise(r => setTimeout(r, 400));
@@ -266,6 +269,125 @@ const { launch, check, w } = require('./xmas_smoke_lib');
     const p2 = await L.open('&lvl=8&seedlegacy=0');
     const old = await p2.evaluate(() => { delete __ws.save.daily; const c = __ws.dailyEnsure(); return !!(c && __ws.daily.cur); });
     wrap('a save without daily data gets a challenge (no errors)', old);
+
+    // ---- 9. pt721u: 3 daily challenges a day
+    const m = await p.evaluate(() => {
+      const st = __ws.daily, S = __ws.save, D = WS_DATA.DAILY_CHALLENGES, out = {};
+      const now = Date.now();
+      st.backlog = []; st.cur = null; st.curs = []; st.day = ''; __ws.dailyEnsure(now);
+      out.three = st.curs.length === 3 && new Set(st.curs.map(e => e.id)).size === 3 && st.cur === st.curs[0];
+      out.ids = st.curs.map(e => e.id);
+      const snap = JSON.stringify(st.curs);
+      __ws.dailyEnsure(now); __ws.dailyEnsure(now);
+      out.stable = JSON.stringify(st.curs) === snap;
+      // deterministic across reloads: fresh pick for many days, 3 distinct each, all 20 used, gym/field still appear
+      let dup = 0, notThree = 0, repeatsPrev = 0; const seen = {}, sets = {};
+      let prev = [];
+      for (let i = 0; i < 400; i++) {
+        const day = __ws.dcDayKey(Date.UTC(2027, 2, 1, 12) + i * 86400000);
+        const a = __ws.dcPickMany(day, prev).map(e => e.id), b = __ws.dcPickMany(day, prev).map(e => e.id);
+        if (a.join() !== b.join()) dup += 100;
+        if (a.length !== 3) notThree++;
+        if (new Set(a).size !== a.length) dup++;
+        repeatsPrev += a.filter(id => prev.includes(id)).length;
+        a.forEach(id => seen[id] = 1); sets[a.slice().sort().join()] = 1;
+        prev = a;
+      }
+      out.dup = dup; out.notThree = notThree; out.repeatsPrev = repeatsPrev; out.kinds = Object.keys(seen).length; out.sets = Object.keys(sets).length;
+      out.newPicked = ['catchwild3', 'perfect10', 'teardown3', 'repair2', 'item3'].every(id => seen[id]);
+      out.oldKept = D.pool.slice(0, 15).every(c => seen[c.id]);
+      // each tracks separately: give today 3 known challenges
+      const mk = (id, type) => { const d = D.pool.find(c => c.id === id); return { id, day: st.day, goal: d.goal, n: 0, done: 0, claimed: 0, look: 'a', type }; };
+      st.curs = [mk('spin8'), mk('catchwild3'), mk('wins15')]; st.cur = st.curs[0];
+      __ws.dailyNote('spin'); __ws.dailyNote('spin');
+      __ws.dailyNote('catch', { etype: 'LiPo', wild: true });
+      out.separate = st.curs[0].n === 2 && st.curs[1].n === 1 && st.curs[2].n === 0;
+      // each claims and rewards separately
+      const total = () => { let t = S.xp; for (let l = 1; l < S.level; l++) t += __ws.xpNeed(l); return t; };
+      S.level = 5; S.xp = 0; S.stickTimeUntil = 0;
+      st.curs[1].n = st.curs[1].goal; st.curs[1].done = Date.now();
+      __ws.dailyRefreshUi();
+      const dot = document.getElementById('hud-daily-dot');
+      out.dotOn = !dot.hidden;
+      const x0 = total(); const g = __ws.dailyClaim(st.curs[1]); const x1 = total();
+      out.claimOne = !!g && x1 - x0 === 1000 && !!st.curs[1].claimed && !st.curs[0].claimed && !st.curs[2].claimed && st.curs[0].n === 2;
+      out.claimAgain = __ws.dailyClaim(st.curs[1]) === null;
+      __ws.dailyRefreshUi(); out.dotOffAfter = dot.hidden;
+      // progress continues on the others after one is claimed
+      __ws.dailyNote('spin'); out.afterClaim = st.curs[0].n === 3;
+      // midnight: finished-unclaimed ones of the 3 carry to the backlog, unfinished are replaced, 3 new distinct ones
+      st.curs[0].n = st.curs[0].goal; st.curs[0].done = Date.now();
+      const oldIds = st.curs.map(e => e.id);
+      st.backlog = [];
+      const mid = __ws.dcNextMidnight(now);
+      __ws.dailyEnsure(mid + 1000);
+      out.rollover = st.curs.length === 3 && new Set(st.curs.map(e => e.id)).size === 3 && st.backlog.length === 1 && st.backlog[0].id === 'spin8'
+        && st.curs.every(e => !oldIds.includes(e.id));
+      out.rollDetail = { curs: st.curs.map(e => e.id), backlog: st.backlog.map(e => e.id), oldIds };
+      // a save from the 1-a-day version (st.cur only, same day) keeps its challenge and progress and gets 2 more
+      st.backlog = []; st.day = __ws.dcDayKey(now); st.curs = undefined; delete st.curs;
+      st.cur = { id: 'walk2', day: st.day, goal: 3219, n: 1200, done: 0, claimed: 0, look: 'b' };
+      __ws.dailyEnsure(now);
+      out.migrate = st.curs.length === 3 && st.curs[0].id === 'walk2' && st.curs[0].n === 1200 && new Set(st.curs.map(e => e.id)).size === 3;
+      // UI shows all 3
+      __ws.openChallenges();
+      out.cards = document.querySelectorAll('#dc-pad .dc-section[data-section="daily"] .dc-card').length;
+      __ws.closeAll();
+      return out;
+    });
+    wrap('pt721u: 3 distinct challenges are assigned for today', m.three, JSON.stringify(m.ids));
+    wrap('pt721u: today\'s 3 stay the same on repeated checks', m.stable);
+    wrap('pt721u: 3 per day, deterministic, never duplicated within a day (400 days)', m.dup === 0 && m.notThree === 0, JSON.stringify(m));
+    wrap('pt721u: none of yesterday\'s 3 come back the next day', m.repeatsPrev === 0, JSON.stringify({ repeatsPrev: m.repeatsPrev }));
+    wrap('pt721u: every eligible challenge gets picked, including all 5 new ones, in many different sets', m.newPicked && m.kinds === 17 && m.sets > 50, JSON.stringify({ kinds: m.kinds, sets: m.sets }));
+    wrap('pt721u: each of the 3 tracks its own progress', m.separate, JSON.stringify(m));
+    wrap('pt721u: each of the 3 claims and pays separately, once', m.claimOne && m.claimAgain && m.dotOn && m.dotOffAfter, JSON.stringify(m));
+    wrap('pt721u: the other challenges keep counting after one is claimed', m.afterClaim);
+    wrap('pt721u: midnight: unclaimed finished ones carry over, 3 new ones replace the day', m.rollover, JSON.stringify(m.rollDetail));
+    wrap('pt721u: a 1-a-day save keeps today\'s challenge and progress, plus 2 more', m.migrate, JSON.stringify(m));
+    wrap('pt721u: the Challenges screen shows all 3 cards', m.cards === 3, String(m.cards));
+
+    // ---- 10. pt721u: the 5 new challenges, wild-only counting, Stick Time chips
+    const nw = await p.evaluate(() => {
+      const D = WS_DATA.DAILY_CHALLENGES, st = __ws.daily, S = __ws.save, res = {};
+      const mk = id => { const d = D.pool.find(c => c.id === id); return { id, day: st.day, goal: d.goal, n: 0, done: 0, claimed: 0, look: 'a' }; };
+      const set = id => { const e = mk(id); st.curs = [e]; st.cur = e; return e; };
+      const N = (k, i) => __ws.dailyNote(k, i);
+      const B = (win, type, rarity, etype) => N('battle', { win, type, rarity, etype });
+      let c;
+      c = set('catchwild3'); N('catch', { etype: 'LiPo', wild: true }); N('catch', { etype: 'Carbon', wild: true });
+      for (const src of ['boss', 'park', 'bando', 'raid', 'gift', 'egg', undefined]) N('catch', { etype: 'Carbon', wild: false, source: src });
+      N('catch', { etype: 'Analog' });
+      const cw = c.n; N('catch', { etype: 'Digital', wild: true }); res.catchwild3 = cw === 2 && !!c.done;
+      c = set('perfect10'); for (let i = 0; i < 5; i++) N('hit', { tier: 'perfect', type: 'wild' }); N('hit', { tier: 'full', type: 'wild' });
+      N('hit', { tier: 'perfect', type: 'boss' }); N('hit', { tier: 'perfect', type: 'park' }); N('hit', { tier: 'perfect', type: 'bando' });
+      const ph = c.n; for (let i = 0; i < 5; i++) N('hit', { tier: 'perfect', type: 'wild' }); res.perfect10 = ph === 5 && !!c.done;
+      c = set('teardown3'); N('teardown'); N('teardown'); N('spin'); const td = c.n; N('teardown'); res.teardown3 = td === 2 && !!c.done;
+      c = set('repair2'); __ws.applyRepair; N('repair'); const rp = c.n; N('repair'); res.repair2 = rp === 1 && !!c.done;
+      c = set('item3'); N('item'); N('item'); N('repair'); const it = c.n; N('item'); res.item3 = it === 2 && !!c.done;
+      // real repair path
+      c = set('repair2');
+      const d = S.drones[0]; S.items.lipo = (S.items.lipo || 0) + 3; S.items.glue = (S.items.glue || 0) + 3;
+      const hurt = () => { d.hp = 0; };
+      hurt(); const r1 = __ws.applyRepair(d, 'glue'); const n1 = c.n;
+      const r2 = __ws.applyRepair(d, 'glue');   // already full? glue heals half; try again
+      res.repairReal = r1 === true && n1 === 1;
+      res.repairDetail = { r1, n1, r2, n2: c.n };
+      // Stick Time chips
+      const chip = () => { __ws.closeAll(); __ws.openChallenges(); const t = [...document.querySelectorAll('.dc-card .ach-xp')].map(x => x.textContent); __ws.closeAll(); return t; };
+      st.curs = [mk('spin8'), mk('bando2'), mk('wins15')]; st.cur = st.curs[0];
+      S.stickTimeUntil = 0; res.chipsOff = chip();
+      S.stickTimeUntil = Date.now() + 3600000; res.chipsOn = chip();
+      // cutscene chip
+      st.curs[0].n = st.curs[0].goal; st.curs[0].done = Date.now();
+      const cut = () => { const el = __ws.openRobotLadyCutscene(st.curs[0]); const t = el.querySelector('.dc-cut-chip.xp').textContent; __ws.closeLayerEl ? 0 : 0; el.remove(); return t; };
+      res.cutOn = cut(); S.stickTimeUntil = 0; res.cutOff = cut();
+      return res;
+    });
+    for (const k of ['catchwild3', 'perfect10', 'teardown3', 'repair2', 'item3']) wrap('pt721u: new challenge progress: ' + k, nw[k] === true, JSON.stringify(nw[k]));
+    wrap('pt721u: a real repair (applyRepair) counts for Tune Up', nw.repairReal, JSON.stringify(nw.repairDetail));
+    wrap('pt721u: reward chips show +1,000 XP normally and +2,000 XP during Stick Time', nw.chipsOff.every(t => /\+1,000 XP/.test(t)) && nw.chipsOff.length === 3 && nw.chipsOn.every(t => /\+2,000 XP/.test(t)), JSON.stringify({ off: nw.chipsOff, on: nw.chipsOn }));
+    wrap('pt721u: cutscene XP chip shows the doubled amount during Stick Time', /\+2,000/.test(nw.cutOn) && /\+1,000/.test(nw.cutOff), JSON.stringify({ on: nw.cutOn, off: nw.cutOff }));
     wrap('no page errors', L.errs.length === 0, L.errs.join(' | '));
   } catch (e) { wrap('smoke ran without throwing', false, e && e.stack); }
   await L.close();

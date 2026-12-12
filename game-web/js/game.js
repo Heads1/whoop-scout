@@ -4892,6 +4892,9 @@
     if (!Array.isArray(st.backlog)) st.backlog = [];
     if (!Array.isArray(st.enc)) st.enc = [];
     if (st.cur && (typeof st.cur !== 'object' || !dcDef(st.cur.id))) st.cur = null;
+    // pt721u: 3 challenges a day live in st.curs; st.cur mirrors the first one (older builds / older saves).
+    if (st.curs !== undefined && !Array.isArray(st.curs)) delete st.curs;
+    if (Array.isArray(st.curs)) st.curs = st.curs.filter(e => e && typeof e === 'object' && dcDef(e.id));
     return st;
   }
   function dcFriendsN() {
@@ -4914,6 +4917,12 @@
     return true;
   }
   function dcUid() { return (account && account.uid) || (save.friends && save.friends.code) || 'pilot'; }
+  const DC_PER_DAY = 3;   // pt721u: 3 daily challenges
+  const dcMakeEntry = (def, day, r) => {
+    const cur = { id: def.id, day, goal: def.goal, n: 0, done: 0, claimed: 0, look: ['a', 'b', 'c'][Math.floor(r() * 3) % 3] };
+    if (/\{type\}/.test(def.text)) cur.type = DC_TYPES[Math.floor(r() * DC_TYPES.length) % DC_TYPES.length];
+    return cur;
+  };
   // Pick today's challenge: eligible pool minus yesterday's, seeded by pilot + day (same pick on every reload/phone).
   function dcPick(day, prevId) {
     const pool = (DC().pool || []).filter(dcEligible);
@@ -4922,22 +4931,56 @@
     if (!list.length) return null;
     const r = rngFrom(`daily|${dcUid()}|${day}`);
     const def = list[Math.floor(r() * list.length) % list.length];
-    const cur = { id: def.id, day, goal: def.goal, n: 0, done: 0, claimed: 0, look: ['a', 'b', 'c'][Math.floor(r() * 3) % 3] };
-    if (/\{type\}/.test(def.text)) cur.type = DC_TYPES[Math.floor(r() * DC_TYPES.length) % DC_TYPES.length];
-    return cur;
+    return dcMakeEntry(def, day, r);
   }
-  // Roll the day over if needed. The stored day never goes backwards (clock set back = keep the current challenge).
+  // pt721u: pick today's 3 challenges: distinct, seeded by pilot + day (same 3 on every reload/phone), avoiding
+  // yesterday's challenges when enough others are eligible. keep = challenges already assigned today (a save from the
+  // 1-a-day version keeps its challenge, with its progress, and gets the other slots filled).
+  function dcPickMany(day, prevIds, keep = []) {
+    const prev = new Set([].concat(prevIds || []).filter(Boolean));
+    const out = keep.filter(Boolean).slice(0, DC_PER_DAY);
+    const used = new Set(out.map(e => e.id));
+    const pool = (DC().pool || []).filter(dcEligible).filter(c => !used.has(c.id));
+    const fresh = pool.filter(c => !prev.has(c.id));
+    const r = rngFrom(`daily3|${dcUid()}|${day}`);
+    const order = list => { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)) % (i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    const cands = order(fresh).concat(order(pool.filter(c => prev.has(c.id))));
+    for (const def of cands) {
+      if (out.length >= DC_PER_DAY) break;
+      if (used.has(def.id)) continue;
+      used.add(def.id);
+      out.push(dcMakeEntry(def, day, r));
+    }
+    return out;
+  }
+  const dcToday = st => (Array.isArray(st.curs) && st.curs.length) ? st.curs : (st.cur ? [st.cur] : []);
+  // Make sure today has its 3 challenges; keep whatever is already assigned today.
+  function dcTopUp(st) {
+    if (Array.isArray(st.curs) && st.curs.length >= DC_PER_DAY) { st.cur = st.curs[0]; return; }
+    const today = dcToday(st);
+    const prevIds = Array.isArray(st.prevIds) ? st.prevIds : (st.prevId ? [st.prevId] : []);
+    const before = today.length;
+    st.curs = dcPickMany(st.day, prevIds, today);
+    st.cur = st.curs[0] || null;
+    if (st.curs.length !== before) persist();
+  }
+  // Roll the day over if needed. The stored day never goes backwards (clock set back = keep the current challenges).
   function dailyEnsure(now = trustedNow()) {
     if (!save || !gameStarted) return null;
     const st = dcState(), day = dcDayKey(now);
-    if (st.cur && st.day && day <= st.day) return st.cur;
-    if (st.cur && st.cur.done && !st.cur.claimed) {
-      st.backlog.push(st.cur);
-      if (st.backlog.length > 3) st.backlog = st.backlog.slice(-3);
+    if (st.day && day <= st.day && (st.cur || (st.curs && st.curs.length))) { dcTopUp(st); return st.cur; }
+    const old = dcToday(st);
+    for (const e of old) {
+      if (e.done && !e.claimed) {
+        st.backlog.push(e);
+        if (st.backlog.length > 9) st.backlog = st.backlog.slice(-9);
+      }
     }
-    st.prevId = st.cur ? st.cur.id : (st.prevId || '');
-    st.cur = dcPick(day, st.prevId);
+    st.prevIds = old.map(e => e.id);
+    st.prevId = st.prevIds[0] || st.prevId || '';
     st.day = day;
+    st.curs = dcPickMany(day, st.prevIds);
+    st.cur = st.curs[0] || null;
     persist();
     return st.cur;
   }
@@ -4952,14 +4995,17 @@
     if (def.kind === 'walk') return `${fmtDist(Math.min(entry.n, entry.goal), { preferMiles: true, miDec: 2, smallMiDec: 2, kmDec: 2 })} / ${isMetricUnits() ? '3.2 km' : '2 mi'}`;
     return `${fmt(Math.min(entry.n, entry.goal))}/${fmt(entry.goal)}`;
   }
-  const dcClaimable = () => { const st = dcState(); return (st.cur && st.cur.done && !st.cur.claimed ? 1 : 0) + st.backlog.filter(e => e && e.done && !e.claimed).length; };
+  const dcClaimable = () => { const st = dcState(); return dcToday(st).filter(e => e && e.done && !e.claimed).length + st.backlog.filter(e => e && e.done && !e.claimed).length; };
   // Progress hooks. kind: 'hit' {tier} · 'battle' {win, type, rarity, etype} · 'flee' · 'walk' {m} · 'catch' {etype}
   // · 'evolve' · 'gift' · 'trade' · 'spin' · 'bando'
   function dailyNote(kind, info = {}) {
     try {
-      const cur = dailyEnsure();
-      if (!cur || cur.done) return;
-      const def = dcDef(cur.id); if (!def) return;
+      dailyEnsure();
+      const list = dcToday(dcState()).filter(e => e && !e.done);
+      if (!list.length) return;
+      let changed = false, walkSave = false, completed = false;
+      for (const cur of list) {
+      const def = dcDef(cur.id); if (!def) continue;
       const before = cur.n;
       const win = !!info.win, wild = info.type === 'wild';
       switch (def.kind) {
@@ -4973,17 +5019,24 @@
         case 'beatType': if (kind === 'battle' && wild && win && info.etype === cur.type) cur.n++; break;
         case 'beatRare': if (kind === 'battle' && wild && win && D.RARITY.findIndex(r => r.id === info.rarity) >= 2) cur.n++; break;
         case 'catchType': if (kind === 'catch' && info.wild && info.etype === cur.type) cur.n++; break;   // pt720u: wild catches only
+        case 'catchWild': if (kind === 'catch' && info.wild) cur.n++; break;   // pt721u: wild catches only
+        case 'perfectHits': if (kind === 'hit' && wild && info.tier === 'perfect') cur.n++; break;   // pt721u: wild fights only
         case 'walk': if (kind === 'walk') cur.n = Math.round((cur.n + Math.max(0, Number(info.m) || 0)) * 10) / 10; break;
         default: if (kind === def.kind) cur.n++;
       }
-      if (cur.n === before && def.kind !== 'perfectRow' && def.kind !== 'winRow') return;
+      if (cur.n === before && def.kind !== 'perfectRow' && def.kind !== 'winRow') continue;
+      changed = true;
       if (cur.n >= cur.goal) {
         cur.n = cur.goal; cur.done = trustedNow();
+        completed = true;
+      } else if (def.kind !== 'walk' || Math.floor(cur.n / 250) !== Math.floor(before / 250)) walkSave = true;
+      }
+      if (completed) {
         persist();
         toast(`🤖 Challenge complete! Tap the Challenges button to claim from Robot Lady`, 'good', 'daily-done');
         try { playSfx('super'); } catch (e) { /* ignore */ }
-      } else if (def.kind !== 'walk' || Math.floor(cur.n / 250) !== Math.floor(before / 250)) persist();
-      dailyRefreshUi();
+      } else if (walkSave) persist();
+      if (changed) dailyRefreshUi();
     } catch (e) { /* never break gameplay */ }
   }
   // Robot Lady's drone: boosted rarity (D.DAILY_CHALLENGES.encounterOdds), honoring the pilot-level tier gates,
@@ -5077,7 +5130,7 @@
   function dcRewardChips(def, entry) {
     const rw = def.reward || {};
     const items = Object.entries(rw.items || {}).map(([k, q]) => `<span class="ach-item r-${esc((D.ITEMS[k] || {}).rarity || 'common')}" title="${esc((D.ITEMS[k] || {}).name || k)}">${itemIcon(k, 18)}${q > 1 ? `×${q}` : ''}</span>`).join('');
-    return `<span class="ach-xp">+${fmt(Number(DC().xp) || 1000)} XP</span>${items}${rw.encounter ? '<span class="dc-enc-chip" title="A drone encounter with boosted Rare, Epic and Mythic odds">🎲 Drone encounter · rare odds up</span>' : ''}`;
+    return `<span class="ach-xp">+${fmt(boostXp(Number(DC().xp) || 1000))} XP</span>${items}${rw.encounter ? '<span class="dc-enc-chip" title="A drone encounter with boosted Rare, Epic and Mythic odds">🎲 Drone encounter · rare odds up</span>' : ''}`;
   }
   function dcCard(entry, opts = {}) {
     const def = dcDef(entry.id); if (!def) return '';
@@ -5101,7 +5154,7 @@
   }
   function dcFindEntry(ref) {
     const st = dcState();
-    const all = [st.cur].concat(st.backlog).filter(Boolean);
+    const all = dcToday(st).concat(st.backlog).filter(Boolean);
     return all.find(e => (e.day + '|' + e.id) === ref) || null;
   }
   // Challenges screen. Built from sections so Weekly and Event challenges can slot in later; a section with nothing
@@ -5118,7 +5171,7 @@
       const left = Math.max(0, dcNextMidnight(now) - now);
       const sections = [
         { id: 'daily', title: '', sub: `New challenge in <b id="dc-left">${formatHMS(left)}</b>`,
-          body: (st.cur ? dcCard(st.cur) : '<div class="dc-empty">Robot Lady is thinking up your next challenge…</div>')
+          body: (dcToday(st).length ? dcToday(st).map(e => dcCard(e)).join('') : '<div class="dc-empty">Robot Lady is thinking up your next challenge…</div>')
             + st.backlog.filter(e => e && e.done && !e.claimed).map(e => dcCard(e, { kicker: 'Still to claim' })).join('') },
         { id: 'encounters', title: 'Robot Lady’s drones', sub: 'Waits here until you beat it',
           body: st.enc.map(enc => {
@@ -5154,7 +5207,7 @@
     const lines = DC().thanks || ['Thank you, pilot!'];
     const line = lines[hash32(entry.day + entry.id) % lines.length];
     const rw = def.reward || {};
-    const chips = [`<div class="dc-cut-chip xp" style="--d:0">⚡ +${fmt(Number(DC().xp) || 1000)} XP</div>`]
+    const chips = [`<div class="dc-cut-chip xp" style="--d:0">⚡ +${fmt(boostXp(Number(DC().xp) || 1000))} XP</div>`]
       .concat(Object.entries(rw.items || {}).map(([k, q], i) => `<div class="dc-cut-chip" style="--d:${i + 1}">${itemIcon(k, 26)}<span>${esc((D.ITEMS[k] || {}).name || k)}${q > 1 ? ` ×${q}` : ''}</span></div>`))
       .concat(rw.encounter ? [`<div class="dc-cut-chip enc" style="--d:${Object.keys(rw.items || {}).length + 1}"><span class="dc-enc-q sm">?</span><span>Mystery drone · rare odds up</span></div>`] : []);
     const html = `<div class="dc-cut" id="dc-cut">
@@ -6230,6 +6283,7 @@
       anim.cancel(); big.style.transform = '';
       setMode('idle');
       save.items[k]--;
+      dailyNote('item');
       const ps = droneStats(f.drone);
       playSfx('item');
       if (k === 'karen') {
@@ -7745,6 +7799,7 @@
     const st = droneStats(d);
     if (st.hp >= st.maxHp) { toast(`${d.name} is already at full HP`); return false; }
     save.items[key]--;
+    dailyNote('repair');
     setDroneHp(d, key === 'iron' ? st.maxHp : Math.min(st.maxHp, st.hp + Math.ceil(st.maxHp / 2)));
     persist();
     playSfx('heal');
@@ -7831,6 +7886,7 @@
     save.items.sciencewall--;
     save.drones = save.drones.filter(x => x !== d);
     save.journal.teardowns = (save.journal.teardowns || 0) + 1;
+    dailyNote('teardown');
     save.journal.scienceWalls = (save.journal.scienceWalls || 0) + 1;
     removeFromTeam(d.id);
     let total = 0;
@@ -8184,6 +8240,7 @@
             if (why || !save.drones.includes(curD)) { toast(why || 'That whoop is no longer in your bag.', 'warn'); return; }
             save.drones = save.drones.filter(x => x !== curD);
             save.journal.teardowns = (save.journal.teardowns || 0) + 1;
+            dailyNote('teardown');
             removeFromTeam(curD.id);
             if (curD.mon) {
               const total = addSpeciesParts(curD.mon, 1);
@@ -8602,6 +8659,7 @@
           if (!targets.length) { toast('Nothing left to tear down.', 'warn'); return; }
           n = targets.length;
           save.journal.teardowns = (save.journal.teardowns || 0) + n;
+          for (let i = 0; i < n; i++) dailyNote('teardown');
           const rmIds = new Set(targets.map(d => d.id));
           save.drones = save.drones.filter(d => !rmIds.has(d.id));
           for (const id of rmIds) removeFromTeam(id);
@@ -11711,7 +11769,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
 
 
     // v0.7 hooks
