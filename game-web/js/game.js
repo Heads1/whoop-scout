@@ -783,7 +783,7 @@
       badges: {}, cosmetics: [], ownedClothes: [],
       recentPilots: [], cleared: {}, spinCooldowns: {}, parkCooldowns: {}, gymCooldowns: {}, gymLastBeaten: {},
       lastMove: {},            // v0.7: remembered move index per drone id
-      starterPicked: false, dex: {}, dexShiny: {}, dexEvo: {}, dexEvoShiny: {}, dexXmas: {}, dexEvoXmas: {}, leadersMet: {}, walkXpM: 0, walkPartM: 0, parts: {}, bagMigratedV092: true, bagMigratedV095B35: true, bagPlus20T324: true, bagPlus50: true, lastRewardedLevel: 1, shopBought: {}, welcomed: false, beginnerBundleClaimed: false, tutorial: '',
+      starterPicked: false, dex: {}, dexShiny: {}, dexEvo: {}, dexEvoShiny: {}, dexXmas: {}, dexEvoXmas: {}, leadersMet: {}, walkXpM: 0, walkPartM: 0, parts: {}, bagMigratedV092: true, bagMigratedV095B35: true, bagPlus20T324: true, bagPlus50: true, lastRewardedLevel: 1, shopBought: {}, welcomed: false, beginnerBundleClaimed: false, tutorial: '', cosmicIntroSeen: false,
       friends: { code: '', handle: '', handleClaimed: false, seenRequestIds: [], appliedTradeIds: [], confirmedTradeIds: [], outgoingOffers: {} },
       tradeRevision: 0,
       settings: { anyDistance: false, weatherFx: true, demoTime: 'auto', demoWeather: 'auto', radio: true, radioVol: 0.5, sfx: true, sfxVol: 0.7, screensaver: false, droneSort: 'recent', units: 'freedom' },
@@ -890,6 +890,8 @@
     }
     // pt724u: Robot Lady tutorial state. Saves from before it have none, so they never get the auto-start (Settings can replay it).
     if (!['pending', 'done', 'skipped'].includes(s.tutorial)) s.tutorial = '';
+    // Cosmic Invasion intro (Gen 2 cutscene): saves from before it default to unseen, so every pilot sees it once.
+    s.cosmicIntroSeen = !!s.cosmicIntroSeen;
     // Level-up reward idempotency: existing saves start from their current level (no retroactive flood)
     const curLvl = clamp(Math.floor(Number(s.level) || 1), 1, D.MAX_LEVEL);
     s.lastRewardedLevel = hasLastRewarded ? clamp(Math.floor(Number(obj.lastRewardedLevel)), 1, D.MAX_LEVEL) : curLvl;
@@ -1617,7 +1619,7 @@
     if (st === 'synced' && cloudJson() !== lastSentJson) { scheduleCloud(); }
     setCloudStatus(st, msg);
   };
-  window.onNativePause = () => { flushCloud('pause'); if (window.WhoopRadio) window.WhoopRadio.nativePause(); if (window.WhoopSfx && WhoopSfx.sleep) WhoopSfx.sleep(); };
+  window.onNativePause = () => { try { cosmicPause(); } catch (e) { } flushCloud('pause'); if (window.WhoopRadio) window.WhoopRadio.nativePause(); if (window.WhoopSfx && WhoopSfx.sleep) WhoopSfx.sleep(); };
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushCloud('pause');
     else if (account && gameBooted && !cloudReady) scheduleCloudRetry(true);
@@ -2276,7 +2278,7 @@
   window.onNativePermission = ok => { if (ok) { hidePermission(); } else showPermission(true); };
   window.onNativeProvider = on => { if (!on) setBanner('Turn on Location (GPS) to play'); };
   window.onNativeReady = granted => { if (!granted && gameStarted) showPermission(false); };
-  window.onNativeResume = () => { if (map) map.resize(); if (window.WhoopRadio) window.WhoopRadio.nativeResume(); if (window.WhoopSfx && WhoopSfx.wake) WhoopSfx.wake(); };
+  window.onNativeResume = () => { try { cosmicResume(); } catch (e) { } if (map) map.resize(); if (window.WhoopRadio) window.WhoopRadio.nativeResume(); if (window.WhoopSfx && WhoopSfx.wake) WhoopSfx.wake(); };
 
   function startBrowserGeo() {
     const mock = params.get('mock');
@@ -11719,6 +11721,7 @@
     setTimeout(() => { try { enableFriendsBanners(); } catch (e) { } }, 500);
     if (window.WhoopSfx) window.WhoopSfx.init({ enabled: save.settings.sfx && params.get('nosfx') !== '1', volume: save.settings.sfxVol });
     startRadio();
+    startCosmicPoll();
     if (save && save.resetNoticePending) justWipedForLaunch = true;
     const goWelcome = () => {
       if (needsWelcome()) openWelcome(() => continueAfterWelcome());
@@ -12014,6 +12017,74 @@
     }, 700);
     return true;
   }
+
+
+  // ------------------------------------------------------------------ Cosmic Invasion intro (Gen 2 cutscene)
+  // Plays once per pilot: save.cosmicIntroSeen. The flag is saved BEFORE the scene starts, so a crash or force-close mid-scene can never loop it.
+  // Waits until nothing else is on screen (welcome, patch notes, Beacon gift, starter/look setup, Robot Lady's tour, fights, popups), then covers
+  // the game in a locked layer: no close button, Back does nothing. A hidden 45 s failsafe always closes it. Pauses while the app is in the background.
+  // Test builds only: ?cosmicintro=1 lets it run in tests that suppress popups; ?cosmicspeed=N plays faster; ?cosmicfs=MS shortens the failsafe.
+  let cosmicEl = null, cosmicHandle = null, cosmicFsTimer = 0, cosmicFsLeft = 0, cosmicFsAt = 0, cosmicIdle = 0, cosmicPollTimer = 0;
+  const COSMIC_FAILSAFE_MS = 45000;
+  function cosmicBlocked() {
+    if (!save || !gameStarted || !window.WhoopCosmic || cosmicEl) return true;
+    if (save.cosmicIntroSeen) return true;
+    const suppressed = params.get('shot') || params.get('starter') || params.get('fresh') || params.get('seedlegacy') || params.get('autologin');
+    if (suppressed && !(params.get('cosmicintro') === '1' && testHooksAllowed())) return true;
+    if (document.visibilityState === 'hidden' || !mapReady) return true;
+    if (stack.length || (fight && !fight.over) || needsStarter()) return true;
+    if (!suppressed && !save.welcomed && !save.beginnerBundleClaimed) return true;      // welcome screen still to come
+    if (tutorialEl || tutorialQueued || save.tutorial === 'pending') return true;      // new pilots: after Robot Lady's tour
+    if (levelUpShowing || levelQueue.length || achShowing || achQueue.length || shinyIntroEl || goldIntroBusy || xdBusy || giftArrivalEl) return true;
+    if (document.getElementById('levelup-rewards') || document.getElementById('dex-reveal') || document.getElementById('shiny-intro') || document.getElementById('encounter-intro')) return true;
+    return false;
+  }
+  // Called once a second. Needs 2 quiet checks in a row so it never slips into the short gap between two popups.
+  function maybePlayCosmicIntro() {
+    if (cosmicBlocked()) { cosmicIdle = 0; return false; }
+    if (++cosmicIdle < 2) return false;
+    cosmicIdle = 0;
+    return openCosmicIntro();
+  }
+  function cosmicFsArm(ms) {
+    clearTimeout(cosmicFsTimer); cosmicFsLeft = ms; cosmicFsAt = Date.now();
+    cosmicFsTimer = setTimeout(() => endCosmicIntro(), ms);
+  }
+  function cosmicPause() {
+    if (!cosmicEl) return;
+    if (cosmicHandle) cosmicHandle.pause();
+    if (cosmicFsTimer) { clearTimeout(cosmicFsTimer); cosmicFsTimer = 0; cosmicFsLeft = Math.max(500, cosmicFsLeft - (Date.now() - cosmicFsAt)); }
+  }
+  function cosmicResume() {
+    if (!cosmicEl) return;
+    if (cosmicHandle) cosmicHandle.resume();
+    if (!cosmicFsTimer) cosmicFsArm(cosmicFsLeft || COSMIC_FAILSAFE_MS);
+  }
+  function endCosmicIntro() {
+    const el = cosmicEl; if (!el) return false;
+    clearTimeout(cosmicFsTimer); cosmicFsTimer = 0;
+    cosmicEl = null;
+    const h = cosmicHandle; cosmicHandle = null;
+    try { if (h) h.destroy(); } catch (e) { /* ignore */ }
+    closeLayerEl(el);
+    return true;
+  }
+  function openCosmicIntro() {
+    if (!save || cosmicEl || !window.WhoopCosmic) return false;
+    save.cosmicIntroSeen = true; persist(); persistLocal();             // flag first: even a crash right now can't replay it
+    const el = openLayer('<div class="cc-root"></div>', { locked: true, onClose: () => { if (cosmicEl === el) { cosmicEl = null; clearTimeout(cosmicFsTimer); cosmicFsTimer = 0; try { if (cosmicHandle) cosmicHandle.destroy(); } catch (e) { } cosmicHandle = null; } } });
+    el.classList.add('cc-layer');
+    cosmicEl = el;
+    const testMs = testHooksAllowed() ? Number(params.get('cosmicfs')) : 0;
+    cosmicFsArm(testMs > 0 ? testMs : COSMIC_FAILSAFE_MS);
+    try {
+      const sp = testHooksAllowed() ? Number(params.get('cosmicspeed')) : 0;
+      cosmicHandle = window.WhoopCosmic.play({ root: el.querySelector('.cc-root'), speed: sp > 0 ? sp : 1, onDone: () => endCosmicIntro() });
+    } catch (e) { console.warn('cosmic intro', e); endCosmicIntro(); return false; }
+    return true;
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') cosmicPause(); else cosmicResume(); });
+  function startCosmicPoll() { if (!cosmicPollTimer) cosmicPollTimer = setInterval(() => { try { maybePlayCosmicIntro(); } catch (e) { console.warn('cosmic poll', e); } }, 1000); }
 
   // t342u: first-run Robot Lady welcome + Beginner Bundle (once). ?welcome=1 forces the screen for tests.
   function beginnerBundleItems() {
@@ -12568,7 +12639,7 @@
 
   // Bando Ambush test hooks (kept apart from the big __ws literal above)
   // Robot Lady tutorial test hooks (pt724u)
-  Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({ startTutorial, endTutorial, maybeStartTutorial, tutAdvance, get tutorialActive() { return !!tutorialEl; }, get tutorialStep() { return tutorialStep; }, get tutorialSteps() { return tutorialSteps.map(t => ({ pose: t.pose, text: t.text, screen: t.screen || '', last: !!t.last })); } }));
+  Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({ startTutorial, endTutorial, maybeStartTutorial, tutAdvance, get tutorialActive() { return !!tutorialEl; }, get cosmicActive() { return !!cosmicEl; }, get cosmicTime() { return cosmicHandle ? cosmicHandle.time() : -1; }, maybePlayCosmicIntro, endCosmicIntro, get tutorialStep() { return tutorialStep; }, get tutorialSteps() { return tutorialSteps.map(t => ({ pose: t.pose, text: t.text, screen: t.screen || '', last: !!t.last })); } }));
   Object.assign(window.__ws, { startBandoSearch, bandoAmbushRoll, bandoAmbushFoe, loseFight, setBandoAmbush: m => { bandoAmbushMode = m || null; } });
 
   Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({

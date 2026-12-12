@@ -3155,6 +3155,15 @@ html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
 }
 .tut.at-top .tut-card { padding-left: 120px; min-height: 140px; }
 .tut-card .wl-who { letter-spacing: .6px; }
+
+/* Cosmic Invasion intro (cutscene_cosmic.js): full-screen locked layer; its dialogue card is the tutorial card with a portrait on the left */
+.cc-layer .gscreen { background: #080B26; overflow: hidden; animation: none; }
+.cc-root { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.cc-cv { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+.cc-card { position: absolute; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); min-height: 140px; padding-left: 120px; opacity: 0; pointer-events: none; }
+.cc-card .tut-line { font-size: 15px; }
+.cc-portrait { position: absolute; left: 10px; top: 10px; width: 86px; height: 112px; box-sizing: border-box; object-fit: cover; object-position: 50% 0%; border-radius: 16px; border: 2px solid #8B5CF6; background: #EDE9FE; }
+.cc-portrait.drone { object-fit: contain; object-position: 50% 50%; padding: 4px; background: radial-gradient(circle at 50% 45%, #CFFAFE, #EDE9FE 72%); }
 .tut-line { font-size: 14px; font-weight: 800; color: #1E293B; line-height: 1.38; margin-top: 3px; }
 .tut-foot { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
 .tut-bar { flex: 1; height: 6px; border-radius: 999px; background: #EDE9FE; overflow: hidden; }
