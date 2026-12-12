@@ -1479,6 +1479,7 @@ window.WhoopSprites.drawHeroFront = function (ctx, cx, cy, size, gear = {}, avat
     uavfutures: { sky: '#1E3A1E', floor: '#365314', glow: '#FACC15', accent: '#84CC16' },
     botgrinder: { sky: '#581C87', floor: '#7E22CE', glow: '#FBBF24', accent: '#EF4444' },
     multiprops: { sky: '#431407', floor: '#7C2D12', glow: '#FB923C', accent: '#FDE047' },   // MULTIPROPS
+    skittles:   { sky: '#3B0764', floor: '#6B21A8', glow: '#F472B6', accent: '#FDE047' },   // SKITTLES
     themist:    { sky: '#1E1030', floor: '#2E1A47', glow: '#A855F7', accent: '#E9D5FF' },
   };
   ARENA_THEMES.__respawn = { sky: '#1F2937', floor: '#334155', glow: '#94A3B8', accent: '#F59E0B' };

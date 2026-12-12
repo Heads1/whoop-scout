@@ -181,6 +181,7 @@
     { id: 'leader_gold',     label: 'Gold Challenge Hoodie',   tintable: false, hoodColor: '#EAB308', cosmetic: 'Gold Challenge Hoodie' },
     { id: 'leader_mist',     label: 'Mist Carbon Jacket',      tintable: false, hoodColor: '#3B1F5C', cosmetic: 'Mist Carbon Jacket' },
     { id: 'leader_mopar_hoodie', label: 'Mopar Hoodie',        tintable: false, hoodColor: '#F36F10', cosmetic: 'Mopar Hoodie' },   // MULTIPROPS
+    { id: 'leader_skittles_hoodie', label: 'Skittles Hoodie',  tintable: false, hoodColor: '#767C88', cosmetic: 'Skittles Hoodie' },   // SKITTLES
     // t239u merch (store-bought at Infinity Loops Merch; printed art, so no colour picker)
     { id: 'merch_stickerbomb', label: 'Stickerbomb Hoodie', tintable: false, hoodColor: '#1F2937', cosmetic: null, merch: true },
     { id: 'merch_il_tee',      label: 'Infinity Loops Tee', tintable: false, hoodColor: '#1E1B4B', cosmetic: null, merch: true },

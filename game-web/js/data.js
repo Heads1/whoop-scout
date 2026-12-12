@@ -382,6 +382,8 @@ window.WS_DATA = {
     // Xmas update J: teardowns counted from this update on (journal.teardowns; no older counter existed)
     // MULTIPROPS: unlocks on the first win against him (stat 'multiprops' = 1 once his badge is earned)
     { id: 'multiprops', name: 'Who the hell was that?',          stat: 'multiprops', goal: 1,   text: 'Finding the long lost Infinity Loops member', reward: { xp: 150,  items: { props: 1, lipo: 1 } } },
+    // SKITTLES: unlocks on the first win against him (stat 'skittles' = 1 once his badge is earned)
+    { id: 'skittles', name: 'Taste the Rainbow',                  stat: 'skittles', goal: 1,   text: 'Beat Skittles', reward: { xp: 150,  items: { props: 1, lipo: 1 } } },
     { id: 'sciencewaller', name: 'Science Waller',              stat: 'teardowns',  goal: 5000, text: 'Tear down 5,000 drones',                 reward: { xp: 2500, items: { karen: 1, beacon: 1, iron: 2 } } }
   ],
   // 1.0.0 notes, kept for reference. Players wiped on their first 1.0.x launch (coming from 0.9.x) see these
@@ -791,6 +793,18 @@ window.WS_DATA = {
         "Merry Christmas! Even my reindeer are impressed. Ho ho ho!"
       ]
     },
+    // SKITTLES: big gym boss (art option 2: navy hoodie, cargos, rainbow sneakers; img/bosses/skittles-*.webp).
+    // silhouette: until you have fought him (or beaten him) the Gym Bosses list shows this dark bust silhouette instead of his portrait.
+    // Fixed squad of existing Dex drones: Tooki (rainbow-beak toucan, rare), Groundstation (epic), Dymera ace (epic, evolved as Dymerax).
+    { id: 'skittles', name: 'Skittles', title: 'Rainbow Rip Boss', badge: 'Rainbow Rip Badge',
+      line: "Pilot name's Skittles. Taste the rainbow... then eat my prop wash.",
+      cosmetic: 'Skittles Hoodie', teamBuff: 1.1, team: [77, 45, 80],
+      bust: 'img/bosses/skittles-bust.webp', full: 'img/bosses/skittles-full.webp', silhouette: 'img/bosses/skittles-sil.webp',
+      loserLines: [
+        "Sweet crash. Even the candy's gone.",
+        "You win this round — I'm out of Skittles."
+      ]
+    },
   ],
 
   COSMETICS: {
@@ -810,7 +824,9 @@ window.WS_DATA = {
     'Camo Backpack':           { leaderId: 'multiprops', slot: 'pack',    style: 'camo_pack',      color: '#4E5D2E', accent: '#7A7445', desc: "Multiprops' green camo backpack." },
     'Mopar Hoodie':            { leaderId: 'multiprops', slot: 'top',     style: 'mopar_hoodie',   color: '#F36F10', accent: '#1E120A', desc: "Multiprops' orange hoodie with the Mopar logo on the chest." },
     'Windchill Cap':           { pilot: 'Windchill',     slot: 'hat',     style: 'cap',            color: '#93C5FD', accent: '#FFFFFF', desc: "Windchill's icy-blue cap with a white snowflake." },
-    'Xmas Santa Hat':          { leaderId: 'santa',      slot: 'hat',     style: 'santa_hat',      color: '#B91C1C', accent: '#F8FAFC', desc: "Buff Santa's classic Xmas Santa Hat. Only awarded by beating him." }
+    'Xmas Santa Hat':          { leaderId: 'santa',      slot: 'hat',     style: 'santa_hat',      color: '#B91C1C', accent: '#F8FAFC', desc: "Buff Santa's classic Xmas Santa Hat. Only awarded by beating him." },
+    // SKITTLES
+    'Skittles Hoodie':         { leaderId: 'skittles',   slot: 'top',     style: 'skittles_hoodie', color: '#767C88', accent: '#FF3B6B', desc: "Skittles' grey drone-pattern zip hoodie with rainbow zipper and cuff accents." },
   },
 
   // t344u friends (unique name + friend code; no friend cap)

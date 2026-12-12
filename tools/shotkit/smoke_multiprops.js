@@ -96,7 +96,7 @@ const clean = p => p.evaluate(() => { document.querySelectorAll('.toast, #toasts
 
   // ---- 5. Gym Bosses list now shows him revealed
   await w(4500); await p.evaluate(() => { __ws.closeAll(); document.querySelectorAll('#ach-banners .ach-banner').forEach(x => x.remove()); __ws.openLeaders(); }); await w(900); await clean(p);
-  const rev = await p.evaluate(() => { const c = document.querySelector('canvas[data-id="multiprops"]'); const card = c && c.closest('.card'); return { canvas: !!c, silStill: !!document.querySelector('.leader-sil-img'), txt: card ? card.innerText.replace(/\s+/g, ' ') : '' }; });
+  const rev = await p.evaluate(() => { const c = document.querySelector('canvas[data-id="multiprops"]'); const card = c && c.closest('.card'); return { canvas: !!c, silStill: Array.from(document.querySelectorAll('.leader-sil-img')).some(i => /multiprops-sil/.test(i.getAttribute('src'))), txt: card ? card.innerText.replace(/\s+/g, ' ') : '' }; });
   await shot(p, '5-gym-bosses-revealed');
   check('5. after the first fight the list shows his real portrait + name (silhouette gone)', rev.canvas && !rev.silStill && /Multiprops/.test(rev.txt) && /Juicy Flick Powerhouse/.test(rev.txt), JSON.stringify(rev));
 

@@ -8950,6 +8950,7 @@
     if (key === 'bossWins') return Math.max(Number(j.bossWins) || 0, Object.keys(save.badges || {}).length);
     if (key === 'level') return save.level || 1;
     if (key === 'multiprops') return (save.badges && save.badges.multiprops) ? 1 : 0;   // MULTIPROPS: first win
+    if (key === 'skittles') return (save.badges && save.badges.skittles) ? 1 : 0;   // SKITTLES: first win
     return Number(j[key]) || 0;
   }
   const achUnlockedCount = () => D.ACHIEVEMENTS.filter(a => save.achievements && save.achievements.unlocked[a.id]).length;

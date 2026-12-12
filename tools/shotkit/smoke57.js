@@ -48,7 +48,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
       species: L.team.map(n => { const m = WS_MONSTERS.find(x => x.num === n); return m.name + '/' + m.type + '/' + m.rarity; }) };
   });
   check('0. The Mist is the 12th Big Gym Boss with a badge, intro line, 3 loser lines, a fixed [rare, epic, epic] spooky squad, and his art loads (300x400 full, 288x288 bust)',
-    m0.n === 14 && m0.L.name === 'The Mist'  /* 13th is Buff Santa; The Mist stays the 12th entry */ && m0.L.badge && /fog/i.test(m0.L.line) && m0.L.loserLines.length === 3 && m0.L.team.join() === '11,12,98' && m0.full && m0.full[0] === 300 && m0.bust && m0.bust[0] === 288, JSON.stringify({ n: m0.n, L: m0.L, full: m0.full, bust: m0.bust, sp: m0.species }));
+    m0.n === 15 && m0.L.name === 'The Mist'  /* 13th is Buff Santa; The Mist stays the 12th entry */ && m0.L.badge && /fog/i.test(m0.L.line) && m0.L.loserLines.length === 3 && m0.L.team.join() === '11,12,98' && m0.full && m0.full[0] === 300 && m0.bust && m0.bust[0] === 288, JSON.stringify({ n: m0.n, L: m0.L, full: m0.full, bust: m0.bust, sp: m0.species }));
   check('0b. His reward cosmetic "Mist Carbon Jacket" exists (top slot, wardrobe entry, all view layers load)', m0.C && m0.C.leaderId === 'themist' && m0.C.slot === 'top' && m0.top && m0.jacket && m0.jacketF, JSON.stringify({ C: m0.C, top: m0.top, j: m0.jacket }));
 
   // 1. he shows up in gym rotation
