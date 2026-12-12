@@ -1810,6 +1810,7 @@
     const on = !!isGen2Live();
     const flipped = on !== gen2LiveState;
     gen2LiveState = on;
+    try { if (window.WS_PLAYER && WS_PLAYER.setGen2Clothing) WS_PLAYER.setGen2Clothing(on); } catch (e) { }   // cosmic clothing joins the wardrobe lists only once Gen 2 is live
     if (flipped || force) rebuildMonPool();
     let moved = false;
     try { moved = gen2SweepDrones(); } catch (e) { console.warn('gen2 sweep', e); }
@@ -7525,7 +7526,7 @@
     const cat = D.CLOTHES_CATALOG || [];
     const bySlot = {};
     // NWC-EVENT (KEEP: item.nwc keeps event clothes out of every regular store forever; they only came from raid drops and the pop-up shop)
-    for (const item of cat) { if (item.merch || item.xmas || item.nwc || gen2ItemLocked(item) || isNewCloth(item)) continue; (bySlot[item.slot] = bySlot[item.slot] || []).push(item); }   // Northeast Whoop Champs items are sold only in the event pop-up shop; NEW CLOTHING is added on top (newClothStock) so existing stock is unchanged
+    for (const item of cat) { if (item.merch || item.xmas || item.nwc || item.cosmic || gen2ItemLocked(item) || isNewCloth(item)) continue; (bySlot[item.slot] = bySlot[item.slot] || []).push(item); }   // Northeast Whoop Champs items are sold only in the event pop-up shop; NEW CLOTHING is added on top (newClothStock) so existing stock is unchanged
     const out = {};
     for (const sl of Object.keys(bySlot)) {
       const list = bySlot[sl].slice().sort((a, b) => (hash32(s.id + '|carry|' + a.key) - hash32(s.id + '|carry|' + b.key)) || a.key.localeCompare(b.key));
@@ -7574,6 +7575,8 @@
     for (const [sl, n] of Object.entries(profile.mix)) for (let i = 0; i < n; i++) pickOne(carried[sl]);
     // Xmas update I: during the event every clothing store also carries 1 winter style (same all day for that store).
     if (typeof xmasOn === 'function' && xmasOn()) pickOne((D.CLOTHES_CATALOG || []).filter(x => x.xmas && !gen2ItemLocked(x)));
+    // GEN 2 COSMIC CLOTHING: every clothing store also carries 1 cosmic item a day, from the slots its profile sells. While Gen 2 is locked every cosmic entry is filtered out, so nothing is picked and the stock is exactly as before.
+    pickOne((D.CLOTHES_CATALOG || []).filter(x => x.cosmic && !gen2ItemLocked(x) && profile.mix[x.slot] > 0));
     for (const it of newClothStock(s, winId, profile)) if (!seen.has(it.key)) { seen.add(it.key); picked.push(it); }   // NEW CLOTHING
     const stock = {};
     for (const it of picked) stock[it.key] = 1;

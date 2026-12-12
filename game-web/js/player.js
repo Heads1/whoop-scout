@@ -276,6 +276,68 @@
   // SKITTLES: Skittles Hoodie is front view only too; other angles read the front file.
   for (const g of ['m', 'f']) for (const ang of ['front34', 'side', 'back34', 'back']) LAYER_ALIAS[ang + '/top_' + g + '_leader_skittles_hoodie'] = 'top_' + g + '_leader_skittles_hoodie';
 
+  // ------------------------------------------------------------------ GEN 2 COSMIC CLOTHING (pt756u / pt759u)
+  // 22 cosmic items, one per clothing shape, made from the same templates as NEW_CLOTHING (front view only; other angles alias
+  // to the front art). Every item is Gen 2 locked: they are NOT in TOPS/BOTTOMS/SHOES/HATS (so not in the wardrobe, Randomize,
+  // friend looks, the preload list or any avatar normalise) until game.js calls setGen2Clothing(true) once Gen 2 is live
+  // (Jan 2, 2027). The shop catalog entries (data.js, tagged gen2: true) stay out of every store via gen2ItemLocked until then.
+  // Art: img/player/{top_m_,top_f_,bot_m_,bot_f_,shoe_m_,shoe_f_,hat_}<id>.webp. Skirt Leggings are female-only; the Glow Alien
+  // Clogs are one art for both bodies (the female key aliases to the male file, like the Red Crocs).
+  const COSMIC_CLOTHING = [
+    { slot: 'top',    id: 'cosmic_nebula_hoodie',      label: 'Nebula Drift Hoodie',         hoodColor: '#2E1065', price: 220, desc: 'Purple pullover hoodie with a swirling nebula and tiny stars.' },
+    { slot: 'top',    id: 'cosmic_starfield_zip',      label: 'Constellation Zip Hoodie',    hoodColor: '#0B1437', price: 200, desc: 'Midnight zip hoodie with a starfield, a constellation and a purple tee.' },
+    { slot: 'top',    id: 'cosmic_rocket_varsity',     label: 'Rocket Club Varsity',         hoodColor: '#0F172A', price: 210, desc: 'Navy varsity jacket with galaxy sleeves and a rocket patch.' },
+    { slot: 'top',    id: 'cosmic_supernova_flannel',  label: 'Supernova Flannel',           hoodColor: '#4C1D95', price: 115, desc: 'Galaxy plaid flannel in purple and cyan, sprinkled with stars.' },
+    { slot: 'top',    id: 'cosmic_comet_windbreaker',  label: 'Comet Trail Windbreaker',     hoodColor: '#111827', price: 170, desc: 'Navy and orange flight shell with comets streaking across the front.' },
+    { slot: 'top',    id: 'cosmic_orbit_jersey',       label: 'Ringed Planet Jersey',        hoodColor: '#172554', price: 150, desc: 'Deep blue race jersey with neon cyan stripes and a ringed planet.' },
+    { slot: 'top',    id: 'cosmic_alien_tee',          label: 'Little Green Visitor Tee',    hoodColor: '#18181B', price: 95, desc: 'Black tee with a little green alien head and a few stars.' },
+    { slot: 'bottom', id: 'cosmic_galaxy_jeans',       label: 'Galaxy Wash Jeans',           price: 110, desc: 'Denim washed with teal and violet galaxy clouds and stars.' },
+    { slot: 'bottom', id: 'cosmic_moon_cargo',         label: 'Moon Crater Cargo Pants',     price: 135, desc: 'Pale grey cargo pants covered in moon craters.' },
+    { slot: 'bottom', id: 'cosmic_star_joggers',       label: 'Shooting Star Joggers',       price: 105, desc: 'Black joggers with a purple stripe and golden stars down the sides.' },
+    { slot: 'bottom', id: 'cosmic_ufo_shorts',         label: 'UFO Sighting Shorts',         price: 85, desc: 'Teal shorts with little UFOs beaming down.' },
+    { slot: 'bottom', id: 'cosmic_starlight_skirt',    label: 'Starlight Skirt Leggings',    price: 120, desc: 'Skirt leggings in a purple galaxy swirl with twinkling stars.' },
+    { slot: 'shoe',   id: 'cosmic_stardust_sneakers',  label: 'Stardust Sneakers',           price: 95, desc: 'Midnight low sneakers dusted with gold stars.' },
+    { slot: 'shoe',   id: 'cosmic_nebula_hightops',    label: 'Nebula High-Tops',            price: 130, desc: 'High-tops in a purple and orange nebula.' },
+    { slot: 'shoe',   id: 'cosmic_moonwalk_boots',     label: 'Moonwalk Boots',              price: 150, desc: 'Pale moon-grey field boots with orange soles.' },
+    { slot: 'shoe',   id: 'cosmic_alien_slipons',      label: 'Area Checker Slip-Ons',       price: 80, desc: 'Alien-green and black checker slip-ons.' },
+    { slot: 'shoe',   id: 'cosmic_alien_clogs',        label: 'Glow Alien Clogs',            price: 120, desc: 'Glow-green clogs with star-speckled holes.' },
+    { slot: 'hat',    id: 'cosmic_ufo_snapback',       label: 'UFO Snapback',                price: 115, desc: 'Black snapback with a UFO patch.' },
+    { slot: 'hat',    id: 'cosmic_planet_backcap',     label: 'Saturn Backwards Cap',        price: 95, desc: 'Purple backwards cap with a ringed orange planet.' },
+    { slot: 'hat',    id: 'cosmic_comet_beanie',       label: 'Shooting Star Beanie',        price: 100, desc: 'Navy beanie with a bold shooting star and a yellow cuff.' },
+    { slot: 'hat',    id: 'cosmic_galaxy_fieldhat',    label: 'Galaxy Field Hat',            price: 140, desc: 'Wide-brim field hat in teal and violet galaxy swirls.' },
+    { slot: 'hat',    id: 'cosmic_moon_bucket',        label: 'Crescent Moon Bucket Hat',    price: 120, desc: 'Midnight bucket hat with a crescent moon and stars.' }
+  ];
+  const COSMIC_ART_PRE = { top: 'top_', bottom: 'bot_', shoe: 'shoe_' };
+  const COSMIC_ALIAS_KEYS = new Set();
+  function cosmicKeys(it) {
+    if (it.slot === 'hat') return ['hat_' + it.id];
+    return (it.id === 'cosmic_starlight_skirt' ? ['f'] : ['m', 'f']).map(g => COSMIC_ART_PRE[it.slot] + g + '_' + it.id);
+  }
+  let cosmicClothingOn = false;
+  function setGen2Clothing(on) {
+    on = !!on;
+    if (on === cosmicClothingOn) return on;
+    cosmicClothingOn = on;
+    for (const arr of [TOPS, BOTTOMS, SHOES, HATS]) for (let i = arr.length - 1; i >= 0; i--) if (arr[i].gen2Cosmic) arr.splice(i, 1);
+    for (const k of COSMIC_ALIAS_KEYS) delete LAYER_ALIAS[k];
+    COSMIC_ALIAS_KEYS.clear();
+    if (!on) return false;
+    const setAlias = (k, v) => { LAYER_ALIAS[k] = v; COSMIC_ALIAS_KEYS.add(k); };
+    for (const it of COSMIC_CLOTHING) {
+      const meta = { id: it.id, label: it.label, frontOnly: true, gen2Cosmic: true };
+      if (it.slot === 'top') TOPS.push(Object.assign(meta, { tintable: false, hoodColor: it.hoodColor, cosmetic: null }));
+      else if (it.slot === 'hat') HATS.push(Object.assign(meta, { tintable: false, cosmetic: null }));
+      else if (it.slot === 'bottom') BOTTOMS.push(Object.assign(meta, { bodies: it.id === 'cosmic_starlight_skirt' ? ['f'] : ['m', 'f'] }));
+      else if (it.slot === 'shoe') SHOES.push(Object.assign(meta, { tintable: false }));
+      for (const k of cosmicKeys(it)) for (const ang of ['front34', 'side', 'back34', 'back']) setAlias(ang + '/' + k, k);
+      if (it.id === 'cosmic_alien_clogs') {
+        setAlias('shoe_f_cosmic_alien_clogs', 'shoe_m_cosmic_alien_clogs');
+        for (const ang of ['front34', 'side', 'back34', 'back']) setAlias(ang + '/shoe_f_cosmic_alien_clogs', 'shoe_m_cosmic_alien_clogs');
+      }
+    }
+    return true;
+  }
+
   const CLOTHING_COLORS = {
     top:    ['#FF7A45', '#E11D48', '#0EA5E9', '#14B8A6', '#6366F1', '#22C55E', '#F59E0B', '#334155'],
     bottom: ['#1E3A8A', '#334155', '#475569', '#78716C', '#0F172A', '#3B82F6', '#7C2D12', '#15803D'],
@@ -1221,7 +1283,7 @@
   window.WS_PLAYER = {
     W, H,
     BODIES, SKIN_TONES, FACES, HAIRSTYLES, HAIR_COLORS, FACIAL_HAIR,
-    EYEWEAR, TOGGLE_ACCESSORIES, TOPS, BOTTOMS, SHOES, HATS, PACKS, NEW_CLOTHING,
+    EYEWEAR, TOGGLE_ACCESSORIES, TOPS, BOTTOMS, SHOES, HATS, PACKS, NEW_CLOTHING, COSMIC_CLOTHING, setGen2Clothing,
     CLOTHING_COLORS, BG_PASTELS, COSMETIC_TO_LAYER,
     defaultAvatar, normalizeAvatar, resolveAvatar, resolveHoodColor, listLayers,
     syncHatAndSweatband, SWEATBAND_FIT,
