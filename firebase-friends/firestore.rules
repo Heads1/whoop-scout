@@ -263,12 +263,14 @@ service cloud.firestore {
         ||
         // Gifts only: the RECEIVER completes open -> done (fix #2: the sender can't push a gift through without the
         // receiver tapping Accept). A real trade can NOT skip the confirm step.
+        // Gift fix: no areFriends() check here. The gift could only be created while the two were friends, and if the
+        // sender removed/blocked the receiver afterwards the pending gift used to be impossible to accept
+        // (PERMISSION_DENIED). The receiver may still accept it, or decline it.
         (resource.data.status == 'open'
           && isGiftTrade(resource.data)
           && resource.data.toUid == request.auth.uid
           && request.resource.data.status == 'done'
           && tradeStillOpen(resource.data)
-          && areFriends(resource.data.fromUid, resource.data.toUid)
           && tradeFrozen(resource.data, request.resource.data)
           && existsAfter(resultDoc(resource.data.fromUid, id))
           && existsAfter(resultDoc(resource.data.toUid, id)))
@@ -296,7 +298,10 @@ service cloud.firestore {
               && request.auth.uid == get(tradeDoc(tradeId)).data.fromUid)
         )
         && tradeStillOpen(get(tradeDoc(tradeId)).data)
-        && areFriends(get(tradeDoc(tradeId)).data.fromUid, get(tradeDoc(tradeId)).data.toUid)
+        // Gift fix: friendship is only required for real trades; a gift can be completed by the receiver even if the
+        // sender has since removed them (see the trades rule above).
+        && (get(tradeDoc(tradeId)).data.get('gift', false) == true
+            || areFriends(get(tradeDoc(tradeId)).data.fromUid, get(tradeDoc(tradeId)).data.toUid))
         && existsAfter(resultDoc(getAfter(tradeDoc(tradeId)).data.fromUid, tradeId))
         && existsAfter(resultDoc(getAfter(tradeDoc(tradeId)).data.toUid, tradeId))
         && resultMirrors(uid, tradeId);

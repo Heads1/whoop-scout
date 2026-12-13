@@ -1254,6 +1254,7 @@ public class FriendsCloud {
               else if (m.contains("mismatch")) fail(opId, "mismatch", "That reply changed after it was sent. Decline it and ask them to try again.");
               else if (m.contains("denied")) fail(opId, "denied", "Only the person who offered can confirm this trade.");
               else if (m.contains("missing")) fail(opId, "missing", "That trade is no longer available.");
+              else if (m.contains("PERMISSION_DENIED")) fail(opId, "denied", "That gift can't be accepted right now. Decline it and ask them to send it again.");
               else fail(opId, "error", m);
           });
     }

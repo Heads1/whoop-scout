@@ -33,6 +33,35 @@ async function no(name, p) { try { await assertFails(p); pass++; console.log('PA
   await no('#1 deleting someone else\'s result refused', f.deleteDoc(f.doc(B, 'tradeResults/A/items/tg')));
   await ok('trade request between friends', f.setDoc(f.doc(A, 'requests/tr1'), { type: 'trade', fromUid: 'A', toUid: 'B', fromName: 'a', status: 'pending', createdAtMs: now(), createdAt: f.serverTimestamp(), payload: {} }));
   await no('#20 trade request to a non-friend refused', f.setDoc(f.doc(C, 'requests/tr2'), { type: 'trade', fromUid: 'C', toUid: 'A', fromName: 'c', status: 'pending', createdAtMs: now(), payload: {} }));
+  // --- gift accept after the sender removed the receiver (PERMISSION_DENIED on Accept gift) + real drone payload
+  const giftDrone = { id: 'd-volt', name: 'Voltynx', rarity: 'epic', shiny: false, evolved: false, iv: { a: 13, b: 6, c: 5 }, ivs: [13, 6, 5], gen: 1, hp: 0.75 };
+  const acceptGift = (db, tid) => f.runTransaction(db, async tx => {
+    const rr = f.doc(db, 'requests/rq-' + tid), tr = f.doc(db, 'trades/' + tid);
+    await tx.get(rr); const ts = await tx.get(tr); await tx.get(f.doc(db, 'tradeResults/B/items/' + tid));
+    const fd = ts.data().fromDrone, n = Date.now();
+    tx.update(tr, { status: 'done', updatedAtMs: n });
+    tx.update(rr, { status: 'accepted', updatedAtMs: n });
+    tx.set(f.doc(db, 'tradeResults/A/items/' + tid), { tradeId: tid, give: fd.id, friendName: 'b', gift: true });
+    tx.set(f.doc(db, 'tradeResults/B/items/' + tid), { tradeId: tid, friendName: 'a', gift: true, receive: fd });
+  });
+  const seedTrade = (id, gift, status) => env.withSecurityRulesDisabled(async c => {
+    const d = c.firestore();
+    await f.setDoc(f.doc(d, 'trades/' + id), { id, requestId: 'rq-' + id, fromUid: 'A', toUid: 'B', fromName: 'a', toName: 'b', fromDrone: giftDrone, toDrone: status === 'countered' ? { id: 'y', mon: 2 } : null, status, gift, createdAtMs: now(), createdAt: f.Timestamp.fromMillis(now()), participants: ['A', 'B'] });
+    await f.setDoc(f.doc(d, 'requests/rq-' + id), { type: 'trade', fromUid: 'A', toUid: 'B', fromName: 'a', status: 'pending', createdAtMs: now(), createdAt: f.Timestamp.fromMillis(now()), payload: { tradeId: id, gift, drone: giftDrone } });
+  });
+  await seedTrade('g1', true, 'open');
+  await ok('gift accept (transaction, real drone fields) while friends', acceptGift(B, 'g1'));
+  await env.withSecurityRulesDisabled(async c => { await f.deleteDoc(f.doc(c.firestore(), 'friends/A/list/B')); await f.deleteDoc(f.doc(c.firestore(), 'friends/B/list/A')); });
+  await seedTrade('g2', true, 'open');
+  await ok('gift accept still works after the sender removed the receiver', acceptGift(B, 'g2'));
+  await seedTrade('g3', true, 'open');
+  await no('sender still cannot complete their own gift (not friends)', (async () => { const b = f.writeBatch(A); b.update(f.doc(A, 'trades/g3'), { status: 'done', updatedAtMs: now() }); b.set(f.doc(A, 'tradeResults/A/items/g3'), { tradeId: 'g3', give: 'd-volt', gift: true }); b.set(f.doc(A, 'tradeResults/B/items/g3'), { tradeId: 'g3', receive: giftDrone, gift: true }); await b.commit(); })());
+  await no('a third pilot cannot accept the gift', (async () => { const b = f.writeBatch(C); b.update(f.doc(C, 'trades/g3'), { status: 'done', updatedAtMs: now() }); b.set(f.doc(C, 'tradeResults/A/items/g3'), { tradeId: 'g3', give: 'd-volt', gift: true }); b.set(f.doc(C, 'tradeResults/B/items/g3'), { tradeId: 'g3', receive: giftDrone, gift: true }); await b.commit(); })());
+  await no('gift result with a changed drone refused', (async () => { const b = f.writeBatch(B); b.update(f.doc(B, 'trades/g3'), { status: 'done', updatedAtMs: now() }); b.set(f.doc(B, 'tradeResults/A/items/g3'), { tradeId: 'g3', give: 'd-volt', gift: true }); b.set(f.doc(B, 'tradeResults/B/items/g3'), { tradeId: 'g3', receive: Object.assign({}, giftDrone, { rarity: 'mythic' }), gift: true }); await b.commit(); })());
+  await seedTrade('t1', false, 'countered');
+  await no('real trade confirm by the offerer still needs friendship', (async () => { const b = f.writeBatch(A); b.update(f.doc(A, 'trades/t1'), { status: 'done', updatedAtMs: now() }); b.set(f.doc(A, 'tradeResults/A/items/t1'), { tradeId: 't1', give: 'd-volt', receive: { id: 'y', mon: 2 } }); b.set(f.doc(A, 'tradeResults/B/items/t1'), { tradeId: 't1', give: 'y', receive: giftDrone }); await b.commit(); })());
+  // restore the friendship for the rest of the file
+  await env.withSecurityRulesDisabled(async c => { await f.setDoc(f.doc(c.firestore(), 'friends/A/list/B'), { uid: 'B', requestId: 'A_B_friend' }); await f.setDoc(f.doc(c.firestore(), 'friends/B/list/A'), { uid: 'A', requestId: 'A_B_friend' }); });
   // --- A presents
   const present = (db, from, to) => { const b = f.writeBatch(db); b.set(f.doc(db, `presentSent/${from}/to/${to}`), { lastAt: f.serverTimestamp(), toUid: to }); b.set(f.doc(db, 'presents/p-' + from + '-' + Math.random().toString(36).slice(2)), { fromUid: from, toUid: to, fromName: from, createdAt: f.serverTimestamp(), createdAtMs: now() }); return b.commit(); };
   await ok('A sends B a present', present(A, 'A', 'B'));
