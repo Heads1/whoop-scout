@@ -3706,6 +3706,44 @@
     return g.on;
   }
   try { syncGoldenClass(true); } catch (e) {}
+  // ---- Gen 2 loading art (Red Giant; art only). The default once Gen 2 is live: same gate as Gen 2 itself, isGen2Live()
+  // (D.GEN2_RELEASE 2027-01-02T05:00:00Z on trusted/server time, the ws-gen2-live latch, ?gen2=1/0 on test builds only).
+  // ?forcegen2=1/0 forces the art on/off on test builds only (never live). Golden Day wins over it in the CSS.
+  // known:false = phone without server time and no latch: leave the early (phone-clock) guess alone and report nothing.
+  function gen2SplashOverride() {
+    const v = params.get('forcegen2');
+    if ((v !== '1' && v !== '0') || !testHooksAllowed()) return null;
+    return v === '1';
+  }
+  function gen2SplashDecision() {
+    const fo = gen2SplashOverride();
+    if (fo != null) return { on: fo, known: true };
+    if (gen2Override() != null) return { on: !!isGen2Live(), known: true };
+    try { if (localStorage.getItem(GEN2_LATCH_KEY) === '1') return { on: true, known: true }; } catch (e) {}
+    if (CLOCK_GUARD && serverClockOffset() == null) return { on: false, known: false };
+    return { on: !!isGen2Live(), known: true };
+  }
+  let gen2SplashSynced = null;
+  function persistGen2Boot(on) {
+    try {
+      const d = new Date(trustedNow());
+      const pad = n => (n < 10 ? '0' : '') + n;
+      localStorage.setItem('ws-gen2-boot', JSON.stringify({ day: d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()), on: on ? 1 : 0 }));
+    } catch (e) {}
+  }
+  // Toggle html.ws-gen2 (loading screen art), save the answer for the next cold start, and tell the native side so the launch
+  // theme follows the same answer. Safe to call often: it only acts when the answer changes.
+  function syncGen2Splash(force) {
+    const g = gen2SplashDecision();
+    if (!g.known) return null;
+    if (!force && gen2SplashSynced === g.on) return g.on;
+    gen2SplashSynced = g.on;
+    try { document.documentElement.classList.toggle('ws-gen2', g.on); } catch (e) {}
+    persistGen2Boot(g.on);
+    try { if (NATIVE && window.Android && typeof Android.gen2SplashReport === 'function') Android.gen2SplashReport(g.on); } catch (e) {}
+    return g.on;
+  }
+  try { syncGen2Splash(true); } catch (e) {}
   function xmasEventWeather() { return (xmasOn() && params.get('xmasweather') !== '0' && xmasRule('weather')) || null; }
   function closeEnvPopover() {
     envPopoverOpen = false;
@@ -12235,7 +12273,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { dcBribe, dcBribeUsed: () => dcBribeUsed(dcState()), droneGrade, dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, syncGoldenClass, goldenDayDecision, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { dcBribe, dcBribeUsed: () => dcBribeUsed(dcState()), droneGrade, dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, syncGoldenClass, goldenDayDecision, syncGen2Splash, gen2SplashDecision, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
 
 
     // v0.7 hooks
@@ -12995,7 +13033,7 @@
   }
   let goldWarmed = false;
   function goldenTick() { if (!goldWarmed && gameStarted && save) { goldWarmed = true; setTimeout(goldPrewarm, 800); } }   // pre-warm golden art once (cache; no jank in lists)
-  setInterval(() => { try { xmasDayTick(); xmasFlipWatch(); goldenTick(); syncGoldenClass(); } catch (e) { } try { syncGen2(); } catch (e) { } }, 1000);
+  setInterval(() => { try { xmasDayTick(); xmasFlipWatch(); goldenTick(); syncGoldenClass(); syncGen2Splash(); } catch (e) { } try { syncGen2(); } catch (e) { } }, 1000);
   function openIconLegend() {
     const items = [
       ['battle', 'Battle Ground', 'NPC pilots'],

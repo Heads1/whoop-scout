@@ -21,7 +21,7 @@ const w = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, info = '') => { if (!ok) fails++; console.log((ok ? 'PASS' : 'FAIL') + '  ' + name + (info ? '  — ' + String(info).slice(0, 700) : '')); };
 const T = (y, mo, d, h = 12) => new Date(y, mo - 1, d, h, 0, 0, 0).getTime();
-const JAN1 = T(2027, 1, 1), JUN15 = T(2027, 6, 15), DEC10 = T(2026, 12, 10), JAN2 = T(2027, 1, 2);
+const JAN1 = T(2027, 1, 1), JUN15 = T(2026, 11, 15), DEC10 = T(2026, 12, 10), JAN2 = T(2027, 1, 2);
 
 (async () => {
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
@@ -59,7 +59,7 @@ const JAN1 = T(2027, 1, 1), JUN15 = T(2027, 6, 15), DEC10 = T(2026, 12, 10), JAN
     const t = document.createElement('div'); t.className = 'title-screen'; document.body.appendChild(t);
     const bg = getComputedStyle(t).backgroundImage; t.remove();
     const el = document.getElementById('boot-splash'); const bbg = el ? getComputedStyle(el).backgroundImage : '';
-    const name = s => /splash_golden\.webp/.test(s) ? 'golden' : /splash_xmas\.webp/.test(s) ? 'xmas' : /splash\.webp/.test(s) ? 'normal' : (s || 'none');
+    const name = s => /splash_golden\.webp/.test(s) ? 'golden' : /splash_xmas\.webp/.test(s) ? 'xmas' : /splash_gen2\.webp/.test(s) ? 'gen2' : /splash\.webp/.test(s) ? 'normal' : (s || 'none');
     const rec = (() => { try { return JSON.parse(localStorage.getItem('ws-golden-boot') || 'null'); } catch (e) { return null; } })();
     return { cls: document.documentElement.classList.contains('ws-golden'), xcls: document.documentElement.classList.contains('ws-xmas'), title: name(bg), boot: name(bbg), dataReady: !!window.WS_DATA, rec };
   });
@@ -83,7 +83,7 @@ const JAN1 = T(2027, 1, 1), JUN15 = T(2027, 6, 15), DEC10 = T(2026, 12, 10), JAN
     await p.close();
     p = await open('', { wait: 'boot', phone: JAN2 });
     a = await art(p);
-    check('early paint on Jan 2: back to the original art', !a.cls && !a.xcls && a.boot === 'normal', JSON.stringify(a));
+    check('early paint on Jan 2: golden off, Gen 2 art (Gen 2 unlocks Jan 2 00:00 ET)', !a.cls && !a.xcls && a.boot === 'gen2', JSON.stringify(a));
     await p.close();
     p = await open('&xmas=1&forcegolden=1', { wait: 'boot', phone: DEC10 });
     a = await art(p);
@@ -115,7 +115,7 @@ const JAN1 = T(2027, 1, 1), JUN15 = T(2027, 6, 15), DEC10 = T(2026, 12, 10), JAN
     await p.close();
     p = await open(srv(JAN2), {});
     a = await art(p);
-    check('trusted Jan 2: golden off, normal art (the day after)', !a.cls && a.title === 'normal', JSON.stringify(a));
+    check('trusted Jan 2: golden off, Gen 2 art (the day after)', !a.cls && a.title === 'gen2', JSON.stringify(a));
     await p.close();
 
     // trusted time corrects a wrong phone clock

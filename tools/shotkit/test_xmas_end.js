@@ -20,7 +20,7 @@ const T = (mo, d, h = 12, mi = 0, s = 0, ms = 0) => new Date(2026, mo - 1, d, h,
   check('index.html boot script: Dec 1 00:00 ON, Nov 30 23:59 OFF (start date unchanged)', runBoot(T(12, 1, 0, 0)) === true && runBoot(T(11, 30, 23, 59, 59)) === false);
   // ---- static: Android launch splash theme uses the same Dec 1-31 calendar rule
   const ma = fs.readFileSync(path.resolve(__dirname, '../../android/app/src/main/java/com/heads/whoopscout/MainActivity.java'), 'utf8');
-  check('Android launch theme: Xmas only when month==DECEMBER && day 1..31, else Classic', /month == Calendar\.DECEMBER && day >= 1 && day <= 31/.test(ma) && /setTheme\(goldenDayNow\(\) \? R\.style\.AppTheme_Golden : \(inXmasWindow\(\) \? R\.style\.AppTheme_Xmas : R\.style\.AppTheme_Classic\)\)/.test(ma));  // Golden Day (Jan 1) takes the launch theme first, then the Xmas rule, else Classic;
+  check('Android launch theme: Xmas only when month==DECEMBER && day 1..31, else Classic', /month == Calendar\.DECEMBER && day >= 1 && day <= 31/.test(ma) && /setTheme\(goldenDayNow\(\) \? R\.style\.AppTheme_Golden : \(inXmasWindow\(\) \? R\.style\.AppTheme_Xmas : \(gen2SplashNow\(\) \? R\.style\.AppTheme_Gen2 : R\.style\.AppTheme_Classic\)\)\)/.test(ma));  // Golden Day (Jan 1) takes the launch theme first, then the Xmas rule, then Gen 2 once live, else Classic;
 
   const L = await launch();
   try {

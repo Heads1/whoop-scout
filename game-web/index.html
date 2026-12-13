@@ -69,6 +69,34 @@
     } catch (e) {}
   })();
   </script>
+  <!-- Gen 2 loading art (Red Giant): picked before first paint like the art above. It is the default once Gen 2 is live
+       (D.GEN2_RELEASE, 2027-01-02T05:00:00Z); the CSS order keeps Golden Day art in front of it, and it replaces the Xmas art.
+       Order: ?forcegen2=0/1 (re-checked and cleared by game.js on the live channel), then the Gen 2 latch (ws-gen2-live, set by
+       game.js once this phone has seen Gen 2 live on server time), then the answer game.js saved after its trusted-time check
+       (ws-gen2-boot: an 'on' answer sticks, an 'off' answer only counts on the same day), then the phone's clock. game.js syncGen2Splash() corrects it as soon as it can. -->
+  <script>
+  (function () {
+    try {
+      var on;
+      var q = /[?&]forcegen2=([01])/.exec(location.search);
+      if (q) on = q[1] === '1';
+      else {
+        try { if (localStorage.getItem('ws-gen2-live') === '1') on = true; } catch (e) {}
+        if (typeof on !== 'boolean') {
+          try {
+            var rec = JSON.parse(localStorage.getItem('ws-gen2-boot') || 'null');
+            var d = new Date();
+            var day = d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
+            if (rec && rec.on === 1) on = true;
+            else if (rec && rec.on === 0 && rec.day === day) on = false;
+          } catch (e) {}
+        }
+        if (typeof on !== 'boolean') on = Date.now() >= Date.parse('2027-01-02T05:00:00Z');
+      }
+      document.documentElement.classList.toggle('ws-gen2', !!on);
+    } catch (e) {}
+  })();
+  </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Whoop Scout — 90 Percenters Demo</title>

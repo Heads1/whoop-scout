@@ -153,9 +153,21 @@ public class MainActivity extends Activity implements SensorEventListener {
         } catch (Exception e) { Log.w("WhoopScout", "applyLauncherIcon", e); }
     }
 
+    // ---- Gen 2 launch art (Red Giant): the default launch theme once Gen 2 is live (2027-01-02T05:00:00Z). The game (JS) reports
+    // its trusted-time answer through gen2SplashReport(); once reported "on" it sticks. Otherwise the phone's clock decides.
+    // Golden Day and the Xmas window keep priority over it (see onCreate).
+    private static final String GEN2_PREFS = "ws_gen2_splash";
+    private static final long GEN2_RELEASE_MS = 1798866000000L;   // 2027-01-02T05:00:00Z, same as D.GEN2_RELEASE.utc
+    private boolean gen2SplashNow() {
+        try {
+            if (getSharedPreferences(GEN2_PREFS, MODE_PRIVATE).getBoolean("on", false)) return true;
+            return System.currentTimeMillis() >= GEN2_RELEASE_MS;
+        } catch (Exception e) { return false; }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        setTheme(goldenDayNow() ? R.style.AppTheme_Golden : (inXmasWindow() ? R.style.AppTheme_Xmas : R.style.AppTheme_Classic));
+        setTheme(goldenDayNow() ? R.style.AppTheme_Golden : (inXmasWindow() ? R.style.AppTheme_Xmas : (gen2SplashNow() ? R.style.AppTheme_Gen2 : R.style.AppTheme_Classic)));
         super.onCreate(savedInstanceState);
         applyLauncherIcon();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -327,6 +339,10 @@ public class MainActivity extends Activity implements SensorEventListener {
                 getSharedPreferences(GOLD_PREFS, MODE_PRIVATE).edit().putString("rec", phoneDayKey() + ":" + (golden ? "1" : "0")).putBoolean("newyearOn", masterOn).apply();
             } catch (Exception e) { Log.w("WhoopScout", "goldenDayReport", e); }
             main.post(new Runnable() { @Override public void run() { applyLauncherIcon(); } });
+        }
+        // Gen 2 launch art: the game's trusted-time answer (on = Gen 2 is live).
+        @JavascriptInterface public void gen2SplashReport(final boolean on) {
+            try { getSharedPreferences(GEN2_PREFS, MODE_PRIVATE).edit().putBoolean("on", on).apply(); } catch (Exception e) { Log.w("WhoopScout", "gen2SplashReport", e); }
         }
         @JavascriptInterface public String xmasEventFlag() {
             return cloud == null ? "" : cloud.xmasEventFlag();
