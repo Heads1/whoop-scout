@@ -3252,3 +3252,9 @@ html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
 .casino-stage .cas-lever { position: absolute; left: 0; top: 0; width: 712px; height: 1060px; pointer-events: none; transition: filter .25s, opacity .25s; }
 .casino-stage .cas-lever.poor { -webkit-filter: grayscale(1) brightness(.75); filter: grayscale(1) brightness(.75); opacity: .75; }
 .casino-stage .cas-lever-hit { position: absolute; pointer-events: auto; cursor: grab; touch-action: none; }
+/* Night mode: the Whoop Casino is full-colour painted art (background, machine, reels, lever, capsules), so it is kept out of the UI invert.
+   While the casino screen is open, game.js puts .casino-open on #layer: #layer is not inverted and the casino's pictures / canvases
+   drop their own cancel filter, so the screen looks exactly like light mode (a second invert on top would clip the colours). Every
+   other screen is untouched. */
+html.ws-night #layer.casino-open { filter: none; }
+html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-open .casino-layer canvas { filter: none; }

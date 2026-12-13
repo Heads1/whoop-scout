@@ -153,6 +153,19 @@ const totalXp = (p, s) => p.evaluate(s => { let t = s.xp; for (let l = 1; l < s.
     wrap('casino sounds play through the game sound system', sf.includes('casinoRatchet') && sf.includes('casinoThunk'), [...new Set(sf)].join(','));
     const back = await p.evaluate(() => { window.onNativeBack(); return !document.querySelector('.casino-screen') && !__ws.casinoUi; });
     wrap('Back closes the casino', back);
+    // ---- 10. night mode: the casino is art, so #layer is not inverted while it is open; other screens keep night mode; closing restores it
+    const nm = await p.evaluate(() => {
+      __ws.setNightMode(true);
+      const f = () => getComputedStyle(document.getElementById('layer')).filter;
+      __ws.openCasino({ id: 'casino-night' });
+      const open = { cls: document.getElementById('layer').classList.contains('casino-open'), layer: f(), img: getComputedStyle(document.querySelector('#cas-stage img')).filter, canvas: getComputedStyle(document.getElementById('cas-reels')).filter };
+      window.onNativeBack();
+      const closed = { cls: document.getElementById('layer').classList.contains('casino-open'), layer: f() };
+      __ws.setNightMode(false);
+      return { open, closed };
+    });
+    wrap('night mode: casino screen is not inverted (art stays as in light mode)', nm.open.cls && nm.open.layer === 'none' && nm.open.img === 'none' && nm.open.canvas === 'none', JSON.stringify(nm.open));
+    wrap('night mode: after closing the casino, the rest of the game is inverted again as before', !nm.closed.cls && /invert/.test(nm.closed.layer), JSON.stringify(nm.closed));
     console.log('page errors', JSON.stringify(L.errs));
     wrap('no page errors', L.errs.length === 0);
   } finally { await L.close(); }

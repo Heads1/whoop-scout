@@ -7862,8 +7862,10 @@
     if (!window.WSCasino) return null;
     const html = '<div class="casino-screen" id="casino-screen"><div class="casino-top">' + closeBtn + '<span class="soft-chip bux casino-bux" id="cas-bux">$H ' + fmt(save.bux) + '</span></div></div>';
     let ui = null;
-    const el = openLayer(html, { onClose: () => { if (ui) ui.destroy(); if (casinoUi === ui) casinoUi = null; } });
+    const layerEl = $('#layer');
+    const el = openLayer(html, { onClose: () => { if (ui) ui.destroy(); if (casinoUi === ui) casinoUi = null; if (layerEl) layerEl.classList.remove('casino-open'); } });
     el.classList.add('casino-layer');
+    if (layerEl) layerEl.classList.add('casino-open');   // night mode: the casino is art, so #layer is not inverted while it is open
     wireClose(el);
     ui = window.WSCasino.mount(el, { cost: CASINO_COST, bux: () => Number(save.bux) || 0, canSpin: casinoCanSpin, spin: () => casinoSpin(), reveal: (r, quiet) => casinoReveal(r, quiet), toast: m => toast(m, 'warn') });
     casinoUi = ui;
