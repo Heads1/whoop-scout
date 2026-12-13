@@ -454,10 +454,12 @@
   const baseFromIvs = (iv, rm, k) => ({ hp: Math.round((90 + iv[0]) * rm * k.hp), dmg: Math.round((19 + iv[1] * 0.4) * rm * k.dmg), def: Math.round((12 + iv[2] * 0.3) * rm * k.def) });
   // "Grade this drone": 1-100 from the three IVs (each 0-15; same clamp and default as normalizeSave: missing/bad -> 8). Read-only, never writes the save.
   const IV_MAX = 15;
-  function droneGrade(d) {
+  function droneIvs(d) {   // the three IVs, clamped 0-15, missing/bad -> 8
     const iv = d && Array.isArray(d.ivs) ? d.ivs : [];
-    let sum = 0;
-    for (let i = 0; i < 3; i++) { const n = Number(iv[i]); sum += Number.isFinite(n) ? Math.max(0, Math.min(IV_MAX, Math.round(n))) : 8; }
+    return [0, 1, 2].map(i => { const n = Number(iv[i]); return Number.isFinite(n) ? Math.max(0, Math.min(IV_MAX, Math.round(n))) : 8; });
+  }
+  function droneGrade(d) {
+    const sum = droneIvs(d).reduce((a, b) => a + b, 0);
     return Math.max(1, Math.min(100, Math.round(sum / (IV_MAX * 3) * 100)));
   }
   function makeMonDrone(num, o = {}) {
@@ -8202,7 +8204,8 @@
       const st = ov.dataset.state;
       if (st === 'line1') {
         ov.dataset.state = 'line2';
-        line.textContent = 'Judging by my scans, this drone is a ' + droneGrade(d) + '/100';
+        const gv = droneIvs(d);
+        line.textContent = 'Judging by my scans, this drone is a ' + droneGrade(d) + '/100. HP ' + gv[0] + ', DMG ' + gv[1] + ', DEF ' + gv[2];
       } else if (st === 'line2') {
         ov.dataset.state = 'leaving';
         ov.classList.remove('in'); ov.classList.add('out');
@@ -8317,8 +8320,7 @@
         $('#dd-stats-box', el).innerHTML = `
           <div class="dd-stat"><b>${st.maxHp}</b><span>Max HP</span></div>
           <div class="dd-stat"><b>${st.dmg}</b><span>DMG</span></div>
-          <div class="dd-stat"><b>${st.def}</b><span>DEF</span></div>
-          <div class="dd-stat"><b>${curD.ivs.join('/')}</b><span>IVs</span></div>`;
+          <div class="dd-stat"><b>${st.def}</b><span>DEF</span></div>`;
         const phys = droneSpecs(curD);
         const specsBox = $('#dd-specs-box', el);
         if (specsBox) specsBox.innerHTML = `

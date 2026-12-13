@@ -27,7 +27,7 @@ const tapScreen = async p => { await p.mouse.click(200, 300); };
 const rectOf = (p, sel) => p.evaluate(s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; }, sel);
 const openDetail = (p, id) => p.evaluate(async id => { __ws.closeAll(); __ws.openDroneDetail(__ws.save.drones.find(d => d.id === id)); await new Promise(r => setTimeout(r, 700)); }, id);
 
-async function flow(p, id, want, shotPrefix) {
+async function flow(p, id, want, shotPrefix, ivText) {
   await openDetail(p, id);
   await tapSel(p, '#dd-grade');
   await w(40);
@@ -39,7 +39,7 @@ async function flow(p, id, want, shotPrefix) {
   if (shotPrefix) await p.screenshot({ path: path.join(SHOTS, shotPrefix + '02_line1.png') });
   await tapScreen(p); await w(200);
   const l2 = await lineOf(p);
-  check(id + ': one tap -> line 2 with the grade', l2 === 'Judging by my scans, this drone is a ' + want + '/100', l2);
+  check(id + ': one tap -> line 2 with the grade', l2 === 'Judging by my scans, this drone is a ' + want + '/100. ' + ivText, l2);
   if (shotPrefix) await p.screenshot({ path: path.join(SHOTS, shotPrefix + '03_score.png') });
   await tapScreen(p); await w(120);
   const st1 = await state(p);
@@ -97,6 +97,9 @@ async function flow(p, id, want, shotPrefix) {
   // existing controls: still there, and the floating button must not cover them once the page is scrolled to the bottom
   const ids = ['dd-team', 'dd-lock', 'dd-repair', 'dd-fly', 'dd-tear', 'dd-dex-jump'];
   const present = await p.evaluate(ids => ids.map(i => !!document.getElementById(i)), ids);
+  const tiles = await p.evaluate(() => { const box = document.getElementById('dd-stats-box'); const t = Array.from(box.querySelectorAll('.dd-stat')).map(e => (e.querySelector('span') || {}).textContent); const r = box.getBoundingClientRect(); const tw = Array.from(box.querySelectorAll('.dd-stat')).map(e => e.getBoundingClientRect()); return { t, box: box.textContent, cols: getComputedStyle(box).gridTemplateColumns.split(' ').length, widths: tw.map(x => Math.round(x.width)), gaps: tw.length > 1 ? tw.slice(1).map((x, i) => Math.round(x.left - tw[i].right)) : [], filled: tw.length ? Math.round(tw[tw.length - 1].right - tw[0].left) : 0, boxW: Math.round(r.width) }; });
+  check('Details: the IVs tile is gone; only Max HP, DMG, DEF are left', JSON.stringify(tiles.t) === JSON.stringify(['Max HP', 'DMG', 'DEF']) && !/IVs/.test(tiles.box), JSON.stringify(tiles.t));
+  check('Details: the 3 tiles fill the row in equal columns with no empty gap', tiles.cols === 3 && new Set(tiles.widths).size === 1 && tiles.gaps.every(g => g === 6) && Math.abs(tiles.filled - tiles.boxW) <= 1, JSON.stringify(tiles));
   check('Details: every existing control is still there', present.every(Boolean), JSON.stringify(present));
   await p.evaluate(() => { const pad = document.getElementById('dd-pad'); pad.scrollTop = pad.scrollHeight; });
   await w(300);
@@ -131,11 +134,11 @@ async function flow(p, id, want, shotPrefix) {
   await w(700);
   check('Slide-out: gone, details page still open', (await state(p)) === 'none' && await p.evaluate(() => !!document.getElementById('dd-pad')));
 
-  await flow(p, 'g-mid', 53, '');
-  await flow(p, 'g-perfect', 100, '');
-  await flow(p, 'g-min', 1, '');
+  await flow(p, 'g-mid', 53, '', 'HP 8, DMG 9, DEF 7');
+  await flow(p, 'g-perfect', 100, '', 'HP 15, DMG 15, DEF 15');
+  await flow(p, 'g-min', 1, '', 'HP 0, DMG 0, DEF 0');
   // screenshots on the mid drone
-  await flow(p, 'g-mid', 53, '');
+  await flow(p, 'g-mid', 53, '', 'HP 8, DMG 9, DEF 7');
   await openDetail(p, 'g-mid');
   await p.screenshot({ path: path.join(SHOTS, '01_details_button.png') });
   await tapSel(p, '#dd-grade'); await w(120);
@@ -144,6 +147,15 @@ async function flow(p, id, want, shotPrefix) {
   await p.screenshot({ path: path.join(SHOTS, '02_line1.png') });
   await tapScreen(p); await w(250);
   await p.screenshot({ path: path.join(SHOTS, '03_score.png') });
+  const fit = await p.evaluate(() => { const l = document.getElementById('gd-line'), c = document.querySelector('#gd-ov .gd-card'); const a = l.getBoundingClientRect(), b = c.getBoundingClientRect(); return { text: l.textContent, inside: a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom, overflow: l.scrollWidth > l.clientWidth + 1, lines: Math.round(a.height / parseFloat(getComputedStyle(l).lineHeight)) }; });
+  check('Score line: new text with the IVs, fits inside the dialog card (wrapping ok)', fit.text === 'Judging by my scans, this drone is a 53/100. HP 8, DMG 9, DEF 7' && fit.inside && !fit.overflow, JSON.stringify(fit));
+  // drone with missing IVs: the line uses the same 8 default as the score
+  const oldIv = await p.evaluate(async () => { const d = __ws.save.drones.find(x => x.id === 'g-mid'); const keep = JSON.parse(JSON.stringify(d)); delete d.ivs; __ws.closeAll(); __ws.openDroneDetail(d); await new Promise(r => setTimeout(r, 600)); return keep; });
+  await tapSel(p, '#dd-grade'); await w(700); await tapScreen(p); await w(200);
+  const lOld = await lineOf(p);
+  check('Score line: a drone with no IVs shows the default 8/8/8 (= 53/100)', lOld === 'Judging by my scans, this drone is a 53/100. HP 8, DMG 8, DEF 8', lOld);
+  await tapScreen(p); await w(600);
+  await p.evaluate(k => { const s = __ws.save; const i = s.drones.findIndex(x => x.id === 'g-mid'); const o = {}; Object.keys(k).forEach(key => { o[key] = key === 'ivs' ? k[key] : s.drones[i][key]; if (key === 'ivs') return; }); s.drones[i] = o; }, oldIv);
   await tapScreen(p); await w(900);
   await p.screenshot({ path: path.join(SHOTS, '04_after.png') });
 
