@@ -452,6 +452,14 @@
   const xmasPill = (d, cls = '') => (d && d.xmasVariant ? `<span class="xmas-pill ${cls}">🎄 XMAS</span>` : '');
   const monKf = sp => ({ hp: sp.stats.hp / 86, dmg: sp.stats.dmg / 19, def: sp.stats.def / 15 });
   const baseFromIvs = (iv, rm, k) => ({ hp: Math.round((90 + iv[0]) * rm * k.hp), dmg: Math.round((19 + iv[1] * 0.4) * rm * k.dmg), def: Math.round((12 + iv[2] * 0.3) * rm * k.def) });
+  // "Grade this drone": 1-100 from the three IVs (each 0-15; same clamp and default as normalizeSave: missing/bad -> 8). Read-only, never writes the save.
+  const IV_MAX = 15;
+  function droneGrade(d) {
+    const iv = d && Array.isArray(d.ivs) ? d.ivs : [];
+    let sum = 0;
+    for (let i = 0; i < 3; i++) { const n = Number(iv[i]); sum += Number.isFinite(n) ? Math.max(0, Math.min(IV_MAX, Math.round(n))) : 8; }
+    return Math.max(1, Math.min(100, Math.round(sum / (IV_MAX * 3) * 100)));
+  }
   function makeMonDrone(num, o = {}) {
     const sp = monByNum(num); const iv = o.ivs || [8, 8, 8];
     const rm = rarityById(o.rarity || sp.rarity).m, k = monKf(sp);
@@ -8177,6 +8185,32 @@
     next();
     return el;
   }
+  // "Grade this drone": Robot Lady slides in from the right, line 1, tap, line 2 (the grade), tap, she slides back out.
+  const GRADE_IN_MS = 300, GRADE_OUT_MS = 280;
+  function openGradeDrone(host, d) {
+    if (!host || !d || host.querySelector('#gd-ov')) return null;
+    const ov = document.createElement('div');
+    ov.className = 'gd-ov'; ov.id = 'gd-ov'; ov.dataset.state = 'entering';
+    ov.innerHTML = '<div class="gd-dim"></div><div class="gd-stage"><img class="gd-lady" src="img/npc/robot_lady_b.webp" alt="Robot Lady" draggable="false"><div class="tut-card gd-card"><div class="tut-line" id="gd-line"></div></div></div>';
+    host.appendChild(ov);
+    const line = ov.querySelector('#gd-line');
+    line.textContent = 'Wow ' + pilotDisplayName() + ', that\'s some drone you got there. Let me have a look.';
+    void ov.offsetWidth;   // commit the off-screen start so the slide-in runs
+    ov.classList.add('in');
+    setTimeout(() => { if (ov.dataset.state === 'entering') ov.dataset.state = 'line1'; }, GRADE_IN_MS);
+    bindTap(ov, () => {
+      const st = ov.dataset.state;
+      if (st === 'line1') {
+        ov.dataset.state = 'line2';
+        line.textContent = 'Judging by my scans, this drone is a ' + droneGrade(d) + '/100';
+      } else if (st === 'line2') {
+        ov.dataset.state = 'leaving';
+        ov.classList.remove('in'); ov.classList.add('out');
+        setTimeout(() => { ov.dataset.state = 'gone'; if (ov.parentNode) ov.parentNode.removeChild(ov); }, GRADE_OUT_MS);
+      }
+    });
+    return ov;
+  }
   function openDroneDetail(d, opts = {}) {
     if (d && gen2Hidden(d.mon)) return null;   // GEN2-LOCK
     const hostEl = opts.inPlaceEl || null;
@@ -8246,8 +8280,11 @@
           <div class="dd-block-note hidden" id="dd-block-note"></div>
           <div class="dd-evo-card" id="dd-evo-card"></div>
           <button class="btn-ghost" data-close>← Back to Drone Bag</button>
-        </div>`;
+        </div>
+        <button class="dd-grade-btn" id="dd-grade" type="button" title="Grade this drone" aria-label="Grade this drone"><span class="dd-grade-clip"><img class="dd-grade-face" src="img/npc/robot_lady_b_portrait.webp" alt="" draggable="false" /></span></button>`;
       wireClose(el);
+      const gradeBtn = $('#dd-grade', gscreen);
+      if (gradeBtn) bindTap(gradeBtn, () => openGradeDrone(gscreen, curD));
       const renderDynamic = () => {
         const st = droneStats(curD), crashed = st.hp <= 0, active = curD.id === save.activeDroneId;
         const pct = Math.round(100 * st.hp / st.maxHp);
@@ -12105,7 +12142,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { droneGrade, dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
 
 
     // v0.7 hooks
