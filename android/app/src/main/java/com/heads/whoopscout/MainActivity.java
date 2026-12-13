@@ -3,6 +3,7 @@ package com.heads.whoopscout;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -113,10 +114,50 @@ public class MainActivity extends Activity implements SensorEventListener {
         return month == Calendar.DECEMBER && day >= 1 && day <= 31;
     }
 
+    // ---- Golden Day (Jan 1): launch theme art + launcher icon. The game (JS) reports its trusted-time answer through
+    // goldenDayReport(); that answer is stored against the phone's calendar day. Before JS has reported (cold start) or when the
+    // stored answer is for another day, fall back to the phone's date (Jan 1) unless the New Year master switch was last seen off.
+    private static final String GOLD_PREFS = "ws_golden_day";
+    private static String phoneDayKey() {
+        Calendar c = Calendar.getInstance();
+        return c.get(Calendar.YEAR) + "-" + (c.get(Calendar.MONTH) + 1) + "-" + c.get(Calendar.DAY_OF_MONTH);
+    }
+    private boolean goldenDayNow() {
+        try {
+            SharedPreferences sp = getSharedPreferences(GOLD_PREFS, MODE_PRIVATE);
+            String rec = sp.getString("rec", "");
+            if (rec.startsWith(phoneDayKey() + ":")) return rec.endsWith(":1");
+            if (!sp.getBoolean("newyearOn", true)) return false;
+            Calendar c = Calendar.getInstance();
+            return c.get(Calendar.MONTH) == Calendar.JANUARY && c.get(Calendar.DAY_OF_MONTH) == 1;
+        } catch (Exception e) { return false; }
+    }
+    private boolean aliasEnabled(ComponentName cn, boolean manifestDefault) {
+        int s = getPackageManager().getComponentEnabledSetting(cn);
+        if (s == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) return manifestDefault;
+        return s == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+    }
+    // Enable the wanted launcher alias first, then disable the other, so there is never a moment with no launcher entry.
+    // No-op when already in the wanted state (launchers can briefly refresh or drop pinned shortcuts when it flips).
+    private void applyLauncherIcon() {
+        try {
+            ComponentName normal = new ComponentName(this, "com.heads.whoopscout.LauncherNormal");
+            ComponentName golden = new ComponentName(this, "com.heads.whoopscout.LauncherGolden");
+            boolean wantGold = goldenDayNow();
+            boolean gOn = aliasEnabled(golden, false), nOn = aliasEnabled(normal, true);
+            if (wantGold == gOn && wantGold == !nOn) return;
+            PackageManager pm = getPackageManager();
+            ComponentName on = wantGold ? golden : normal, off = wantGold ? normal : golden;
+            pm.setComponentEnabledSetting(on, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+            pm.setComponentEnabledSetting(off, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+        } catch (Exception e) { Log.w("WhoopScout", "applyLauncherIcon", e); }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        setTheme(inXmasWindow() ? R.style.AppTheme_Xmas : R.style.AppTheme_Classic);
+        setTheme(goldenDayNow() ? R.style.AppTheme_Golden : (inXmasWindow() ? R.style.AppTheme_Xmas : R.style.AppTheme_Classic));
         super.onCreate(savedInstanceState);
+        applyLauncherIcon();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
@@ -280,6 +321,13 @@ public class MainActivity extends Activity implements SensorEventListener {
             return ni != null && ni.isConnected();
         }
         // Fix #17: server clock offset (server time - phone time, ms) from an HTTPS Date header, or "" when unknown.
+        // Golden Day: the game's trusted-time answer (golden = it is Golden Day, masterOn = EVENTS.newyear.on). Drives the launcher icon.
+        @JavascriptInterface public void goldenDayReport(final boolean golden, final boolean masterOn) {
+            try {
+                getSharedPreferences(GOLD_PREFS, MODE_PRIVATE).edit().putString("rec", phoneDayKey() + ":" + (golden ? "1" : "0")).putBoolean("newyearOn", masterOn).apply();
+            } catch (Exception e) { Log.w("WhoopScout", "goldenDayReport", e); }
+            main.post(new Runnable() { @Override public void run() { applyLauncherIcon(); } });
+        }
         @JavascriptInterface public String xmasEventFlag() {
             return cloud == null ? "" : cloud.xmasEventFlag();
         }
@@ -580,6 +628,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     protected void onResume() {
         super.onResume();
         activityPaused = false;
+        applyLauncherIcon();
         if (web != null) { web.resumeTimers(); web.onResume(); }
         if (friends != null) friends.resume();
         if (cloud != null) cloud.resume();

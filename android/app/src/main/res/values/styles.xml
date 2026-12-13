@@ -20,4 +20,7 @@
     <style name="AppTheme.Xmas" parent="AppTheme">
         <item name="android:windowBackground">@drawable/splash_xmas</item>
     </style>
+    <style name="AppTheme.Golden" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/splash_golden</item>
+    </style>
 </resources>

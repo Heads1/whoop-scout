@@ -42,6 +42,33 @@
     } catch (e) {}
   })();
   </script>
+  <!-- Golden Day (Jan 1) loading art: picked before first paint like the Xmas art above, and it wins over Xmas in the CSS.
+       Order: ?forcegolden=1 or the test-build 'Preview New Year's Day' switch (both are re-checked and cleared by game.js on the
+       live channel), then the same-day answer game.js saved after its trusted-time check (ws-golden-boot), then the phone's
+       date (Jan 1). game.js syncGoldenClass() corrects it (server time, EVENTS.newyear.on) as soon as it can. -->
+  <script>
+  (function () {
+    try {
+      var on;
+      var q = /[?&]forcegolden=([01])/.exec(location.search);
+      if (q) on = q[1] === '1';
+      else {
+        var ev = ''; try { ev = localStorage.getItem('whoopscout.testEvent') || ''; } catch (e) {}
+        var d = new Date();
+        var day = d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
+        if (ev === 'golden') on = true;
+        else {
+          try {
+            var rec = JSON.parse(localStorage.getItem('ws-golden-boot') || 'null');
+            if (rec && rec.day === day && (rec.on === 1 || rec.on === 0)) on = rec.on === 1;
+          } catch (e) {}
+          if (typeof on !== 'boolean') on = d.getMonth() === 0 && d.getDate() === 1;
+        }
+      }
+      document.documentElement.classList.toggle('ws-golden', !!on);
+    } catch (e) {}
+  })();
+  </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Whoop Scout — 90 Percenters Demo</title>
