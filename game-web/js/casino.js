@@ -7,8 +7,9 @@
   'use strict';
   var IMG = 'img/casino/';
   var WIN = { x: 126, y: 419, w: 389, h: 231 };       // reel window in machine_body.webp pixels
-  var HUB = { x: 650, y: 546 }, L = 318, TH_MAX = 2.5;
-  var ROD_W = 74 * 0.42, KNOB = 262 * 0.40, HUBD = 262 * 0.40;
+  var HUB = { x: 626, y: 548 }, L = 318, TH_MAX = 2.5;   // front-view lever: its pivot sits on the chrome axle housing on the right side of the cabinet
+  var BALL = 96, SHAFT_W = 31, SLEEVE_W = 41, PERSP = 1250;   // red ball diameter, shaft width, gold clamp width (stage px), perspective distance
+  var LV = { x: 520, y: 140, w: 192, h: 800 };                // lever canvas box (stage px)
   var CHUTE = { x: 132, y: 805, w: 318, h: 190 };     // payout chute opening + tray (clip box)
   var FLOOR = 948 - CHUTE.y;
   var STAGE_W = 712, STAGE_H = 1060;
@@ -31,6 +32,57 @@
       im.src = IMG + k + '.webp';
     });
   }
+  var leverImgs = null;
+  function loadLeverImgs(cb) {
+    if (leverImgs) { cb(leverImgs); return; }
+    var n = 0, out = {};
+    ['shaft', 'ball'].forEach(function (k) {
+      var im = new Image();
+      im.onload = im.onerror = function () { out[k] = im; if (++n === 2) { leverImgs = out; cb(out); } };
+      im.src = IMG + 'lever_' + k + '.webp';
+    });
+  }
+  // ---- small animation helper: Web Animations when the WebView has them, a requestAnimationFrame tween when it doesn't ----
+  function bez(x1, y1, x2, y2) {
+    return function (t) {
+      if (t <= 0) return 0; if (t >= 1) return 1;
+      var lo = 0, hi = 1, m = 0.5, i;
+      for (i = 0; i < 24; i++) { m = (lo + hi) / 2; var x = 3 * (1 - m) * (1 - m) * m * x1 + 3 * (1 - m) * m * m * x2 + m * m * m; if (x < t) lo = m; else hi = m; }
+      m = (lo + hi) / 2; return 3 * (1 - m) * (1 - m) * m * y1 + 3 * (1 - m) * m * m * y2 + m * m * m;
+    };
+  }
+  var EASES = { 'ease-out': bez(0, 0, 0.58, 1), 'ease-in': bez(0.42, 0, 1, 1), 'ease-in-out': bez(0.42, 0, 0.58, 1) };
+  function easeFn(e) {
+    if (e && EASES[e]) return EASES[e];
+    var m = /cubic-bezier\(([^)]+)\)/.exec(e || '');
+    if (m) { var a = m[1].split(',').map(parseFloat); return bez(a[0], a[1], a[2], a[3]); }
+    return function (t) { return t; };
+  }
+  var NUM = /-?\d*\.?\d+/g;
+  function lerpStr(a, b, t) { var na = a.match(NUM) || [], i = 0; return b.replace(NUM, function (y) { var x = parseFloat(na[i++]); return (x + (parseFloat(y) - x) * t).toFixed(3); }); }
+  // frames: [{transform, opacity, offset?}] with the same transform functions in every frame. Always keeps the last frame (fill: both).
+  function tween(el, frames, o, isAlive) {
+    var dur = o.duration || 1, delay = o.delay || 0, done = o.onfinish;
+    if (typeof el.animate === 'function') {
+      try { var an = el.animate(frames, { duration: dur, delay: delay, fill: 'both', easing: o.easing || 'linear' }); if (done) an.onfinish = done; return; } catch (e) { /* fall through to the tween */ }
+    }
+    var n = frames.length, offs = frames.map(function (f, i) { return f.offset != null ? f.offset : i / (n - 1); }), fe = easeFn(o.easing), t0 = null;
+    function apply(u) {
+      var i = 0; while (i < n - 2 && u > offs[i + 1]) i++;
+      var a = frames[i], b = frames[i + 1], span = offs[i + 1] - offs[i], k = span > 0 ? (u - offs[i]) / span : 1; k = Math.max(0, Math.min(1, k));
+      if (a.transform != null) el.style.transform = el.style.webkitTransform = lerpStr(a.transform, b.transform, k);
+      if (a.opacity != null) el.style.opacity = (+a.opacity + (+b.opacity - +a.opacity) * k).toFixed(3);
+    }
+    apply(0);
+    function step(now) {
+      if (!isAlive()) return;
+      if (t0 == null) t0 = now;
+      var el_ = now - t0 - delay; if (el_ < 0) { requestAnimationFrame(step); return; }
+      var p = Math.min(1, el_ / dur); apply(fe(p));
+      if (p < 1) requestAnimationFrame(step); else if (done) done();
+    }
+    requestAnimationFrame(step);
+  }
   function sfx(name) { if (window.WhoopSfx) window.WhoopSfx.play(name); }
   function fmt(n) { return Math.round(n).toLocaleString('en-US'); }
 
@@ -41,9 +93,11 @@
       '<div class="casino-stage" id="cas-stage">' +
         '<canvas class="cas-reels" id="cas-reels"></canvas>' +
         '<img class="cas-abs" src="' + IMG + 'machine_body.webp" style="left:0;top:0;width:649px;height:1059px" alt="" draggable="false">' +
+        '<div class="cas-sign" id="cas-sign"><div class="cas-sign-plate"><i class="cas-bulb l1"></i><i class="cas-bulb l2"></i><span class="cas-sign-lbl">PER PULL</span><i class="cas-sign-sep"></i><span class="cas-sign-price"><img src="' + IMG + 'coin.webp" alt="" draggable="false"><span id="cas-price"></span></span><i class="cas-bulb r1"></i><i class="cas-bulb r2"></i></div></div>' +
         '<div class="cas-chute" id="cas-chute"></div>' +
         '<img class="cas-abs" src="' + IMG + 'tray_lip.webp" style="left:95px;top:944px;width:385px;height:46px" alt="" draggable="false">' +
-        '<div class="cas-lever" id="cas-lever"><img class="cas-abs" id="cas-rod" src="' + IMG + 'lever_rod.webp" alt="" draggable="false"><img class="cas-abs" id="cas-hub" src="' + IMG + 'lever_hub.webp" alt="" draggable="false"><img class="cas-abs" id="cas-knob" src="' + IMG + 'lever_knob.webp" alt="" draggable="false"></div>' +
+        '<div class="cas-fx" id="cas-fx"></div>' +
+        '<div class="cas-lever" id="cas-lever"><canvas class="cas-lever-cv" id="cas-lever-cv"></canvas></div>' +
         '<div class="cas-lever-hit" id="cas-hit"></div>' +
       '</div>');
     var q = function (id) { return host.querySelector('#' + id); };
@@ -71,7 +125,9 @@
       buildShade();
       var c = q('cas-chute'); c.style.left = CHUTE.x + 'px'; c.style.top = CHUTE.y + 'px'; c.style.width = CHUTE.w + 'px'; c.style.height = CHUTE.h + 'px';
       hit.style.left = (HUB.x - 80) + 'px'; hit.style.top = (HUB.y - L - 80) + 'px'; hit.style.width = '160px'; hit.style.height = (L + 150) + 'px';
-      var hub = q('cas-hub'); hub.style.width = HUBD + 'px'; hub.style.height = HUBD + 'px'; hub.style.left = (HUB.x - HUBD / 2) + 'px'; hub.style.top = (HUB.y - HUBD / 2) + 'px';
+      var lc = q('cas-lever-cv'); lc.style.left = LV.x + 'px'; lc.style.top = LV.y + 'px'; lc.style.width = LV.w + 'px'; lc.style.height = LV.h + 'px';
+      lc.width = Math.max(2, Math.round(LV.w * S * dpr)); lc.height = Math.max(2, Math.round(LV.h * S * dpr));
+      var pr = q('cas-price'); if (pr) pr.textContent = '$H ' + fmt(api.cost);
       drawLever();
     }
     function buildShade() {
@@ -177,24 +233,34 @@
         sfx('casinoWin');
       } else {
         reels.forEach(function (r) { r.win = true; }); flash = 1; flashT = 0;
-        say(res.title + (res.sub ? '<small>' + res.sub + '</small>' : ''), true);
+        if (res.kind === 'card') say(res.title, true);
+        else { capRes.push(res); say('Drone win!<small>Tap the capsule!</small>', true); }   // the drone stays hidden in the capsule until it is tapped
         sfx('casinoBig');
-        later(function () { drop(res.kind === 'card' ? 'card' : 'capsule', res.capsule); }, 260);
+        later(function () { drop(res.kind === 'card' ? 'card' : 'capsule', res); }, 260);
       }
     }
-    var timers = [];
+    var timers = [], capRes = [], trayGen = 0;
     function later(fn, ms) { timers.push(setTimeout(function () { if (alive) fn(); }, ms)); }
     function pile() { var n = 0; items.forEach(function (i) { if (i.coin) n++; }); return Math.min(5, n >> 1); }
-    function drop(type, cap) {
-      var el = new Image(), w, h;
-      if (type === 'coin') { el.src = IMG + 'coin.webp'; w = h = 60; }
-      else if (type === 'card') { el.src = IMG + 'giftcard.webp'; w = h = 150; }
-      else { el.src = IMG + 'capsule_' + (cap === 'plain' ? 'rare' : cap) + '.webp'; w = h = 156; if (cap === 'plain') el.style.filter = 'hue-rotate(-110deg) saturate(.85)'; }
-      el.className = 'cas-drop'; el.style.width = w + 'px'; el.style.height = h + 'px'; el.alt = ''; el.draggable = false;
+    function drop(type, res) {
+      var el, w, h;
+      if (type === 'capsule') {   // one generic capsule for every drone win: nothing on it tells which drone is inside
+        w = h = 156; el = document.createElement('div'); el.className = 'cas-cap'; el.innerHTML = '<img src="' + IMG + 'capsule_generic.webp" alt="" draggable="false">';
+      } else {
+        el = new Image();
+        if (type === 'coin') { el.src = IMG + 'coin.webp'; w = h = 60; }
+        else { el.src = IMG + 'giftcard.webp'; w = h = 150; }
+        el.className = 'cas-drop'; el.alt = ''; el.draggable = false;
+      }
+      el.style.width = w + 'px'; el.style.height = h + 'px';
       q('cas-chute').appendChild(el);
       var it = { el: el, w: w, h: h, x: CHUTE.w * 0.5 - w / 2 + (Math.random() - 0.5) * (CHUTE.w - w - 60), y: -h - 4, vx: (Math.random() - 0.5) * 120, vy: 220, rot: (Math.random() - 0.5) * 40, vr: (Math.random() - 0.5) * 600,
-        floor: FLOOR - h * (type === 'coin' ? 0.85 : type === 'card' ? 0.78 : 0.86) + (Math.random() - 0.5) * 8 - (type === 'coin' ? pile() * 6 : 0), coin: type === 'coin', rest: false, bounces: 0 };
+        floor: FLOOR - h * (type === 'coin' ? 0.85 : type === 'card' ? 0.78 : 0.86) + (Math.random() - 0.5) * 8 - (type === 'coin' ? pile() * 6 : 0), coin: type === 'coin', rest: false, bounces: 0, cap: type === 'capsule' ? res : null, opened: false, gen: trayGen };
       items.push(it); stepItem(it, 0);
+      if (it.cap) {
+        el.addEventListener('click', function (e) { e.stopPropagation(); openCap(it); });
+        later(function () { if (!it.opened) el.classList.add('ready'); }, 700);
+      }
     }
     function stepItem(it, dt) {
       if (!it.rest) {
@@ -209,14 +275,88 @@
       }
       it.el.style.transform = 'translate(' + it.x.toFixed(1) + 'px,' + it.y.toFixed(1) + 'px) rotate(' + (it.rot % 360).toFixed(1) + 'deg)';
     }
-    function clearTray() { items.splice(0).forEach(function (it) { it.el.style.transition = 'opacity .25s'; it.el.style.opacity = '0'; later(function () { it.el.remove(); }, 300); }); }
+    function clearTray() { trayGen++; q('cas-fx').innerHTML = ''; announceAll(); items.splice(0).forEach(function (it) { it.el.style.transition = 'opacity .25s'; it.el.style.opacity = '0'; later(function () { it.el.remove(); }, 300); }); }
+    // ---- prize capsule: tap to open, then the drone that was actually won pops out (real art, name and rarity) ----
+    function announce(res) { if (api.announce) api.announce(res); }
+    function announceAll() { capRes.splice(0).forEach(announce); }   // "added to Drone Bag" toast: on the reveal, or when a new pull / closing skips it
+    function openCap(it) {
+      if (!alive || !it || !it.cap || it.opened) return;
+      it.opened = true; it.rest = true; it.vy = 0; it.vx = 0;
+      it.el.classList.remove('ready'); it.el.classList.add('shake'); hideMsg(); sfx('casinoThunk');
+      var gen = it.gen; later(function () { if (gen === trayGen) burst(it); }, 420);
+    }
+    function mkRays(rgb, rainbow) {
+      var c = document.createElement('canvas'), n = 14, i, g; c.width = c.height = 360; g = c.getContext('2d');
+      for (i = 0; i < n; i++) {
+        var a0 = i * 2 * Math.PI / n, a1 = a0 + Math.PI / n;
+        g.fillStyle = rainbow ? 'hsla(' + ((i * 47) % 360) + ',95%,65%,.8)' : 'rgba(' + rgb + ',.8)';
+        g.beginPath(); g.moveTo(180, 180); g.arc(180, 180, 180, a0, a1); g.closePath(); g.fill();
+      }
+      g.globalCompositeOperation = 'destination-in';
+      var rg = g.createRadialGradient(180, 180, 10, 180, 180, 180); rg.addColorStop(0, 'rgba(0,0,0,1)'); rg.addColorStop(0.4, 'rgba(0,0,0,.85)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = rg; g.fillRect(0, 0, 360, 360);
+      return c;
+    }
+    function burst(it) {
+      var res = it.cap, d = res.drone, W = it.w, cx = CHUTE.x + it.x + W / 2, cy = CHUTE.y + it.y + W / 2, seamY = cy - W / 2 + W * 268 / 448, fx = q('cas-fx'), rot = it.rot % 360;
+      var pal = d.shiny ? '255,214,74' : d.rarity === 'epic' ? '200,120,255' : d.rarity === 'rare' ? '90,180,255' : d.rarity === 'uncommon' ? '120,230,140' : '255,233,166';
+      function add(tag, cls, css) { var e = document.createElement(tag); e.className = cls; e.style.cssText = css; fx.appendChild(e); return e; }
+      function alv() { return alive; }
+      it.el.style.visibility = 'hidden';
+      add('div', 'cas-glow', 'left:' + (cx - W * 0.36) + 'px;top:' + (seamY - W * 0.07) + 'px;width:' + (W * 0.72) + 'px;height:' + (W * 0.16) + 'px;background:radial-gradient(ellipse,rgba(' + pal + ',.95),rgba(' + pal + ',0) 70%)');
+      var rw = add('div', 'cas-rays', 'left:' + (cx - 270) + 'px;top:' + (seamY - 205 - 270) + 'px;width:540px;height:540px;opacity:0');
+      var rc = mkRays(pal, !!d.shiny); rc.style.cssText = 'width:100%;height:100%'; rw.appendChild(rc);
+      tween(rw, [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 0.9, transform: 'scale(1)' }], { duration: 700, easing: 'ease-out' }, alv);
+      var fl = add('div', 'cas-glow', 'left:' + (cx - 70) + 'px;top:' + (seamY - 70) + 'px;width:140px;height:140px;background:radial-gradient(circle,rgba(255,255,255,.95),rgba(' + pal + ',.5) 55%,rgba(' + pal + ',0) 72%)');
+      tween(fl, [{ transform: 'scale(.2)', opacity: 1 }, { transform: 'scale(2.6)', opacity: 0 }], { duration: 600, easing: 'ease-out' }, alv);
+      function half(src) { var e = new Image(); e.src = src; e.className = 'cas-half'; e.alt = ''; e.draggable = false; e.style.cssText = 'left:' + (cx - W / 2) + 'px;top:' + (cy - W / 2) + 'px;width:' + W + 'px;height:' + W + 'px;transform:rotate(' + rot + 'deg)'; fx.appendChild(e); return e; }
+      var bot = half(IMG + 'capsule_bottom.webp'), top = half(IMG + 'capsule_top.webp');
+      tween(bot, [{ transform: 'rotate(' + rot + 'deg) translateY(0px)' }, { transform: 'rotate(' + rot + 'deg) translateY(10px)', offset: 0.25 }, { transform: 'rotate(' + rot + 'deg) translateY(0px)' }], { duration: 520, easing: 'ease-out' }, alv);
+      tween(top, [{ transform: 'rotate(' + rot + 'deg) translate(0px,0px)', opacity: 1 }, { transform: 'rotate(-24deg) translate(-40px,-120px)', opacity: 1, offset: 0.38 }, { transform: 'rotate(-70deg) translate(-150px,70px)', opacity: 0 }], { duration: 950, easing: 'cubic-bezier(.2,.8,.3,1)' }, alv);
+      sfx('casinoWin');
+      var i;
+      for (i = 0; i < 16; i++) {
+        var a = Math.random() * 6.283, r = 70 + Math.random() * 120, sc = 0.8 + Math.random() * 1.2;
+        var sp = add('div', 'cas-spark', 'left:' + (cx - 7) + 'px;top:' + (seamY - 7) + 'px;' + (d.shiny ? '-webkit-filter:hue-rotate(' + ((Math.random() * 360) | 0) + 'deg);filter:hue-rotate(' + ((Math.random() * 360) | 0) + 'deg);' : ''));
+        tween(sp, [{ transform: 'translate(0px,0px) scale(.2) rotate(0deg)', opacity: 1 }, { transform: 'translate(' + (Math.cos(a) * r).toFixed(1) + 'px,' + (Math.sin(a) * r - 40).toFixed(1) + 'px) scale(' + sc.toFixed(2) + ') rotate(180deg)', opacity: 0 }], { duration: 800 + Math.random() * 500, delay: Math.random() * 150, easing: 'ease-out' }, alv);
+      }
+      var D = 330, FY = seamY - 200;   // the won drone's own art, popping out of the capsule (outer box enters, inner box bobs)
+      var dw = add('div', 'cas-droneW', 'left:' + (cx - D / 2) + 'px;top:' + (FY - D / 2) + 'px;width:' + D + 'px;height:' + D + 'px;opacity:0');
+      dw.innerHTML = '<div class="cas-droneB"><img src="' + (api.art ? api.art(d) : '') + '" alt="" draggable="false"></div>';
+      tween(dw, [{ transform: 'translateY(200px) scale(.12)', opacity: 0 }, { transform: 'translateY(-18px) scale(1.12)', opacity: 1, offset: 0.72 }, { transform: 'translateY(0px) scale(1)', opacity: 1 }], { duration: 850, delay: 150, easing: 'cubic-bezier(.2,.9,.3,1)' }, alv);
+      later(function () { say(res.title + (res.sub ? '<small>' + res.sub + '</small>' : ''), true); announce(res); }, 330);
+    }
+    // Front-view lever, drawn on one canvas as a single solid piece. The arm swings about the horizontal axle on the right side of the
+    // cabinet: th = 0 is straight up, th = PI/2 points at the player, larger th hangs down. The knob keeps its orthographic position
+    // (y = HUB.y - L cos th, so it stays under the finger); only sizes get a weak perspective as the arm comes toward the player.
+    function pers(z) { return 1 / (1 - z / PERSP); }
     function drawLever() {
-      var c = Math.cos(th), s = Math.sin(th);
-      var rod = q('cas-rod'), rw = ROD_W * (1 + 0.18 * s);
-      rod.style.width = rw + 'px'; rod.style.height = L + 'px'; rod.style.left = (HUB.x - rw / 2) + 'px'; rod.style.top = (HUB.y - L) + 'px';
-      rod.style.transformOrigin = '50% 100%'; rod.style.transform = 'scaleY(' + c.toFixed(4) + ')';
-      var ks = KNOB * (1 + 0.24 * s), knob = q('cas-knob');
-      knob.style.width = ks + 'px'; knob.style.height = ks + 'px'; knob.style.left = (HUB.x - ks / 2) + 'px'; knob.style.top = (HUB.y - L * c - ks / 2) + 'px';
+      var cv2 = q('cas-lever-cv'), g = cv2.getContext('2d'), k = S * dpr;
+      if (!leverImgs || !cv2.width) return;
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv2.width, cv2.height);
+      g.setTransform(k, 0, 0, k, -LV.x * k, -LV.y * k);
+      var c = Math.cos(th), sn = Math.sin(th);
+      function yAt(d) { return HUB.y - d * c; }
+      function wAt(d, base) { return base * pers(d * sn); }
+      var tipY = yAt(L), sw1 = wAt(L, SHAFT_W), bd = BALL * pers(L * sn);
+      g.save(); g.translate(-9, 12);                                  // soft shadow of the arm on the cabinet
+      g.fillStyle = 'rgba(8,0,18,.28)'; g.beginPath(); g.moveTo(HUB.x - SHAFT_W / 2, HUB.y); g.lineTo(HUB.x + SHAFT_W / 2, HUB.y); g.lineTo(HUB.x + sw1 / 2, tipY); g.lineTo(HUB.x - sw1 / 2, tipY); g.closePath(); g.fill();
+      g.beginPath(); g.arc(HUB.x, tipY, bd / 2, 0, 6.2832); g.fill(); g.restore();
+      var d0 = -13, d1 = 36, yA = yAt(d0), yB = yAt(d1), w0 = wAt(d0, SLEEVE_W), w1 = wAt(d1, SLEEVE_W);   // gold clamp around the arm's root
+      var gd = g.createLinearGradient(HUB.x - w1 / 2, 0, HUB.x + w1 / 2, 0);
+      gd.addColorStop(0, '#5a3606'); gd.addColorStop(0.16, '#b9801a'); gd.addColorStop(0.38, '#ffe58f'); gd.addColorStop(0.58, '#e0a52b'); gd.addColorStop(0.85, '#9a6410'); gd.addColorStop(1, '#4a2c05');
+      g.fillStyle = gd; g.strokeStyle = '#2b1405'; g.lineWidth = 1.6;
+      g.beginPath(); g.moveTo(HUB.x - w0 / 2, yA); g.lineTo(HUB.x - w1 / 2, yB); g.lineTo(HUB.x + w1 / 2, yB); g.lineTo(HUB.x + w0 / 2, yA); g.closePath(); g.fill(); g.stroke();
+      var rx = w1 / 2, ry = Math.max(1.2, rx * Math.abs(sn));        // its end cap opens up as the arm turns toward the player
+      var cg = g.createRadialGradient(HUB.x - rx * 0.3, yB - ry * 0.3, 1, HUB.x, yB, rx * 1.05);
+      cg.addColorStop(0, '#fff0b0'); cg.addColorStop(0.55, '#e2a82a'); cg.addColorStop(1, '#8a5a0c');
+      g.fillStyle = cg; g.beginPath(); g.ellipse(HUB.x, yB, rx, ry, 0, 0, 6.2832); g.fill(); g.stroke();
+      var len = tipY - yB, n = Math.max(1, Math.ceil(Math.abs(len) / 2)), tex = leverImgs.shaft, i2;   // chrome shaft: rows of the texture, widening with perspective
+      for (i2 = 0; i2 < n; i2++) {
+        var t0 = i2 / n, t1 = (i2 + 1) / n, ya = yB + len * t0, yb = yB + len * t1, w = wAt(d1 + (L - d1) * t0, SHAFT_W);
+        g.drawImage(tex, 0, Math.min(tex.height - 2, t0 * (tex.height - 2)), tex.width, 2, HUB.x - w / 2, Math.min(ya, yb), w, Math.abs(yb - ya) + 0.8);
+      }
+      var bh = bd * (238 / 244); g.drawImage(leverImgs.ball, HUB.x - bd / 2, tipY - bh / 2, bd, bh);   // red ball, the outermost thing
     }
     function poor() { return api.bux() < api.cost; }
     function syncPoor() { lever.classList.toggle('poor', !spinning && poor()); if (!spinning && api.bux() !== shownBux) setBux(api.bux()); }
@@ -292,10 +432,12 @@
       cancelAnimationFrame(raf); window.removeEventListener('resize', onResize);
       timers.forEach(clearTimeout);
       if (spinning && result) { spinning = false; api.reveal(result, true); }   // closed mid-spin: prize was already saved; grant the pending XP now
+      announceAll();   // closed before (or without) tapping the capsule: still tell the player what they won
     }
     window.addEventListener('resize', onResize);
     layout(); setBux(api.bux()); syncPoor();
     loadStrips(function (s) { sharp = s.reel_strip; blurred = s.reel_strip_blur; });
+    loadLeverImgs(function () { if (alive) drawLever(); });
     raf = requestAnimationFrame(frame);
     var ctl = {
       destroy: destroy,

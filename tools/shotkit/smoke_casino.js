@@ -3,7 +3,9 @@
 // at any distance"), the lever crank spins, $H 2,500 is deducted, $H/XP payback (XP through gainXp, Stick Time doubles),
 // forced drone win (real wild drone, IVs 10-15, no Mythic, Dex = caught), GiftCard win, saved pity counter (40th spin = Epic,
 // then reset), spins blocked under $H 2,500 (lever greyed) and with a full Drone Bag, odds sanity, prizes limited to
-// drone / giftcard / $H / XP, Back + close.
+// drone / giftcard / $H / XP, Back + close. Casino fixes (pt824u): generic prize capsule + tap-to-open reveal (real drone art / name /
+// rarity, toast delayed until the tap, shown when a new pull or closing skips it, works without Element.animate), front-view lever
+// canvas, price sign reads CASINO_COST, night mode keeps the casino as in light mode.
 // Screenshots: SHOTS dir when set.
 const { launch, check, w } = require('./xmas_smoke_lib');
 const fs = require('fs'), path = require('path');
@@ -13,7 +15,7 @@ let fails = 0;
 const wrap = (name, ok, detail) => { check(name, ok, detail); if (!ok) fails++; };
 const settle = async p => { for (let i = 0; i < 20; i++) { if (await p.evaluate(() => __ws.casinoUi && __ws.casinoUi.spinning)) break; await w(50); } for (let i = 0; i < 80; i++) { if (!(await p.evaluate(() => __ws.casinoUi && __ws.casinoUi.spinning))) break; await w(100); } await w(300); };
 const crank = async p => {   // real pointer drag on the lever, knob down past the bottom
-  const k = await p.evaluate(() => { const r = document.getElementById('cas-knob').getBoundingClientRect(); const s = document.getElementById('cas-stage').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: s.height }; });
+  const k = await p.evaluate(() => { const s = document.getElementById('cas-stage').getBoundingClientRect(), S = s.width / 712; return { x: s.left + 626 * S, y: s.top + (548 - 318) * S, h: s.height }; });
   await p.mouse.move(k.x, k.y); await p.mouse.down();
   for (let i = 1; i <= 24; i++) { await p.mouse.move(k.x, k.y + i * k.h * 0.022); await w(16); }
   await p.mouse.up();
@@ -91,12 +93,42 @@ const totalXp = (p, s) => p.evaluate(s => { let t = s.xp; for (let l = 1; l < s.
     s0 = await snap(p);
     await p.evaluate(() => __ws.casinoForce('drone'));
     await p.evaluate(() => __ws.casinoUi.pull()); await w(300); await settle(p); await w(1200);
-    const dw = await p.evaluate(n => { const S = __ws.save, d = S.drones[S.drones.length - 1]; return { n: S.drones.length, d: { mon: d.mon, rarity: d.rarity, ivs: d.ivs, origin: d.origin, shiny: d.shiny }, dex: S.dex[d.mon], tray: __ws.casinoUi.trayCount, msg: __ws.casinoUi.message }; }, s0.n);
+    const dw = await p.evaluate(n => { const S = __ws.save, d = S.drones[S.drones.length - 1]; return { n: S.drones.length, d: { mon: d.mon, rarity: d.rarity, ivs: d.ivs, origin: d.origin, shiny: d.shiny }, dex: S.dex[d.mon], tray: __ws.casinoUi.trayCount, msg: __ws.casinoUi.message, name: d.name }; }, s0.n);
     wrap('forced drone win adds one real drone (origin Whoop Casino)', dw.n === s0.n + 1 && dw.d.origin === 'Whoop Casino', JSON.stringify(dw.d));
     wrap('drone IVs are 10-15 on HP, DMG and DEF, never a Mythic', dw.d.ivs.length === 3 && dw.d.ivs.every(v => v >= 10 && v <= 15) && dw.d.rarity !== 'mythic');
     wrap('drone registered in the Dex as caught', dw.dex === 2);
-    wrap('prize capsule dropped into the tray + name shown', dw.tray >= 1 && dw.msg.length > 1, dw.msg);
+    wrap('prize capsule dropped into the tray; the message does not name the drone', dw.tray >= 1 && /Drone win/.test(dw.msg) && dw.msg.indexOf(dw.name) < 0, dw.msg);
     await shot(p, '04_casino_payout_drone.png');
+    // ---- 4b. capsule: generic art, no toast before the tap, tap opens it and shows the REAL prize
+    const cap0 = await p.evaluate(() => { const c = document.querySelector('#cas-chute .cas-cap'), t = (document.getElementById('toasts') || {}).innerText || ''; return { has: !!c, src: c && c.querySelector('img').getAttribute('src'), toast: /added to Drone Bag/.test(t), fx: document.getElementById('cas-fx').children.length }; });
+    wrap('capsule is the generic capsule; no "added to Drone Bag" toast and no reveal before the tap', cap0.has && /capsule_generic/.test(cap0.src) && !cap0.toast && cap0.fx === 0, JSON.stringify(cap0));
+    const cpos = await p.evaluate(() => { const r = document.querySelector('#cas-chute .cas-cap').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await shot(p, '04a_capsule_in_tray.png');
+    await p.mouse.click(cpos.x, cpos.y); await w(2300);
+    const rv = await p.evaluate(() => { const S = __ws.save, d = S.drones[S.drones.length - 1], img = document.querySelector('#cas-fx .cas-droneW img'), t = (document.getElementById('toasts') || {}).innerText || ''; return { name: d.name, art: img && img.getAttribute('src'), want: __ws.monArtSrc(d), msg: __ws.casinoUi.message, count: (t.match(/added to Drone Bag/g) || []).length, toastName: t.indexOf(d.name) >= 0, op: img && getComputedStyle(img.parentNode.parentNode).opacity, halves: document.querySelectorAll('#cas-fx .cas-half').length }; });
+    wrap('tap opens the capsule: the won drone\'s own art pops out, capsule halves shown', !!rv.art && rv.art === rv.want && rv.op === '1' && rv.halves === 2, JSON.stringify({ art: rv.art, want: rv.want, op: rv.op, halves: rv.halves }));
+    wrap('reveal shows the drone name + rarity; "added to Drone Bag" toast appears once, after the tap', rv.msg.indexOf(rv.name) >= 0 && rv.count === 1 && rv.toastName, JSON.stringify({ msg: rv.msg, count: rv.count }));
+    await shot(p, '04b_capsule_reveal.png');
+    // new pull without tapping: the toast is shown at that moment, the prize was already saved
+    await p.evaluate(() => __ws.casinoForce('drone')); await p.evaluate(() => __ws.casinoUi.pull()); await w(300); await settle(p); await w(1200);
+    const np0 = await p.evaluate(() => { const S = __ws.save, d = S.drones[S.drones.length - 1], t = (document.getElementById('toasts') || {}).innerText || ''; return { name: d.name, n: S.drones.length, toast: t.indexOf(d.name + ' added to Drone Bag') >= 0 }; });
+    await w(3500);
+    const pulled = await p.evaluate(() => { __ws.casinoForce('h'); return __ws.casinoUi.pull(); });
+    for (let i = 0; i < 30; i++) { await w(100); if (await p.evaluate(nm => ((document.getElementById('toasts') || {}).innerText || '').indexOf(nm + ' added to Drone Bag') >= 0, np0.name)) break; }
+    const np1 = await p.evaluate(nm => { const t = (document.getElementById('toasts') || {}).innerText || ''; return { pulled: 0, t, why: __ws.casinoCanSpin(), spin: __ws.casinoUi.spinning, toast: t.indexOf(nm + ' added to Drone Bag') >= 0, caps: document.querySelectorAll('#cas-chute .cas-cap').length }; }, np0.name); np1.pulled = pulled;
+    wrap('starting a new pull without tapping the capsule shows its toast (drone already in the bag)', !np0.toast && np1.toast && np0.n > 0, JSON.stringify({ np0, np1 }));
+    await settle(p); await w(500);
+    // Element.animate missing (old WebView): the tween fallback still reveals the drone
+    await p.evaluate(() => { window.__animSaved = Element.prototype.animate; Element.prototype.animate = undefined; __ws.casinoForce('drone'); __ws.casinoUi.pull(); }); await w(300); await settle(p); await w(1200);
+    const cp2 = await p.evaluate(() => { const r = document.querySelector('#cas-chute .cas-cap').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, noAnim: typeof Element.prototype.animate !== 'function' }; });
+    await p.mouse.click(cp2.x, cp2.y); await w(2300);
+    const rv2 = await p.evaluate(() => { const S = __ws.save, d = S.drones[S.drones.length - 1], img = document.querySelector('#cas-fx .cas-droneW img'), w2 = img && img.parentNode.parentNode, top = document.querySelectorAll('#cas-fx .cas-half')[1]; const r = { name: d.name, art: img && img.getAttribute('src'), want: __ws.monArtSrc(d), op: w2 && w2.style.opacity, tf: w2 && w2.style.transform, topOp: top && top.style.opacity }; Element.prototype.animate = window.__animSaved; return r; });
+    wrap('without Element.animate the tween fallback reveals the drone (full opacity, settled)', cp2.noAnim && rv2.art === rv2.want && parseFloat(rv2.op) === 1 && /scale\(1(\.0+)?\)/.test(rv2.tf || '') && parseFloat(rv2.topOp) === 0, JSON.stringify(rv2));
+    await p.evaluate(() => { __ws.casinoForce('h'); __ws.casinoUi.pull(); }); await settle(p); await w(300);
+    // ---- 4c. price sign + front-view lever
+    const ui = await p.evaluate(() => { const cv = document.getElementById('cas-lever-cv'); const px = () => { const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n; }; __ws.casinoUi.setLever(0); const rest = px(); __ws.casinoUi.setLever(1.25); const mid = px(); __ws.casinoUi.setLever(2.5); const full = px(); __ws.casinoUi.setLever(0); return { sign: document.getElementById('cas-price').textContent, cost: __ws.CASINO_COST, oldImgs: !!document.getElementById('cas-rod') || !!document.getElementById('cas-hub') || !!document.getElementById('cas-knob'), rest, mid, full, cvIsCanvas: cv.tagName === 'CANVAS' }; });
+    wrap('price sign reads the real CASINO_COST', ui.sign === '$H ' + ui.cost.toLocaleString('en-US') && ui.cost === 2500, ui.sign);
+    wrap('lever is one front-view canvas (old 3-piece images gone) and draws at rest / mid / full pull', ui.cvIsCanvas && !ui.oldImgs && ui.rest > 500 && ui.mid > 500 && ui.full > 500 && ui.rest !== ui.mid, JSON.stringify(ui));
     const many = await p.evaluate(() => { const out = []; for (let i = 0; i < 400; i++) out.push(__ws.casinoRollDrone(false)); const ep = []; for (let i = 0; i < 60; i++) ep.push(__ws.casinoRollDrone(true)); return { myth: out.filter(d => d.rarity === 'mythic' || d.rarity === 'legendary').length, lowIv: out.concat(ep).filter(d => d.ivs.some(v => v < 10 || v > 15)).length, epicOk: ep.every(d => d.rarity === 'epic'), rar: out.reduce((a, d) => (a[d.rarity] = (a[d.rarity] || 0) + 1, a), {}), mons: new Set(out.map(d => d.mon)).size, gen2: out.filter(d => d.mon >= 104).length }; });
     wrap('400 drone rolls: no Mythic, all IVs 10-15, many species, Rare/Epic boosted', many.myth === 0 && many.lowIv === 0 && many.mons > 20 && (many.rar.rare || 0) + (many.rar.epic || 0) > 40, JSON.stringify(many));
     wrap('pity rolls are always Epic; Gen 2 stays locked before Jan 2', many.epicOk && many.gen2 === 0);
@@ -151,6 +183,12 @@ const totalXp = (p, s) => p.evaluate(s => { let t = s.xp; for (let l = 1; l < s.
     // ---- 9. sounds through WhoopSfx, Back/close
     const sf = await p.evaluate(() => (__ws.sfx.state().history || []).map(h => h.name).filter(n => /^casino/.test(n)));
     wrap('casino sounds play through the game sound system', sf.includes('casinoRatchet') && sf.includes('casinoThunk'), [...new Set(sf)].join(','));
+    // closing the screen without tapping the capsule still tells the player what they won
+    await p.evaluate(() => { __ws.save.bux = 60000; __ws.casinoForce('drone'); __ws.casinoUi.pull(); }); await w(300); await settle(p); await w(1200);
+    const cl0 = await p.evaluate(() => { const d = __ws.save.drones[__ws.save.drones.length - 1]; return { name: d.name, toast: ((document.getElementById('toasts') || {}).innerText || '').indexOf(d.name + ' added to Drone Bag') >= 0 }; });
+    await p.evaluate(() => { window.onNativeBack(); }); await w(400);
+    const cl1 = await p.evaluate(nm => ((document.getElementById('toasts') || {}).innerText || '').indexOf(nm + ' added to Drone Bag') >= 0, cl0.name);
+    wrap('closing the casino without tapping the capsule shows the "added to Drone Bag" toast', !cl0.toast && cl1, JSON.stringify({ cl0, cl1 }));
     const back = await p.evaluate(() => { window.onNativeBack(); return !document.querySelector('.casino-screen') && !__ws.casinoUi; });
     wrap('Back closes the casino', back);
     // ---- 10. night mode: the casino is art, so #layer is not inverted while it is open; other screens keep night mode; closing restores it

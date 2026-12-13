@@ -3252,6 +3252,41 @@ html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
 .casino-stage .cas-lever { position: absolute; left: 0; top: 0; width: 712px; height: 1060px; pointer-events: none; transition: filter .25s, opacity .25s; }
 .casino-stage .cas-lever.poor { -webkit-filter: grayscale(1) brightness(.75); filter: grayscale(1) brightness(.75); opacity: .75; }
 .casino-stage .cas-lever-hit { position: absolute; pointer-events: auto; cursor: grab; touch-action: none; }
+.casino-stage .cas-lever-cv { position: absolute; }
+/* price sign: a small gold-bezeled plaque on the seam between the control panel and the payout chute */
+.casino-stage .cas-sign { position: absolute; left: 182px; top: 769px; width: 254px; height: 33px; box-sizing: border-box; pointer-events: none; border-radius: 11px; padding: 3px; background: linear-gradient(#ffe69a 0%, #e6b53f 28%, #b8841f 62%, #f1cc6a 100%); box-shadow: 0 0 0 1.5px #2b1405, 0 3px 0 1.5px rgba(10,2,20,.55), 0 6px 10px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.7); }
+.casino-stage .cas-sign-plate { position: relative; width: 100%; height: 100%; border-radius: 8px; box-sizing: border-box; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; -webkit-justify-content: center; justify-content: center; background: radial-gradient(ellipse at 50% 0%, #5a2290 0%, #2c0f4d 55%, #15062a 100%); box-shadow: inset 0 0 0 1.5px #7b3cb6, inset 0 3px 7px rgba(0,0,0,.7), inset 0 -1px 0 rgba(255,255,255,.12); font-weight: 900; }
+.casino-stage .cas-sign-lbl { font-size: 10.5px; letter-spacing: 1.6px; color: #f2c14e; text-shadow: 0 1px 0 rgba(0,0,0,.65), 0 0 6px rgba(242,193,78,.55); white-space: nowrap; margin-right: 7px; }
+.casino-stage .cas-sign-sep { width: 2px; height: 17px; border-radius: 1px; background: linear-gradient(rgba(242,193,78,0), #f2c14e, rgba(242,193,78,0)); opacity: .85; margin-right: 7px; }
+.casino-stage .cas-sign-price { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; font-size: 18px; color: #fff3c4; text-shadow: 0 2px 0 #5a2b00, 0 0 9px rgba(255,213,74,.85); white-space: nowrap; letter-spacing: .3px; }
+.casino-stage .cas-sign-price img { width: 21px; height: 21px; margin-right: 4px; -webkit-user-drag: none; }
+.casino-stage .cas-bulb { position: absolute; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff 0, #fff 18%, #ffe27a 45%, #d99a14 100%); box-shadow: 0 0 6px 2px rgba(255,213,74,.8), 0 0 0 1px #5a3a00; -webkit-animation: casBulb 1.6s infinite; animation: casBulb 1.6s infinite; }
+.casino-stage .cas-bulb.l1 { left: 7px; } .casino-stage .cas-bulb.l2 { left: 19px; -webkit-animation-delay: .4s; animation-delay: .4s; }
+.casino-stage .cas-bulb.r1 { right: 7px; -webkit-animation-delay: .8s; animation-delay: .8s; } .casino-stage .cas-bulb.r2 { right: 19px; -webkit-animation-delay: 1.2s; animation-delay: 1.2s; }
+@-webkit-keyframes casBulb { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@keyframes casBulb { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+/* prize capsule (generic) + tap-to-open reveal. Filters sit on boxes, not on the pictures, so night mode never touches them. */
+.casino-stage .cas-cap { position: absolute; left: 0; top: 0; will-change: transform; pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.casino-stage .cas-cap img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; -webkit-user-drag: none; }
+.casino-stage .cas-cap.ready { -webkit-animation: casCapGlow 1.15s ease-in-out infinite; animation: casCapGlow 1.15s ease-in-out infinite; }
+@-webkit-keyframes casCapGlow { 0%, 100% { -webkit-filter: drop-shadow(0 0 4px rgba(255,213,74,.45)) brightness(1); } 50% { -webkit-filter: drop-shadow(0 0 16px rgba(255,213,74,.95)) brightness(1.12); } }
+@keyframes casCapGlow { 0%, 100% { filter: drop-shadow(0 0 4px rgba(255,213,74,.45)) brightness(1); } 50% { filter: drop-shadow(0 0 16px rgba(255,213,74,.95)) brightness(1.12); } }
+.casino-stage .cas-cap.shake { -webkit-animation: casCapShake .42s linear; animation: casCapShake .42s linear; }
+@-webkit-keyframes casCapShake { 0% { margin-left: 0; } 10% { margin-left: -6px; } 25% { margin-left: 6px; } 40% { margin-left: -7px; } 55% { margin-left: 7px; } 70% { margin-left: -4px; } 85% { margin-left: 4px; } 100% { margin-left: 0; } }
+@keyframes casCapShake { 0% { margin-left: 0; } 10% { margin-left: -6px; } 25% { margin-left: 6px; } 40% { margin-left: -7px; } 55% { margin-left: 7px; } 70% { margin-left: -4px; } 85% { margin-left: 4px; } 100% { margin-left: 0; } }
+.casino-stage .cas-fx { position: absolute; left: 0; top: 0; width: 712px; height: 1060px; pointer-events: none; }
+.casino-stage .cas-fx .cas-half { position: absolute; will-change: transform, opacity; -webkit-user-drag: none; }
+.casino-stage .cas-fx .cas-glow { position: absolute; border-radius: 50%; }
+.casino-stage .cas-fx .cas-rays { position: absolute; border-radius: 50%; }
+.casino-stage .cas-fx .cas-rays canvas { display: block; -webkit-animation: casSpin 5s linear infinite; animation: casSpin 5s linear infinite; }
+@-webkit-keyframes casSpin { to { -webkit-transform: rotate(360deg); } }
+@keyframes casSpin { to { transform: rotate(360deg); } }
+.casino-stage .cas-fx .cas-spark { position: absolute; width: 14px; height: 14px; background: radial-gradient(circle, #fff 0, #fff 25%, rgba(255,255,255,0) 70%); -webkit-clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); }
+.casino-stage .cas-fx .cas-droneW { position: absolute; will-change: transform; }
+.casino-stage .cas-fx .cas-droneB { width: 100%; height: 100%; -webkit-filter: drop-shadow(0 8px 10px rgba(0,0,0,.5)); filter: drop-shadow(0 8px 10px rgba(0,0,0,.5)); -webkit-animation: casBob 2.2s ease-in-out infinite alternate; animation: casBob 2.2s ease-in-out infinite alternate; }
+.casino-stage .cas-fx .cas-droneB img { width: 100%; height: 100%; -webkit-user-drag: none; }
+@-webkit-keyframes casBob { from { -webkit-transform: translateY(0); } to { -webkit-transform: translateY(-9px); } }
+@keyframes casBob { from { transform: translateY(0); } to { transform: translateY(-9px); } }
 /* Night mode: the Whoop Casino is full-colour painted art (background, machine, reels, lever, capsules), so it is kept out of the UI invert.
    While the casino screen is open, game.js puts .casino-open on #layer: #layer is not inverted and the casino's pictures / canvases
    drop their own cancel filter, so the screen looks exactly like light mode (a second invert on top would clip the colours). Every

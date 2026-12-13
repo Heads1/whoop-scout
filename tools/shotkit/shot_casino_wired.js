@@ -47,7 +47,7 @@ const settle = async p => { for (let i = 0; i < 20; i++) { if (await p.evaluate(
     await p.evaluate(() => __ws.casinoForce('drone'));
     await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 85, maxWidth: 824, maxHeight: 1830, everyNthFrame: 1 });
     await w(500);
-    const k = await p.evaluate(() => { const r = document.getElementById('cas-knob').getBoundingClientRect(); const s = document.getElementById('cas-stage').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: s.height }; });
+    const k = await p.evaluate(() => { const s = document.getElementById('cas-stage').getBoundingClientRect(), S = s.width / 712; return { x: s.left + 626 * S, y: s.top + (548 - 318) * S, h: s.height }; });
     await p.mouse.move(k.x, k.y); await p.mouse.down();
     for (let i = 1; i <= 26; i++) { await p.mouse.move(k.x, k.y + i * k.h * 0.021); await w(22); }
     await p.mouse.up();
