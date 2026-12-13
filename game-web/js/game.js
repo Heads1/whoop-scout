@@ -5292,12 +5292,72 @@
       <div class="ach-reward dc-reward">${dcRewardChips(def, entry)}</div>
       ${state === 'done' ? `<button class="btn-primary dc-claim" data-claim="${esc(entry.day + '|' + entry.id)}">🎁 Complete! Tap to claim from Robot Lady</button>` : ''}
       ${state === 'claimed' ? `<div class="dc-claimed">✓ Claimed · next challenge drops at midnight</div>` : ''}
+      ${state === 'active' && !opts.noBribe ? dcBribeBtn(entry) : ''}
     </div>`;
   }
   function dcFindEntry(ref) {
     const st = dcState();
     const all = dcToday(st).concat(st.backlog).filter(Boolean);
     return all.find(e => (e.day + '|' + e.id) === ref) || null;
+  }
+  // pt801u: Bribe Robot Lady. Spend 10,000 $H to swap ONE unfinished daily challenge for a new one, once per day.
+  // The used reroll is saved as st.bribeDay = the daily day key it was used on, so it comes back when the dailies roll
+  // over (same day key + trusted time as dailyEnsure). st.bribeGone[day] lists challenges that were swapped away today,
+  // so a reroll never brings back a challenge already seen today.
+  const DC_BRIBE_COST = 10000;
+  const dcBribeUsed = st => !!st.bribeDay && !!st.day && st.bribeDay >= st.day;
+  function dcBribeBtn(entry) {
+    const st = dcState(), used = dcBribeUsed(st), poor = (Number(save.bux) || 0) < DC_BRIBE_COST;
+    const off = used || poor;
+    return `<button type="button" class="btn-primary dc-bribe" data-bribe="${esc(entry.day + '|' + entry.id)}"${off ? ' disabled' : ''}${used ? ' title="Already used today"' : poor ? ' title="Not enough $H"' : ''}>Bribe Robot Lady · $H ${fmt(DC_BRIBE_COST)}</button>`;
+  }
+  function dcBribePick(st, old) {
+    const gone = (st.bribeGone && Array.isArray(st.bribeGone[st.day])) ? st.bribeGone[st.day] : [];
+    const skip = new Set(dcToday(st).concat(st.backlog).filter(Boolean).map(e => e.id).concat(gone, [old.id]));
+    const pool = (DC().pool || []).filter(dcEligible).filter(c => !skip.has(c.id));
+    if (!pool.length) return null;
+    const r = Math.random;
+    return dcMakeEntry(pool[Math.floor(r() * pool.length) % pool.length], old.day, r);
+  }
+  // Returns true if the reroll happened. Re-checks everything at confirm time.
+  function dcBribe(ref) {
+    dailyEnsure();
+    const st = dcState();
+    const cur = dcToday(st);
+    const i = cur.findIndex(e => e && (e.day + '|' + e.id) === ref);
+    if (i < 0) return false;
+    const old = cur[i];
+    if (old.done || old.claimed) return false;
+    if (dcBribeUsed(st)) { toast('You already bribed Robot Lady today. Try again tomorrow!', 'warn'); return false; }
+    if ((Number(save.bux) || 0) < DC_BRIBE_COST) { toast(`Not enough $H (need $H ${fmt(DC_BRIBE_COST)})`, 'warn'); return false; }
+    const nu = dcBribePick(st, old);
+    if (!nu) { toast('Robot Lady has no other challenges for you right now', 'warn'); return false; }
+    save.bux -= DC_BRIBE_COST;
+    if (!st.bribeGone || typeof st.bribeGone !== 'object' || Array.isArray(st.bribeGone)) st.bribeGone = {};
+    for (const d of Object.keys(st.bribeGone)) if (d < st.day) delete st.bribeGone[d];
+    st.bribeGone[st.day] = (Array.isArray(st.bribeGone[st.day]) ? st.bribeGone[st.day] : []).concat([old.id]);
+    if (Array.isArray(st.curs) && st.curs.length) st.curs[i] = nu; else st.curs = cur.map((e, k) => k === i ? nu : e);
+    st.cur = st.curs[0] || null;
+    st.bribeDay = st.day;
+    persist();
+    try { updateHud(); } catch (e) { /* ignore */ }
+    dailyRefreshUi();
+    toast('🤖 Robot Lady: Deal! Here is a new challenge.', 'good');
+    return true;
+  }
+  function dcBribeAsk(ref) {
+    dailyEnsure();
+    const st = dcState();
+    const e = dcToday(st).find(x => x && (x.day + '|' + x.id) === ref);
+    if (!e || e.done || e.claimed) return;
+    if (dcBribeUsed(st)) { toast('You already bribed Robot Lady today. Try again tomorrow!', 'warn'); return; }
+    if ((Number(save.bux) || 0) < DC_BRIBE_COST) { toast(`Not enough $H (need $H ${fmt(DC_BRIBE_COST)})`, 'warn'); return; }
+    openConfirmModal({
+      title: 'Bribe Robot Lady',
+      message: `Bribe Robot Lady $H ${fmt(DC_BRIBE_COST)} for a new challenge?`,
+      confirmLabel: 'Bribe', cancelLabel: 'Cancel',
+      onConfirm: () => dcBribe(ref)
+    });
   }
   // Challenges screen. Built from sections so Weekly and Event challenges can slot in later; a section with nothing
   // in it is not drawn (no placeholder content).
@@ -5314,7 +5374,7 @@
       const sections = [
         { id: 'daily', title: '', sub: `New challenge in <b id="dc-left">${formatHMS(left)}</b>`,
           body: (dcToday(st).length ? dcToday(st).map(e => dcCard(e)).join('') : '<div class="dc-empty">Robot Lady is thinking up your next challenge…</div>')
-            + st.backlog.filter(e => e && e.done && !e.claimed).map(e => dcCard(e, { kicker: 'Still to claim' })).join('') },
+            + st.backlog.filter(e => e && e.done && !e.claimed).map(e => dcCard(e, { kicker: 'Still to claim', noBribe: true })).join('') },
         { id: 'encounters', title: 'Robot Lady’s drones', sub: 'Waits here until you beat it',
           body: dcEncList(st).map(enc => {
             return `<div class="dc-enc-row"><div class="dc-enc-q">?</div><div class="grow"><div class="dc-title" style="font-size:14px;">A mystery drone is waiting</div><div class="dc-text">Rare odds boosted · sent by Robot Lady</div></div><button class="btn-primary dc-fly" data-fly="${esc(enc.key)}">⚔️ Fly it</button></div>`;
@@ -5330,6 +5390,7 @@
       el.querySelectorAll('[data-claim]').forEach(b => bindTap(b, () => { const e = dcFindEntry(b.dataset.claim); if (e) openRobotLadyCutscene(e); }));
       el.querySelectorAll('.dc-card.done').forEach(c => bindTap(c, ev => { if (ev && ev.target && ev.target.closest && ev.target.closest('[data-claim]')) return; const e = dcFindEntry(c.dataset.dc); if (e) openRobotLadyCutscene(e); }));
       el.querySelectorAll('[data-fly]').forEach(b => bindTap(b, () => dailyStartEncounter(b.dataset.fly)));
+      el.querySelectorAll('[data-bribe]').forEach(b => bindTap(b, () => dcBribeAsk(b.dataset.bribe)));
     };
     paint();
     el._dailyRefresh = paint;
@@ -12144,7 +12205,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { droneGrade, dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { dcBribe, dcBribeUsed: () => dcBribeUsed(dcState()), droneGrade, dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
 
 
     // v0.7 hooks
