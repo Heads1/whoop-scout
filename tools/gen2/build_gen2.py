@@ -20,6 +20,37 @@ MON_JS = REPO / 'game-web/js/monsters.js'
 ROSTER = HERE / 'gen2_roster.json'
 GEN1_LAST = 103
 
+# Gen 2 evolutions (#104-#127; Galaxion #128 never evolves). Names have no numbers. grounded = a walker/quadruped that carries
+# its motors (no hover bob); hovering forms (jets, wings, a floating serpent) bob like Gen 1's fliers.
+# num: (name, grounded, creature)
+EVOLUTIONS = {
+ 104: ('Rocketitan', False, 'armoured rocket-titan warrior on jet boots'),
+ 105: ('Cometfang', True, 'icy comet wolf'),
+ 106: ('Grumolith', True, 'hulking cratered moon golem'),
+ 107: ('Ringrath', True, 'striped gas-giant brute'),
+ 108: ('Sputnihawk', False, 'solar-winged satellite hawk'),
+ 109: ('Glintleo', True, 'crystal star lion'),
+ 110: ('Gulpmaw', True, 'void-maw beast'),
+ 111: ('Saucerak', True, 'armoured alien saucer invader'),
+ 112: ('Brainulord', True, 'psychic alien overlord'),
+ 113: ('Helmonaut', True, 'armoured astronaut knight'),
+ 114: ('Orbitronus', True, 'space-station colossus'),
+ 115: ('Rubblebeast', True, 'crystal-asteroid ankylosaur'),
+ 116: ('Nebulynx', True, 'nebula lynx'),
+ 117: ('Roverex', True, 'mech-dinosaur Mars rover'),
+ 118: ('Plutusk', True, 'ice mammoth'),
+ 119: ('Landerachnid', True, 'lunar-lander spider mech'),
+ 120: ('Aurorwyrm', False, 'aurora serpent dragon'),
+ 121: ('Constellursa', True, 'constellation great bear'),
+ 122: ('Solblaze', True, 'blazing sun warrior'),
+ 123: ('Marzerker', True, 'red Martian berserker'),
+ 124: ('Kaboomageddon', True, 'supernova energy demon'),
+ 125: ('Hatchnovus', False, 'hatched golden star dragon'),
+ 126: ('Junkraider', True, 'scrap-mech brute'),
+ 127: ('Amethysaur', True, 'amethyst crystal stegosaur'),
+}
+EVO_JS = REPO / 'game-web/js/evolutions.js'
+
 # hp, dmg, def, spd  (kept inside Gen 1's range for the same rarity; means track Gen 1's means)
 STATS = {
     104: (76, 19, 13, 22), 105: (74, 18, 13, 24), 106: (86, 17, 19, 13), 108: (78, 18, 15, 19),
@@ -201,7 +232,7 @@ def build(roster):
                  'w': SPAWN_W[r['rarity']], 'why': why, 'minLvl': SPAWN_MIN[r['rarity']]}
         e = {'num': n, 'slug': r['slug'], 'name': r['name'], 'type': r['type'], 'icon': r['icon'], 'rarity': r['rarity'],
              'rarityLabel': 'Legendary' if myth else r['rarity'].capitalize(), 'starter': False,
-             'evo': 'Legendary · does not evolve' if myth else '', 'creature': r['creature'], 'desc': r['desc'],
+             'evo': 'Legendary · does not evolve' if myth else (f"Evolves into {EVOLUTIONS[r['num']][0]}" if r['num'] in EVOLUTIONS else ''), 'creature': r['creature'], 'desc': r['desc'],
              'stats': {'hp': hp, 'dmg': dmg, 'def': df, 'spd': spd}, 'partsColor': r['partsColor'], 'moves': moves, 'spawn': spawn}
         out.append({k: e[k] for k in KEY_ORDER})
     return out
@@ -235,6 +266,12 @@ def validate(gen1, gen2):
             if pct and int(pct[0]) != round(mv_['fx']['acc'] * 100): errs.append(f"{m['num']} {slot} text accuracy mismatch")
             if mv_['name'].lower() in names1: errs.append(f"{m['num']} move '{mv_['name']}' clashes with a Gen 1 name")
         if set(m['spawn']['spawnWeather']) - weathers or set(m['spawn']['spawnTimes']) - times: errs.append(f"{m['num']} unknown time/weather")
+    enames = [v[0] for v in EVOLUTIONS.values()]
+    if sorted(EVOLUTIONS) != list(range(104, 128)): errs.append('evolutions must cover 104..127')
+    if len(set(enames)) != len(enames): errs.append('duplicate evolution names')
+    for n_ in enames:
+        if re.search(r'\d', n_): errs.append(f'evolution name has a number: {n_}')
+        if n_.lower() in names1 or n_.lower() in {m['name'].lower() for m in gen2}: errs.append(f'evolution name clashes: {n_}')
     mvnames = [mv_['name'] for m in gen2 for mv_ in m['moves']]
     dup = {x for x in mvnames if mvnames.count(x) > 1}
     if dup: errs.append(f'duplicate move names {dup}')
@@ -265,6 +302,23 @@ def main():
     MON_JS.write_text(head + ',' + block + '\n];\n', encoding='utf-8')
     (HERE / 'gen2_monsters.json').write_text(json.dumps(gen2, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
     print('wrote', MON_JS)
+    write_evolutions(gen2)
+
+
+def write_evolutions(gen2):
+    """Appends/replaces the Gen 2 entries (#104-#127) in game-web/js/evolutions.js, same shape as Gen 1's."""
+    src = EVO_JS.read_text(encoding='utf-8')
+    cut = re.search(r',\n "104": \{', src)
+    head = src[:cut.start()] if cut else src[:src.rindex('\n};')]
+    ents = []
+    for m in gen2:
+        if m['num'] not in EVOLUTIONS: continue
+        name, grounded, creature = EVOLUTIONS[m['num']]
+        art = 'an' if creature[0] in 'aeiou' else 'a'
+        desc = f"The evolved form of {m['name']}: {art} {creature}." + (' It carries its motors and stomps along instead of hovering.' if grounded else '')
+        ents.append(f' "{m["num"]}": ' + json.dumps({'name': name, 'base': m['name'], 'grounded': grounded, 'creature': creature, 'desc': desc}, indent=1, ensure_ascii=False).replace('\n', '\n '))
+    EVO_JS.write_text(head + ',\n' + ',\n'.join(ents) + '\n};\n', encoding='utf-8')
+    print('wrote', EVO_JS)
 
 
 if __name__ == '__main__':

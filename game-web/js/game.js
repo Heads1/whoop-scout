@@ -7154,7 +7154,7 @@
         xmasVariant: xmasNums.has(sp.m.num) && isXmasSpecies(sp.m.num)
       });
       en.speciesName = evoName;
-      en.evolved = sp.evolved && !!evoOf(sp.m.num);   // Gen 2 has no evolutions yet: never mark a species with no evo form as evolved
+      en.evolved = sp.evolved && !!evoOf(sp.m.num);   // never mark a species with no evo form as evolved
       en.moves = movesFor(en);
       return en;
     });

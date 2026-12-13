@@ -239,7 +239,7 @@ async function rollEverything(p) {
     }, POST - PRE);
     check('at Jan 2 (app left open): Gen 2 goes live by itself', after.live === true);
     check('after: owned Gen 2 drones are back in their exact places, team and buddy restored', JSON.stringify(after.ids) === JSON.stringify(own.snapIds) && JSON.stringify(after.team) === JSON.stringify(own.snapTeam) && after.active === own.snapActive && after.held === 0 && !after.hasToJSON, JSON.stringify(after));
-    check('after: Gen 2 Dex entries and the shiny count are back', after.dexG2 === 25 && after.shinies >= 1, JSON.stringify({ dex: after.dexG2, sh: after.shinies }));
+    check('after: Gen 2 Dex entries and the shiny count are back', after.dexG2 === 49 && after.shinies >= 1, JSON.stringify({ dex: after.dexG2, sh: after.shinies }));
     check('after: the waiting GoodBang order delivers its Gen 2 drone', after.delivered === 115, String(after.delivered));
     check('after: this phone remembers Gen 2 is live (server time), so offline play keeps it', after.latch === '1');
     await p.close();
@@ -251,7 +251,7 @@ async function rollEverything(p) {
     check('after: Gen 2 turns up in wild spawns', post['wild spawns'].g2.length >= 10, post['wild spawns'].g2.length + ' species');
     for (const s of ['gym squads', 'NPC duels', 'GoodBang', 'Robot Lady daily', 'Bando parts', 'Bando ambush']) check('after: Gen 2 can come from ' + s, post[s].g2.length > 0, post[s].g2.length + ' species');
     check('after: gen2-tagged shop items can be stocked', post.shops.g2 > 0, post.shops.g2 + ' of ' + post.shops.n);
-    check('after: the Dex shows the 25 Gen 2 entries', post.dexG2 === 25 && /\/224 owned/.test(post.dexCardTxt), post.dexCardTxt);
+    check('after: the Dex shows the 49 Gen 2 entries (25 drones + 24 evolved forms)', post.dexG2 === 49 && /\/248 owned/.test(post.dexCardTxt), post.dexCardTxt);
     let played = false;
     for (let i = 0; i < 30 && !played; i++) { await w(500); played = await p.evaluate(() => __ws.cosmicActive); }
     const seen = await p.evaluate(() => __ws.save.cosmicIntroSeen);
@@ -284,3 +284,4 @@ async function rollEverything(p) {
   console.log(fails ? fails + ' FAILED' : 'ALL PASS');
   process.exit(fails ? 1 : 0);
 })();
+

@@ -679,5 +679,173 @@ window.WS_EVOLUTIONS = {
   "grounded": false,
   "creature": "adult OSD kraken specter",
   "desc": "The evolved form of Octoisdy: an adult OSD kraken specter."
+ },
+ "104": {
+  "name": "Rocketitan",
+  "base": "Rocketot",
+  "grounded": false,
+  "creature": "armoured rocket-titan warrior on jet boots",
+  "desc": "The evolved form of Rocketot: an armoured rocket-titan warrior on jet boots."
+ },
+ "105": {
+  "name": "Cometfang",
+  "base": "Cometeer",
+  "grounded": true,
+  "creature": "icy comet wolf",
+  "desc": "The evolved form of Cometeer: an icy comet wolf. It carries its motors and stomps along instead of hovering."
+ },
+ "106": {
+  "name": "Grumolith",
+  "base": "Grumoon",
+  "grounded": true,
+  "creature": "hulking cratered moon golem",
+  "desc": "The evolved form of Grumoon: a hulking cratered moon golem. It carries its motors and stomps along instead of hovering."
+ },
+ "107": {
+  "name": "Ringrath",
+  "base": "Ringbo",
+  "grounded": true,
+  "creature": "striped gas-giant brute",
+  "desc": "The evolved form of Ringbo: a striped gas-giant brute. It carries its motors and stomps along instead of hovering."
+ },
+ "108": {
+  "name": "Sputnihawk",
+  "base": "Sputnix",
+  "grounded": false,
+  "creature": "solar-winged satellite hawk",
+  "desc": "The evolved form of Sputnix: a solar-winged satellite hawk."
+ },
+ "109": {
+  "name": "Glintleo",
+  "base": "Glintwick",
+  "grounded": true,
+  "creature": "crystal star lion",
+  "desc": "The evolved form of Glintwick: a crystal star lion. It carries its motors and stomps along instead of hovering."
+ },
+ "110": {
+  "name": "Gulpmaw",
+  "base": "Gulpix",
+  "grounded": true,
+  "creature": "void-maw beast",
+  "desc": "The evolved form of Gulpix: a void-maw beast. It carries its motors and stomps along instead of hovering."
+ },
+ "111": {
+  "name": "Saucerak",
+  "base": "Saucerby",
+  "grounded": true,
+  "creature": "armoured alien saucer invader",
+  "desc": "The evolved form of Saucerby: an armoured alien saucer invader. It carries its motors and stomps along instead of hovering."
+ },
+ "112": {
+  "name": "Brainulord",
+  "base": "Brainulo",
+  "grounded": true,
+  "creature": "psychic alien overlord",
+  "desc": "The evolved form of Brainulo: a psychic alien overlord. It carries its motors and stomps along instead of hovering."
+ },
+ "113": {
+  "name": "Helmonaut",
+  "base": "Helmo",
+  "grounded": true,
+  "creature": "armoured astronaut knight",
+  "desc": "The evolved form of Helmo: an armoured astronaut knight. It carries its motors and stomps along instead of hovering."
+ },
+ "114": {
+  "name": "Orbitronus",
+  "base": "Orbitron",
+  "grounded": true,
+  "creature": "space-station colossus",
+  "desc": "The evolved form of Orbitron: a space-station colossus. It carries its motors and stomps along instead of hovering."
+ },
+ "115": {
+  "name": "Rubblebeast",
+  "base": "Rubbleby",
+  "grounded": true,
+  "creature": "crystal-asteroid ankylosaur",
+  "desc": "The evolved form of Rubbleby: a crystal-asteroid ankylosaur. It carries its motors and stomps along instead of hovering."
+ },
+ "116": {
+  "name": "Nebulynx",
+  "base": "Nebulon",
+  "grounded": true,
+  "creature": "nebula lynx",
+  "desc": "The evolved form of Nebulon: a nebula lynx. It carries its motors and stomps along instead of hovering."
+ },
+ "117": {
+  "name": "Roverex",
+  "base": "Roverly",
+  "grounded": true,
+  "creature": "mech-dinosaur Mars rover",
+  "desc": "The evolved form of Roverly: a mech-dinosaur Mars rover. It carries its motors and stomps along instead of hovering."
+ },
+ "118": {
+  "name": "Plutusk",
+  "base": "Plutini",
+  "grounded": true,
+  "creature": "ice mammoth",
+  "desc": "The evolved form of Plutini: an ice mammoth. It carries its motors and stomps along instead of hovering."
+ },
+ "119": {
+  "name": "Landerachnid",
+  "base": "Landerkin",
+  "grounded": true,
+  "creature": "lunar-lander spider mech",
+  "desc": "The evolved form of Landerkin: a lunar-lander spider mech. It carries its motors and stomps along instead of hovering."
+ },
+ "120": {
+  "name": "Aurorwyrm",
+  "base": "Aurorine",
+  "grounded": false,
+  "creature": "aurora serpent dragon",
+  "desc": "The evolved form of Aurorine: an aurora serpent dragon."
+ },
+ "121": {
+  "name": "Constellursa",
+  "base": "Constelly",
+  "grounded": true,
+  "creature": "constellation great bear",
+  "desc": "The evolved form of Constelly: a constellation great bear. It carries its motors and stomps along instead of hovering."
+ },
+ "122": {
+  "name": "Solblaze",
+  "base": "Solsmirk",
+  "grounded": true,
+  "creature": "blazing sun warrior",
+  "desc": "The evolved form of Solsmirk: a blazing sun warrior. It carries its motors and stomps along instead of hovering."
+ },
+ "123": {
+  "name": "Marzerker",
+  "base": "Marzle",
+  "grounded": true,
+  "creature": "red Martian berserker",
+  "desc": "The evolved form of Marzle: a red Martian berserker. It carries its motors and stomps along instead of hovering."
+ },
+ "124": {
+  "name": "Kaboomageddon",
+  "base": "Kaboomi",
+  "grounded": true,
+  "creature": "supernova energy demon",
+  "desc": "The evolved form of Kaboomi: a supernova energy demon. It carries its motors and stomps along instead of hovering."
+ },
+ "125": {
+  "name": "Hatchnovus",
+  "base": "Hatchnova",
+  "grounded": false,
+  "creature": "hatched golden star dragon",
+  "desc": "The evolved form of Hatchnova: a hatched golden star dragon."
+ },
+ "126": {
+  "name": "Junkraider",
+  "base": "Junkbolt",
+  "grounded": true,
+  "creature": "scrap-mech brute",
+  "desc": "The evolved form of Junkbolt: a scrap-mech brute. It carries its motors and stomps along instead of hovering."
+ },
+ "127": {
+  "name": "Amethysaur",
+  "base": "Amethyx",
+  "grounded": true,
+  "creature": "amethyst crystal stegosaur",
+  "desc": "The evolved form of Amethyx: an amethyst crystal stegosaur. It carries its motors and stomps along instead of hovering."
  }
 };

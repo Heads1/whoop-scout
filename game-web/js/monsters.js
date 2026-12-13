@@ -9429,7 +9429,7 @@ window.WS_MONSTERS = [
   "rarity": "common",
   "rarityLabel": "Common",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Rocketitan",
   "creature": "living retro rocket",
   "desc": "Counts down from ten every time it takes off, and always launches on 'three' because it gets too excited.",
   "stats": {
@@ -9521,7 +9521,7 @@ window.WS_MONSTERS = [
   "rarity": "common",
   "rarityLabel": "Common",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Cometfang",
   "creature": "living comet",
   "desc": "Grins into the wind at full throttle and leaves a sparkly ice trail on every punch-out.",
   "stats": {
@@ -9618,7 +9618,7 @@ window.WS_MONSTERS = [
   "rarity": "common",
   "rarityLabel": "Common",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Grumolith",
   "creature": "grumpy full moon",
   "desc": "Has been stared at by every pilot on Earth for a billion years and is completely over it.",
   "stats": {
@@ -9714,7 +9714,7 @@ window.WS_MONSTERS = [
   "rarity": "uncommon",
   "rarityLabel": "Uncommon",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Ringrath",
   "creature": "ringed planet with attitude",
   "desc": "Wears its planetary ring like a hat and tips it at every pilot it passes.",
   "stats": {
@@ -9811,7 +9811,7 @@ window.WS_MONSTERS = [
   "rarity": "common",
   "rarityLabel": "Common",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Sputnihawk",
   "creature": "cheerful satellite",
   "desc": "Waves its solar-panel arms at everyone and beams back every message it overhears.",
   "stats": {
@@ -9905,7 +9905,7 @@ window.WS_MONSTERS = [
   "rarity": "common",
   "rarityLabel": "Common",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Glintleo",
   "creature": "four-point twinkle star",
   "desc": "Twinkles so hard when it's happy that its video feed turns to sparkles.",
   "stats": {
@@ -10009,7 +10009,7 @@ window.WS_MONSTERS = [
   "rarity": "epic",
   "rarityLabel": "Epic",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Gulpmaw",
   "creature": "hungry little black hole",
   "desc": "Will eat props, zip ties and batteries, and is still hungry afterwards.",
   "stats": {
@@ -10102,7 +10102,7 @@ window.WS_MONSTERS = [
   "rarity": "uncommon",
   "rarityLabel": "Uncommon",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Saucerak",
   "creature": "living flying saucer",
   "desc": "Lands in fields at midnight just to see if anyone notices, and always grins when they do.",
   "stats": {
@@ -10197,7 +10197,7 @@ window.WS_MONSTERS = [
   "rarity": "uncommon",
   "rarityLabel": "Uncommon",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Brainulord",
   "creature": "big-brained alien",
   "desc": "Thinks it's the smartest pilot in the galaxy, and its ray gun only shoots bubbles.",
   "stats": {
@@ -10296,7 +10296,7 @@ window.WS_MONSTERS = [
   "rarity": "uncommon",
   "rarityLabel": "Uncommon",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Helmonaut",
   "creature": "living astronaut helmet",
   "desc": "There's a whole galaxy inside its visor, and it smiles back at you.",
   "stats": {
@@ -10389,7 +10389,7 @@ window.WS_MONSTERS = [
   "rarity": "rare",
   "rarityLabel": "Rare",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Orbitronus",
   "creature": "living space station",
   "desc": "A tiny orbital hotel that welcomes every stray drone aboard for a recharge.",
   "stats": {
@@ -10486,7 +10486,7 @@ window.WS_MONSTERS = [
   "rarity": "common",
   "rarityLabel": "Common",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Rubblebeast",
   "creature": "goofy crystalline asteroid",
   "desc": "A faceted blue-violet asteroid that giggles at nothing while its little pebbles circle it like moons.",
   "stats": {
@@ -10578,7 +10578,7 @@ window.WS_MONSTERS = [
   "rarity": "common",
   "rarityLabel": "Common",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Nebulynx",
   "creature": "sentient nebula cloud",
   "desc": "A puff of newborn nebula that sparkles brighter every time you smile at it.",
   "stats": {
@@ -10681,7 +10681,7 @@ window.WS_MONSTERS = [
   "rarity": "rare",
   "rarityLabel": "Rare",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Roverex",
   "creature": "living Mars rover",
   "desc": "Takes a selfie of every rock it finds and is very proud of its photo album.",
   "stats": {
@@ -10776,7 +10776,7 @@ window.WS_MONSTERS = [
   "rarity": "uncommon",
   "rarityLabel": "Uncommon",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Plutusk",
   "creature": "shy dwarf planet",
   "desc": "Still a little hurt about being called a dwarf planet, but its moon buddy never leaves its side.",
   "stats": {
@@ -10869,7 +10869,7 @@ window.WS_MONSTERS = [
   "rarity": "rare",
   "rarityLabel": "Rare",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Landerachnid",
   "creature": "nervous lunar lander",
   "desc": "Every landing is the scariest moment of its life, even though it has never missed one.",
   "stats": {
@@ -10963,7 +10963,7 @@ window.WS_MONSTERS = [
   "rarity": "rare",
   "rarityLabel": "Rare",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Aurorwyrm",
   "creature": "aurora curtain spirit",
   "desc": "Dances across the polar night sky and hums softly when the props spin in sync.",
   "stats": {
@@ -11063,7 +11063,7 @@ window.WS_MONSTERS = [
   "rarity": "rare",
   "rarityLabel": "Rare",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Constellursa",
   "creature": "constellation critter",
   "desc": "Its star dots rearrange into a new pose every night, and it's always smiling.",
   "stats": {
@@ -11156,7 +11156,7 @@ window.WS_MONSTERS = [
   "rarity": "epic",
   "rarityLabel": "Epic",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Solblaze",
   "creature": "cool little sun",
   "desc": "Too cool to shine at full power, so it wears sunglasses to protect everyone else.",
   "stats": {
@@ -11249,7 +11249,7 @@ window.WS_MONSTERS = [
   "rarity": "epic",
   "rarityLabel": "Epic",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Marzerker",
   "creature": "mischievous red planet",
   "desc": "Kicks up dust storms to cover its tracks after a prank, and its two moons are in on it.",
   "stats": {
@@ -11351,7 +11351,7 @@ window.WS_MONSTERS = [
   "rarity": "epic",
   "rarityLabel": "Epic",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Kaboomageddon",
   "creature": "surprised supernova",
   "desc": "Exploded once and has looked shocked about it ever since.",
   "stats": {
@@ -11447,7 +11447,7 @@ window.WS_MONSTERS = [
   "rarity": "epic",
   "rarityLabel": "Epic",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Hatchnovus",
   "creature": "baby star hatching from a cosmic egg",
   "desc": "A newborn star peeks out of its egg to wink at pilots, then hides again.",
   "stats": {
@@ -11546,7 +11546,7 @@ window.WS_MONSTERS = [
   "rarity": "common",
   "rarityLabel": "Common",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Junkraider",
   "creature": "space-junk satellite",
   "desc": "Built itself from bits that fell off other satellites and is very proud of its mismatched eyes.",
   "stats": {
@@ -11647,7 +11647,7 @@ window.WS_MONSTERS = [
   "rarity": "uncommon",
   "rarityLabel": "Uncommon",
   "starter": false,
-  "evo": "",
+  "evo": "Evolves into Amethysaur",
   "creature": "living space crystal",
   "desc": "A brave little crystal that grew on a comet and refuses to be chipped.",
   "stats": {

@@ -40,13 +40,13 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   // 1. art
   await boot();
   const art = await p.evaluate(async () => {
-    const E = window.WS_EVOLUTIONS, nums = Object.keys(E).map(Number);
+    const E = window.WS_EVOLUTIONS, nums = Object.keys(E).map(Number).filter(n => n < 104);   // Gen 2 evolutions: smoke_gen2_evolutions.js
     const load = u => new Promise(res => { const im = new Image(); im.onload = () => res(im.naturalWidth); im.onerror = () => res(0); im.src = u; });
     let ok = 0, bad = [];
     for (const n of nums) for (const v of ['m', 'f', 's']) { const wv = await load(`img/evo/${String(n).padStart(3, '0')}-${v}.webp`); if (wv >= 300) ok++; else bad.push(n + v); }
     return { species: nums.length, ok, bad: bad.slice(0, 5), has15: !!E[15], has99: !!E[99], grounded: nums.filter(n => E[n].grounded).length,
-      evoStrings: WS_MONSTERS.filter(m => !/^Evolves into |^Legendary/.test(m.evo || '')).length,
-      evoStringMatch: WS_MONSTERS.every(m => !E[m.num] || m.evo === 'Evolves into ' + E[m.num].name) };
+      evoStrings: WS_MONSTERS.filter(m => m.num <= 100 && !/^Evolves into |^Legendary/.test(m.evo || '')).length,
+      evoStringMatch: WS_MONSTERS.every(m => m.num >= 104 || !E[m.num] || m.evo === 'Evolves into ' + E[m.num].name) };
   });
   check('1. 97 evolved species x m/f/s (291) load; none for #015/#099/#100; dex evo strings match the new names',
     art.species === 97 && art.ok === 291 && !art.has15 && !art.has99 && art.evoStrings === 0 && art.evoStringMatch, JSON.stringify(art));
@@ -172,3 +172,4 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   console.log(`\n${passed}/${results.length} passed`);
   process.exit(passed === results.length ? 0 : 1);
 })().catch(e => { console.error(e); process.exit(1); });
+

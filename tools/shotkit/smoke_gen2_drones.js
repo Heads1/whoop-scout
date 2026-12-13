@@ -1,8 +1,8 @@
-// Gen 2 drones smoke (#104-#128, no evolutions yet): all 25 species load (data + 4 art files each, 384x384), can spawn in
+// Gen 2 drones smoke (#104-#128; evolutions are in smoke_gen2_evolutions.js): all 25 species load (data + 4 art files each, 384x384), can spawn in
 // the regular wild pool (and nowhere they shouldn't), can be fought, won and caught as male / female / shiny / shiny female,
-// can battle on the player's side with their own moves (sig move locked until evolutions exist; Galaxion's unlocked like the
+// can battle on the player's side with their own moves (sig move locked until evolved; Galaxion's unlocked like the
 // other Mythics), show up after Gen 1 in the Dex, and pass through bag / trade / gym / duel / bando / gift / daily pools.
-// Gen 1 stays as it was: entries #1-#103 unchanged, snowman Parts never Gen 2, no evolve UI for Gen 2.
+// Gen 1 stays as it was: entries #1-#103 unchanged, snowman Parts never Gen 2, evolve row on #104-#127 only (Galaxion never evolves).
 // Run: NODE_PATH=/workspace/bag50/node_modules node tools/shotkit/smoke_gen2_drones.js
 const { launch, w, check } = require('./xmas_smoke_lib');
 const G2 = Array.from({ length: 25 }, (_, i) => 104 + i);
@@ -22,14 +22,14 @@ const G2 = Array.from({ length: 25 }, (_, i) => 104 + i);
       const srcs = G2.map(n => [W.monSrc(n, 'm', false), W.monSrc(n, 'f', false), W.monSrc(n, 'm', true), W.monSrc(n, 'f', true)]);
       return { count: all.length, inMon: G2.every(n => W.MON.some(m => m.num === n)), allFound: sp.every(Boolean),
         movesOk: sp.every(m => m.moves.length === 4 && m.moves.every(x => x.name && x.fx && typeof x.pow === 'number')),
-        locked: sp.map(m => [m.num, m.moves[3].lockedUntilEvo]), noEvo: G2.every(n => !(window.WS_EVOLUTIONS || {})[n]),
+        locked: sp.map(m => [m.num, m.moves[3].lockedUntilEvo]), evoOk: G2.every(n => !!(window.WS_EVOLUTIONS || {})[n] === (n !== 128)),
         artBad: art.filter(a => !a.ok).map(a => a.n + a.v), artN: art.length,
         srcsOk: srcs.every((s, i) => s[0].endsWith(String(G2[i]).padStart(3, '0') + '-m.webp') && s[1].endsWith('-f.webp') && s[2].endsWith('-s.webp') && s[3].endsWith('-fs.webp')),
         order: all.map(m => m.num).slice(100).join(',') };
     }, G2);
     wrap('data: 128 species, Gen 2 #104-#128 present after #103 and in the regular roll pool', data.count === 128 && data.allFound && data.inMon && /^101,102,103,104,/.test(data.order), data.order.slice(0, 40));
     wrap('data: every Gen 2 species has 4 moves', data.movesOk);
-    wrap('data: no Gen 2 evolutions; sig move locked except Galaxion (Mythic)', data.noEvo && data.locked.every(([n, l]) => l === (n !== 128)), JSON.stringify(data.locked.filter(([n, l]) => l !== (n !== 128))));
+    wrap('data: evolutions for #104-#127 only; sig move locked except Galaxion (Mythic)', data.evoOk && data.locked.every(([n, l]) => l === (n !== 128)), JSON.stringify(data.locked.filter(([n, l]) => l !== (n !== 128))));
     wrap('art: all 100 Gen 2 files load at 384x384 (m/f/s/fs)', data.artN === 100 && data.artBad.length === 0, data.artBad.join(' '));
     wrap('art: monSrc points at NNN-{m,f,s,fs}.webp for Gen 2', data.srcsOk);
 
@@ -132,12 +132,12 @@ const G2 = Array.from({ length: 25 }, (_, i) => 104 + i);
       const idx = G2.map(n => W.DEX_LIST.findIndex(e => (e.num === n || (e.m && e.m.num === n)) && !e.evo && !e.evolved));
       const lastG1 = Math.max(...W.DEX_LIST.map((e, i) => ((e.num || (e.m && e.m.num)) <= 103 ? i : -1)));
       const pages = [];
-      for (const n of G2) { W.closeAll(); W.openDexEntry(n); await nap(80); const t = document.body.innerText; pages.push({ n, name: t.includes(window.WS_MONSTERS.find(m => m.num === n).name), evo: /Evolves into|evolve/i.test([...document.querySelectorAll('.dex-evo-row, .dd-evo-req')].map(e => e.innerText).join(' ')) }); }
+      for (const n of G2) { W.closeAll(); W.openDexEntry(n); await nap(80); const t = document.body.innerText; pages.push({ n, name: t.includes(window.WS_MONSTERS.find(m => m.num === n).name), evo: /Evolves into/i.test([...document.querySelectorAll('.dex-evo-row, .dd-evo-req')].map(e => e.innerText).join(' ')) }); }
       W.closeAll();
       return { n: keys.length, idx, lastG1, pages, dexNo: G2.map(n => W.dexNoOf ? W.dexNoOf(String(n)) : null) };
     }, G2);
     wrap('dex: all 25 Gen 2 entries listed, all after the last Gen 1 entry, in number order', dex.idx.every(i => i > dex.lastG1) && dex.idx.every((v, i, a) => i === 0 || v > a[i - 1]), JSON.stringify({ idx: dex.idx.slice(0, 3), lastG1: dex.lastG1, n: dex.n }));
-    wrap('dex: every Gen 2 detail page opens with its name, no evolve row', dex.pages.every(x => x.name && !x.evo), JSON.stringify(dex.pages.filter(x => !x.name || x.evo)));
+    wrap('dex: every Gen 2 detail page opens with its name; evolve row on #104-#127, none on Galaxion', dex.pages.every(x => x.name && x.evo === (x.n !== 128)), JSON.stringify(dex.pages.filter(x => !x.name || x.evo !== (x.n !== 128))));
 
     // ---- 6. other pools + bag/trade
     const pools = await p.evaluate(async () => {
@@ -145,7 +145,7 @@ const G2 = Array.from({ length: 25 }, (_, i) => 104 + i);
       let bossEvolvedBad = 0;
       for (let i = 0; i < 400; i++) {
         const sq = W.buildBossSquad({ id: 'L' + i, name: 'T' }, { id: 'S' + i, tier: 1 });
-        sq.forEach(e => { if (mk(e.mon)) hits.boss++; if (mk(e.mon) && e.evolved) bossEvolvedBad++; });
+        sq.forEach(e => { if (mk(e.mon)) hits.boss++; if (mk(e.mon) && e.evolved && !window.WS_EVOLUTIONS[e.mon]) bossEvolvedBad++; });
         const g = W.giftRollDrone(Math.random); if (g && mk(g.mon || g.num)) hits.gift++;
         const sr = W.snowmanReward({ id: 'snow-' + i }); if (sr.parts && mk(sr.parts.num)) hits.snow++;
       }
@@ -159,7 +159,7 @@ const G2 = Array.from({ length: 25 }, (_, i) => 104 + i);
       return { hits, bossEvolvedBad, san: !!san && san.mon === 117 && san.sex === 'f' && !!san.shiny && !san.evolved, bagHas, trade };
     });
     wrap('pools: Gen 2 can show up in gym squads, GiftCards and daily encounters', pools.hits.boss > 0 && pools.hits.gift > 0 && pools.hits.daily > 0, JSON.stringify(pools.hits));
-    wrap('pools: gym squads never flag a Gen 2 drone as evolved', pools.bossEvolvedBad === 0);
+    wrap('pools: gym squads only flag a Gen 2 drone as evolved when it has an evolution', pools.bossEvolvedBad === 0);
     wrap('xmas: snowman Parts stay Gen 1 only', pools.hits.snow === 0);
     wrap('trade: a Gen 2 shiny female survives sanitizeIncomingDrone; bag shows its art', pools.san && pools.bagHas, JSON.stringify({ san: pools.san, bag: pools.bagHas, trade: pools.trade }));
     wrap('no page errors', L.errs.length === 0, L.errs.slice(0, 3).join(' | '));
@@ -168,3 +168,4 @@ const G2 = Array.from({ length: 25 }, (_, i) => 104 + i);
   console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
   process.exit(fails ? 1 : 0);
 })();
+
