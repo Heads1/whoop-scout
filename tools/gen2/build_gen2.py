@@ -60,6 +60,8 @@ STATS = {
     114: (96, 23, 18, 20), 117: (94, 23, 19, 17), 119: (96, 22, 21, 18), 120: (88, 25, 14, 27), 121: (92, 25, 15, 26),
     110: (104, 26, 16, 24), 122: (108, 25, 19, 21), 123: (102, 26, 17, 23), 124: (98, 28, 14, 22), 125: (116, 22, 24, 15),
     128: (116, 28, 21, 24),
+    # Cosmic Legendaries (Mythic tier): stay inside Gen 1's Mythic ranges and keep the Mythic means within +1 of Gen 1's
+    129: (116, 27, 23, 26), 130: (114, 29, 19, 24), 131: (120, 28, 24, 17),
 }
 
 def mv(name, short, pow_, acc, text, **fx):
@@ -169,6 +171,19 @@ MOVES = {
        mv('Spiral Arm', 'Spiral Arm', 110, .85, 'Sweeps a whole spiral arm across the field, 85% accuracy.'),
        mv('Galactic Core', 'Core Glow', 0, 1, 'Its glowing core flares: heals 30% HP and clears debuffs.', heal=.3, clear=1),
        mv('Hundred Billion Stars', '100B Stars', 108, .9, 'Summons a hundred billion stars at once, 90% accuracy; 25% chance to stun 1 turn.', stun=.25, stunT=1)],
+
+ 129: [mv('Gravity Lash', 'Gravity Lash', 62, .97, 'Unseen gravity whip, 97% accuracy; ignores 15% DEF.', pierce=.15),
+       mv('Halo Crush', 'Halo Crush', 110, .85, 'Drops a whole galactic halo on the enemy, 85% accuracy.'),
+       mv('Phase Shift', 'Phase Shift', 0, 1, 'Slips out of sight: dodge +35% and DEF +20% for 2 turns.', up={'dodge': .35, 'def': .2}, upT=2),
+       mv('Dark Flow', 'Dark Flow', 108, .9, 'Drags the enemy into an unseen current, 90% accuracy: drains 25% of the damage dealt back as HP.', drain=.25)],
+ 130: [mv('Ember Fist', 'Ember Fist', 64, .96, 'Flaming fist, 96% accuracy.'),
+       mv('Supergiant Slam', 'Supergiant', 112, .85, 'Swells to a hundred times its size and drops, 85% accuracy.'),
+       mv('Fuel Burn', 'Fuel Burn', 0, 1, 'Burns through its last fuel: heals 20% HP and DMG +25% for 2 turns.', heal=.2, up={'dmg': .25}, upT=2),
+       mv('Stellar Expansion', 'Expansion', 104, .86, 'Balloons into a wall of flame, 86% accuracy: burns the enemy 10% HP per turn for 3 turns.', burn=.1, burnT=3)],
+ 131: [mv('Rock Chuck', 'Rock Chuck', 62, .96, 'Chucks a chunk of itself, 96% accuracy.'),
+       mv('Impact Event', 'Impact', 110, .82, 'Extinction-level slam, 82% accuracy; ignores 20% DEF.', pierce=.2),
+       mv('Debris Ring', 'Debris Ring', 0, 1, 'Pulls a ring of rubble around itself: heals 20% HP and DEF +30% for 2 turns.', heal=.2, up={'def': .3}, upT=2),
+       mv('Extinction Event', 'Extinction', 112, .84, 'The dinosaur-ending impact, 84% accuracy: 25% chance to stun 1 turn.', stun=.25, stunT=1)],
 }
 
 # spawnTimes, timeBoost, spawnWeather, weatherBoost, why
@@ -198,6 +213,9 @@ SPAWN = {
  124: (['night'], 1.8, ['thunderstorm'], 3.0, 'Goes off in thunderstorms.'),
  125: (['dawn'], 2.5, ['clear'], 1.6, 'Hatches at first light on clear mornings.'),
  128: (['night'], 2.0, ['clear'], 1.5, 'Legendary galaxy. Stronger on clear nights. Very rare, Pilot Lv.20+.'),
+ 129: (['night'], 2.4, ['fog', 'clear'], 1.5, 'Legendary dark-matter titan. Night only, a little more often in fog or clear skies. Very rare, Pilot Lv.20+.', {'onlyTimes': True}),
+ 130: (['day', 'dusk'], 2.0, ['clear'], 1.8, 'Legendary red giant. Stronger on clear days and at dusk. Very rare, Pilot Lv.20+.'),
+ 131: (['dusk', 'night'], 1.6, ['wind', 'thunderstorm'], 2.4, 'Legendary asteroid golem. Rides in on windy or stormy skies, best at dusk and night. Very rare, Pilot Lv.20+.'),
 }
 SPAWN_W = {'common': 10, 'uncommon': 5.2, 'rare': 2.3, 'epic': 0.75, 'mythic': 0.2}
 SPAWN_MIN = {'common': 1, 'uncommon': 1, 'rare': 1, 'epic': 4, 'mythic': 20}
@@ -205,7 +223,7 @@ SPAWN_MIN = {'common': 1, 'uncommon': 1, 'rare': 1, 'epic': 4, 'mythic': 20}
 MIN_LVL = {104: 1, 105: 1, 106: 2, 108: 4, 109: 5, 115: 7, 116: 8, 126: 11,
            107: 4, 111: 5, 112: 7, 113: 8, 118: 10, 127: 12,
            114: 11, 117: 12, 119: 13, 120: 14, 121: 15,
-           110: 15, 122: 16, 123: 17, 124: 18, 125: 19, 128: 20}
+           110: 15, 122: 16, 123: 17, 124: 18, 125: 19, 128: 20, 129: 20, 130: 20, 131: 20}
 SLOTS = ['basic', 'charged', 'special1', 'special2']
 KEY_ORDER = ['num', 'slug', 'name', 'type', 'icon', 'rarity', 'rarityLabel', 'starter', 'evo', 'creature', 'desc', 'stats', 'partsColor', 'moves', 'spawn']
 
@@ -227,8 +245,8 @@ def build(roster):
             sig = slot == 'special2'
             moves.append({'name': m['name'], 'short': m['short'], 'pow': m['pow'], 'text': m['text'], 'sig': sig,
                           'slot': slot, 'lockedUntilEvo': bool(sig and not myth), 'fx': m['fx']})
-        t, tb, w, wb, why = SPAWN[n]
-        spawn = {'spawnTimes': t, 'timeBoost': tb, 'spawnWeather': w, 'weatherBoost': wb,
+        t, tb, w, wb, why, *xtra = SPAWN[n]
+        spawn = {'spawnTimes': t, **(xtra[0] if xtra else {}), 'timeBoost': tb, 'spawnWeather': w, 'weatherBoost': wb,
                  'w': SPAWN_W[r['rarity']], 'why': why, 'minLvl': SPAWN_MIN[r['rarity']]}
         e = {'num': n, 'slug': r['slug'], 'name': r['name'], 'type': r['type'], 'icon': r['icon'], 'rarity': r['rarity'],
              'rarityLabel': 'Legendary' if myth else r['rarity'].capitalize(), 'starter': False,
@@ -245,7 +263,7 @@ def validate(gen1, gen2):
     weathers = {w for m in gen1 for w in m['spawn'].get('spawnWeather', [])}
     times = {w for m in gen1 for w in m['spawn'].get('spawnTimes', [])}
     fxkeys = {k for m in gen1 for mv_ in m['moves'] for k in mv_['fx']}
-    if [m['num'] for m in gen2] != list(range(104, 129)): errs.append('nums not 104..128')
+    if [m['num'] for m in gen2] != list(range(104, 132)): errs.append('nums not 104..131')
     names1 = {m['name'].lower() for m in gen1} | {mv_['name'].lower() for m in gen1 for mv_ in m['moves']}
     for m in gen2:
         if list(m.keys()) != keys1: errs.append(f"{m['num']} keys differ from Gen 1")

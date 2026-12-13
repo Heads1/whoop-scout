@@ -1,11 +1,11 @@
-// Gen 2 drones smoke (#104-#128; evolutions are in smoke_gen2_evolutions.js): all 25 species load (data + 4 art files each, 384x384), can spawn in
+// Gen 2 drones smoke (#104-#131; evolutions are in smoke_gen2_evolutions.js; the Legendaries in smoke_gen2_legendaries.js): all 28 species load (data + 4 art files each, 384x384), can spawn in
 // the regular wild pool (and nowhere they shouldn't), can be fought, won and caught as male / female / shiny / shiny female,
 // can battle on the player's side with their own moves (sig move locked until evolved; Galaxion's unlocked like the
 // other Mythics), show up after Gen 1 in the Dex, and pass through bag / trade / gym / duel / bando / gift / daily pools.
 // Gen 1 stays as it was: entries #1-#103 unchanged, snowman Parts never Gen 2, evolve row on #104-#127 only (Galaxion never evolves).
 // Run: NODE_PATH=/workspace/bag50/node_modules node tools/shotkit/smoke_gen2_drones.js
 const { launch, w, check } = require('./xmas_smoke_lib');
-const G2 = Array.from({ length: 25 }, (_, i) => 104 + i);
+const G2 = Array.from({ length: 28 }, (_, i) => 104 + i);
 (async () => {
   const L = await launch();
   let fails = 0;
@@ -22,15 +22,15 @@ const G2 = Array.from({ length: 25 }, (_, i) => 104 + i);
       const srcs = G2.map(n => [W.monSrc(n, 'm', false), W.monSrc(n, 'f', false), W.monSrc(n, 'm', true), W.monSrc(n, 'f', true)]);
       return { count: all.length, inMon: G2.every(n => W.MON.some(m => m.num === n)), allFound: sp.every(Boolean),
         movesOk: sp.every(m => m.moves.length === 4 && m.moves.every(x => x.name && x.fx && typeof x.pow === 'number')),
-        locked: sp.map(m => [m.num, m.moves[3].lockedUntilEvo]), evoOk: G2.every(n => !!(window.WS_EVOLUTIONS || {})[n] === (n !== 128)),
+        locked: sp.map(m => [m.num, m.moves[3].lockedUntilEvo]), evoOk: G2.every(n => !!(window.WS_EVOLUTIONS || {})[n] === (n < 128)),
         artBad: art.filter(a => !a.ok).map(a => a.n + a.v), artN: art.length,
         srcsOk: srcs.every((s, i) => s[0].endsWith(String(G2[i]).padStart(3, '0') + '-m.webp') && s[1].endsWith('-f.webp') && s[2].endsWith('-s.webp') && s[3].endsWith('-fs.webp')),
         order: all.map(m => m.num).slice(100).join(',') };
     }, G2);
-    wrap('data: 128 species, Gen 2 #104-#128 present after #103 and in the regular roll pool', data.count === 128 && data.allFound && data.inMon && /^101,102,103,104,/.test(data.order), data.order.slice(0, 40));
+    wrap('data: 131 species, Gen 2 #104-#131 present after #103 and in the regular roll pool', data.count === 131 && data.allFound && data.inMon && /^101,102,103,104,/.test(data.order), data.order.slice(0, 40));
     wrap('data: every Gen 2 species has 4 moves', data.movesOk);
-    wrap('data: evolutions for #104-#127 only; sig move locked except Galaxion (Mythic)', data.evoOk && data.locked.every(([n, l]) => l === (n !== 128)), JSON.stringify(data.locked.filter(([n, l]) => l !== (n !== 128))));
-    wrap('art: all 100 Gen 2 files load at 384x384 (m/f/s/fs)', data.artN === 100 && data.artBad.length === 0, data.artBad.join(' '));
+    wrap('data: evolutions for #104-#127 only; sig move locked except Galaxion (Mythic)', data.evoOk && data.locked.every(([n, l]) => l === (n < 128)), JSON.stringify(data.locked.filter(([n, l]) => l !== (n < 128))));
+    wrap('art: all 112 Gen 2 files load at 384x384 (m/f/s/fs)', data.artN === 112 && data.artBad.length === 0, data.artBad.join(' '));
     wrap('art: monSrc points at NNN-{m,f,s,fs}.webp for Gen 2', data.srcsOk);
 
     // ---- 2. spawning
@@ -55,7 +55,7 @@ const G2 = Array.from({ length: 25 }, (_, i) => 104 + i);
     wrap('spawn: Gen 2 drones turn up in regular wild spawns (Lv.30 pilot, mixed times/weather)', seenN >= 15, seenN + ' species seen, ' + sp.g2.n + ' Gen 2 of ' + (sp.g1.n + sp.g2.n) + ' spawns');
     wrap('spawn: Gen 2 female rate in line with Gen 1', sp.g2.n > 20 && Math.abs(sp.g2.f / sp.g2.n - sp.g1.f / sp.g1.n) < 0.2, (sp.g2.f / sp.g2.n).toFixed(2) + ' vs ' + (sp.g1.f / sp.g1.n).toFixed(2));
     const lowLvl = await p.evaluate(() => { const W = __ws; return W.MON.filter(m => m.num >= 104 && m.rarity === 'mythic').map(m => W.monMinLvl(m)); });
-    wrap('spawn: Galaxion follows the Mythic Lv.20 gate', lowLvl.length === 1 && lowLvl[0] === 20, JSON.stringify(lowLvl));
+    wrap('spawn: the 4 Gen 2 Mythics (Galaxion + 3 Legendaries) follow the Mythic Lv.20 gate', lowLvl.length === 4 && lowLvl.every(x => x === 20), JSON.stringify(lowLvl));
 
     // ---- 3. fight + catch every species as m / f / s / fs
     const caught = [];
@@ -85,7 +85,7 @@ const G2 = Array.from({ length: 25 }, (_, i) => 104 + i);
       caught.push([n, r]);
     }
     const bad = caught.filter(([n, r]) => r.length !== 4 || r.some(x => x.err || !x.added || x.en.mon !== n || x.en.sex !== x.sex || x.en.shiny !== x.shiny));
-    wrap('catch: all 25 Gen 2 species fought, won and caught as male, female, shiny and shiny female', bad.length === 0, JSON.stringify(bad.slice(0, 2)));
+    wrap('catch: all 28 Gen 2 species fought, won and caught as male, female, shiny and shiny female', bad.length === 0, JSON.stringify(bad.slice(0, 2)));
     wrap('catch: caught Gen 2 species are marked owned in the Dex', caught.every(([n, r]) => r.every(x => x.dex >= 2)));
 
     // ---- 4. battle with Gen 2 drones on the player side (every usable move), sig lock, Galaxion unlocked
@@ -97,7 +97,7 @@ const G2 = Array.from({ length: 25 }, (_, i) => 104 + i);
         const d = W.save.drones.find(x => x.mon === n);
         d.hp = 1e6;
         const key = 'g2bt-' + n + '-' + Date.now();
-        const s = { key, lat: 40.7812, lon: -73.9665, mon: 104 + ((n - 104 + 7) % 25), species: 'x', rarity: 'common', sex: 'm', ivs: [10, 10, 10], lvlOff: 0, evolved: false, shiny: false, seed: 3 };
+        const s = { key, lat: 40.7812, lon: -73.9665, mon: 104 + ((n - 104 + 7) % 28), species: 'x', rarity: 'common', sex: 'm', ivs: [10, 10, 10], lvlOff: 0, evolved: false, shiny: false, seed: 3 };
         W.spawns.push(s); W.startWildFight(s);
         for (let i = 0; i < 60 && !(W.fight && W.fight.el); i++) await nap(50);
         await nap(2600); document.querySelectorAll('#encounter-intro, #shiny-intro').forEach(e => e.remove());
@@ -136,8 +136,8 @@ const G2 = Array.from({ length: 25 }, (_, i) => 104 + i);
       W.closeAll();
       return { n: keys.length, idx, lastG1, pages, dexNo: G2.map(n => W.dexNoOf ? W.dexNoOf(String(n)) : null) };
     }, G2);
-    wrap('dex: all 25 Gen 2 entries listed, all after the last Gen 1 entry, in number order', dex.idx.every(i => i > dex.lastG1) && dex.idx.every((v, i, a) => i === 0 || v > a[i - 1]), JSON.stringify({ idx: dex.idx.slice(0, 3), lastG1: dex.lastG1, n: dex.n }));
-    wrap('dex: every Gen 2 detail page opens with its name; evolve row on #104-#127, none on Galaxion', dex.pages.every(x => x.name && x.evo === (x.n !== 128)), JSON.stringify(dex.pages.filter(x => !x.name || x.evo !== (x.n !== 128))));
+    wrap('dex: all 28 Gen 2 species entries listed, all after the last Gen 1 entry, in number order', dex.idx.every(i => i > dex.lastG1) && dex.idx.every((v, i, a) => i === 0 || v > a[i - 1]), JSON.stringify({ idx: dex.idx.slice(0, 3), lastG1: dex.lastG1, n: dex.n }));
+    wrap('dex: every Gen 2 detail page opens with its name; evolve row on #104-#127, none on the Mythics', dex.pages.every(x => x.name && x.evo === (x.n < 128)), JSON.stringify(dex.pages.filter(x => !x.name || x.evo !== (x.n < 128))));
 
     // ---- 6. other pools + bag/trade
     const pools = await p.evaluate(async () => {

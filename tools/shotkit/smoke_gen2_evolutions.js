@@ -68,7 +68,7 @@ const HOVER = [104, 108, 120, 125];
     const dex = await p.evaluate(async (NUMS) => {
       const W = __ws, nap = ms => new Promise(r => setTimeout(r, ms)), L = W.visibleDexList();
       const order = NUMS.every(n => { const i = L.findIndex(e => e.key === String(n)); return i >= 0 && L[i + 1] && L[i + 1].key === 'e' + n; });
-      const n128 = L.findIndex(e => e.key === '128'); const lastG1 = Math.max(...L.map((e, i) => (e.num <= 103 ? i : -1)));
+      const n128 = L.findIndex(e => e.key === '128'); const n131 = L.findIndex(e => e.key === '131'); const lastG1 = Math.max(...L.map((e, i) => (e.num <= 103 ? i : -1)));
       const pages = [];
       for (const n of NUMS) { W.save.dex[String(n)] = 2; W.save.dexEvo = W.save.dexEvo || {}; W.save.dexEvo[n] = 2; }
       for (const n of NUMS) {
@@ -77,9 +77,9 @@ const HOVER = [104, 108, 120, 125];
         pages.push({ n, evoPage: te.includes(window.WS_EVOLUTIONS[n].name), baseRow: rows.includes(window.WS_EVOLUTIONS[n].name) });
       }
       W.closeAll();
-      return { order, n128, last: L.length - 1, lastG1, e128: L.some(e => e.key === 'e128'), count: L.filter(e => e.num >= 104 && e.evo).length, pages };
+      return { order, n128, n131, last: L.length - 1, lastG1, e128: L.some(e => ['e128', 'e129', 'e130', 'e131'].includes(e.key)), count: L.filter(e => e.num >= 104 && e.evo).length, pages };
     }, NUMS);
-    wrap('dex: 24 evolved Gen 2 entries, each right after its base; Galaxion has none; Gen 1 order untouched', dex.order && dex.count === 24 && !dex.e128 && dex.n128 === dex.last && dex.lastG1 < dex.n128, JSON.stringify({ o: dex.order, c: dex.count, n128: dex.n128, last: dex.last }));
+    wrap('dex: 24 evolved Gen 2 entries, each right after its base; Galaxion and the 3 Legendaries have none; Gen 1 order untouched', dex.order && dex.count === 24 && !dex.e128 && dex.n128 === dex.last - 3 && dex.n131 === dex.last && dex.lastG1 < dex.n128, JSON.stringify({ o: dex.order, c: dex.count, n128: dex.n128, last: dex.last }));
     wrap('dex: evolved detail pages show the new name; every base page links to its evolution', dex.pages.every(x => x.evoPage && x.baseRow), JSON.stringify(dex.pages.filter(x => !x.evoPage || !x.baseRow).slice(0, 3)));
 
     // ---------- 4. screenshots: Whoopdex evolved entries for a few lines (+ base page with the evolve row), evolve animation

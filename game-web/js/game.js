@@ -170,12 +170,12 @@
   const REGION_DRONE_OF = Object.assign({ US: 102, CA: 103 }, (D.REGION_DRONES && D.REGION_DRONES.byCountry) || {});
   const REGION_NUMS = new Set(Object.values(REGION_DRONE_OF).map(Number));
   const isRegionSpecies = m => REGION_NUMS.has(Number(m && typeof m === 'object' ? m.num : m));
-  // GEN2-LOCK (pt756u): every Gen 2 drone (#104-#128) stays fully hidden until the New Year event is over, then goes live at
+  // GEN2-LOCK (pt756u): every Gen 2 drone (#104-#131) stays fully hidden until the New Year event is over, then goes live at
   // 2027-01-02T05:00:00Z, midnight Eastern Time on Jan 2, 2027 (D.GEN2_RELEASE.utc). isGen2Live() (below trustedNow) decides; gen2LiveState is its latest
   // answer, refreshed by syncGen2() every second. While it is off, MON (every roll pool is built from it) holds no Gen 2
   // species, so spawns, gyms, NPC duels, GoodBang, Bandos, Robot Lady and Parts roll exactly as they did before Gen 2.
   // MON is rebuilt in place (same array) when the state flips, so code holding MON sees the change.
-  const GEN2_FIRST_NUM = 104, GEN2_LAST_NUM = 128;
+  const GEN2_FIRST_NUM = 104, GEN2_LAST_NUM = 131;   // #129-#131 = the three cosmic Legendaries (Dark Matter, Red Giant, Disasteroid)
   const isGen2Num = x => { const n = Number(x && typeof x === 'object' ? x.num : x); return n >= GEN2_FIRST_NUM && n <= GEN2_LAST_NUM; };
   let gen2LiveState = false;
   const gen2Hidden = x => !gen2LiveState && isGen2Num(x);
@@ -187,7 +187,7 @@
     regionRareN = 0;   // rare count changes with Gen 2 in/out
   }
   const monByNum = n => MON_ALL.find(m => m.num === Number(n)) || null;
-  // Gen 2 (#104-#128) joins MON, so it rolls in every regular pool alongside Gen 1. GEN1_LAST_NUM marks the split for the
+  // Gen 2 (#104-#131) joins MON, so it rolls in every regular pool alongside Gen 1. GEN1_LAST_NUM marks the split for the
   // few places that must keep Gen 1-only behaviour (Xmas snowman Parts).
   const GEN1_LAST_NUM = 103;
   // NWC-EVENT (KEEP: Bleedwing #101 must stay out of regular pools after the event) NWC_ONLY_SPECIES, isNwcOnlySpecies, regularSpecies, swapNwcOnly below, plus every swapNwcOnly()/regularSpecies() call. Rename to EVENT_ONLY_SPECIES if you like; do not delete.

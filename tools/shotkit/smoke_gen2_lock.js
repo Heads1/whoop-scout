@@ -1,4 +1,4 @@
-// Gen 2 lock smoke (pt756u): every Gen 2 drone (#104-#128) and the Cosmic Invasion intro stay hidden until local midnight
+// Gen 2 lock smoke (pt756u): every Gen 2 drone (#104-#131) and the Cosmic Invasion intro stay hidden until local midnight
 // starting Jan 2, 2027 (the end of the New Year's Day event), judged with the same server-checked clock as the Golden Day
 // event (clockguard + srvoffset mock the server time here). Then everything goes live by itself and the intro plays once.
 // A save that already owns Gen 2 drones (test builds) has them hidden before the date and back after, with the saved JSON
@@ -12,12 +12,12 @@ const JAN1 = new Date(2027, 0, 1, 15, 0, 0).getTime();         // New Year's Day
 const UNLOCK = Date.parse('2027-01-02T05:00:00Z');                           // midnight Eastern Time, Jan 2, 2027 (one worldwide moment)
 const POST = UNLOCK + 30 * 1000;                              // 30 s after the unlock
 const LATCH = 'ws-gen2-live';
-const g2 = n => Number(n) >= 104 && Number(n) <= 128;
+const g2 = n => Number(n) >= 104 && Number(n) <= 131;
 
 // Everything that can roll a drone, run many times. Returns the Gen 2 species numbers seen per source.
 async function rollEverything(p) {
   return p.evaluate(() => {
-    const W = __ws, isG2 = n => Number(n) >= 104 && Number(n) <= 128, out = {};
+    const W = __ws, isG2 = n => Number(n) >= 104 && Number(n) <= 131, out = {};
     const add = (k, n) => { out[k] = out[k] || { n: 0, g2: [] }; out[k].n++; if (isG2(n) && !out[k].g2.includes(Number(n))) out[k].g2.push(Number(n)); };
     W.save.level = 30;
     const ctxs = [['day', 'clear'], ['night', 'clear'], ['dusk', 'cloudy'], ['dawn', 'wind'], ['night', 'thunderstorm'], ['night', 'snow'], ['day', 'rain'], ['dusk', 'fog'], ['night', 'heavy_rain']];
@@ -92,7 +92,7 @@ async function rollEverything(p) {
     check('before: gen2Live is off and the roll pool has no Gen 2 species', !(await p.evaluate(() => __ws.gen2Live)) && pre.poolHasG2 === false);
     for (const s of srcs) check('before: ' + s + ' never gives a Gen 2 drone (' + pre[s].n + ' rolls)', pre[s].g2.length === 0 && pre[s].n > 50, pre[s].g2.join(','));
     check('before: shops/merch never stock a gen2-tagged item (' + pre.shops.n + ' stores)', pre.shops.g2 === 0);
-    const dexBase = await p.evaluate(() => __ws.DEX_LIST.filter(e => !(e.num >= 104 && e.num <= 128)).length);
+    const dexBase = await p.evaluate(() => __ws.DEX_LIST.filter(e => !(e.num >= 104 && e.num <= 131)).length);
     check('before: WhoopDex shows no Gen 2 entry and the count is the pre-Gen 2 one', pre.dexG2 === 0 && pre.dexN <= dexBase && /\/(198|199) owned/.test(pre.dexCardTxt), pre.dexN + ' entries, card "' + pre.dexCardTxt + '"');
     await w(4000);
     const preIntro = await p.evaluate(() => ({ active: __ws.cosmicActive, seen: __ws.save.cosmicIntroSeen, blocked: __ws.cosmicBlocked(), tried: __ws.maybePlayCosmicIntro() || __ws.maybePlayCosmicIntro() }));
@@ -112,7 +112,7 @@ async function rollEverything(p) {
     const STR = (() => {   // Gen 2 names + moves only Gen 2 has, read from monsters.js
       const src = require('fs').readFileSync(require('path').resolve(__dirname, '../../game-web/js/monsters.js'), 'utf8');
       const win = {}; new Function('window', src)(win);
-      const all = win.WS_MONSTERS, g2 = all.filter(m => m.num >= 104 && m.num <= 128), g1m = new Set(all.filter(m => m.num < 104).flatMap(m => m.moves.map(x => x.name)));
+      const all = win.WS_MONSTERS, g2 = all.filter(m => m.num >= 104 && m.num <= 131), g1m = new Set(all.filter(m => m.num < 104).flatMap(m => m.moves.map(x => x.name)));
       return { names: g2.map(m => m.name), moves: [...new Set(g2.flatMap(m => m.moves.map(x => x.name)))].filter(x => !g1m.has(x)) };
     })();
     p = await L.open(at(PRE) + '&mockfriends=1&lvl=30', { settle: 2500 });
@@ -123,7 +123,7 @@ async function rollEverything(p) {
       const a = W.makeMonDrone(110, { id: 'g2-a', rarity: 'rare', sex: 'f', ivs: [9, 9, 9] });
       const b = W.makeMonDrone(128, { id: 'g2-b', rarity: 'mythic', sex: 'm', ivs: [15, 15, 15], shiny: true });
       S.drones.push(a, b); S.activeDroneId = 'g2-a'; S.battleTeam = ['g2-a', S.drones[0].id, 'g2-b'];
-      for (let n = 104; n <= 128; n++) { S.dex[String(n)] = 2; }
+      for (let n = 104; n <= 131; n++) { S.dex[String(n)] = 2; }
       S.dexShiny = S.dexShiny || {}; S.dexShiny['128'] = 1; S.parts = S.parts || {}; S.parts['110'] = 7; S.parts['104'] = 3;
       S.giftOrders = [{ id: 'gb-g2', orderedAt: Date.now() - 90000000, readyAt: Date.now() - 1000, drone: { mon: 115, sex: 'm', shiny: false, ivs: [1, 1, 1], rarity: 'common', fullHp: true } }];
       try { const st = W.daily; if (st && Array.isArray(st.enc)) st.enc.push({ key: 'daily:g2test', mon: 120, rarity: 'epic', sex: 'm', ivs: [1, 1, 1], lvlOff: 0, shiny: false, at: Date.now() }); } catch (e) { }
@@ -134,7 +134,7 @@ async function rollEverything(p) {
       const esc = s => s.replace(/[.*+?^$|()[\]\\{}]/g, '\\$&');
       const nameRe = new RegExp('\\b(' + STR.names.map(esc).join('|') + ')\\b');
       const moveRe = new RegExp('\\b(' + STR.moves.filter(m => m.length > 3).map(esc).join('|') + ')\\b');
-      const imgRe = /img\/(mon|evo)\/(10[4-9]|11\d|12[0-8])-/;
+      const imgRe = /img\/(mon|evo)\/(10[4-9]|11\d|12\d|13[01])-/;
       const dexRe = /#2(0[1-9]|1\d|2[0-5])\b/;
       const hits = [], screens = [];
       const ctx = (t, i) => t.slice(Math.max(0, i - 60), i + 60).replace(/\s+/g, ' ');
@@ -211,7 +211,7 @@ async function rollEverything(p) {
       return {
         visible: ids, active: S.activeDroneId, team: S.battleTeam.slice(), held: W.gen2HeldCount(),
         jsonSame: pick(json) === pick(snap), jsonSame2: pick(json2) === pick(snap),
-        dexG2: W.visibleDexList().some(e => e.num >= 104 && e.num <= 128), dexOwned: W.achStat('dexOwned'), shinies: W.achStat('shinies'),
+        dexG2: W.visibleDexList().some(e => e.num >= 104 && e.num <= 131), dexOwned: W.achStat('dexOwned'), shinies: W.achStat('shinies'),
         bagHasG2: /Galaxion|g2-a|g2-b/.test(bagHtml), delivered: !!delivered, ordersLeft: S.giftOrders.length,
         snapIds: snap.drones.map(d => d.id), snapTeam: snap.battleTeam, snapActive: snap.activeDroneId
       };
@@ -229,7 +229,7 @@ async function rollEverything(p) {
       Date.now = () => real() + jump;
       W.syncGen2();
       const r = { live: W.gen2Live, ids: S.drones.map(d => d.id), team: S.battleTeam.slice(), active: S.activeDroneId, held: W.gen2HeldCount(),
-        dexG2: W.visibleDexList().filter(e => e.num >= 104 && e.num <= 128).length, shinies: W.achStat('shinies'), hasToJSON: Object.prototype.hasOwnProperty.call(S, 'toJSON'),
+        dexG2: W.visibleDexList().filter(e => e.num >= 104 && e.num <= 131).length, shinies: W.achStat('shinies'), hasToJSON: Object.prototype.hasOwnProperty.call(S, 'toJSON'),
         latch: localStorage.getItem('ws-gen2-live') };
       const del = W.checkGiftOrders(Date.now());
       r.delivered = del && del.drone && del.drone.mon;
@@ -239,7 +239,7 @@ async function rollEverything(p) {
     }, POST - PRE);
     check('at Jan 2 (app left open): Gen 2 goes live by itself', after.live === true);
     check('after: owned Gen 2 drones are back in their exact places, team and buddy restored', JSON.stringify(after.ids) === JSON.stringify(own.snapIds) && JSON.stringify(after.team) === JSON.stringify(own.snapTeam) && after.active === own.snapActive && after.held === 0 && !after.hasToJSON, JSON.stringify(after));
-    check('after: Gen 2 Dex entries and the shiny count are back', after.dexG2 === 49 && after.shinies >= 1, JSON.stringify({ dex: after.dexG2, sh: after.shinies }));
+    check('after: Gen 2 Dex entries and the shiny count are back', after.dexG2 === 52 && after.shinies >= 1, JSON.stringify({ dex: after.dexG2, sh: after.shinies }));
     check('after: the waiting GoodBang order delivers its Gen 2 drone', after.delivered === 115, String(after.delivered));
     check('after: this phone remembers Gen 2 is live (server time), so offline play keeps it', after.latch === '1');
     await p.close();
@@ -251,7 +251,7 @@ async function rollEverything(p) {
     check('after: Gen 2 turns up in wild spawns', post['wild spawns'].g2.length >= 10, post['wild spawns'].g2.length + ' species');
     for (const s of ['gym squads', 'NPC duels', 'GoodBang', 'Robot Lady daily', 'Bando parts', 'Bando ambush']) check('after: Gen 2 can come from ' + s, post[s].g2.length > 0, post[s].g2.length + ' species');
     check('after: gen2-tagged shop items can be stocked', post.shops.g2 > 0, post.shops.g2 + ' of ' + post.shops.n);
-    check('after: the Dex shows the 49 Gen 2 entries (25 drones + 24 evolved forms)', post.dexG2 === 49 && /\/248 owned/.test(post.dexCardTxt), post.dexCardTxt);
+    check('after: the Dex shows the 52 Gen 2 entries (28 drones + 24 evolved forms)', post.dexG2 === 52 && /\/251 owned/.test(post.dexCardTxt), post.dexCardTxt);
     let played = false;
     for (let i = 0; i < 30 && !played; i++) { await w(500); played = await p.evaluate(() => __ws.cosmicActive); }
     const seen = await p.evaluate(() => __ws.save.cosmicIntroSeen);

@@ -16,7 +16,7 @@ const ROOT = path.resolve(__dirname, '../../game-web');
 const win = {}; new Function('window', fs.readFileSync(ROOT + '/js/monsters.js', 'utf8'))(win);
 const evoWin = {}; new Function('window', fs.readFileSync(ROOT + '/js/evolutions.js', 'utf8'))(evoWin);
 const G2EVO = Object.entries(evoWin.WS_EVOLUTIONS).filter(([n]) => n >= 104).map(([, e]) => e.name);
-const ALL = win.WS_MONSTERS, G2 = ALL.filter(m => m.num >= 104 && m.num <= 128);
+const ALL = win.WS_MONSTERS, G2 = ALL.filter(m => m.num >= 104 && m.num <= 131);
 const g1moves = new Set(ALL.filter(m => m.num < 104).flatMap(m => m.moves.map(x => x.name)));
 const plSrc = fs.readFileSync(ROOT + '/js/player.js', 'utf8');
 const cosmic = [...plSrc.matchAll(/\{ slot: '(\w+)',\s+id: '(cosmic_\w+)',\s+label: '([^']+)'/g)].map(m => ({ slot: m[1], id: m[2], label: m[3] }));
@@ -25,7 +25,7 @@ const STR = {
   moves: [...new Set(G2.flatMap(m => m.moves.map(x => x.name)))].filter(x => !g1moves.has(x) && x.length > 3),
   cosmic
 };
-const IMG_RE = /img\/(mon|evo|parts)\/[^"')\s]*?(10[4-9]|11\d|12[0-8])[-_.]|cosmic_(nebula|starfield|rocket|supernova|comet_w|orbit|alien|galaxy|moon|star_|ufo|starlight|stardust|planet|comet_b)/;
+const IMG_RE = /img\/(mon|evo|parts)\/[^"')\s]*?(10[4-9]|11\d|12\d|13[01])[-_.]|cosmic_(nebula|starfield|rocket|supernova|comet_w|orbit|alien|galaxy|moon|star_|ufo|starlight|stardust|planet|comet_b)/;
 
 async function liveOpen(L, extra) {
   // same page as L.open but the web layer is the LIVE channel, with request + draw hooks installed before any script runs
@@ -63,10 +63,10 @@ async function liveOpen(L, extra) {
       const a = W.makeMonDrone(110, { id: 'g2-a', rarity: 'rare', sex: 'f', ivs: [9, 9, 9] });
       const b = W.makeMonDrone(128, { id: 'g2-b', rarity: 'mythic', sex: 'm', ivs: [15, 15, 15], shiny: true });
       const c = W.makeMonDrone(112, { id: 'g2-c', rarity: 'epic', sex: 'm', ivs: [5, 5, 5] }); c.golden = true;
-      c.evolved = true; a.evolved = true; S.drones.push(a, b, c); S.activeDroneId = 'g2-a'; S.battleTeam = ['g2-a', S.drones[0].id, 'g2-b'];
-      for (let n = 104; n <= 128; n++) { S.dex[String(n)] = 2; S.dexEvo = S.dexEvo || {}; S.dexEvo[n] = 2; }
-      S.dexShiny = Object.assign(S.dexShiny || {}, { 128: 1, 112: 1 }); S.dexXmas = Object.assign(S.dexXmas || {}, { 110: 1 });
-      S.parts = Object.assign(S.parts || {}, { 110: 7, 104: 3, 128: 1 });
+      c.evolved = true; a.evolved = true; for (const ln of [129, 130, 131]) S.drones.push(W.makeMonDrone(ln, { id: 'g2-leg' + ln, rarity: 'mythic', sex: ln % 2 ? 'f' : 'm', ivs: [14, 14, 14], shiny: ln === 130 })); S.drones.push(a, b, c); S.activeDroneId = 'g2-a'; S.battleTeam = ['g2-a', S.drones[0].id, 'g2-b'];
+      for (let n = 104; n <= 131; n++) { S.dex[String(n)] = 2; S.dexEvo = S.dexEvo || {}; S.dexEvo[n] = 2; }
+      S.dexShiny = Object.assign(S.dexShiny || {}, { 128: 1, 129: 1, 112: 1 }); S.dexXmas = Object.assign(S.dexXmas || {}, { 110: 1 });
+      S.parts = Object.assign(S.parts || {}, { 110: 7, 104: 3, 128: 1, 130: 2 });
       S.journal = Object.assign(S.journal || {}, { catches: 50 });
       S.giftOrders = [{ id: 'gb-g2', orderedAt: Date.now() - 90000000, readyAt: Date.now() - 1000, drone: { mon: 115, sex: 'm', shiny: false, ivs: [1, 1, 1], rarity: 'common', fullHp: true } }];
       try { const st = W.daily; if (st && Array.isArray(st.enc)) st.enc.push({ key: 'daily:g2test', mon: 120, rarity: 'epic', sex: 'm', ivs: [1, 1, 1], lvlOff: 0, shiny: false, at: Date.now() }); } catch (e) { }
@@ -82,7 +82,7 @@ async function liveOpen(L, extra) {
       const nameRe = new RegExp('\\b(' + STR.names.map(esc).join('|') + ')\\b');
       const moveRe = new RegExp('\\b(' + STR.moves.map(esc).join('|') + ')\\b');
       const imgRe = new RegExp(STR.img);
-      const dexRe = /#2(0[1-9]|[1-4]\d)\b|\/2(2[4-9]|[34]\d) owned/;
+      const dexRe = /#2(0[1-9]|[1-4]\d|5[0-2])\b|\/2(2[4-9]|[345]\d) owned/;
       const hits = [], screens = [];
       const ctx = (t, i) => t.slice(Math.max(0, i - 60), i + 60).replace(/\s+/g, ' ');
       const scan = label => {
@@ -99,7 +99,7 @@ async function liveOpen(L, extra) {
       for (const d of S.drones) await tryOpen('drone detail ' + d.id, () => W.openDroneDetail(d), 200);
       await tryOpen('journal / WhoopDex', () => W.openJournal());
       for (const e of W.visibleDexList()) await tryOpen('dex entry ' + e.key, () => W.openDexEntry(e.key), 20);
-      for (const k of ['104', '112', '128', 'e104', 'e110', 'e127', 201, 225, 248]) await tryOpen('dex entry direct ' + k, () => W.openDexEntry(k), 150);
+      for (const k of ['104', '112', '128', '129', '130', '131', 'e104', 'e110', 'e127', 201, 225, 248, 249, 250, 251, 252]) await tryOpen('dex entry direct ' + k, () => W.openDexEntry(k), 150);
       for (const [label, fn] of [['achievements', W.openAchievements], ['challenges', W.openChallenges], ['pilot', W.openPilot], ['settings', W.openSettings],
         ['item bag', W.openItemBag], ['wardrobe', W.openWardrobe], ['customizer', W.openCustomizer], ['repair hub', W.openRepairHub], ['leaders', W.openLeaders],
         ['icon legend', W.openIconLegend], ['patch notes', W.openPatchNotes], ['GoodBang', W.openGiftCardDialog], ['bag upgrades', W.openBagUpgrades],
@@ -141,7 +141,7 @@ async function liveOpen(L, extra) {
     console.log('info  channel=' + res.ch + ' testHooks=' + res.hooks + ' screens=' + res.screens + ' kinds=' + JSON.stringify(res.kinds) + ' draws=' + res.nDraws + ' srcs=' + res.nSrcs + ' requests=' + req.length + ' tradeReqs=' + res.requests);
     check('live: channel is live, test hooks off, ?gen2=1 ignored (Gen 2 off before and after the crawl, no latch)', res.ch === 'live' && !res.hooks && !res.live0 && !res.live1 && res.latch == null, JSON.stringify({ l0: res.live0, l1: res.live1, latch: res.latch }));
     check('live: crawled ' + res.screens + ' screens/layers', res.screens > 230, res.hits.filter(h => h.kind === 'error').map(h => h.label + ': ' + h.hit).slice(0, 4).join(' | '));
-    check('live: no Gen 2 / Brainulo / Cosmic Invasion / cosmic clothing name, Gen 2-only move, #201-249 or the Gen 2 Dex total anywhere in DOM text or HTML', realHits.length === 0, JSON.stringify(realHits.slice(0, 8)));
+    check('live: no Gen 2 / Brainulo / Cosmic Invasion / cosmic clothing name, Gen 2-only move, #201-252 or the Gen 2 Dex total anywhere in DOM text or HTML', realHits.length === 0, JSON.stringify(realHits.slice(0, 8)));
     check('live: no Gen 2 or cosmic image requested over the network', netHits.length === 0, netHits.slice(0, 6).join(' '));
     check('live: no Gen 2 or cosmic image set as an <img>/Image src', res.srcs.length === 0, res.srcs.join(' '));
     check('live: no Gen 2 or cosmic image drawn on any canvas', res.draws.length === 0, res.draws.join(' '));
@@ -156,18 +156,18 @@ async function liveOpen(L, extra) {
       const W = __ws, out = { early: [], firstLive: null, samples: 0, hiddenSeen: 0 };
       const t0 = Date.now();
       while (Date.now() - t0 < 15000) {
-        const now = W.trustedNow(), live = W.syncGen2(), pool = W.MON_POOL.some(m => m.num >= 104 && m.num <= 128), latch = localStorage.getItem('ws-gen2-live');
+        const now = W.trustedNow(), live = W.syncGen2(), pool = W.MON_POOL.some(m => m.num >= 104 && m.num <= 131), latch = localStorage.getItem('ws-gen2-live');
         out.samples++;
         if (now < unlock - 150) { if (live || pool || latch) out.early.push({ ms: unlock - now, live, pool, latch }); else out.hiddenSeen++; }
         if (live && out.firstLive == null) out.firstLive = now - unlock;
         if (now > unlock + 1500) break;
         await new Promise(r => setTimeout(r, 100));
       }
-      out.dex = W.visibleDexList().filter(e => e.num >= 104 && e.num <= 128).length; out.latch = localStorage.getItem('ws-gen2-live');
+      out.dex = W.visibleDexList().filter(e => e.num >= 104 && e.num <= 131).length; out.latch = localStorage.getItem('ws-gen2-live');
       return out;
     }, UNLOCK);
     check('boundary: every sample before 2027-01-02T05:00:00Z (server time) on live is hidden (no pool, no latch)', bnd.early.length === 0 && bnd.hiddenSeen > 3, JSON.stringify({ early: bnd.early.slice(0, 3), hidden: bnd.hiddenSeen }));
-    check('boundary: unlocks by itself within ~1 s of 2027-01-02T05:00:00Z: pool + 49 Dex entries (25 drones + 24 evolved forms) + latch', bnd.firstLive != null && bnd.firstLive >= -150 && bnd.firstLive < 1200 && bnd.dex === 49 && bnd.latch === '1', JSON.stringify({ firstLiveMs: bnd.firstLive, dex: bnd.dex, latch: bnd.latch }));
+    check('boundary: unlocks by itself within ~1 s of 2027-01-02T05:00:00Z: pool + 52 Dex entries (28 drones incl. the 3 cosmic Legendaries + 24 evolved forms) + latch', bnd.firstLive != null && bnd.firstLive >= -150 && bnd.firstLive < 1200 && bnd.dex === 52 && bnd.latch === '1', JSON.stringify({ firstLiveMs: bnd.firstLive, dex: bnd.dex, latch: bnd.latch }));
     await p2.close();
     // the phone side of the clock: ServerClock.java must not let a phone clock change after a server fetch move "real now"
     // (that was the early-unlock leak: set the date to Jan 2 within 10 min of opening the app -> Gen 2 latched for good)

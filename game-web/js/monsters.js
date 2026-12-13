@@ -11823,5 +11823,290 @@ window.WS_MONSTERS = [
    "why": "Legendary galaxy. Stronger on clear nights. Very rare, Pilot Lv.20+.",
    "minLvl": 20
   }
+ },
+ {
+  "num": 129,
+  "slug": "dark-matter",
+  "name": "Dark Matter",
+  "type": "Brushless",
+  "icon": "🌀",
+  "rarity": "mythic",
+  "rarityLabel": "Legendary",
+  "starter": false,
+  "evo": "Legendary · does not evolve",
+  "creature": "crystalline blue dark-matter titan wreathed in gravity",
+  "desc": "No bigger than a whoop, it quietly outweighs the entire galaxy. Nobody has ever seen it, which is exactly how it likes it.",
+  "stats": {
+   "hp": 116,
+   "dmg": 27,
+   "def": 23,
+   "spd": 26
+  },
+  "partsColor": {
+   "p": "#1B2A6B",
+   "a": "#38D6F0"
+  },
+  "moves": [
+   {
+    "name": "Gravity Lash",
+    "short": "Gravity Lash",
+    "pow": 62,
+    "text": "Unseen gravity whip, 97% accuracy; ignores 15% DEF.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.97,
+     "pierce": 0.15
+    }
+   },
+   {
+    "name": "Halo Crush",
+    "short": "Halo Crush",
+    "pow": 110,
+    "text": "Drops a whole galactic halo on the enemy, 85% accuracy.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.85
+    }
+   },
+   {
+    "name": "Phase Shift",
+    "short": "Phase Shift",
+    "pow": 0,
+    "text": "Slips out of sight: dodge +35% and DEF +20% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "up": {
+      "dodge": 0.35,
+      "def": 0.2
+     },
+     "upT": 2
+    }
+   },
+   {
+    "name": "Dark Flow",
+    "short": "Dark Flow",
+    "pow": 108,
+    "text": "Drags the enemy into an unseen current, 90% accuracy: drains 25% of the damage dealt back as HP.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.9,
+     "drain": 0.25
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "night"
+   ],
+   "onlyTimes": true,
+   "timeBoost": 2.4,
+   "spawnWeather": [
+    "fog",
+    "clear"
+   ],
+   "weatherBoost": 1.5,
+   "w": 0.2,
+   "why": "Legendary dark-matter titan. Night only, a little more often in fog or clear skies. Very rare, Pilot Lv.20+.",
+   "minLvl": 20
+  }
+ },
+ {
+  "num": 130,
+  "slug": "red-giant",
+  "name": "Red Giant",
+  "type": "LiPo",
+  "icon": "⚡",
+  "rarity": "mythic",
+  "rarityLabel": "Legendary",
+  "starter": false,
+  "evo": "Legendary · does not evolve",
+  "creature": "furious flaming red-giant star titan",
+  "desc": "A dying star that refuses to go quietly: it swells up, turns red, and gets angrier about it every billion years.",
+  "stats": {
+   "hp": 114,
+   "dmg": 29,
+   "def": 19,
+   "spd": 24
+  },
+  "partsColor": {
+   "p": "#B3261E",
+   "a": "#FFB020"
+  },
+  "moves": [
+   {
+    "name": "Ember Fist",
+    "short": "Ember Fist",
+    "pow": 64,
+    "text": "Flaming fist, 96% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.96
+    }
+   },
+   {
+    "name": "Supergiant Slam",
+    "short": "Supergiant",
+    "pow": 112,
+    "text": "Swells to a hundred times its size and drops, 85% accuracy.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.85
+    }
+   },
+   {
+    "name": "Fuel Burn",
+    "short": "Fuel Burn",
+    "pow": 0,
+    "text": "Burns through its last fuel: heals 20% HP and DMG +25% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.2,
+     "up": {
+      "dmg": 0.25
+     },
+     "upT": 2
+    }
+   },
+   {
+    "name": "Stellar Expansion",
+    "short": "Expansion",
+    "pow": 104,
+    "text": "Balloons into a wall of flame, 86% accuracy: burns the enemy 10% HP per turn for 3 turns.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.86,
+     "burn": 0.1,
+     "burnT": 3
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "day",
+    "dusk"
+   ],
+   "timeBoost": 2.0,
+   "spawnWeather": [
+    "clear"
+   ],
+   "weatherBoost": 1.8,
+   "w": 0.2,
+   "why": "Legendary red giant. Stronger on clear days and at dusk. Very rare, Pilot Lv.20+.",
+   "minLvl": 20
+  }
+ },
+ {
+  "num": 131,
+  "slug": "disasteroid",
+  "name": "Disasteroid",
+  "type": "Carbon",
+  "icon": "🛡️",
+  "rarity": "mythic",
+  "rarityLabel": "Legendary",
+  "starter": false,
+  "evo": "Legendary · does not evolve",
+  "creature": "molten asteroid rock golem",
+  "desc": "Every extinction-level event in history rolled into one grumpy asteroid. The dinosaurs still bring it up.",
+  "stats": {
+   "hp": 120,
+   "dmg": 28,
+   "def": 24,
+   "spd": 17
+  },
+  "partsColor": {
+   "p": "#3A3430",
+   "a": "#FF8A1F"
+  },
+  "moves": [
+   {
+    "name": "Rock Chuck",
+    "short": "Rock Chuck",
+    "pow": 62,
+    "text": "Chucks a chunk of itself, 96% accuracy.",
+    "sig": false,
+    "slot": "basic",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.96
+    }
+   },
+   {
+    "name": "Impact Event",
+    "short": "Impact",
+    "pow": 110,
+    "text": "Extinction-level slam, 82% accuracy; ignores 20% DEF.",
+    "sig": false,
+    "slot": "charged",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.82,
+     "pierce": 0.2
+    }
+   },
+   {
+    "name": "Debris Ring",
+    "short": "Debris Ring",
+    "pow": 0,
+    "text": "Pulls a ring of rubble around itself: heals 20% HP and DEF +30% for 2 turns.",
+    "sig": false,
+    "slot": "special1",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 1.0,
+     "heal": 0.2,
+     "up": {
+      "def": 0.3
+     },
+     "upT": 2
+    }
+   },
+   {
+    "name": "Extinction Event",
+    "short": "Extinction",
+    "pow": 112,
+    "text": "The dinosaur-ending impact, 84% accuracy: 25% chance to stun 1 turn.",
+    "sig": true,
+    "slot": "special2",
+    "lockedUntilEvo": false,
+    "fx": {
+     "acc": 0.84,
+     "stun": 0.25,
+     "stunT": 1
+    }
+   }
+  ],
+  "spawn": {
+   "spawnTimes": [
+    "dusk",
+    "night"
+   ],
+   "timeBoost": 1.6,
+   "spawnWeather": [
+    "wind",
+    "thunderstorm"
+   ],
+   "weatherBoost": 2.4,
+   "w": 0.2,
+   "why": "Legendary asteroid golem. Rides in on windy or stormy skies, best at dusk and night. Very rare, Pilot Lv.20+.",
+   "minLvl": 20
+  }
  }
 ];

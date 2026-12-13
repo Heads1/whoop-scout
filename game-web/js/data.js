@@ -72,7 +72,7 @@ window.WS_DATA = {
   // server-checked trustedNow(); hard-off when the phone has no server time). Each wild encounter has a 1-in-`odds` chance (seeded
   // hash, independent of shiny) to be GOLDEN: a cosmetic per-drone flag (like shiny), no stat change, no Whoopdex entry.
   GOLDEN_DAY: { month: 1, day: 1, odds: 200 },   // on/off = EVENTS.newyear.on (the master switch, see EVENTS below the literal)
-  // GEN2-LOCK (pt756u): every Gen 2 drone (#104-#128), the Cosmic Invasion intro and anything tagged gen2: true (e.g. a
+  // GEN2-LOCK (pt756u): every Gen 2 drone (#104-#131), the Cosmic Invasion intro and anything tagged gen2: true (e.g. a
   // CLOTHES_CATALOG entry) stay hidden until ONE worldwide moment: midnight Eastern Time on Jan 2, 2027 (05:00 UTC; EST is
   // UTC-5). Heads' decision after the leak hunt: the phone's time zone no longer moves the unlock (UTC+14 saw it ~19 h early).
   GEN2_RELEASE: { utc: '2027-01-02T05:00:00Z' },
@@ -273,7 +273,9 @@ window.WS_DATA = {
       104: 1, 105: 1, 106: 2, 108: 4, 109: 5, 115: 7, 116: 8, 126: 11,
       107: 4, 111: 5, 112: 7, 113: 8, 118: 10, 127: 12,
       114: 11, 117: 12, 119: 13, 120: 14, 121: 15,
-      110: 15, 122: 16, 123: 17, 124: 18, 125: 19, 128: 20
+      110: 15, 122: 16, 123: 17, 124: 18, 125: 19, 128: 20,
+      // #129-#131 (cosmic Legendaries, Mythic tier): Lv.20 like every Mythic
+      129: 20, 130: 20, 131: 20
     },
     onlyTimesByNum: [19],
     parkBiomeByNum: [5, 13, 17, 27, 28, 31, 32, 34, 38, 39, 46, 47, 54, 57, 64, 67, 71, 73, 75, 76, 77, 82, 91, 94]

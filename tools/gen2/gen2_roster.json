@@ -376,6 +376,51 @@
     "p": "#2E1B6E",
     "a": "#663DC6"
    }
+  },
+  {
+   "num": 129,
+   "slug": "dark-matter",
+   "name": "Dark Matter",
+   "type": "Brushless",
+   "icon": "🌀",
+   "rarity": "mythic",
+   "creature": "crystalline blue dark-matter titan wreathed in gravity",
+   "theme": "crystalline blue dark-matter titan wreathed in gravity",
+   "desc": "No bigger than a whoop, it quietly outweighs the entire galaxy. Nobody has ever seen it, which is exactly how it likes it.",
+   "partsColor": {
+    "p": "#1B2A6B",
+    "a": "#38D6F0"
+   }
+  },
+  {
+   "num": 130,
+   "slug": "red-giant",
+   "name": "Red Giant",
+   "type": "LiPo",
+   "icon": "⚡",
+   "rarity": "mythic",
+   "creature": "furious flaming red-giant star titan",
+   "theme": "furious flaming red-giant star titan",
+   "desc": "A dying star that refuses to go quietly: it swells up, turns red, and gets angrier about it every billion years.",
+   "partsColor": {
+    "p": "#B3261E",
+    "a": "#FFB020"
+   }
+  },
+  {
+   "num": 131,
+   "slug": "disasteroid",
+   "name": "Disasteroid",
+   "type": "Carbon",
+   "icon": "🛡️",
+   "rarity": "mythic",
+   "creature": "molten asteroid rock golem",
+   "theme": "molten asteroid rock golem",
+   "desc": "Every extinction-level event in history rolled into one grumpy asteroid. The dinosaurs still bring it up.",
+   "partsColor": {
+    "p": "#3A3430",
+    "a": "#FF8A1F"
+   }
   }
  ]
 }
