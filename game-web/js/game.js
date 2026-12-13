@@ -10534,7 +10534,16 @@
       boardState.known = true;
       boardState.pinnedAtMs = Number(r.pinnedAtMs) || 0;
       refreshFriendsChrome();
+      boardSyncPinBtn();
     }).catch(() => { boardState.checking = false; });
+  }
+  // pt791u: my card is pinned and under 7 days old.
+  function boardCardActive() {
+    return !!(boardState.known && boardState.pinnedAtMs && trustedNow() - boardState.pinnedAtMs < boardCardLifeMs());
+  }
+  function boardSyncPinBtn() {
+    const b = document.getElementById('board-pin');
+    if (b) b.disabled = boardCardActive();
   }
   function boardMyUid() { return (friendsSnap && friendsSnap.profile && friendsSnap.profile.uid) || (account && account.uid) || ''; }
   async function boardLoad(force) {
@@ -10593,13 +10602,15 @@
     if (btn) btn.disabled = true;
     let r = null;
     try { r = await friendsApi.boardPin({ name: pilotDisplayName(), level: (save && save.level) || 1, look: friendLookPayload() }); } catch (e) { r = null; }
-    if (btn) btn.disabled = false;
     if (r && r.ok) {
       boardState.known = true;
       boardState.pinnedAtMs = Number(r.pinnedAtMs) || trustedNow();
       toast('Card pinned', 'good');
       refreshFriendsChrome();
-    } else toast((r && r.message) || 'Could not pin your card', 'warn');
+      boardSyncPinBtn();
+    }
+    if (btn && !boardCardActive()) btn.disabled = false;
+    if (!(r && r.ok)) toast((r && r.message) || 'Could not pin your card', 'warn');
   }
   function boardRepinPopup() {
     const prev = document.getElementById('board-repin-modal');
@@ -10658,7 +10669,8 @@
     $('#board-refresh', el).onclick = () => load(false);
     $('#board-pin', el).onclick = ev => boardPinMine(ev.currentTarget);
     if (boardCardFellOff()) boardRepinPopup();
-    boardCheckMine(false);
+    boardSyncPinBtn();
+    boardCheckMine(true);
     return el;
   }
   function openFriends(opts) {

@@ -16,6 +16,7 @@ const srv = http.createServer((q, s) => {
 const w = ms => new Promise(r => setTimeout(r, ms));
 const results = [];
 const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log((ok ? 'PASS' : 'FAIL') + '  ' + name + (info ? '  — ' + String(info).slice(0, 600) : '')); };
+const pinBtn = p => p.evaluate(() => { const b = document.getElementById('board-pin'); if (!b) return null; const cs = getComputedStyle(b); return { text: b.textContent.trim(), disabled: b.disabled, grey: cs.backgroundImage === 'none' && cs.backgroundColor === 'rgb(203, 213, 225)' }; });
 const POPUP = 'Oops! Your card fell off after 7 days, would you like to re-pin it?';
 
 async function boot(b, port, extra) {
@@ -134,6 +135,9 @@ const cardsOf = p => p.evaluate(() => Array.from(document.querySelectorAll('#boa
   await openFriendsScreen(p);
   await p.click('#fr-board');
   await w(500);
+  await w(400);
+  let pb = await pinBtn(p);
+  check('pt791u: Re-pin from the fell-off popup greys out and disables Pin my card', pb && pb.disabled && pb.grey && pb.text === 'Pin my card', JSON.stringify(pb));
   check('After re-pin, opening the board shows no popup', !(await p.evaluate(() => !!document.getElementById('board-repin-modal'))));
   check('No page errors (re-pin run)', errs.length === 0, errs.join(' | '));
   await p.close();
@@ -150,10 +154,24 @@ const cardsOf = p => p.evaluate(() => Array.from(document.querySelectorAll('#boa
   await p.click('#fr-board');
   await w(800);
   check('Never pinned: no popup', !(await p.evaluate(() => !!document.getElementById('board-repin-modal'))));
+  pb = await pinBtn(p);
+  check('pt791u: Never pinned: Pin my card is green and enabled', pb && !pb.disabled && !pb.grey, JSON.stringify(pb));
   await p.click('#board-pin');
   await w(500);
   const t2 = await p.evaluate(() => document.body.textContent.includes('Card pinned'));
   check('Pin my card pins (toast "Card pinned")', t2);
+  pb = await pinBtn(p);
+  check('pt791u: Right after pinning, Pin my card is grey and disabled (no re-open)', pb && pb.disabled && pb.grey && pb.text === 'Pin my card', JSON.stringify(pb));
+  await p.evaluate(() => { document.querySelectorAll('.toast, #toast, .ws-toast').forEach(t => t.remove()); });
+  await p.evaluate(() => document.getElementById('board-pin').click());
+  await w(400);
+  check('pt791u: Clicking the grey button again does nothing (no Card pinned toast)', !(await p.evaluate(() => document.body.textContent.includes('Card pinned'))));
+  await p.evaluate(() => { try { __ws.closeAll(); } catch (e) {} });
+  await openFriendsScreen(p);
+  await p.click('#fr-board');
+  await w(1200);
+  pb = await pinBtn(p);
+  check('pt791u: Re-opening the board with an active card shows Pin my card grey and disabled', pb && pb.disabled && pb.grey, JSON.stringify(pb));
   check('No page errors (never-pinned run)', errs.length === 0, errs.join(' | '));
   await p.close();
 
@@ -163,7 +181,28 @@ const cardsOf = p => p.evaluate(() => Array.from(document.querySelectorAll('#boa
   d = await dots(p);
   await p.click('#fr-board');
   await w(600);
+  pb = await pinBtn(p);
+  check('pt791u: Card pinned 1 day ago: Pin my card grey and disabled on open', pb && pb.disabled && pb.grey, JSON.stringify(pb));
   check('Card still up (pinned 1 day ago): no dots, no popup', !d.hud && !d.board && !(await p.evaluate(() => !!document.getElementById('board-repin-modal'))), JSON.stringify(d));
+  await p.close();
+
+  // ---- E: pt791u card fell off: Pin my card is green again; Not now keeps it green
+  ({ p, errs } = await boot(b, port, '&mockboardfell=1'));
+  await openFriendsScreen(p);
+  await p.click('#fr-board');
+  await p.waitForFunction(() => document.getElementById('board-repin-modal'), { timeout: 5000 }).catch(() => {});
+  await w(800);
+  pb = await pinBtn(p);
+  check('pt791u: Card fell off (8 days): Pin my card is green and enabled', pb && !pb.disabled && !pb.grey, JSON.stringify(pb));
+  await p.click('#board-repin-no');
+  await w(400);
+  pb = await pinBtn(p);
+  check('pt791u: After Not now, Pin my card stays green and enabled', pb && !pb.disabled && !pb.grey, JSON.stringify(pb));
+  await p.click('#board-pin');
+  await w(600);
+  pb = await pinBtn(p);
+  check('pt791u: Re-pinning from the button greys it out right away', pb && pb.disabled && pb.grey, JSON.stringify(pb));
+  check('No page errors (fell-off button run)', errs.length === 0, errs.join(' | '));
   await p.close();
 
   await b.close(); srv.close();

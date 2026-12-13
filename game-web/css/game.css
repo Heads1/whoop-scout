@@ -3198,3 +3198,5 @@ html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
 .pb-bar { display: flex; gap: 8px; }
 .pb-bar .btn-primary { flex: 1; }
 .pb-bar .btn-ghost { width: 52px; flex-shrink: 0; font-size: 20px; padding: 0; }
+/* pt791u: Pin my card is greyed out while my card is pinned and under 7 days old */
+#board-pin:disabled { background: #CBD5E1; color: #64748B; box-shadow: none; opacity: 1; cursor: default; }
