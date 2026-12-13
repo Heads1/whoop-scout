@@ -843,7 +843,11 @@
     s.beaconUntil = (Number.isFinite(Number(s.beaconUntil)) && Number(s.beaconUntil) > 0) ? Number(s.beaconUntil) : 0;
     s.stickTimeUntil = (Number.isFinite(Number(s.stickTimeUntil)) && Number(s.stickTimeUntil) > 0) ? Number(s.stickTimeUntil) : 0;
     s.giftOrders = sanitizeGiftOrders(s.giftOrders);
-    { const c = (s.casino && typeof s.casino === 'object' && !Array.isArray(s.casino)) ? s.casino : {}; const n = k => { const v = Math.floor(Number(c[k])); return Number.isFinite(v) && v > 0 ? v : 0; }; s.casino = { spins: n('spins'), sinceEpic: n('sinceEpic'), spent: n('spent') }; }   // Whoop Casino: lifetime spins + spins since the last Epic (pity) + lifetime $H spent on pulls (pt831u; older saves start at 0)
+    { const c = (s.casino && typeof s.casino === 'object' && !Array.isArray(s.casino)) ? s.casino : {}; const n = k => { const v = Math.floor(Number(c[k])); return Number.isFinite(v) && v > 0 ? v : 0; }; s.casino = { spins: n('spins'), sinceEpic: n('sinceEpic'), spent: n('spent') };
+      // pt833u backfill: saves from before the spend counter get lifetime pulls x 2,500, once (spentBackfilled). Never lowers a value already counted.
+      if (c.spentBackfilled === true) s.casino.spentBackfilled = true;
+      else { const bf = s.casino.spins * 2500; if (bf > s.casino.spent) s.casino.spent = bf; s.casino.spentBackfilled = true; }
+    }   // Whoop Casino: lifetime spins + spins since the last Epic (pity) + lifetime $H spent on pulls (pt831u)
     if (!s.snowmen || typeof s.snowmen !== 'object' || Array.isArray(s.snowmen)) s.snowmen = {};   // Xmas: { snowmanId: collectedAt }
     s.beaconGiftClaimed = !!s.beaconGiftClaimed;
     // hidden Xmas Day surprise claims: { "2026": { gift: true, spirit: true } } (never reset)
