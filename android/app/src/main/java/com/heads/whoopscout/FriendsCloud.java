@@ -12,6 +12,7 @@ import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.ListenerRegistration;
+import com.google.firebase.firestore.Query;
 import com.google.firebase.firestore.QueryDocumentSnapshot;
 import com.google.firebase.firestore.SetOptions;
 import com.google.firebase.firestore.Source;
@@ -24,6 +25,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -1386,6 +1388,90 @@ public class FriendsCloud {
         }
         if (v instanceof Integer) return ((Integer) v).longValue();
         return v;
+    }
+
+    // ---- t766u Pilot Board: board/{uid} holds one card per pilot (name, level, friend code, look) with a server
+    // pinnedAt. Cards older than 7 days simply stop being listed (the query reads only newer ones), so no cleanup job.
+    void boardPin(final String opId, String json) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Friends is not available right now."); return; }
+        final String uid = u.getUid();
+        try {
+            JSONObject o = new JSONObject(json == null || json.isEmpty() ? "{}" : json);
+            String name = o.optString("name", lastProfile.optString("name", "Pilot")).trim();
+            if (name.isEmpty()) name = "Pilot";
+            if (name.length() > 24) name = name.substring(0, 24);
+            long level = Math.max(1, o.optLong("level", lastProfile.optLong("level", 1)));
+            Map<String, Object> card = new HashMap<>();
+            card.put("uid", uid);
+            card.put("name", name);
+            card.put("level", level);
+            String code = lastProfile.optString("code", "");
+            if (code != null && !code.isEmpty()) card.put("code", code);
+            JSONObject lk = o.optJSONObject("look");
+            if (lk != null) card.put("look", jsonToMap(lk));
+            card.put("pinnedAt", FieldValue.serverTimestamp());
+            db.collection("board").document(uid).set(card)
+                .addOnSuccessListener(mainExec, v -> {
+                    JSONObject ok = new JSONObject();
+                    try { ok.put("ok", true); } catch (Exception ignored) { }
+                    emitResult(opId, true, ok);
+                })
+                .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
+        } catch (Exception e) { fail(opId, "error", String.valueOf(e.getMessage())); }
+    }
+
+    void boardMine(final String opId) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Friends is not available right now."); return; }
+        db.collection("board").document(u.getUid()).get()
+            .addOnSuccessListener(mainExec, snap -> {
+                JSONObject o = new JSONObject();
+                try {
+                    o.put("ok", true);
+                    o.put("exists", snap != null && snap.exists());
+                    Timestamp t = snap != null && snap.exists() ? snap.getTimestamp("pinnedAt") : null;
+                    o.put("pinnedAtMs", t == null ? 0 : t.toDate().getTime());
+                } catch (Exception ignored) { }
+                emitResult(opId, true, o);
+            })
+            .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
+    }
+
+    void boardList(final String opId, String json) {
+        if (user() == null || db == null) { fail(opId, "unavailable", "Friends is not available right now."); return; }
+        long cutoff, lim;
+        try {
+            JSONObject o = new JSONObject(json == null || json.isEmpty() ? "{}" : json);
+            cutoff = o.optLong("cutoffMs", System.currentTimeMillis() - 7L * 86400000L);
+            lim = Math.max(1, Math.min(100, o.optLong("limit", 60)));
+        } catch (Exception e) { cutoff = System.currentTimeMillis() - 7L * 86400000L; lim = 60; }
+        db.collection("board")
+            .whereGreaterThan("pinnedAt", new Timestamp(new Date(cutoff)))
+            .orderBy("pinnedAt", Query.Direction.DESCENDING)
+            .limit(lim)
+            .get()
+            .addOnSuccessListener(mainExec, qs -> {
+                JSONObject res = new JSONObject();
+                JSONArray arr = new JSONArray();
+                for (QueryDocumentSnapshot d : qs) {
+                    try {
+                        JSONObject c = new JSONObject();
+                        c.put("uid", d.getId());
+                        c.put("name", d.getString("name") == null ? "Pilot" : d.getString("name"));
+                        c.put("level", d.get("level") == null ? 1 : d.getLong("level"));
+                        if (d.getString("code") != null) c.put("code", d.getString("code"));
+                        Object lk = d.get("look");
+                        if (lk instanceof Map) c.put("look", mapToJson((Map<?, ?>) lk));
+                        Timestamp t = d.getTimestamp("pinnedAt");
+                        c.put("pinnedAtMs", t == null ? 0 : t.toDate().getTime());
+                        arr.put(c);
+                    } catch (Exception ignored) { }
+                }
+                try { res.put("ok", true); res.put("cards", arr); } catch (Exception ignored) { }
+                emitResult(opId, true, res);
+            })
+            .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
     }
 
     private void fail(String opId, String reason, String message) {

@@ -37,6 +37,29 @@ service cloud.firestore {
       allow delete: if isMe(uid);
     }
 
+    // t766u Pilot Board: one card per pilot at board/{uid}. Any signed-in pilot may read cards; the app lists only
+    // cards with pinnedAt in the last 7 days, so an old card just stops showing (no cleanup job needed).
+    // A pilot may write only their own card, only these fields, with pinnedAt set to server time (so the 7 days
+    // can't be faked), and the friend code on it must be their own.
+    match /board/{uid} {
+      allow get: if signedIn();
+      allow list: if signedIn() && request.query.limit <= 100;
+      allow create, update: if isMe(uid)
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'level', 'code', 'look', 'pinnedAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 24
+        && request.resource.data.level is int
+        && request.resource.data.level >= 1
+        && request.resource.data.pinnedAt == request.time
+        && (!('look' in request.resource.data) || request.resource.data.look is map)
+        && (!('code' in request.resource.data)
+            || (request.resource.data.code is string
+                && get(/databases/$(database)/documents/friendCodes/$(request.resource.data.code)).data.uid == uid));
+      allow delete: if isMe(uid);
+    }
+
     // Unique claimed pilot names (lowercase key). First writer wins; only the owner can release.
     match /handles/{key} {
       allow read: if signedIn();

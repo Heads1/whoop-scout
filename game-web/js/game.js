@@ -1197,7 +1197,8 @@
       confirmedTradeIds: confirmed,
       outgoingOffers: offers,
       seenDeclinedIds: declinedSeen,
-      declinedBaseline: !!prevFr.declinedBaseline
+      declinedBaseline: !!prevFr.declinedBaseline,
+      boardAckAt: Number(prevFr.boardAckAt) > 0 ? Number(prevFr.boardAckAt) : 0   // t766u: re-pin popup answered for this card
     };
     if (s.friends.handleClaimed && !s.friends.handle) s.friends.handleClaimed = false;
     const tr = Number(s.tradeRevision);
@@ -2006,6 +2007,10 @@
               paintF();
             }
           }
+        }
+        else if (t === 'boardhero') {   // t766u Pilot Board card
+          const lk = friendLookOf(boardCardsByUid.get(c.dataset.uid));
+          if (lk) drawFriendHeadshot(c, lk);
         }
         else if (t === 'herofull') {
           const paint2dFront = () => {
@@ -9739,9 +9744,11 @@
   }
   function refreshFriendsChrome() {
     const dot = document.getElementById('pl-friends-dot');
-    if (dot) dot.hidden = !friendsPendingCount();
+    if (dot) dot.hidden = !friendsDotOn();
     const hudDot = document.getElementById('hud-friends-dot');
-    if (hudDot) hudDot.hidden = !friendsPendingCount();
+    if (hudDot) hudDot.hidden = !friendsDotOn();
+    const boardDot = document.getElementById('fr-board-dot');   // t766u
+    if (boardDot) boardDot.hidden = !boardCardFellOff();
     const sub = document.querySelector('#pl-friends small');
     if (sub) sub.textContent = friendsBtnSub();
   }
@@ -9897,6 +9904,7 @@
     try { ackOldTradeResults(done); } catch (e) { /* ignore */ }
     try { receivePresents(); } catch (e) { console.warn('receivePresents', e); }
     maybeToastNewRequests();
+    try { boardCheckMine(false); } catch (e) { /* ignore */ }   // t766u: is my board card still up?
     refreshFriendsChrome();
   }
   let tradesWaitingForFight = false;
@@ -10499,6 +10507,160 @@
     morphChildren(pad, tmp);
     return false;
   }
+  // ---- t766u Pilot Board: a cork board of pinned pilot cards (profile pic, name, level) on board/{uid}.
+  // One card per pilot; a card falls off after D.PILOT_BOARD.cardDays (7) days and can be re-pinned any number of times.
+  // Expiry is only "list cards pinned in the last 7 days", so nothing has to be cleaned up on the server.
+  function boardCfg() { return Object.assign({ cardDays: 7, batch: 6, fetchLimit: 60, recheckMs: 30 * 60000, cacheMs: 60000 }, D.PILOT_BOARD || {}); }
+  function boardCardLifeMs() { return boardCfg().cardDays * 86400000; }
+  const boardState = { pinnedAtMs: 0, known: false, checkedAt: 0, checking: false, list: null, listAt: 0 };
+  const boardCardsByUid = new Map();
+  const boardSent = new Set();
+  // My own card fell off (pinned before, now 7+ days old) and I haven't answered the re-pin popup for this card yet.
+  function boardCardFellOff() {
+    if (!boardState.known || !boardState.pinnedAtMs) return false;
+    if (trustedNow() - boardState.pinnedAtMs < boardCardLifeMs()) return false;
+    return !(save && save.friends && Number(save.friends.boardAckAt) === boardState.pinnedAtMs);
+  }
+  function friendsDotOn() { return !!friendsPendingCount() || boardCardFellOff(); }
+  function boardCheckMine(force) {
+    if (!friendsApi || !friendsApi.boardMine || boardState.checking) return;
+    if (!friendsSnap || friendsSnap.status !== 'ready') return;
+    if (!force && boardState.checkedAt && Date.now() - boardState.checkedAt < boardCfg().recheckMs) return;
+    boardState.checking = true;
+    boardState.checkedAt = Date.now();
+    Promise.resolve(friendsApi.boardMine()).then(r => {
+      boardState.checking = false;
+      if (!r || !r.ok) return;
+      boardState.known = true;
+      boardState.pinnedAtMs = Number(r.pinnedAtMs) || 0;
+      refreshFriendsChrome();
+    }).catch(() => { boardState.checking = false; });
+  }
+  function boardMyUid() { return (friendsSnap && friendsSnap.profile && friendsSnap.profile.uid) || (account && account.uid) || ''; }
+  async function boardLoad(force) {
+    if (!force && boardState.list && Date.now() - boardState.listAt < boardCfg().cacheMs) return { ok: true };
+    const cutoff = trustedNow() - boardCardLifeMs();
+    let r = null;
+    try { r = await friendsApi.boardList({ cutoffMs: cutoff, limit: boardCfg().fetchLimit }); } catch (e) { r = null; }
+    if (!r || !r.ok) return r || { ok: false };
+    boardState.list = (r.cards || []).filter(c => c && c.uid && Number(c.pinnedAtMs) > cutoff);
+    boardState.listAt = Date.now();
+    return { ok: true };
+  }
+  // A random batch from the recent cards, never me and never someone who is already my friend.
+  function boardBatch() {
+    const me = boardMyUid();
+    const mine = new Set((friendsSnap.friends || []).map(f => f && f.uid));
+    const cutoff = trustedNow() - boardCardLifeMs();
+    const pool = (boardState.list || []).filter(c => c.uid !== me && !mine.has(c.uid) && Number(c.pinnedAtMs) > cutoff);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    const batch = pool.slice(0, boardCfg().batch);
+    boardCardsByUid.clear();
+    batch.forEach(c => boardCardsByUid.set(c.uid, c));
+    return batch;
+  }
+  const BOARD_ROT = [-2.2, 1.6, -1, 2.1, -1.8, 1.2];
+  const BOARD_PINS = ['#EF4444', '#0EA5E9', '#F97316', '#22C55E', '#A855F7', '#FACC15'];
+  function boardCardHtml(c, i) {
+    const av = friendLookOf(c)
+      ? `<div class="friends-av friends-av-look"><canvas data-draw="boardhero" data-uid="${esc(c.uid)}" width="116" height="116" style="width:58px;height:58px;"></canvas></div>`
+      : `<div class="friends-av">${esc(friendsInitial(c))}</div>`;
+    const sent = boardSent.has(c.uid);
+    return `<div class="pb-card" style="--rot:${BOARD_ROT[i % 6]}deg;--pin:${BOARD_PINS[i % 6]}"><span class="pb-pin"></span>${av}
+      <div class="friends-name">${esc(String(c.name || 'Pilot'))}</div><div class="friends-sub">Lv. ${Math.max(1, Math.floor(Number(c.level) || 1))}</div>
+      <button type="button" class="btn-primary" data-board-add="${esc(c.uid)}" ${sent ? 'disabled' : ''}>${sent ? 'Pending' : 'Add'}</button></div>`;
+  }
+  async function boardAdd(b) {
+    const c = boardCardsByUid.get(b.dataset.boardAdd);
+    if (!c || !friendsApi) return;
+    if (!c.code) { toast('Could not send a request to this pilot', 'warn'); return; }
+    b.disabled = true;
+    let r = null;
+    try { r = await friendsApi.sendRequest(c.code, 'friend'); } catch (e) { r = null; }
+    if (r && r.ok) {
+      boardSent.add(c.uid);
+      b.textContent = 'Pending';
+      if (r.accepted) { toast(r.message || 'They already asked you, so you are friends now!', 'good'); try { applyFriendsSnapshot(); } catch (e) { /* ignore */ } }
+      else toast('Friend request sent', 'good');
+    } else if (r && r.reason === 'pending') {
+      boardSent.add(c.uid);
+      b.textContent = 'Pending';
+      toast(r.message || 'Request already sent', 'warn');
+    } else { b.disabled = false; toast((r && r.message) || 'Could not send the request', 'warn'); }
+  }
+  async function boardPinMine(btn) {
+    if (!friendsApi || !friendsApi.boardPin) { toast(friendsUnavailableText(), 'warn'); return; }
+    if (btn) btn.disabled = true;
+    let r = null;
+    try { r = await friendsApi.boardPin({ name: pilotDisplayName(), level: (save && save.level) || 1, look: friendLookPayload() }); } catch (e) { r = null; }
+    if (btn) btn.disabled = false;
+    if (r && r.ok) {
+      boardState.known = true;
+      boardState.pinnedAtMs = Number(r.pinnedAtMs) || trustedNow();
+      toast('Card pinned', 'good');
+      refreshFriendsChrome();
+    } else toast((r && r.message) || 'Could not pin your card', 'warn');
+  }
+  function boardRepinPopup() {
+    const prev = document.getElementById('board-repin-modal');
+    if (prev) prev.remove();
+    const wrap = document.createElement('div');
+    wrap.className = 'ws-modal-backdrop';
+    wrap.id = 'board-repin-modal';
+    wrap.innerHTML = `<div class="ws-modal-card" role="dialog" aria-modal="true">
+      <div class="ws-modal-title">Oops! Your card fell off after 7 days, would you like to re-pin it?</div>
+      <div class="ws-modal-btns">
+        <button type="button" class="btn-ghost" id="board-repin-no">Not now</button>
+        <button type="button" class="btn-primary" id="board-repin-yes">Re-pin</button>
+      </div>
+    </div>`;
+    document.body.appendChild(wrap);
+    const notNow = () => {
+      wrap.remove();
+      const fs = ensureFriendsSave();
+      fs.boardAckAt = boardState.pinnedAtMs;
+      persistLocal();
+      refreshFriendsChrome();
+    };
+    wrap.onclick = ev => { if (ev.target === wrap) notNow(); };
+    wrap.querySelector('#board-repin-no').onclick = notNow;
+    wrap.querySelector('#board-repin-yes').onclick = () => { wrap.remove(); boardPinMine(null); };
+    return wrap;
+  }
+  function openPilotBoard() {
+    startFriendsService();
+    const html = `${header(ICON_FRIENDS, 'Pilot Board', '', '', 'linear-gradient(135deg,#0EA5E9,#F97316)')}
+      <div class="screen-pad" style="gap:10px;" id="board-pad">
+        <div class="pb-board"><div class="pb-grid" id="board-grid"></div></div>
+        <div class="pb-bar"><button type="button" class="btn-primary" id="board-pin">Pin my card</button><button type="button" class="btn-ghost" id="board-refresh" aria-label="Refresh" title="Refresh">↻</button></div>
+        <button type="button" class="btn-ghost" data-close>Back</button>
+      </div>`;
+    const el = openLayer(html);
+    wireClose(el);
+    const grid = $('#board-grid', el);
+    const paintGrid = msg => {
+      if (msg != null) { grid.innerHTML = `<div class="pb-msg" id="board-msg">${esc(msg)}</div>`; return; }
+      const batch = boardBatch();
+      if (!batch.length) { grid.innerHTML = '<div class="pb-msg" id="board-msg">No cards pinned right now.</div>'; return; }
+      grid.innerHTML = batch.map(boardCardHtml).join('');
+      hydrate(grid);
+      grid.querySelectorAll('[data-board-add]').forEach(b => { b.onclick = () => boardAdd(b); });
+    };
+    const load = async force => {
+      if (!friendsApi || !friendsApi.boardList || !friendsSnap || friendsSnap.status !== 'ready') { paintGrid(friendsUnavailableText()); return; }
+      if (!boardState.list) paintGrid('Loading…');
+      const r = await boardLoad(force);
+      if (!el.isConnected) return;
+      if (!r || !r.ok) { paintGrid((r && r.message) || "Couldn't load the board. Try again."); return; }
+      paintGrid();
+    };
+    load(false);
+    $('#board-refresh', el).onclick = () => load(false);
+    $('#board-pin', el).onclick = ev => boardPinMine(ev.currentTarget);
+    if (boardCardFellOff()) boardRepinPopup();
+    boardCheckMine(false);
+    return el;
+  }
   function openFriends(opts) {
     opts = opts || {};
     startFriendsService();
@@ -10585,6 +10747,7 @@
           } else {
             body += `<div class="friends-empty" id="friends-empty">No friends yet. Add one by unique name or friend code.</div>`;
           }
+          body += `<button type="button" class="btn-ghost" id="fr-board">Pilot Board<span class="friends-dot" id="fr-board-dot"${boardCardFellOff() ? '' : ' hidden'}></span></button>`;
           body += `<button type="button" class="btn-primary" id="fr-add">Add Friend</button>`;
         }
         body += `<button type="button" class="btn-ghost" data-close>Back</button>`;
@@ -10605,6 +10768,8 @@
         if (copyName) copyName.onclick = async () => { if (await copyText(meName || pilotDisplayName())) toast('Name copied', 'good', 'fr-copy'); };
         const copyCode = $('#fr-copy-code', pad);
         if (copyCode) copyCode.onclick = async () => { if (await copyText(myCode())) toast('Friend code copied', 'good', 'fr-copy'); };
+        const boardBtn = $('#fr-board', pad);
+        if (boardBtn) boardBtn.onclick = () => openPilotBoard();
         const claim = $('#fr-claim', pad);
         if (claim) claim.onclick = async () => {
           const v = window.WhoopFriends.isValidHandle(pilotDisplayName(), sanitizePilotName);
@@ -10789,7 +10954,7 @@
         </div>
         <div class="pilot-grid">
           ${btn('pl-outfit', '👕', 'Customize', 'Look & Wardrobe')}
-          ${btn('pl-friends', ICON_FRIENDS, 'Friends', friendsBtnSub(), `<span class="friends-dot" id="pl-friends-dot"${friendsPendingCount() ? '' : ' hidden'}></span>`)}
+          ${btn('pl-friends', ICON_FRIENDS, 'Friends', friendsBtnSub(), `<span class="friends-dot" id="pl-friends-dot"${friendsDotOn() ? '' : ' hidden'}></span>`)}
           ${btn('pl-journal', '📖', 'Journal', `${save.journal.fights} fights`)}
           ${btn('pl-leaders', ICON_ARM_CURL, 'Gym Leaders', `${Object.keys(save.badges).length}/${listedLeaders().length} badges`)}
           ${achOn() ? btn('pl-ach', ICON_TROPHY, 'Achievements', `${achUnlockedCount()}/${D.ACHIEVEMENTS.length} unlocked`) : (save.droneBag.owned ? btn('pl-bag', '\u{1F6F8}', 'Drone Bag', `${bagCount()}/${save.droneBag.cap}`) : '')}
@@ -10822,7 +10987,7 @@
       const achSub = $('#pl-ach small', el); if (achSub) achSub.textContent = `${achUnlockedCount()}/${D.ACHIEVEMENTS.length} unlocked`;
       const bagSub = $('#pl-bag small', el); if (bagSub) bagSub.textContent = `${bagCount()}/${save.droneBag.cap}`;
       const frSub = $('#pl-friends small', el); if (frSub) frSub.textContent = friendsBtnSub();
-      const frDot = $('#pl-friends-dot', el); if (frDot) frDot.hidden = !friendsPendingCount();
+      const frDot = $('#pl-friends-dot', el); if (frDot) frDot.hidden = !friendsDotOn();
     };
     $('#pl-outfit', el).onclick = () => openCustomizer();
     const frb = $('#pl-friends', el); if (frb) frb.onclick = () => openFriends();

@@ -81,6 +81,27 @@
     var myName = sanitize(me.name || 'Test Pilot') || 'Test Pilot';
     var myCode = 'WS-TEST01';
     players[myUid] = { uid: myUid, handle: myName, name: myName, code: myCode, level: opts.level || 1, lastSeenAtMs: now, photo: me.photo || '' };
+    // t766u Pilot Board (mock of board/{uid}): one card per pilot, pinnedAtMs stands in for the server pinnedAt.
+    var BOARD_DAY = 86400000;
+    var boardCards = {};
+    function boardLook(body, skin, hair, hairColor, top, topColor, hat, bg) {
+      return { v: 1, avatar: { body: body, skin: skin, face: 1, hair: hair, hairColor: hairColor, top: top, topColor: topColor, bottom: 'jeans', bottomColor: '#1E293B', hat: hat, hatColor: '#0EA5E9', fpvGoggles: true, bg: bg },
+        gear: { hatColor: '#0EA5E9', packColor: '#14B8A6', packAccent: '#FACC15', bagTier: 2, worn: {} }, badges: 2 };
+    }
+    [
+      ['uid-prop', 'PropWash', 'Prop Wash', 'WS-PRWASH', 14, boardLook('m', '#C68642', 'fade', '#111827', 'windbreaker', '#22C55E', 'cap_back', '#BAE6FD'), 1],
+      ['uid-nowl', 'Nightowl', 'Nightowl', 'WS-NGHTWL', 22, boardLook('f', '#F1C27D', 'long_wavy', '#7C2D12', 'zip_hoodie', '#0EA5E9', 'beanie', '#DDD6FE'), 2],
+      ['uid-rae', 'RotorRae', 'Rotor Rae', 'WS-RTRRAE', 9, boardLook('f', '#8D5524', 'bob', '#111827', 'varsity', '#EF4444', 'none', '#FBCFE8'), 3],
+      ['uid-jo', 'QuadSquadJo', 'Quad Squad Jo', 'WS-QSQJ2A', 31, boardLook('m', '#FFDBAC', 'spiky', '#FACC15', 'flannel', '#F97316', 'none', '#FEF08A'), 4],
+      ['uid-dive', 'DiveBomber', 'Dive Bomber', 'WS-DVBMB3', 17, boardLook('m', '#E0AC69', 'curly', '#3F2A1D', 'jersey', '#A855F7', 'cap_fwd', '#BBF7D0'), 5],
+      ['uid-sam', 'StaticSam', 'Static Sam', 'WS-STCSM4', 19, boardLook('m', '#8D5524', 'buzz', '#111827', 'tee', '#14B8A6', 'none', '#FED7AA'), 6],
+      ['uid-kilo', 'Kilo', 'Kilo', 'WS-KXL2PV', 35, boardLook('m', '#FFDBAC', 'wolf', '#111827', 'pullover_hoodie', '#EF4444', 'cap_fwd', '#FECACA'), 2],
+      ['uid-old', 'OldNews', 'Old News', 'WS-PLDNWS', 7, boardLook('m', '#F1C27D', 'sidepart', '#7C2D12', 'tee', '#64748B', 'none', '#E2E8F0'), 9]   // pinned 9 days ago: fell off, never listed
+    ].forEach(function (b) {
+      players[b[0]] = { uid: b[0], handle: b[1], name: b[2], code: b[3], level: b[4], lastSeenAtMs: now - b[6] * 3600000, photo: '', look: b[5] };
+      boardCards[b[0]] = { uid: b[0], name: b[2], level: b[4], code: b[3], look: b[5], pinnedAtMs: now - b[6] * BOARD_DAY + 3600000 };
+    });
+    boardCards['uid-kathy'] = { uid: 'uid-kathy', name: 'Carbon Kathy', level: 12, code: 'WS-KATHY1', look: players['uid-kathy'].look, pinnedAtMs: now - 2 * BOARD_DAY };   // already a friend: skipped
     var friendIds = {};
     friendIds[myUid] = { 'uid-kathy': now - 86400000 };
     friendIds['uid-kathy'] = {};
@@ -96,6 +117,9 @@
     } catch (e) { slowMs = 0; }
     var listReady = slowMs <= 0;
     var seedRequest = opts.seedRequest !== false && !(params && params.get('nofriendseed') === '1');
+    // ?mockboardfell=1: my card was pinned 8 days ago (fell off). ?mockboardpinned=1: pinned yesterday.
+    if (params && params.get('mockboardfell') === '1') boardCards[myUid] = { uid: myUid, name: myName, level: opts.level || 1, code: myCode, look: null, pinnedAtMs: now - 8 * BOARD_DAY };
+    else if (params && params.get('mockboardpinned') === '1') boardCards[myUid] = { uid: myUid, name: myName, level: opts.level || 1, code: myCode, look: null, pinnedAtMs: now - BOARD_DAY };
     if (seedRequest) {
       requests.push({
         id: 'req-loop-1', type: 'friend', fromUid: 'uid-loop', toUid: myUid,
@@ -351,6 +375,25 @@
         players[myUid].handle = v.name;
         emit();
         return Promise.resolve({ ok: true, handle: v.name });
+      },
+      boardPin: function (card) {
+        card = card || {};
+        boardCards[myUid] = { uid: myUid, name: String(card.name || players[myUid].name).slice(0, 24), level: Math.max(1, Math.floor(Number(card.level) || 1)), code: myCode,
+          look: card.look && typeof card.look === 'object' ? clone(card.look) : null, pinnedAtMs: Date.now() };
+        return Promise.resolve({ ok: true, pinnedAtMs: boardCards[myUid].pinnedAtMs });
+      },
+      boardMine: function () {
+        var c = boardCards[myUid];
+        return Promise.resolve({ ok: true, exists: !!c, pinnedAtMs: c ? c.pinnedAtMs : 0 });
+      },
+      boardList: function (q) {
+        q = q || {};
+        var cutoff = Number(q.cutoffMs) || 0, lim = Math.max(1, Math.min(100, Number(q.limit) || 60));
+        var list = Object.keys(boardCards).map(function (k) { return boardCards[k]; })
+          .filter(function (c) { return c.pinnedAtMs > cutoff; })
+          .sort(function (a, b) { return b.pinnedAtMs - a.pinnedAtMs; })
+          .slice(0, lim).map(clone);
+        return Promise.resolve({ ok: true, cards: list });
       },
       sendRequest: function (query, type) {
         type = type || 'friend';
@@ -674,6 +717,19 @@
       syncProfile: function (patch) { return call('friendsSyncProfile', JSON.stringify(patch || {})); },
       getProfile: function (uid) { return call('friendsGetProfile', uid); },   // t481u: fresh profiles/{uid} read
       claimHandle: function (name) { return call('friendsClaimHandle', name); },
+      // t766u Pilot Board: board/{uid}. Builds without these methods just say it needs the latest update.
+      boardPin: function (card) {
+        if (typeof W.Android.friendsBoardPin !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable', message: 'The Pilot Board needs the latest update.' });
+        return call('friendsBoardPin', JSON.stringify(card || {}));
+      },
+      boardMine: function () {
+        if (typeof W.Android.friendsBoardMine !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable' });
+        return call('friendsBoardMine', '');
+      },
+      boardList: function (q) {
+        if (typeof W.Android.friendsBoardList !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable', message: 'The Pilot Board needs the latest update.' });
+        return call('friendsBoardList', JSON.stringify(q || {}));
+      },
       sendRequest: function (query, type) { return call('friendsSendRequest', JSON.stringify({ query: query, type: type || 'friend' })); },
       accept: function (id) { return call('friendsAccept', id); },
       decline: function (id) { return call('friendsDecline', id); },
@@ -736,7 +792,10 @@
       simulatePeerAccept: function () { return Promise.resolve({ ok: false, reason: 'unavailable', message: snap.message }); },
       injectTradeRequest: function () { return null; },
       injectCompletedResult: function () { return null; },
-      sweepExpired: function () { return Promise.resolve({ ok: true }); }
+      sweepExpired: function () { return Promise.resolve({ ok: true }); },
+      boardPin: function () { return Promise.resolve({ ok: false, reason: 'unavailable', message: snap.message }); },
+      boardMine: function () { return Promise.resolve({ ok: false, reason: 'unavailable' }); },
+      boardList: function () { return Promise.resolve({ ok: false, reason: 'unavailable', message: snap.message }); }
     };
   }
 

@@ -57,6 +57,24 @@ async function no(name, p) { try { await assertFails(p); pass++; console.log('PA
   await env.withSecurityRulesDisabled(async c => { await f.updateDoc(f.doc(c.firestore(), 'requests/C_A_friend'), { createdAt: f.Timestamp.fromMillis(now() - 25 * 3600000) }); });
   await ok('after 24 h C can delete it and ask again', f.deleteDoc(f.doc(C, 'requests/C_A_friend')));
   await ok('C asks again', f.setDoc(f.doc(C, 'requests/C_A_friend'), freq('C', 'A')));
+  // --- t766u Pilot Board: board/{uid}
+  await env.withSecurityRulesDisabled(async c => { await f.setDoc(f.doc(c.firestore(), 'friendCodes/WS-AAAAAA'), { uid: 'A' }); await f.setDoc(f.doc(c.firestore(), 'friendCodes/WS-BBBBBB'), { uid: 'B' }); });
+  const card = (uid, extra = {}) => Object.assign({ uid, name: 'Pilot ' + uid, level: 5, code: 'WS-' + uid.repeat(6), look: { v: 1, avatar: {} }, pinnedAt: f.serverTimestamp() }, extra);
+  await ok('board: pin my own card', f.setDoc(f.doc(A, 'board/A'), card('A')));
+  await ok('board: re-pin my card (update)', f.setDoc(f.doc(A, 'board/A'), card('A', { level: 6 })));
+  await no('board: pin a card for someone else', f.setDoc(f.doc(A, 'board/B'), card('B')));
+  await no('board: backdated pinnedAt refused', f.setDoc(f.doc(A, 'board/A'), card('A', { pinnedAt: f.Timestamp.fromMillis(now() - 86400000) })));
+  await no('board: future pinnedAt refused', f.setDoc(f.doc(A, 'board/A'), card('A', { pinnedAt: f.Timestamp.fromMillis(now() + 30 * 86400000) })));
+  await no("board: someone else's friend code refused", f.setDoc(f.doc(A, 'board/A'), card('A', { code: 'WS-BBBBBB' })));
+  await no('board: extra field (tags) refused', f.setDoc(f.doc(A, 'board/A'), card('A', { tags: ['x'] })));
+  await no('board: name too long refused', f.setDoc(f.doc(A, 'board/A'), card('A', { name: 'x'.repeat(25) })));
+  await ok('board: card without code/look ok', f.setDoc(f.doc(B, 'board/B'), { uid: 'B', name: 'B', level: 1, pinnedAt: f.serverTimestamp() }));
+  await ok('board: anyone signed in reads a card', f.getDoc(f.doc(C, 'board/A')));
+  await ok('board: list newest 7 days (limit 60)', f.getDocs(f.query(f.collection(C, 'board'), f.where('pinnedAt', '>', f.Timestamp.fromMillis(now() - 7 * 86400000)), f.orderBy('pinnedAt', 'desc'), f.limit(60))));
+  await no('board: list without a limit refused', f.getDocs(f.collection(C, 'board')));
+  await no('board: signed-out read refused', f.getDoc(f.doc(env.unauthenticatedContext().firestore(), 'board/A')));
+  await no("board: delete someone else's card refused", f.deleteDoc(f.doc(C, 'board/A')));
+  await ok('board: delete my own card', f.deleteDoc(f.doc(B, 'board/B')));
   // players save rule untouched
   await ok('player save still writable', f.setDoc(f.doc(A, 'players/A'), { state: {}, updatedAtMs: now(), level: 3 }));
   console.log(`RULES ${pass} passed, ${failN} failed`);

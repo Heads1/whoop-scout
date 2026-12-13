@@ -42,6 +42,8 @@ If we ever switch `D.TRADING.serverless` to `false` and use a `completeTrade` se
 
 ## What this deploy adds
 
+- `board/{uid}` — Pilot Board cards (t766u): one card per pilot (name, level, friend code, look, server `pinnedAt`). Any signed-in pilot can read; you can only write your own card, `pinnedAt` must be server time, and the friend code must be your own. Cards older than 7 days are simply not listed by the app, so there is no cleanup job and no new index.
+
 - Friends collections: `profiles`, `handles`, `friendCodes`, `requests`, `friends`, `blocks`
 - `trades/{tradeId}` — open offers and gifts between accepted friends (expire after 7 days)
 - `tradeResults/{uid}/items/{tradeId}` — each pilot’s own result (create-only; a gift records give for the sender and receive for the friend)

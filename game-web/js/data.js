@@ -159,6 +159,8 @@ window.WS_DATA = {
       "Excellent flying! It's dangerous to go alone, so take this!"
     ]
   },
+  // t766u Pilot Board (Friends screen): cards fall off after cardDays; browsing shows a random batch from the newest fetchLimit cards.
+  PILOT_BOARD: { cardDays: 7, batch: 6, fetchLimit: 60 },
   // Xmas update A: daily friend presents. 1 per friend every 24 h (server-checked), receiving is unlimited.
   // Small reward rolled on the receiver's phone from the present id: some $H + 1-2 common/uncommon items, small rare chance.
   FRIEND_PRESENT: { cooldownMs: 24 * 3600 * 1000, bux: [15, 45], itemRolls: [{ n: 1, w: 60 }, { n: 2, w: 40 }],

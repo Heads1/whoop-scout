@@ -379,6 +379,15 @@ public class MainActivity extends Activity implements SensorEventListener {
         @JavascriptInterface public void friendsAcceptTrade(final String opId, final String json) {
             main.post(new Runnable() { @Override public void run() { if (friends != null) friends.acceptTrade(opId, json); } });
         }
+        @JavascriptInterface public void friendsBoardPin(final String opId, final String json) {   // t766u Pilot Board
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.boardPin(opId, json); } });
+        }
+        @JavascriptInterface public void friendsBoardMine(final String opId, final String unused) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.boardMine(opId); } });
+        }
+        @JavascriptInterface public void friendsBoardList(final String opId, final String json) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.boardList(opId, json); } });
+        }
         @JavascriptInterface public void friendsAckResult(final String opId, final String tradeId) {   // fix #1
             main.post(new Runnable() { @Override public void run() { if (friends != null) friends.ackResult(opId, tradeId); } });
         }
