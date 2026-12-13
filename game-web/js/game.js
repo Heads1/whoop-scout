@@ -5309,7 +5309,7 @@
   function dcBribeBtn(entry) {
     const st = dcState(), used = dcBribeUsed(st), poor = (Number(save.bux) || 0) < DC_BRIBE_COST;
     const off = used || poor;
-    return `<button type="button" class="btn-primary dc-bribe" data-bribe="${esc(entry.day + '|' + entry.id)}"${off ? ' disabled' : ''}${used ? ' title="Already used today"' : poor ? ' title="Not enough $H"' : ''}>Bribe Robot Lady · $H ${fmt(DC_BRIBE_COST)}</button>`;
+    return `<button type="button" class="btn-primary dc-bribe" data-bribe="${esc(entry.day + '|' + entry.id)}"${off ? ' disabled' : ''}${used ? ' title="Already used today"' : poor ? ' title="Not enough $H"' : ''}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></button>`;
   }
   function dcBribePick(st, old) {
     const gone = (st.bribeGone && Array.isArray(st.bribeGone[st.day])) ? st.bribeGone[st.day] : [];
@@ -5342,7 +5342,6 @@
     persist();
     try { updateHud(); } catch (e) { /* ignore */ }
     dailyRefreshUi();
-    toast('🤖 Robot Lady: Deal! Here is a new challenge.', 'good');
     return true;
   }
   function dcBribeAsk(ref) {

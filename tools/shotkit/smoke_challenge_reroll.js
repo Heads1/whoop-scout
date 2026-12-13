@@ -39,7 +39,8 @@ const tap = async (p, sel) => { await p.evaluate(s => { const e = document.query
     await setup(p, 25000); await w(400);
     let v = await view(p);
     wrap('Bribe button shows on each of the 3 unfinished challenges', v.btns.length === 3 && v.cards.every(c => c.bribe), JSON.stringify(v.btns));
-    wrap('button reads "Bribe Robot Lady" with the $H 10,000 cost', v.btns.every(b => /Bribe Robot Lady/.test(b.text) && /\$H 10,000/.test(b.text)), v.btns[0] && v.btns[0].text);
+    const icons = await p.evaluate(() => [...document.querySelectorAll('#dc-pad .dc-bribe')].map(b => { const r = b.getBoundingClientRect(); const c = b.closest('.dc-card').getBoundingClientRect(); return { text: b.textContent.trim(), svg: !!b.querySelector('svg'), w: r.width, h: r.height, right: c.right - r.right, bottom: c.bottom - r.bottom, radius: getComputedStyle(b).borderRadius }; }));
+    wrap('button is a small round refresh icon with no text label, bottom-right of the card', icons.length === 3 && icons.every(i => i.text === '' && i.svg && i.w <= 40 && Math.abs(i.w - i.h) < 1 && i.right < 20 && i.bottom < 20), JSON.stringify(icons));
     wrap('buttons enabled with 25,000 $H and no reroll used today', v.btns.every(b => !b.disabled));
     await shot(p, '01_challenges_bribe_buttons.png');
 
