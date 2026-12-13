@@ -796,7 +796,7 @@
       beaconUntil: 0,
       stickTimeUntil: 0,
       giftOrders: [],
-      casino: { spins: 0, sinceEpic: 0 },
+      casino: { spins: 0, sinceEpic: 0, spent: 0 },
       beaconGiftClaimed: false,
       xmasDay: {},
       drones: [starterDrone()], activeDroneId: 'd-starter',
@@ -843,7 +843,7 @@
     s.beaconUntil = (Number.isFinite(Number(s.beaconUntil)) && Number(s.beaconUntil) > 0) ? Number(s.beaconUntil) : 0;
     s.stickTimeUntil = (Number.isFinite(Number(s.stickTimeUntil)) && Number(s.stickTimeUntil) > 0) ? Number(s.stickTimeUntil) : 0;
     s.giftOrders = sanitizeGiftOrders(s.giftOrders);
-    { const c = (s.casino && typeof s.casino === 'object' && !Array.isArray(s.casino)) ? s.casino : {}; const n = k => { const v = Math.floor(Number(c[k])); return Number.isFinite(v) && v > 0 ? v : 0; }; s.casino = { spins: n('spins'), sinceEpic: n('sinceEpic') }; }   // Whoop Casino: lifetime spins + spins since the last Epic (pity)
+    { const c = (s.casino && typeof s.casino === 'object' && !Array.isArray(s.casino)) ? s.casino : {}; const n = k => { const v = Math.floor(Number(c[k])); return Number.isFinite(v) && v > 0 ? v : 0; }; s.casino = { spins: n('spins'), sinceEpic: n('sinceEpic'), spent: n('spent') }; }   // Whoop Casino: lifetime spins + spins since the last Epic (pity) + lifetime $H spent on pulls (pt831u; older saves start at 0)
     if (!s.snowmen || typeof s.snowmen !== 'object' || Array.isArray(s.snowmen)) s.snowmen = {};   // Xmas: { snowmanId: collectedAt }
     s.beaconGiftClaimed = !!s.beaconGiftClaimed;
     // hidden Xmas Day surprise claims: { "2026": { gift: true, spirit: true } } (never reset)
@@ -7768,8 +7768,9 @@
   const CASINO_ODDS = { drone: 1 / 8, card: 1 / 60 };
   const CASINO_BOOST = 3;
   let casinoUi = null, casinoForceNext = null;
+  function casinoSpent() { const v = save.casino && typeof save.casino === 'object' ? Math.floor(Number(save.casino.spent)) : 0; return Number.isFinite(v) && v > 0 ? v : 0; }   // pt831u
   function casinoState() {
-    if (!save.casino || typeof save.casino !== 'object') save.casino = { spins: 0, sinceEpic: 0 };
+    if (!save.casino || typeof save.casino !== 'object') save.casino = { spins: 0, sinceEpic: 0, spent: 0 };
     return save.casino;
   }
   function casinoCanSpin() {
@@ -7805,6 +7806,7 @@
     const st = casinoState();
     save.bux -= CASINO_COST;
     st.spins++; st.sinceEpic++;
+    st.spent = (Math.floor(Number(st.spent)) > 0 ? Math.floor(Number(st.spent)) : 0) + CASINO_COST;   // pt831u: lifetime $H spent at the casino
     let kind;
     if (force === 'drone' || force === 'epic' || force === 'card' || force === 'h') kind = force === 'epic' ? 'drone' : force;
     else if (st.sinceEpic >= CASINO_PITY) kind = 'drone';
@@ -9399,6 +9401,7 @@
     if (key === 'level') return save.level || 1;
     if (key === 'multiprops') return (save.badges && save.badges.multiprops) ? 1 : 0;   // MULTIPROPS: first win
     if (key === 'skittles') return (save.badges && save.badges.skittles) ? 1 : 0;   // SKITTLES: first win
+    if (key === 'casinoSpent') return casinoSpent();   // pt831u: Big Spender
     return Number(j[key]) || 0;
   }
   const achUnlockedCount = () => D.ACHIEVEMENTS.filter(a => save.achievements && save.achievements.unlocked[a.id]).length;
@@ -11838,6 +11841,7 @@
         <div class="kpi-3col"><div class="kpi-box"><div class="kpi-num">${j.flees}</div><div class="kpi-lbl">Flees</div></div>
           <div class="kpi-box"><div class="kpi-num">${j.spins}</div><div class="kpi-lbl">Prop Spins</div></div>
           <div class="kpi-box"><div class="kpi-num" id="j-walk-num">${isMetricUnits() ? j.km.toFixed(2) : (j.km * 0.621371).toFixed(2)}</div><div class="kpi-lbl" id="j-walk-lbl">${isMetricUnits() ? 'km Walked' : 'mi Walked'}</div></div></div>
+        <div class="kpi-3col"><div class="kpi-box"><div class="kpi-num" id="j-casino-spent" style="color:#BE185D;">$H ${fmt(casinoSpent())}</div><div class="kpi-lbl">$H at Casino</div></div></div>
         <div class="kpi-2col"><div class="kpi-box" style="text-align:left;padding:9px 12px;"><div class="kpi-lbl">RAREST OPPONENT</div>
             <div style="font-size:13px;font-weight:900;color:#B45309;">${j.rarest ? '★ ' + esc(j.rarest.name) : '—'}</div><div class="muted" style="font-size:10.5px;">${j.rarest ? rarityById(j.rarest.rarity).label + ' · ' + esc(j.rarest.pilot) : 'Win a wild fight'}</div></div>
           <div class="kpi-box" style="text-align:left;padding:9px 12px;"><div class="kpi-lbl">BATTLE RECORD</div>

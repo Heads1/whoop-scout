@@ -399,7 +399,9 @@ window.WS_DATA = {
     { id: 'multiprops', name: 'Who the hell was that?',          stat: 'multiprops', goal: 1,   text: 'Finding the long lost Infinity Loops member', reward: { xp: 150,  items: { props: 1, lipo: 1 } } },
     // SKITTLES: unlocks on the first win against him (stat 'skittles' = 1 once his badge is earned)
     { id: 'skittles', name: 'Taste the Rainbow',                  stat: 'skittles', goal: 1,   text: 'Beat Skittles', reward: { xp: 150,  items: { props: 1, lipo: 1 } } },
-    { id: 'sciencewaller', name: 'Science Waller',              stat: 'teardowns',  goal: 5000, text: 'Tear down 5,000 drones',                 reward: { xp: 2500, items: { karen: 1, beacon: 1, iron: 2 } } }
+    { id: 'sciencewaller', name: 'Science Waller',              stat: 'teardowns',  goal: 5000, text: 'Tear down 5,000 drones',                 reward: { xp: 2500, items: { karen: 1, beacon: 1, iron: 2 } } },
+    // pt831u: lifetime $H spent on Whoop Casino pulls (save.casino.spent, counted from this update on)
+    { id: 'bigspender', name: 'Big Spender',                       stat: 'casinoSpent', goal: 1000000, text: 'Spend $H 1,000,000 at the Whoop Casino', reward: { xp: 1200, items: { karen: 1, beacon: 1 } } }
   ],
   // 1.0.0 notes, kept for reference. Players wiped on their first 1.0.x launch (coming from 0.9.x) see these
   // after the 1.0.1 notes, so they still get the full 1.0 rundown.
