@@ -796,6 +796,7 @@
       beaconUntil: 0,
       stickTimeUntil: 0,
       giftOrders: [],
+      casino: { spins: 0, sinceEpic: 0 },
       beaconGiftClaimed: false,
       xmasDay: {},
       drones: [starterDrone()], activeDroneId: 'd-starter',
@@ -842,6 +843,7 @@
     s.beaconUntil = (Number.isFinite(Number(s.beaconUntil)) && Number(s.beaconUntil) > 0) ? Number(s.beaconUntil) : 0;
     s.stickTimeUntil = (Number.isFinite(Number(s.stickTimeUntil)) && Number(s.stickTimeUntil) > 0) ? Number(s.stickTimeUntil) : 0;
     s.giftOrders = sanitizeGiftOrders(s.giftOrders);
+    { const c = (s.casino && typeof s.casino === 'object' && !Array.isArray(s.casino)) ? s.casino : {}; const n = k => { const v = Math.floor(Number(c[k])); return Number.isFinite(v) && v > 0 ? v : 0; }; s.casino = { spins: n('spins'), sinceEpic: n('sinceEpic') }; }   // Whoop Casino: lifetime spins + spins since the last Epic (pity)
     if (!s.snowmen || typeof s.snowmen !== 'object' || Array.isArray(s.snowmen)) s.snowmen = {};   // Xmas: { snowmanId: collectedAt }
     s.beaconGiftClaimed = !!s.beaconGiftClaimed;
     // hidden Xmas Day surprise claims: { "2026": { gift: true, spirit: true } } (never reset)
@@ -3020,7 +3022,7 @@
       parks.sort((a, b) => ((b.tier || 1) - (a.tier || 1)) || ((hash32(b.id + '|gym') - hash32(a.id + '|gym'))));
       parks[0].kind = 'gym';
     }
-    for (const sp of clean) if (sp.kind === 'merch') { sp.kind = 'shop'; if (sp.shopLabel !== undefined) { sp.label = sp.shopLabel; delete sp.shopLabel; } }
+    for (const sp of clean) if (sp.kind === 'merch' || sp.kind === 'casino') { sp.kind = 'shop'; if (sp.shopLabel !== undefined) { sp.label = sp.shopLabel; delete sp.shopLabel; } }
     // CA-17: real-map tiles with no store get a deterministic extra store ~35% of the time
     if (!clean.some(s => s.kind === 'shop')) {
       const rs = rngFrom(`${D.WORLD_SEED}|xshop|${tx}|${ty}`);
@@ -3207,7 +3209,7 @@
     }
   }
   // NWC-EVENT (REMOVE-CLAUSE: drop the nwcgym and nwcshop keys)
-  const PIN_SIZE = { battle: [58, 64], gym: [52, 96], shop: [62, 60], propstop: [56, 62], bando: [56, 58], merch: [62, 60], nwcgym: [110, 200], nwcshop: [62, 60] };
+  const PIN_SIZE = { battle: [58, 64], gym: [52, 96], shop: [62, 60], propstop: [56, 62], bando: [56, 58], merch: [62, 60], casino: [62, 60], nwcgym: [110, 200], nwcshop: [62, 60] };
   // ------------------------------------------------------------------ b43 Bando (t231u)
   // t440u: which clothing stores are Infinity Loops Merch rotates each local calendar day
   // (same layout for everyone on that day). ?storeday=N overrides the seed for tests.
@@ -3222,7 +3224,7 @@
   function isMerchId(id) { return hash32(String(id) + '|il-merch|' + storeDayId()) % 4 === 0; }  // t239u/t440u: ~1 in 4, shuffled daily
   function applyDailyMerch(s) {
     const copy = Object.assign({}, s);
-    if (copy.kind === 'merch') {
+    if (copy.kind === 'merch' || copy.kind === 'casino') {
       copy.kind = 'shop';
       if (copy.shopLabel !== undefined) { copy.label = copy.shopLabel; delete copy.shopLabel; }
     }
@@ -3233,7 +3235,18 @@
     } else if (copy.kind === 'shop') {
       copy.label = copy.label || 'Clothing Store';
     }
-    return copy;
+    return applyCasino(copy);
+  }
+  // Whoop Casino (pt811u/pt815u): about 1 in 4 clothing stores is a Whoop Casino. Picked from the store's stable id only
+  // (never the date or the player), so every pilot sees the same casinos. Infinity Loops Merch keeps priority: on a day a
+  // store is Merch it stays Merch. Event stores (NWC pop-up) are never casinos. Only plain clothing stores ('shop') convert.
+  function isCasinoId(id) { return (hash32(String(id) + '|whoop-casino') >>> 4) % 4 === 0; }
+  function applyCasino(sp) {
+    if (!sp || sp.kind !== 'shop' || sp.id === 'nwc-shop' || (window.NWC && NWC.isEventShop && NWC.isEventShop(sp)) || !isCasinoId(sp.id)) return sp;
+    sp.shopLabel = sp.label;
+    sp.kind = 'casino';
+    sp.label = 'Whoop Casino';
+    return sp;
   }
   // Fix E: the "always have an Infinity Loops Merch nearby" pick used to depend on which tiles were loaded around you,
   // so the same store flipped between a Clothing Store and Merch as you walked away and came back. Now it only looks at
@@ -3242,6 +3255,7 @@
   const MERCH_TILE_EXTRA = 12;   // ~1 in 12 merch-less tiles get one extra per day, so overall stays close to ~1 in 4 (measured 0.26 -> ~0.32)
   function ensureNearbyMerch(list) {
     if (!list || !list.length) return list;
+    for (const s of list) if (s.kind === 'casino') { s.kind = 'shop'; if (s.shopLabel !== undefined) { s.label = s.shopLabel; delete s.shopLabel; } }
     const byTile = new Map();
     for (const s of list) {
       if (s.kind !== 'shop' && s.kind !== 'merch') continue;
@@ -3259,6 +3273,7 @@
       pick.kind = 'merch';
       pick.label = 'Infinity Loops Merch';
     }
+    for (const s of list) applyCasino(s);
     return list;
   }
   function relabelShopsForStoreDay() {
@@ -4310,7 +4325,7 @@
     ctx.beginPath(); ctx.arc(bx - 1, by - 1, 2.0, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
-  const POI_SPAWN_KINDS = new Set(['propstop', 'gym', 'battle', 'shop', 'bando', 'merch']);
+  const POI_SPAWN_KINDS = new Set(['propstop', 'gym', 'battle', 'shop', 'bando', 'merch', 'casino']);
   function spawnFitsBuffers(lat, lon, existingSpawns, poiSpots, poiBufM, droneBufM) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
     const pt = { lat, lon };
@@ -4984,7 +4999,7 @@
       return;
     }
     if (!reachable(s.lat, s.lon)) return;
-    enterTarget(s.lat, s.lon, () => ((s.kind === 'shop' || s.kind === 'merch') ? openShop(s) : s.kind === 'propstop' ? openPropStop(s) : s.kind === 'gym' ? openGym(s) : s.kind === 'bando' ? openBando(s) : openBattleGround(s)));
+    enterTarget(s.lat, s.lon, () => ((s.kind === 'shop' || s.kind === 'merch') ? openShop(s) : s.kind === 'casino' ? openCasino(s) : s.kind === 'propstop' ? openPropStop(s) : s.kind === 'gym' ? openGym(s) : s.kind === 'bando' ? openBando(s) : openBattleGround(s)));
   }
   const pilotSignature = name => (D.PILOT_SIGNATURES && name && D.PILOT_SIGNATURES[name]) || null;
   function choosePilot(sp) {
@@ -7742,6 +7757,117 @@
     const mins = Math.max(1, Math.ceil(ms / 60000));
     const h = Math.floor(mins / 60), m = mins % 60;
     return h ? `${h}h ${m}m` : `${m}m`;
+  }
+  // ------------------------------------------------------------------ Whoop Casino (pt811u/pt815u)
+  // Slot machine: $H 2,500 a spin. ~1 in 8 spins is a drone hit (a real wild-pool drone, no Mythics, 3x the wild odds for
+  // shiny / Rare / Epic, IVs 10-15), ~1 in 60 is a GoodBang GiftCard, every other spin pays back a small amount of $H plus
+  // a little XP (normal XP path, so Stick Time doubling and level-ups apply). Pity: the 40th spin in a row without an Epic
+  // is an Epic, then the count resets (save.casino.sinceEpic). The prize is saved the moment the lever drops; the XP is
+  // granted when the reels stop (or when the screen is closed mid-spin). UI/animation: js/casino.js.
+  const CASINO_COST = 2500, CASINO_PITY = 40;
+  const CASINO_ODDS = { drone: 1 / 8, card: 1 / 60 };
+  const CASINO_BOOST = 3;
+  let casinoUi = null, casinoForceNext = null;
+  function casinoState() {
+    if (!save.casino || typeof save.casino !== 'object') save.casino = { spins: 0, sinceEpic: 0 };
+    return save.casino;
+  }
+  function casinoCanSpin() {
+    if ((Number(save.bux) || 0) < CASINO_COST) return 'bux';
+    if (fight && !fight.over) return 'Finish the fight first';
+    if (!save.droneBag || !save.droneBag.owned) return 'You must own a Drone Bag';
+    if (bagCount() >= save.droneBag.cap) return 'Your Drone Bag is full (' + bagCount() + '/' + save.droneBag.cap + ')';
+    return '';
+  }
+  // A real wild-pool drone: the regular species (no starters, no Mythics, no event-only), each weighted like a wild spawn
+  // right now (time / weather), Rare and Epic weights x3, gated by pilot level like wild drones. forceEpic: pity.
+  function casinoRollDrone(forceEpic, rng = rand) {
+    const ctx = getSpawnContext();
+    const base = regularSpecies(MON).filter(m => !m.starter && m.rarity !== 'mythic' && m.rarity !== 'legendary');
+    const weigh = list => list.map(m => ({ k: m, w: monWorldWeight(m, ctx) * ((m.rarity === 'rare' || m.rarity === 'epic') ? CASINO_BOOST : 1) })).filter(e => e.w > 0);
+    let pool = base.filter(m => save.level >= monMinLvl(m));
+    if (forceEpic) pool = pool.filter(m => m.rarity === 'epic');
+    let entries = weigh(pool);
+    if (!entries.length) entries = weigh(forceEpic ? base.filter(m => m.rarity === 'epic') : base.filter(m => m.rarity === 'common'));
+    if (!entries.length) entries = (forceEpic ? base.filter(m => m.rarity === 'epic') : base).map(m => ({ k: m, w: 1 }));
+    let m = pickWeighted(entries, rng).k;
+    if (!forceEpic) m = regionRareSwap(m, 'casino|' + Math.random(), undefined, save.level);
+    const shiny = rng() * shinyOdds() < CASINO_BOOST;
+    const sex = rng() < 0.5 ? 'f' : 'm';
+    const ivs = [randInt(10, 15, rng), randInt(10, 15, rng), randInt(10, 15, rng)];
+    return { mon: m.num, rarity: m.rarity, shiny, sex, ivs };
+  }
+  function casinoSpin(force) {
+    const why = casinoCanSpin();
+    if (why) return { blocked: why === 'bux' ? 'Not enough $H (need $H ' + fmt(CASINO_COST) + ')' : why };
+    if (force == null && casinoForceNext && testHooksAllowed()) { force = casinoForceNext; casinoForceNext = null; }
+    if (force && !testHooksAllowed()) force = null;
+    const st = casinoState();
+    save.bux -= CASINO_COST;
+    st.spins++; st.sinceEpic++;
+    let kind;
+    if (force === 'drone' || force === 'epic' || force === 'card' || force === 'h') kind = force === 'epic' ? 'drone' : force;
+    else if (st.sinceEpic >= CASINO_PITY) kind = 'drone';
+    else { const r = rand(); kind = r < CASINO_ODDS.drone ? 'drone' : r < CASINO_ODDS.drone + CASINO_ODDS.card ? 'card' : 'h'; }
+    const res = { kind, h: 0, xp: 0, xpShown: 0, syms: null, title: '', sub: '', capsule: 'plain', pity: false };
+    if (kind === 'drone') {
+      const pity = force === 'epic' || (force == null && st.sinceEpic >= CASINO_PITY);
+      const dd = casinoRollDrone(pity);
+      const now = Date.now();
+      const d = makeMonDrone(dd.mon, { id: 'd-casino-' + now.toString(36) + '-' + Math.floor(rand() * 1e6).toString(36), rarity: dd.rarity, sex: dd.sex, shiny: dd.shiny, ivs: dd.ivs, origin: 'Whoop Casino', caughtAt: now, caughtPlace: 'Whoop Casino' });
+      setDroneHp(d, droneStats(d).maxHp);
+      save.drones.push(d);
+      markDex(d.mon, true, d.shiny);
+      save.journal.catches = (save.journal.catches || 0) + 1;
+      if (d.rarity === 'epic') st.sinceEpic = 0;
+      res.drone = d; res.pity = pity;
+      const sym = d.shiny ? 'shiny' : d.rarity === 'epic' ? 'epic' : d.rarity === 'rare' ? 'rare' : 'drone';
+      res.syms = [sym, sym, sym];
+      res.capsule = d.shiny ? 'shiny' : d.rarity === 'epic' ? 'epic' : d.rarity === 'rare' ? 'rare' : 'plain';
+      res.title = (d.shiny ? '✦ ' : '') + esc(d.name) + '!';
+      res.sub = esc(rarityById(d.rarity).label) + (d.shiny ? ' · Shiny' : '');
+    } else if (kind === 'card') {
+      save.items.giftcard = (save.items.giftcard || 0) + 1;
+      res.syms = ['giftcard', 'giftcard', 'giftcard'];
+      res.title = 'GoodBang GiftCard!';
+    } else {
+      res.h = Math.round((150 + 1050 * Math.pow(rand(), 1.6)) / 10) * 10;   // $H 150-1,200, always under the cost
+      res.xp = randInt(10, 50);
+      save.bux += res.h;
+      const fill = ['coin', 'coinstack', 'xp', 'cherry', 'drone', 'coin'];
+      let sy; do { sy = [0, 1, 2].map(() => fill[Math.floor(rand() * fill.length)]); } while (sy[0] === sy[1] && sy[1] === sy[2]);
+      res.syms = sy;
+    }
+    persist();
+    updateHud();
+    if (res.drone) refreshDroneViews();
+    if (kind === 'card') refreshItemBags();
+    return res;
+  }
+  // Reels stopped (or the screen closed mid-spin): grant the XP through the normal path and announce the prize.
+  function casinoReveal(res, quiet) {
+    if (!res || res.revealed) return;
+    res.revealed = true;
+    if (res.xp) { res.xpShown = boostXp(res.xp); gainXp(res.xp); }
+    updateHud();
+    if (quiet) {
+      if (res.drone) toast(res.drone.name + ' added to Drone Bag', 'good');
+      else if (res.kind === 'card') toast('GoodBang GiftCard added to your items', 'good');
+      return;
+    }
+    if (res.drone) { if (res.drone.shiny) playSfx('shiny'); toast(res.drone.name + ' added to Drone Bag', 'good'); }
+    else if (res.kind === 'card') toast('GoodBang GiftCard added to your items', 'good');
+  }
+  function openCasino(s) {
+    if (!window.WSCasino) return null;
+    const html = '<div class="casino-screen" id="casino-screen"><div class="casino-top">' + closeBtn + '<span class="soft-chip bux casino-bux" id="cas-bux">$H ' + fmt(save.bux) + '</span></div></div>';
+    let ui = null;
+    const el = openLayer(html, { onClose: () => { if (ui) ui.destroy(); if (casinoUi === ui) casinoUi = null; } });
+    el.classList.add('casino-layer');
+    wireClose(el);
+    ui = window.WSCasino.mount(el, { cost: CASINO_COST, bux: () => Number(save.bux) || 0, canSpin: casinoCanSpin, spin: () => casinoSpin(), reveal: (r, quiet) => casinoReveal(r, quiet), toast: m => toast(m, 'warn') });
+    casinoUi = ui;
+    return el;
   }
   function openShop(s) {
     const line = D.CLERK_LINES[hash32(s.id + '|' + storeDayId()) % D.CLERK_LINES.length];   // fix E: same clerk line all day
@@ -12273,7 +12399,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { dcBribe, dcBribeUsed: () => dcBribeUsed(dcState()), droneGrade, dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, syncGoldenClass, goldenDayDecision, syncGen2Splash, gen2SplashDecision, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { openCasino, casinoSpin, casinoReveal, casinoRollDrone, casinoCanSpin, isCasinoId, applyCasino, get casinoUi() { return casinoUi; }, CASINO_COST, CASINO_PITY, casinoForce: (k) => { casinoForceNext = testHooksAllowed() ? (k || null) : null; return casinoForceNext; }, dcBribe, dcBribeUsed: () => dcBribeUsed(dcState()), droneGrade, dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, syncGoldenClass, goldenDayDecision, syncGen2Splash, gen2SplashDecision, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
 
 
     // v0.7 hooks

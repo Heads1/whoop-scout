@@ -59,7 +59,7 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sleepNow(); else wakeIfAsleep(); });
 
   // b45: anti-spam — each sound has a minimum gap, and only so many synth voices may sound at once.
-  const MIN_GAP = { hit: 70, strike: 70, hurt: 70, crit: 90, burn: 220, karen: 600, item: 120, launch: 400, defeat: 800, attack: 80, miss: 80 };
+  const MIN_GAP = { casinoTick: 30, casinoCoin: 40, casinoRatchet: 40, casinoThunk: 60, hit: 70, strike: 70, hurt: 70, crit: 90, burn: 220, karen: 600, item: 120, launch: 400, defeat: 800, attack: 80, miss: 80 };
   const lastAt = {};
   let voices = 0;
   const MAX_VOICES = 18;
@@ -305,6 +305,17 @@
     buzzStop() { log('buzzStop'); stopBuzz(false); },
     // CA-23: a drone (player or enemy) fell -> the props spin down and fade out (the next action spins them back up)
     buzzFall() { log('buzzFall'); stopBuzz(false, 1.1); },
+    // Whoop Casino (js/casino.js): lever ratchet / clunk, reel whirr / tick / stop, coin clink, prize drop, wins
+    casinoRatchet() { log('casinoRatchet'); if (!enabled) return; noise(0.025, 3200, 0, 4, 0.3); tone(1900, 1900, 0.02, 'square', 0.03); },
+    casinoClunk() { log('casinoClunk'); if (!enabled) return; tone(140, 60, 0.18, 'sine', 0.32); noise(0.09, 700, 0, 1.5, 0.3); },
+    casinoWhirr() { log('casinoWhirr'); if (!enabled) return; for (let i = 0; i < 3; i++) noise(0.9 + i * 0.5, 500 + i * 90, 0, 0.8, 0.07, 0.05); },
+    casinoTick() { log('casinoTick'); if (!enabled) return; tone(1150, 1150, 0.018, 'triangle', 0.05); },
+    casinoThunk() { log('casinoThunk'); if (!enabled) return; tone(210, 90, 0.14, 'sine', 0.32); noise(0.06, 1500, 0, 2, 0.25); },
+    casinoCoin() { log('casinoCoin'); if (!enabled) return; const d = (Math.random() - 0.5) * 300; tone(2600 + d, 2600 + d, 0.16, 'sine', 0.09); tone(3900 + d, 3900 + d, 0.11, 'sine', 0.05); },
+    casinoDrop() { log('casinoDrop'); if (!enabled) return; tone(300, 120, 0.15, 'sine', 0.28); noise(0.08, 900, 0, 1.5, 0.22); },
+    casinoWin() { log('casinoWin'); if (!enabled) return; [523, 659, 784].forEach((f, i) => tone(f, f, 0.22, 'triangle', 0.13, i * 0.07)); },
+    casinoBig() { log('casinoBig'); if (!enabled) return; [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tone(f, f, 0.32, 'triangle', 0.15, i * 0.09)); for (let i = 0; i < 8; i++) { const f = 2400 + Math.random() * 2400; tone(f, f, 0.12, 'sine', 0.04, 0.5 + i * 0.05); } },
+    casinoNope() { log('casinoNope'); if (!enabled) return; tone(180, 140, 0.18, 'square', 0.08); },
     shiny() {
       log('shiny'); if (!enabled) return;
       [1046.5, 1318.5, 1567.98, 1975.5, 2637.0, 3135.96].forEach((f, i) =>
