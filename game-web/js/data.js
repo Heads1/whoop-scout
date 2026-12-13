@@ -569,8 +569,22 @@ window.WS_DATA = {
     ]
   },
 
-  // 1.0.5: in-game patch notes (shown once after updating, and from Settings). Simplified and fun-only: no fixes, no hidden/locked features.
+  // 1.0.6: in-game patch notes (shown once after updating, and from Settings). Simplified and fun-only: no fixes, no hidden/locked features.
   PATCH_NOTES: {
+    version: '1.0.6',
+    sections: [
+      { icon: '🎰', title: "What's New", bullets: [
+        'The Whoop Casino has opened! Some Clothing Stores have turned into a casino. Spend $H to pull the slot machine for a shot at a nicer drone, a GoodBang GiftCard, or some $H and XP back.',
+        'Bribe Robot Lady! Not feeling a daily challenge? Slip her $H 10,000 once a day to swap it for a new one.'
+      ] },
+      { icon: '🤖', title: 'Also New', bullets: [
+        'Robot Lady can check your drone IVs! Tap her face on any drone details page and she will grade it out of 100.'
+      ] }
+    ]
+  },
+
+  // 1.0.5 kept for reference; the in-game screen reads PATCH_NOTES only.
+  PATCH_NOTES_1_0_5: {
     version: '1.0.5',
     sections: [
       { icon: '🤖', title: "What's New", bullets: [
