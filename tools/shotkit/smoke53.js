@@ -387,7 +387,7 @@ function seedBag() {
 
   // Patch notes draft present, not live
   const pn = await p.evaluate(() => {
-    // 1.0.4: PATCH_NOTES is the live 1.0.4 notes; 1.0.3d (just "Hotfix") is kept as PATCH_NOTES_1_0_3D.
+    // 1.0.5: PATCH_NOTES is the live 1.0.5 notes; 1.0.4 is kept as PATCH_NOTES_1_0_4; 1.0.3d (just "Hotfix") is kept as PATCH_NOTES_1_0_3D.
     const N = WS_DATA.PATCH_NOTES;
     const D3 = WS_DATA.PATCH_NOTES_1_0_3D;
     const live = JSON.stringify(N);
@@ -403,7 +403,10 @@ function seedBag() {
       friendsC: /friends list/i.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3C || '')) && /bare outfits/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3C || '')),
       v103d: D3 && D3.version,
       hotfixOnly: (() => { const secs = (D3 && D3.sections) || []; return secs.length === 1 && secs[0].title === 'Hotfix' && !(secs[0].bullets || []).length; })(),
-      has104: /Robot Lady/.test(live) && /Streak Heat/.test(live) && /Bando Ambush/.test(live) && /Stick Time/.test(live),
+      has105: /Pilot Board/.test(live) && /mysterious new boss/.test(live) && /Gen 1 drones got a cleanup/.test(live) && /Toxic Hex Hoodie/.test(live),
+      noHidden: !/skittles|gen ?2|cosmic|legend|dark matter|red giant|disasteroid/i.test(live),
+      v104: WS_DATA.PATCH_NOTES_1_0_4 && WS_DATA.PATCH_NOTES_1_0_4.version,
+      has104: /Robot Lady/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_4 || '')) && /Streak Heat/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_4 || '')) && /Bando Ambush/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_4 || '')) && /Stick Time/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_4 || '')),
       lipo: /LiPo/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_1)),
       xmas: /Christmas Update/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3)) && /Buff Santa/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3)),
       winter: /festive designs/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3A)) && /Evolved sort/.test(JSON.stringify(WS_DATA.PATCH_NOTES_1_0_3A)),
@@ -413,7 +416,7 @@ function seedBag() {
       app: __ws.APP_VERSION
     };
   });
-  check('t511: live notes are 1.0.4 (fun features only, no holiday/NWC/test words); 1.0.3d (just "Hotfix") kept as PATCH_NOTES_1_0_3D; 1.0.3c kept as PATCH_NOTES_1_0_3C (bags +50, friends list smoother), 1.0.3b kept as PATCH_NOTES_1_0_3B, 1.0.3a as PATCH_NOTES_1_0_3A, 1.0.3 as PATCH_NOTES_1_0_3, 1.0.1 as PATCH_NOTES_1_0_1 (LiPo), 1.0.0 as PATCH_NOTES_1_0_0', pn.live === '1.0.4' && pn.has104 && pn.v103d === '1.0.3d' && pn.v103c === '1.0.3c' && pn.bagsC && pn.friendsC && pn.hotfixOnly && pn.v103b === '1.0.3b' && pn.v103a === '1.0.3a' && pn.v103 === '1.0.3' && pn.prev === '1.0.1' && pn.old === '1.0.0' && pn.lipo && pn.xmas && pn.winter && pn.zoomKept && pn.noHoliday && pn.noBug && (pn.app === '1.0.4' || /^1\.0\.3d-test-/.test(pn.app)), JSON.stringify(pn));
+  check('t511: live notes are 1.0.5 (fun features only, no holiday/NWC/test words); 1.0.3d (just "Hotfix") kept as PATCH_NOTES_1_0_3D; 1.0.3c kept as PATCH_NOTES_1_0_3C (bags +50, friends list smoother), 1.0.3b kept as PATCH_NOTES_1_0_3B, 1.0.3a as PATCH_NOTES_1_0_3A, 1.0.3 as PATCH_NOTES_1_0_3, 1.0.1 as PATCH_NOTES_1_0_1 (LiPo), 1.0.0 as PATCH_NOTES_1_0_0', pn.live === '1.0.5' && pn.has105 && pn.noHidden && pn.v104 === '1.0.4' && pn.has104 && pn.v103d === '1.0.3d' && pn.v103c === '1.0.3c' && pn.bagsC && pn.friendsC && pn.hotfixOnly && pn.v103b === '1.0.3b' && pn.v103a === '1.0.3a' && pn.v103 === '1.0.3' && pn.prev === '1.0.1' && pn.old === '1.0.0' && pn.lipo && pn.xmas && pn.winter && pn.zoomKept && pn.noHoliday && pn.noBug && (pn.app === '1.0.5' || /^1\.0\.3d-test-/.test(pn.app)), JSON.stringify(pn));
 
   check('No page errors', errs.length === 0, errs.join(' | '));
   await b.close(); srv.close();

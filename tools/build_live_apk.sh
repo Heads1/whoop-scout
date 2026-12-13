@@ -16,12 +16,12 @@ if [ -d "$ROOT/game-web/audio" ]; then cp -r "$ROOT/game-web/audio" "$WWW/"; fi
 printf "// Written by tools/web/stage_www.sh. Do not edit.\nwindow.WS_CHANNEL = '%s';\n" "$CHANNEL" > "$WWW/js/channel.js"
 echo "web channel: $CHANNEL"
 
-# In-app patch notes come from game-web/js/data.js (1.0.4 What's New). Never ship stale or test-label notes.
-if ! grep -q "version: '1.0.4'," "$WWW/js/data.js" || grep -q "version: '[0-9.]*[a-z]*-test" "$WWW/js/data.js"; then
-  echo 'staged data.js is missing the 1.0.4 patch notes' >&2
+# In-app patch notes come from game-web/js/data.js (1.0.5 What's New). Never ship stale or test-label notes.
+if ! grep -q "version: '1.0.5'," "$WWW/js/data.js" || grep -q "version: '[0-9.]*[a-z]*-test" "$WWW/js/data.js"; then
+  echo 'staged data.js is missing the 1.0.5 patch notes' >&2
   exit 1
 fi
-echo 'staged patch notes: 1.0.4'
+echo 'staged patch notes: 1.0.5'
 
 node "${LEGACY_TOOLS:-/workspace/friends-fix-tools}/build_legacy.mjs" "$WWW"
 

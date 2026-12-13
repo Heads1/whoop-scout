@@ -569,8 +569,23 @@ window.WS_DATA = {
     ]
   },
 
-  // 1.0.4: in-game patch notes (shown once after updating, and from Settings). Simplified and fun-only: no fixes, no hidden event features.
+  // 1.0.5: in-game patch notes (shown once after updating, and from Settings). Simplified and fun-only: no fixes, no hidden/locked features.
   PATCH_NOTES: {
+    version: '1.0.5',
+    sections: [
+      { icon: '🤖', title: "What's New", bullets: [
+        'The Pilot Board is here! Open Friends and tap Pilot Board to see pilot cards pinned by fellow 90 Percenters. Pin your own card so new pilots can find you and send you a friend request.',
+        'A mysterious new boss has moved into the gyms! Go get a taste of him... if you can find him.'
+      ] },
+      { icon: '🌎', title: 'Also New', bullets: [
+        'Gen 1 drones got a cleanup: the props on their art are see-through now instead of having white backgrounds.',
+        'Fresh threads are in the stores! Infinity Loops Merch has the Toxic Hex Hoodie, Zeon Zip Hoodie and Toxic Hex Snapback. Clothing Stores carry the Hi-Vis Windbreaker, Prop Wash Jersey, Loops Varsity Jacket, Redline Flannel, Urban Camo Cargo Pants, Acid Wash Jeans and Toxic High-Tops.'
+      ] }
+    ]
+  },
+
+  // 1.0.4 kept for reference; the in-game screen reads PATCH_NOTES only.
+  PATCH_NOTES_1_0_4: {
     version: '1.0.4',
     sections: [
       { icon: '🤖', title: "What's New", bullets: [
