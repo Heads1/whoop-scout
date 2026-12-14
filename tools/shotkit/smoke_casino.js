@@ -161,11 +161,11 @@ const totalXp = (p, s) => p.evaluate(s => { let t = s.xp; for (let l = 1; l < s.
     // ---- 7. odds sanity (2,000 natural spins) + only allowed prizes
     const odds = await p.evaluate(() => {
       const S = __ws.save, keepDrones = S.drones.slice(), items0 = JSON.stringify(Object.assign({}, S.items, { giftcard: 0 }));
-      S.droneBag.cap = 99999; const c = { h: 0, drone: 0, card: 0 }; let maxH = 0, minH = 1e9;
-      for (let i = 0; i < 2000; i++) { S.bux = 100000; S.casino.sinceEpic = 0; const r = __ws.casinoSpin(); c[r.kind]++; if (r.kind === 'h') { maxH = Math.max(maxH, r.h); minH = Math.min(minH, r.h); } }
-      const items1 = JSON.stringify(Object.assign({}, S.items, { giftcard: 0 }));
+      S.droneBag.cap = 99999; const c = { h: 0, drone: 0, card: 0 }; let maxH = 0, minH = 1e9; const gained = {};
+      for (let i = 0; i < 2000; i++) { S.bux = 100000; S.casino.sinceEpic = 0; const before = Object.assign({}, S.items); const r = __ws.casinoSpin(); c[r.kind]++; if (r.kind === 'h') { maxH = Math.max(maxH, r.h); minH = Math.min(minH, r.h); } if (r.kind !== 'cherry3') for (const k of Object.keys(S.items)) if ((S.items[k] || 0) !== (before[k] || 0)) gained[k] = (gained[k] || 0) + 1; }
+      const items1 = JSON.stringify(Object.assign({}, gained, { giftcard: 0 }));   // pt845u: 3-cherry wins may add items; any other spin may only add a GiftCard
       S.drones = keepDrones; S.bux = 60000;
-      return { c, maxH, minH, itemsSame: items0 === items1 };
+      return { c, maxH, minH, itemsSame: Object.keys(gained).every(k => k === 'giftcard') };
     });
     wrap('odds: about 1 in 8 drone hits, GiftCard rare (~1 in 60), the rest $H', odds.c.drone > 180 && odds.c.drone < 330 && odds.c.card > 12 && odds.c.card < 60, JSON.stringify(odds.c));
     wrap('$H payback always under the cost; prizes are only drone / GiftCard / $H / XP', odds.maxH < 2500 && odds.minH >= 150 && odds.itemsSame, JSON.stringify(odds));

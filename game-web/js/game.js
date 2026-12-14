@@ -7773,6 +7773,9 @@
   const CASINO_ODDS = { drone: 1 / 8, card: 1 / 60 };
   const CASINO_BOOST = 3;
   const CASINO_SHINY = 1 / 100;   // flat shiny chance per casino drone; streak and NWC multipliers do not apply
+  // pt845u: new triples, taken out of the small-payout bucket (checked after drone / card, never on a pity spin)
+  const CASINO_TRIPLE_ODDS = [['xp3', 1 / 150], ['stack3', 1 / 60], ['coin3', 1 / 200], ['cherry3', 1 / 100]];
+  const CASINO_CHERRY_POOL = [{ k: 'lipo', w: 15 }, { k: 'glue', w: 28 }, { k: 'iron', w: 8 }, { k: 'vtx', w: 7 }, { k: 'props', w: 6 }, { k: 'beacon', w: 2.49 }, { k: 'stick', w: 1.5 }, { k: 'sciencewall', w: 1.5 }, { k: 'giftcard', w: 1.5 }, { k: 'karen', w: 1 }];   // Bando loot weights minus Drone Parts
   let casinoUi = null, casinoForceNext = null;
   function casinoSpent() { const v = save.casino && typeof save.casino === 'object' ? Math.floor(Number(save.casino.spent)) : 0; return Number.isFinite(v) && v > 0 ? v : 0; }   // pt831u
   function casinoState() {
@@ -7816,7 +7819,10 @@
     let kind;
     if (force === 'drone' || force === 'epic' || force === 'card' || force === 'h') kind = force === 'epic' ? 'drone' : force;
     else if (st.sinceEpic >= CASINO_PITY) kind = 'drone';
-    else { const r = rand(); kind = r < CASINO_ODDS.drone ? 'drone' : r < CASINO_ODDS.drone + CASINO_ODDS.card ? 'card' : 'h'; }
+    else {
+      const r = rand(); kind = r < CASINO_ODDS.drone ? 'drone' : r < CASINO_ODDS.drone + CASINO_ODDS.card ? 'card' : 'h';
+      if (kind === 'h') { let acc = CASINO_ODDS.drone + CASINO_ODDS.card; for (const [k, p] of CASINO_TRIPLE_ODDS) { acc += p; if (r < acc) { kind = k; break; } } }   // pt845u
+    }
     const res = { kind, h: 0, xp: 0, xpShown: 0, syms: null, title: '', sub: '', capsule: 'plain', pity: false };
     if (kind === 'drone') {
       const pity = force === 'epic' || (force == null && st.sinceEpic >= CASINO_PITY);
@@ -7838,6 +7844,22 @@
       save.items.giftcard = (save.items.giftcard || 0) + 1;
       res.syms = ['giftcard', 'giftcard', 'giftcard'];
       res.title = 'GoodBang GiftCard!';
+    } else if (kind === 'xp3') {   // pt845u: 3 XP stars
+      res.xp = 2000;
+      res.syms = ['xp', 'xp', 'xp'];
+      res.title = '+2,000 XP!';
+    } else if (kind === 'stack3' || kind === 'coin3') {   // pt845u: 3 coin stacks = break-even, 3 large coins = profit
+      res.h = kind === 'stack3' ? 2500 : 5000;
+      save.bux += res.h;
+      const cs = kind === 'stack3' ? 'coinstack' : 'coin';
+      res.syms = [cs, cs, cs];
+      res.title = '$H ' + fmt(res.h) + '!';
+    } else if (kind === 'cherry3') {   // pt845u: 3 cherries = 1 random item
+      const k = pickWeighted(CASINO_CHERRY_POOL).k;
+      save.items[k] = (save.items[k] || 0) + 1;
+      res.item = k;
+      res.syms = ['cherry', 'cherry', 'cherry'];
+      res.title = esc(D.ITEMS[k].name) + '!';
     } else {
       res.h = Math.round((150 + 1050 * Math.pow(rand(), 1.6)) / 10) * 10;   // $H 150-1,200, always under the cost
       res.xp = randInt(10, 50);
@@ -7850,7 +7872,7 @@
     persist();
     updateHud();
     if (res.drone) refreshDroneViews();
-    if (kind === 'card') refreshItemBags();
+    if (kind === 'card' || kind === 'cherry3') refreshItemBags();
     return res;
   }
   // Robustness wrapper for the screen: if a pull throws part-way, the machine unlocks, and when nothing was paid out yet the $H and the

@@ -259,6 +259,10 @@
         var n = Math.max(4, Math.min(14, Math.round(res.h / 85)));
         for (var i = 0; i < n; i++) later(function () { drop('coin'); }, 120 + i * 85);
         sfx('casinoWin');
+      } else if (res.kind === 'xp3' || res.kind === 'stack3' || res.kind === 'coin3' || res.kind === 'cherry3') {   // pt845u triples
+        reels.forEach(function (r) { r.win = true; }); flash = 1; flashT = 0;
+        say(res.title, true);
+        sfx('casinoBig');
       } else {
         reels.forEach(function (r) { r.win = true; }); flash = 1; flashT = 0;
         if (res.kind === 'card') say(res.title, true);
