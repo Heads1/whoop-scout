@@ -2168,7 +2168,7 @@
   }
   const closeBtn = '<button type="button" class="close-x" data-close aria-label="Close" title="Close">✕</button>';
   function wireClose(root) { root.querySelectorAll('[data-close]').forEach(b => bindTap(b, () => closeLayerEl(root))); }
-  function openConfirmModal({ title, message = '', confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, onConfirm }) {
+  function openConfirmModal({ title, message = '', confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, onConfirm, swallowOpeningTap = false }) {
     const prev = document.getElementById('ws-confirm-modal');
     if (prev) prev.remove();
     const wrap = document.createElement('div');
@@ -2183,6 +2183,14 @@
       </div>
     </div>`;
     document.body.appendChild(wrap);
+    // Opened from a bindTap button (fires on pointerup): on a touch screen the tap's follow-up click is then delivered to
+    // whatever is now under the finger, i.e. this pop-up, and a click on the backdrop closed it again straight away.
+    // Swallow clicks until a new press starts inside the pop-up.
+    if (swallowOpeningTap) {
+      let pressedInside = false;
+      wrap.addEventListener('pointerdown', () => { pressedInside = true; }, true);
+      wrap.addEventListener('click', ev => { if (!pressedInside) { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation(); } }, true);
+    }
     const dismiss = () => wrap.remove();
     wrap.onclick = ev => { if (ev.target === wrap) dismiss(); };
     wrap.querySelector('#ws-modal-cancel').onclick = dismiss;
@@ -5443,7 +5451,7 @@
       title: 'Bribe Robot Lady',
       message: `Bribe Robot Lady $H ${fmt(DC_BRIBE_COST)} for a new challenge?`,
       confirmLabel: 'Bribe', cancelLabel: 'Cancel',
-      onConfirm: () => dcBribe(ref)
+      onConfirm: () => dcBribe(ref), swallowOpeningTap: true
     });
   }
   // Challenges screen. Built from sections so Weekly and Event challenges can slot in later; a section with nothing
