@@ -355,7 +355,7 @@ window.WS_DATA = {
   ],
 
   ITEMS: {
-    props: { name: 'Prop Set', icon: 'props', img: 'img/items/props.webp', p: '#22C55E', a: '#0EA5E9', rarity: 'rare', desc: 'Rare key: spend 1 set to start a Gym Leader boss fight.', price: 180 },
+    props: { name: 'Prop Set', icon: 'props', img: 'img/items/props.webp', p: '#22C55E', a: '#0EA5E9', rarity: 'rare', desc: 'Rare key: spend 3 sets to start a Gym Leader boss fight.', price: 180 },
     lipo:  { name: 'LiPo', icon: 'pack', img: 'img/items/lipo.webp', p: '#38BDF8', a: '#FF7A45', rarity: 'common', desc: '2× DMG & DEF for 3 turns. Expires when the fight ends.', price: 60 },
     glue:  { name: 'E6000 Glue', icon: 'glue', img: 'img/items/glue.webp', p: '#F59E0B', a: '#F59E0B', rarity: 'uncommon', desc: 'Restore half of max HP. One-time use.', price: 45 },
     iron:  { name: 'Soldering Iron', icon: 'iron', img: 'img/items/iron.webp', p: '#0EA5E9', a: '#F59E0B', rarity: 'rare', desc: 'Full heal to max HP, even from 0. One-time use.', price: 250 },

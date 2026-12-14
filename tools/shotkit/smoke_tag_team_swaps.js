@@ -18,6 +18,7 @@ const setup = (p, type) => p.evaluate(async (typ, key) => {
   W.save.battleTeam = ['d-starter-001', 'd-tt-a', 'd-tt-b'];
   W.save.drones.forEach(d => { if (/^d-tt-|d-starter-001/.test(d.id)) d.hp = 1e6; });
   W.save.droneBag.owned = true; W.save.level = Math.max(W.save.level, 10);
+  W.save.items.props = Math.max(3, W.save.items.props || 0);   // gym boss fights cost 3 Spare Props
   const nap = ms => new Promise(r => setTimeout(r, ms));
   const waitFight = async () => { for (let i = 0; i < 60; i++) { if (W.fight && W.fight.el) return; await nap(100); } };
   if (typ === 'wild') { const sp = { key, lat: 40.7812, lon: -73.9665, mon: 11, species: 'Spark', rarity: 'common', sex: 'm', ivs: [10, 10, 10], lvlOff: 0, evolved: false, shiny: false, seed: 1 }; W.spawns.push(sp); W.startWildFight(sp); }

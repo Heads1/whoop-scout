@@ -300,7 +300,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
 
     // 3) Celeb Gym boss win -> must NEVER drop Beacon
     __ws.save.items.beacon = 0;
-    __ws.save.items.props = 2;
+    __ws.save.items.props = 3;
     const gymSpot = __ws.spots.find(s => s.kind === 'gym');
     if (gymSpot) __ws.save.gymCooldowns[gymSpot.id] = 0;
     __ws.openGym(gymSpot);

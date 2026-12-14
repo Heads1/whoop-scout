@@ -431,7 +431,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     }
     const g = __ws.spots.find(s => s.kind === 'gym');
     if (!g) return { ok: false, reason: 'no_gym' };
-    __ws.save.items.props = Math.max(1, __ws.save.items.props || 0);
+    __ws.save.items.props = Math.max(3, __ws.save.items.props || 0);
     __ws.save.gymCooldowns[g.id] = 0;
     __ws.openGym(g);
     await new Promise(r => setTimeout(r, 200));

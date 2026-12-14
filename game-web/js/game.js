@@ -7323,6 +7323,7 @@
     });
   }
     let gymScreenSpot = null;
+  const GYM_BOSS_PROP_COST = 3;   // big gym battle (Gym Boss) entry cost: 3 Spare Props (Prop Sets)
   function openGym(s, opts = {}) {
     const leader = (opts && opts.leaderId && D.LEADERS.find(l => l.id === opts.leaderId)) || gymLeaderFor(s);
     const partner = duoPartnerOf(leader);
@@ -7366,7 +7367,7 @@
             <div style="font-size:11px;font-weight:800;color:${won ? '#15803D' : '#64748B'};margin-top:3px;display:flex;align-items:center;flex-wrap:wrap;gap:2px;"><span>${won ? '★ ' : '🔒 '}${esc(rewardLeader.badge)} ·</span>${cosmeticIconHtml(previewCos, 22)}<span>${esc(previewCos)}</span></div>
           </div>
         </div>
-        <button class="btn-primary btn-sky" id="bg-boss">🏆 Challenge ${esc(bossShort)} · −1 Props (you have ${save.items.props})</button>`}
+        <button class="btn-primary btn-sky" id="bg-boss">🏆 Challenge ${esc(bossShort)} · Costs ${GYM_BOSS_PROP_COST} Spare Props (you have ${save.items.props})</button>`}
         <div class="gym-spin-card" id="gym-propstop">
           <div class="gym-mini-disc ${cooling() ? 'cooling' : ''}" id="gym-spin-disc"><img class="gym-ps-logo" src="img/locations/propstop-spin.webp" alt="Prop-Stop" draggable="false"></div>
           <div class="grow">
@@ -7398,7 +7399,7 @@
       btn.disabled = ms > 0;
       btn.textContent = ms > 0
         ? `⏳ Gym Closed · ${formatCooldownPill(ms)}`
-        : `🏆 Challenge ${bossShort} · −1 Props (you have ${save.items.props})`;
+        : `🏆 Challenge ${bossShort} · Costs ${GYM_BOSS_PROP_COST} Spare Props (you have ${save.items.props})`;
     };
     const syncGymSpin = () => {
       const sb = $('#gym-spin-btn', el);
@@ -7441,9 +7442,9 @@
     if (spinDisc) spinDisc.onclick = doGymSpin;
     if ($('#bg-boss', el)) $('#bg-boss', el).onclick = () => {
       if (bossCoolMs() > 0) { toast(`Gym closed for ${formatCooldownPill(bossCoolMs())}`, 'warn'); return; }
-      if (save.items.props < 1) { toast('You need 1 Prop Set to start a boss fight', 'warn'); return; }
+      if ((save.items.props || 0) < GYM_BOSS_PROP_COST) { toast(`You need ${GYM_BOSS_PROP_COST} Spare Props to start a boss fight (you have ${save.items.props || 0})`, 'warn'); return; }
       if (!canFight()) return;
-      save.items.props--;
+      save.items.props -= GYM_BOSS_PROP_COST;
       persist();
       closeTop();
       const freshSquad = buildBossSquad(leader, s);
@@ -8117,7 +8118,7 @@
       const anyGymInReach = spots.some(s => s.kind === 'gym' && isWithinReach(s.lat, s.lon));
       return {
         usable: false,
-        reason: anyGymInReach ? 'Nearby Community Gym is on cooldown.' : 'Move near an open Community Gym to spend 1 Prop Set.'
+        reason: anyGymInReach ? 'Nearby Community Gym is on cooldown.' : 'Move near an open Community Gym to spend 3 Prop Sets.'
       };
     }
     if (k === 'stick') return { usable: true, reason: null };
@@ -11891,7 +11892,7 @@
         <span style="font-size:9px;font-weight:900;padding:1px 6px;border-radius:999px;${won ? 'color:#15803D;background:#DCFCE7' : 'color:#64748B;background:#F1F5F9'}">${won ? '★' : '🔒'} ${esc(L.badge.replace(' Badge', ''))}</span></div></div>`;
     }).join('');
     const html = `${header('🏆', 'FPV Gym Bosses', 'Find them at Community Gyms', `<span class="soft-chip bux">${Object.keys(save.badges).length} / ${listedLeaders().length}</span>`, 'linear-gradient(135deg,#F59E0B,#EF4444)')}
-      <div class="screen-pad" style="gap:8px;"><div class="card" style="padding:8px 12px;background:#FFFBEB;border-color:#FDE68A;font-size:12px;font-weight:800;color:#92400E;">🌀 A boss fight costs <b>1 Prop Set</b>. You have ${save.items.props}.</div>
+      <div class="screen-pad" style="gap:8px;"><div class="card" style="padding:8px 12px;background:#FFFBEB;border-color:#FDE68A;font-size:12px;font-weight:800;color:#92400E;">🌀 A boss fight costs <b>${GYM_BOSS_PROP_COST} Prop Sets</b>. You have ${save.items.props}.</div>
         <div class="badge-grid">${cards}</div>
         <div class="muted" style="text-align:center;font-size:9.5px;">Gym Leaders rotate every 2 hours across community gyms · beat each to unlock their outfit!</div>
         <button class="btn-ghost" data-close>Back to Map</button></div>`;
@@ -12517,7 +12518,7 @@
       { pose: 'point', target: tutById('btn-dronebag'), round: true, text: "Your Battle Team holds up to 3 drones. Open your Drone Bag to pick your favorites and keep them repaired." },
       { pose: 'point', text: "Mid-fight, tap SWAP on your turn to tag in another healthy drone from your Battle Team." },
       { pose: 'greet', target: tutFirst('.spot-marker.kind-battle', 'canvas'), text: "Community Fields are Battle Grounds where you can fight a local pilot for free." },
-      { pose: 'excited', screen: 'pilot', target: tutById('pl-leaders'), text: "Community Gyms are home to the FPV Gym Bosses. A boss fight costs 1 Prop Set, and leaders rotate every 2 hours. Beat one to earn their badge and unlock their outfit!" },
+      { pose: 'excited', screen: 'pilot', target: tutById('pl-leaders'), text: "Community Gyms are home to the FPV Gym Bosses. A boss fight costs 3 Prop Sets, and leaders rotate every 2 hours. Beat one to earn their badge and unlock their outfit!" },
       { pose: 'mystery', text: "Psst... one boss on the Gym Bosses list is only a silhouette. Who could that be? You'll have to face him to find out. Some say he's a long lost Infinity Loops member." },
       { pose: 'think', target: tutFirst('.spot-marker.kind-bando', 'canvas'), text: "Search a Bando for loot, but watch out! Sometimes a hostile drone wakes up and ambushes you. Beat it to keep the loot, and you might score a bonus find." },
       { pose: 'point', target: tutById('btn-itembag'), round: true, text: "Swipe the prop at a Prop-Stop to flick out items for your Item Bag. Clothing stores sell outfits and Drone Bag upgrades for $H, and walking earns XP and Parts too." },

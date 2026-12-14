@@ -233,7 +233,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     }
     const g = { id: ogSpotId, kind: 'gym', tier: 2, label: 'OG Arena' };
     __ws.save.gymCooldowns = {};
-    __ws.save.items.props = Math.max(2, __ws.save.items.props);
+    __ws.save.items.props = Math.max(3, __ws.save.items.props);
     __ws.save.drones.forEach(d => { d.hp = 9999; d.lvl = 14; });
     __ws.openGym(g);
   });

@@ -16,7 +16,7 @@ const check=(n,ok,i='')=>console.log(`${ok?'PASS':'FAIL'}  ${n}${i?'  — '+Stri
  await w(2500);
  const mk=await p.evaluate(()=>{const E=window.WS_EVOLUTIONS;const out=[];for(const s of __ws.spawns){if(!s.mon||!s.evolved)continue;const el=document.querySelector(`.mon-marker[data-mon="${s.mon}"] .wm-img`);if(el)out.push({mon:s.mon,g:!!E[s.mon].grounded,has:el.classList.contains('grounded'),anim:getComputedStyle(el).animationName});}return out;});
  check('map: evolved markers get grounded class only for crawlers and stop hovering',mk.length>0&&mk.every(m=>m.g===m.has&&(m.g?m.anim==='none':m.anim==='hover')),JSON.stringify(mk.slice(0,6)));
- await p.evaluate(()=>{const g={id:'g-og-1',kind:'gym',tier:2,label:'Arena'};__ws.save.gymCooldowns={};__ws.save.items.props=Math.max(2,__ws.save.items.props);__ws.save.drones.forEach(d=>{d.hp=9999;d.lvl=14;});__ws.openGym(g);});
+ await p.evaluate(()=>{const g={id:'g-og-1',kind:'gym',tier:2,label:'Arena'};__ws.save.gymCooldowns={};__ws.save.items.props=Math.max(3,__ws.save.items.props);__ws.save.drones.forEach(d=>{d.hp=9999;d.lvl=14;});__ws.openGym(g);});
  await w(450);await p.click('#bg-boss');
  await p.waitForFunction(()=>__ws.fight&&!__ws.fight.busy&&__ws.fight.type==='boss',{timeout:6000});await w(300);
  const r=await p.evaluate(async()=>{const f=__ws.fight;
