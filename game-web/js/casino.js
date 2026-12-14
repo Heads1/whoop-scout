@@ -83,7 +83,7 @@
     }
     requestAnimationFrame(step);
   }
-  function sfx(name) { if (window.WhoopSfx) window.WhoopSfx.play(name); }
+  function sfx(name) { try { if (window.WhoopSfx) window.WhoopSfx.play(name); } catch (e) { } }   // a sound problem must never stop the animation
   function fmt(n) { return Math.round(n).toLocaleString('en-US'); }
 
   function mount(root, api) {
@@ -122,7 +122,7 @@
       dpr = Math.min(3, window.devicePixelRatio || 1);
       cv.style.left = WIN.x + 'px'; cv.style.top = WIN.y + 'px'; cv.style.width = WIN.w + 'px'; cv.style.height = WIN.h + 'px';
       cv.width = Math.max(2, Math.round(WIN.w * S * dpr)); cv.height = Math.max(2, Math.round(WIN.h * S * dpr));
-      buildShade();
+      buildShade(); invalidateReels();
       var c = q('cas-chute'); c.style.left = CHUTE.x + 'px'; c.style.top = CHUTE.y + 'px'; c.style.width = CHUTE.w + 'px'; c.style.height = CHUTE.h + 'px';
       hit.style.left = (HUB.x - 80) + 'px'; hit.style.top = (HUB.y - L - 80) + 'px'; hit.style.width = '160px'; hit.style.height = (L + 150) + 'px';
       var lc = q('cas-lever-cv'); lc.style.left = LV.x + 'px'; lc.style.top = LV.y + 'px'; lc.style.width = LV.w + 'px'; lc.style.height = LV.h + 'px';
@@ -140,54 +140,82 @@
         specGrad.addColorStop(k / 24, 'rgba(255,255,255,' + (0.26 * Math.exp(-Math.pow((phi + 0.45) / 0.14, 2))).toFixed(3) + ')');
       }
     }
-    function drawReels() {
+    // Reel canvas painter. Pixel output is unchanged; what changed is when it runs (it used to repaint ~500 drawImage calls EVERY frame
+    // forever, even with the reels at rest). paintBase = the three curved reels (strip rows + shading), paintFlash = the win outline
+    // (inside each reel, never reaching the next one, so painting it after all three reels equals painting it after each), paintTop =
+    // chrome dividers, glass glare, inner shadow, side arrows.
+    var baseCv = null, baseCtx = null, baseOk = false, staticDrawn = false;
+    function paintBase(g2) {
       var W = cv.width, H = cv.height;
-      ctx.globalAlpha = 1; ctx.fillStyle = '#160822'; ctx.fillRect(0, 0, W, H);
-      if (!sharp) return;
+      g2.globalAlpha = 1; g2.fillStyle = '#160822'; g2.fillRect(0, 0, W, H);
+      if (!sharp) return false;
       var g = W * 0.035, rw = (W - 4 * g) / 3, k = CELL / rw, R = H / (2 * Math.sin(PHI)), Rs = R * k;
-      var step = Math.max(1, Math.round(dpr * 0.75)), sc = S * dpr * 2;
+      var step = Math.max(1, Math.round(dpr * 0.75));
       for (var i = 0; i < 3; i++) {
         var r = reels[i], x = g + i * (rw + g);
         var blurA = Math.min(1, Math.max(0, (Math.abs(r.v) - 500) / 1700));
         var srcs = blurA > 0.97 ? [[blurred, 1]] : blurA < 0.03 ? [[sharp, 1]] : [[sharp, 1], [blurred, blurA]];
         var base = ((r.off % STRIP) + STRIP) % STRIP;
         for (var s = 0; s < srcs.length; s++) {
-          ctx.globalAlpha = srcs[s][1];
+          g2.globalAlpha = srcs[s][1];
           for (var y = 0; y < H; y += step) {
             var p0 = Math.asin(Math.max(-1, Math.min(1, (y - H / 2) / R))), p1 = Math.asin(Math.max(-1, Math.min(1, (y + step - H / 2) / R)));
             var v = base + Rs * p0; v = ((v % STRIP) + STRIP) % STRIP;
-            ctx.drawImage(srcs[s][0], 0, v, CELL, Math.max(0.5, Rs * (p1 - p0)), x, y, rw, step + 0.5);
+            g2.drawImage(srcs[s][0], 0, v, CELL, Math.max(0.5, Rs * (p1 - p0)), x, y, rw, step + 0.5);
           }
         }
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = shadeGrad; ctx.fillRect(x, 0, rw, H);
-        ctx.fillStyle = specGrad; ctx.fillRect(x, 0, rw, H);
-        var eg = ctx.createLinearGradient(x, 0, x + rw, 0);
+        g2.globalAlpha = 1;
+        g2.fillStyle = shadeGrad; g2.fillRect(x, 0, rw, H);
+        g2.fillStyle = specGrad; g2.fillRect(x, 0, rw, H);
+        var eg = g2.createLinearGradient(x, 0, x + rw, 0);
         eg.addColorStop(0, 'rgba(10,0,20,.45)'); eg.addColorStop(0.1, 'rgba(10,0,20,0)'); eg.addColorStop(0.9, 'rgba(10,0,20,0)'); eg.addColorStop(1, 'rgba(10,0,20,.45)');
-        ctx.fillStyle = eg; ctx.fillRect(x, 0, rw, H);
-        if (flash > 0 && r.win) {
-          var a = 0.35 + 0.35 * Math.sin(flashT * 14);
-          ctx.strokeStyle = 'rgba(255,214,74,' + (a * flash).toFixed(3) + ')'; ctx.lineWidth = 4 * sc;
-          ctx.strokeRect(x + 3 * dpr, H / 2 - rw * 0.55, rw - 6 * dpr, rw * 1.1);
-        }
+        g2.fillStyle = eg; g2.fillRect(x, 0, rw, H);
       }
-      for (var j = 0; j < 4; j++) {
-        var dx = j * (rw + g), cg = ctx.createLinearGradient(dx, 0, dx + g, 0);
-        cg.addColorStop(0, '#3a2a40'); cg.addColorStop(0.35, '#d9d4e6'); cg.addColorStop(0.6, '#8b7f99'); cg.addColorStop(1, '#2a1a30');
-        ctx.fillStyle = cg; ctx.fillRect(dx, 0, g, H);
-      }
-      var gl = ctx.createLinearGradient(0, 0, W, H * 0.9);
-      gl.addColorStop(0, 'rgba(255,255,255,.10)'); gl.addColorStop(0.30, 'rgba(255,255,255,.02)'); gl.addColorStop(0.36, 'rgba(255,255,255,.16)'); gl.addColorStop(0.40, 'rgba(255,255,255,.02)'); gl.addColorStop(0.47, 'rgba(255,255,255,.08)'); gl.addColorStop(0.49, 'rgba(255,255,255,0)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = gl; ctx.fillRect(0, 0, W, H);
-      var ins = 12 * sc;
-      var q1 = ctx.createLinearGradient(0, 0, 0, ins); q1.addColorStop(0, 'rgba(0,0,0,.6)'); q1.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = q1; ctx.fillRect(0, 0, W, ins);
-      var q2 = ctx.createLinearGradient(0, H, 0, H - ins); q2.addColorStop(0, 'rgba(0,0,0,.6)'); q2.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = q2; ctx.fillRect(0, H - ins, W, ins);
-      ctx.fillStyle = '#ffcf3a';
-      [0, W].forEach(function (sx) { var d = sx ? -1 : 1; ctx.beginPath(); ctx.moveTo(sx, H / 2 - 9 * sc); ctx.lineTo(sx + d * 11 * sc, H / 2); ctx.lineTo(sx, H / 2 + 9 * sc); ctx.fill(); });
+      return true;
     }
+    function paintFlash(g2) {
+      if (!(flash > 0)) return;
+      var W = cv.width, H = cv.height, g = W * 0.035, rw = (W - 4 * g) / 3, sc = S * dpr * 2;
+      for (var i = 0; i < 3; i++) {
+        if (!reels[i].win) continue;
+        var x = g + i * (rw + g), a = 0.35 + 0.35 * Math.sin(flashT * 14);
+        g2.strokeStyle = 'rgba(255,214,74,' + (a * flash).toFixed(3) + ')'; g2.lineWidth = 4 * sc;
+        g2.strokeRect(x + 3 * dpr, H / 2 - rw * 0.55, rw - 6 * dpr, rw * 1.1);
+      }
+    }
+    function paintTop(g2) {
+      var W = cv.width, H = cv.height, g = W * 0.035, rw = (W - 4 * g) / 3, sc = S * dpr * 2;
+      for (var j = 0; j < 4; j++) {
+        var dx = j * (rw + g), cg = g2.createLinearGradient(dx, 0, dx + g, 0);
+        cg.addColorStop(0, '#3a2a40'); cg.addColorStop(0.35, '#d9d4e6'); cg.addColorStop(0.6, '#8b7f99'); cg.addColorStop(1, '#2a1a30');
+        g2.fillStyle = cg; g2.fillRect(dx, 0, g, H);
+      }
+      var gl = g2.createLinearGradient(0, 0, W, H * 0.9);
+      gl.addColorStop(0, 'rgba(255,255,255,.10)'); gl.addColorStop(0.30, 'rgba(255,255,255,.02)'); gl.addColorStop(0.36, 'rgba(255,255,255,.16)'); gl.addColorStop(0.40, 'rgba(255,255,255,.02)'); gl.addColorStop(0.47, 'rgba(255,255,255,.08)'); gl.addColorStop(0.49, 'rgba(255,255,255,0)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
+      g2.fillStyle = gl; g2.fillRect(0, 0, W, H);
+      var ins = 12 * sc;
+      var q1 = g2.createLinearGradient(0, 0, 0, ins); q1.addColorStop(0, 'rgba(0,0,0,.6)'); q1.addColorStop(1, 'rgba(0,0,0,0)'); g2.fillStyle = q1; g2.fillRect(0, 0, W, ins);
+      var q2 = g2.createLinearGradient(0, H, 0, H - ins); q2.addColorStop(0, 'rgba(0,0,0,.6)'); q2.addColorStop(1, 'rgba(0,0,0,0)'); g2.fillStyle = q2; g2.fillRect(0, H - ins, W, ins);
+      g2.fillStyle = '#ffcf3a';
+      [0, W].forEach(function (sx) { var d = sx ? -1 : 1; g2.beginPath(); g2.moveTo(sx, H / 2 - 9 * sc); g2.lineTo(sx + d * 11 * sc, H / 2); g2.lineTo(sx, H / 2 + 9 * sc); g2.fill(); });
+    }
+    function drawReelsFull() { if (paintBase(ctx)) { paintFlash(ctx); paintTop(ctx); return true; } return false; }
+    function drawReelsCached() {   // reels at rest while the win outline pulses: one cached copy of the reels instead of redrawing them
+      if (!baseCv || baseCv.width !== cv.width || baseCv.height !== cv.height) { baseCv = document.createElement('canvas'); baseCv.width = cv.width; baseCv.height = cv.height; baseCtx = baseCv.getContext('2d'); baseOk = false; }
+      if (!baseOk) { if (!paintBase(baseCtx)) return drawReelsFull(); baseOk = true; }
+      ctx.globalAlpha = 1; ctx.drawImage(baseCv, 0, 0); paintFlash(ctx); paintTop(ctx); return true;
+    }
+    function drawReels() {
+      var moving = false; for (var i = 0; i < 3; i++) if (reels[i].mode !== 'idle') moving = true;
+      if (moving) { staticDrawn = false; baseOk = false; drawReelsFull(); return; }
+      if (flash > 0) { staticDrawn = false; drawReelsCached(); return; }
+      if (staticDrawn) return;   // nothing moved since the last paint: the canvas already shows it
+      staticDrawn = drawReelsFull();
+    }
+    function invalidateReels() { staticDrawn = false; baseOk = false; }
     function idxOf(sym) { var c = []; ORDER.forEach(function (s, i) { if (s === sym) c.push(i); }); return c.length ? c[(Math.random() * c.length) | 0] : 0; }
     function startSpin(res) {
-      spinning = true; spinT = 0; result = res;
+      spinning = true; spinT = 0; result = res; spinWall = performance.now(); reelFails = 0;
       reels.forEach(function (r, i) { r.mode = 'wind'; r.t = 0; r.v = -300; r.sym = res.syms[i]; r.win = false; r.stopAt = 0.95 + i * 0.5; r.lastCell = Math.floor(r.off / CELL); });
     }
     function tickReels(dt) {
@@ -408,35 +436,59 @@
     }
     function fire() {
       if (!canStart()) return;
-      var res = api.spin();
+      var res = null;
+      try { res = api.spin(); } catch (e) { if (window.console) console.warn('casino spin', e); spinning = false; try { api.toast('Something went wrong. Try again.'); } catch (e2) { } sfx('casinoNope'); return; }
       if (!res || res.blocked) { if (res && res.blocked) api.toast(res.blocked); sfx('casinoNope'); return; }
-      setBux(api.bux() - (res.h || 0));
-      hideMsg(); clearTray(); flash = 0;
-      sfx('casinoClunk'); sfx('casinoWhirr');
-      startSpin(res);
+      try {
+        setBux(api.bux() - (res.h || 0));
+        hideMsg(); clearTray(); flash = 0;
+        sfx('casinoClunk'); sfx('casinoWhirr');
+        startSpin(res);
+      } catch (e) {   // the prize is already saved: show nothing fancy, but grant the XP / announce it and unlock the machine
+        if (window.console) console.warn('casino start', e);
+        spinning = false; reels.forEach(function (r) { r.mode = 'idle'; r.v = 0; });
+        guard('reveal', function () { api.reveal(res, true); setBux(api.bux()); });
+      }
+    }
+    // Robustness: one throwing step must never kill the animation loop (a dead loop leaves the reels frozen mid-spin and the machine
+    // locked), and a spin that has not finished after SPIN_MAX_MS is ended by force so the lever always unlocks.
+    var SPIN_MAX_MS = 12000, spinWall = 0, warned = 0;
+    function guard(label, fn) { try { fn(); return true; } catch (e) { if (warned++ < 5 && window.console) console.warn('casino ' + label, e); return false; } }
+    function forceFinish() {
+      if (!spinning) return;
+      reels.forEach(function (r) { if (r.target != null) r.off = r.target; r.mode = 'idle'; r.v = 0; });
+      spinning = false;
+      guard('reveal', function () { reveal(result); });
     }
     function frame(now) {
       if (!alive) return;
       if (!host.isConnected) { destroy(); return; }
-      var dt = Math.min(0.05, ((now || performance.now()) - (last || now || 0)) / 1000); last = now;
-      tickReels(dt); tickLever(dt);
-      items.forEach(function (it) { stepItem(it, dt); });
-      if (flash > 0) flashT += dt;
-      syncPoor();
-      drawReels();
-      raf = requestAnimationFrame(frame);
+      try {
+        var dt = Math.min(0.05, ((now || performance.now()) - (last || now || 0)) / 1000); last = now;
+        if (!(dt >= 0)) dt = 0;
+        if (spinning && spinWall && performance.now() - spinWall > SPIN_MAX_MS) forceFinish();
+        else if (!guard('reels', function () { tickReels(dt); }) && spinning && ++reelFails >= 3) forceFinish();
+        guard('lever', function () { tickLever(dt); });
+        guard('items', function () { items.forEach(function (it) { stepItem(it, dt); }); });
+        if (flash > 0) flashT += dt;
+        guard('poor', syncPoor);
+        guard('draw', drawReels);
+      } finally {
+        if (alive) raf = requestAnimationFrame(frame);
+      }
     }
+    var reelFails = 0;
     function onResize() { if (alive) layout(); }
     function destroy() {
       if (!alive) return; alive = false;
       cancelAnimationFrame(raf); window.removeEventListener('resize', onResize);
       timers.forEach(clearTimeout);
-      if (spinning && result) { spinning = false; api.reveal(result, true); }   // closed mid-spin: prize was already saved; grant the pending XP now
-      announceAll();   // closed before (or without) tapping the capsule: still tell the player what they won
+      try { if (spinning && result) { spinning = false; api.reveal(result, true); } } catch (e) { if (window.console) console.warn('casino close', e); }   // closed mid-spin: prize was already saved; grant the pending XP now
+      try { announceAll(); } catch (e) { }   // closed before (or without) tapping the capsule: still tell the player what they won
     }
     window.addEventListener('resize', onResize);
     layout(); setBux(api.bux()); syncPoor();
-    loadStrips(function (s) { sharp = s.reel_strip; blurred = s.reel_strip_blur; });
+    loadStrips(function (s) { sharp = s.reel_strip; blurred = s.reel_strip_blur; invalidateReels(); });
     loadLeverImgs(function () { if (alive) drawLever(); });
     raf = requestAnimationFrame(frame);
     var ctl = {
@@ -447,6 +499,8 @@
       get lever() { return th; },
       get poor() { return lever.classList.contains('poor'); },
       get trayCount() { return items.length; },
+      cacheCheck: function () { if (spinning || !sharp) return null; var a = null, b = null, W = cv.width, H = cv.height; drawReelsCached(); a = ctx.getImageData(0, 0, W, H).data; drawReelsFull(); b = ctx.getImageData(0, 0, W, H).data; var n = 0; for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return { bytes: a.length, diff: n }; },
+      get reelsPainted() { return staticDrawn; },
       get message() { return msg.textContent; }
     };
     return ctl;

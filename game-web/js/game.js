@@ -7843,14 +7843,32 @@
       res.xp = randInt(10, 50);
       save.bux += res.h;
       const fill = ['coin', 'coinstack', 'xp', 'cherry', 'drone', 'coin'];
-      let sy; do { sy = [0, 1, 2].map(() => fill[Math.floor(rand() * fill.length)]); } while (sy[0] === sy[1] && sy[1] === sy[2]);
-      res.syms = sy;
+      let sy = null;   // re-draw until the three symbols are not a triple (bounded: this loop can never spin forever)
+      for (let tries = 0; tries < 64 && !sy; tries++) { const t = [0, 1, 2].map(() => fill[Math.floor(rand() * fill.length)]); if (!(t[0] === t[1] && t[1] === t[2])) sy = t; }
+      res.syms = sy || ['coin', 'coinstack', 'xp'];
     }
     persist();
     updateHud();
     if (res.drone) refreshDroneViews();
     if (kind === 'card') refreshItemBags();
     return res;
+  }
+  // Robustness wrapper for the screen: if a pull throws part-way, the machine unlocks, and when nothing was paid out yet the $H and the
+  // counters are put back (a pull that already saved a prize is left alone, so nothing is ever refunded twice).
+  function casinoSpinSafe(force) {
+    const bux0 = save.bux, nd0 = Array.isArray(save.drones) ? save.drones.length : 0, items0 = JSON.stringify(save.items || {});
+    const c0 = save.casino && typeof save.casino === 'object' ? { spins: save.casino.spins, sinceEpic: save.casino.sinceEpic, spent: save.casino.spent } : null;
+    try { return casinoSpin(force); } catch (e) {
+      console.warn('casino spin', e);
+      try {
+        if (save.bux === bux0 - CASINO_COST && save.drones.length === nd0 && JSON.stringify(save.items || {}) === items0) {
+          save.bux = bux0;
+          if (c0 && save.casino) { save.casino.spins = c0.spins; save.casino.sinceEpic = c0.sinceEpic; save.casino.spent = c0.spent; }
+          persist();
+        }
+      } catch (e2) { }
+      return { blocked: 'Something went wrong. Try again.' };
+    }
   }
   // Reels stopped (or the screen closed mid-spin): grant the XP through the normal path and announce the prize.
   function casinoReveal(res, quiet) {
@@ -7881,7 +7899,7 @@
     el.classList.add('casino-layer');
     if (layerEl) layerEl.classList.add('casino-open');   // night mode: the casino is art, so #layer is not inverted while it is open
     wireClose(el);
-    ui = window.WSCasino.mount(el, { cost: CASINO_COST, bux: () => Number(save.bux) || 0, canSpin: casinoCanSpin, spin: () => casinoSpin(), reveal: (r, quiet) => casinoReveal(r, quiet), announce: casinoAnnounce, art: d => monArtSrc(d), toast: m => toast(m, 'warn') });
+    ui = window.WSCasino.mount(el, { cost: CASINO_COST, bux: () => Number(save.bux) || 0, canSpin: casinoCanSpin, spin: () => casinoSpinSafe(), reveal: (r, quiet) => { try { casinoReveal(r, quiet); } catch (e) { console.warn('casino reveal', e); } }, announce: casinoAnnounce, art: d => monArtSrc(d), toast: m => toast(m, 'warn') });
     casinoUi = ui;
     return el;
   }
