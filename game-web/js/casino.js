@@ -13,6 +13,9 @@
   var CHUTE = { x: 132, y: 805, w: 318, h: 190 };     // payout chute opening + tray (clip box)
   var FLOOR = 948 - CHUTE.y;
   var STAGE_W = 712, STAGE_H = 1060;
+  // The 21 bulbs painted on the arch of machine_body.webp (stage px, in order round the arch, left foot to right foot). Each gets a small
+  // dark "bulb off" disc laid over the painted one; CSS opacity animations fade the discs (compositor only, no canvas work, no JS per frame).
+  var ARCH = [[88,329],[75,287],[59,242],[53,194],[63,147],[88,105],[126,72],[170,49],[218,33],[270,24],[322,21],[374,24],[425,33],[473,48],[517,72],[555,105],[580,147],[590,194],[584,242],[566,286],[555,328]];
   var ORDER = ['drone', 'coin', 'xp', 'cherry', 'shiny', 'coin', 'rare', 'xp', 'coinstack', 'epic', 'cherry', 'giftcard'];
   var CELL = 200, STRIP = CELL * ORDER.length, PHI = 1.15;
   var VMAX = 2600, D_STOP = 520, OV = 30;
@@ -93,6 +96,7 @@
       '<div class="casino-stage" id="cas-stage">' +
         '<canvas class="cas-reels" id="cas-reels"></canvas>' +
         '<img class="cas-abs" src="' + IMG + 'machine_body.webp" style="left:0;top:0;width:649px;height:1059px" alt="" draggable="false">' +
+        '<div class="cas-arch" id="cas-arch">' + ARCH.map(function (b, i) { return '<i class="g' + (i % 4) + '" style="left:' + b[0] + 'px;top:' + b[1] + 'px"></i>'; }).join('') + '</div>' +
         '<div class="cas-sign" id="cas-sign"><div class="cas-sign-plate"><i class="cas-bulb l1"></i><i class="cas-bulb l2"></i><span class="cas-sign-lbl">PER PULL</span><i class="cas-sign-sep"></i><span class="cas-sign-price"><img src="' + IMG + 'coin.webp" alt="" draggable="false"><span id="cas-price"></span></span><i class="cas-bulb r1"></i><i class="cas-bulb r2"></i></div></div>' +
         '<div class="cas-chute" id="cas-chute"></div>' +
         '<img class="cas-abs" src="' + IMG + 'tray_lip.webp" style="left:95px;top:944px;width:385px;height:46px" alt="" draggable="false">' +
@@ -263,31 +267,40 @@
         reels.forEach(function (r) { r.win = true; }); flash = 1; flashT = 0;
         say(res.title, true);
         sfx('casinoBig');
+        frenzy(4200);
+        // pt-lights: coin and XP triples now drop a pile out of the tray like the other wins do (3 cherries: item goes to the bag, as before)
+        if (res.kind === 'xp3') dropPile('xp', 16);
+        else if (res.kind === 'stack3') dropPile('bcoin', 22);
+        else if (res.kind === 'coin3') dropPile('bcoin', 36);
       } else {
         reels.forEach(function (r) { r.win = true; }); flash = 1; flashT = 0;
         if (res.kind === 'card') say(res.title, true);
         else { capRes.push(res); say('Drone win!<small>Tap the capsule!</small>', true); }   // the drone stays hidden in the capsule until it is tapped
         sfx('casinoBig');
+        frenzy(4200);
         later(function () { drop(res.kind === 'card' ? 'card' : 'capsule', res); }, 260);
       }
     }
     var timers = [], capRes = [], trayGen = 0;
     function later(fn, ms) { timers.push(setTimeout(function () { if (alive) fn(); }, ms)); }
     function pile() { var n = 0; items.forEach(function (i) { if (i.coin) n++; }); return Math.min(5, n >> 1); }
-    function drop(type, res) {
+    function drop(type, res, opts) {
       var el, w, h;
       if (type === 'capsule') {   // one generic capsule for every drone win: nothing on it tells which drone is inside
         w = h = 156; el = document.createElement('div'); el.className = 'cas-cap'; el.innerHTML = '<img src="' + IMG + 'capsule_generic.webp" alt="" draggable="false">';
       } else {
         el = new Image();
         if (type === 'coin') { el.src = IMG + 'coin.webp'; w = h = 60; }
+        else if (type === 'bcoin') { el.src = IMG + 'coin.webp'; w = h = 54; }
+        else if (type === 'xp') { el.src = IMG + 'xp_star.webp'; w = h = 64; }
         else { el.src = IMG + 'giftcard.webp'; w = h = 150; }
         el.className = 'cas-drop'; el.alt = ''; el.draggable = false;
       }
       el.style.width = w + 'px'; el.style.height = h + 'px';
       q('cas-chute').appendChild(el);
-      var it = { el: el, w: w, h: h, x: CHUTE.w * 0.5 - w / 2 + (Math.random() - 0.5) * (CHUTE.w - w - 60), y: -h - 4, vx: (Math.random() - 0.5) * 120, vy: 220, rot: (Math.random() - 0.5) * 40, vr: (Math.random() - 0.5) * 600,
-        floor: FLOOR - h * (type === 'coin' ? 0.85 : type === 'card' ? 0.78 : 0.86) + (Math.random() - 0.5) * 8 - (type === 'coin' ? pile() * 6 : 0), coin: type === 'coin', rest: false, bounces: 0, cap: type === 'capsule' ? res : null, opened: false, gen: trayGen };
+      var burstIt = type === 'bcoin' || type === 'xp', isCoin = type === 'coin' || type === 'bcoin';
+      var it = { el: el, w: w, h: h, quiet: !!(opts && opts.quiet), x: CHUTE.w * 0.5 - w / 2 + (Math.random() - 0.5) * (CHUTE.w - w - 60), y: -h - 4, vx: (Math.random() - 0.5) * 120, vy: 220, rot: (Math.random() - 0.5) * 40, vr: (Math.random() - 0.5) * 600,
+        floor: FLOOR - h * (isCoin ? 0.85 : type === 'card' ? 0.78 : 0.86) + (Math.random() - 0.5) * 8 - (isCoin ? pile() * 6 : 0) - (burstIt ? Math.random() * 20 : 0), coin: isCoin, light: type === 'xp', rest: false, bounces: 0, cap: type === 'capsule' ? res : null, opened: false, gen: trayGen };
       items.push(it); stepItem(it, 0);
       if (it.cap) {
         el.addEventListener('click', function (e) { e.stopPropagation(); openCap(it); });
@@ -295,17 +308,32 @@
       }
     }
     function stepItem(it, dt) {
+      if (it.rest && it.drawn) return;   // resting pieces keep the last transform: no style writes per frame for a pile
       if (!it.rest) {
         it.vy += 2600 * dt; it.x += it.vx * dt; it.y += it.vy * dt; it.rot += it.vr * dt;
         if (it.x < 4) { it.x = 4; it.vx = Math.abs(it.vx) * 0.5; }
         if (it.x > CHUTE.w - it.w - 4) { it.x = CHUTE.w - it.w - 4; it.vx = -Math.abs(it.vx) * 0.5; }
         if (it.y >= it.floor) {
           it.y = it.floor;
-          if (it.vy > 120) { if (it.bounces === 0) sfx(it.coin ? 'casinoCoin' : 'casinoDrop'); it.vy = -it.vy * (it.coin ? 0.38 : 0.3); it.vx *= 0.6; it.vr *= -0.5; it.bounces++; }
+          if (it.vy > 120) { if (it.bounces === 0 && !it.quiet) sfx(it.coin ? 'casinoCoin' : it.light ? 'casinoCoin' : 'casinoDrop'); it.vy = -it.vy * (it.coin ? 0.38 : 0.3); it.vx *= 0.6; it.vr *= -0.5; it.bounces++; }
           else { it.vy = 0; it.vx *= 0.85; it.vr *= 0.8; if (Math.abs(it.vx) < 5) it.rest = true; }
         }
       }
       it.el.style.transform = 'translate(' + it.x.toFixed(1) + 'px,' + it.y.toFixed(1) + 'px) rotate(' + (it.rot % 360).toFixed(1) + 'deg)';
+      it.drawn = !!it.rest;
+    }
+    // A burst of n pieces out of the tray slot (coin pile / XP stars), staggered; every third piece makes a sound so it never spams.
+    function dropPile(type, n) {
+      for (var i = 0; i < n; i++) (function (k) { later(function () { drop(type, null, { quiet: k % 3 !== 0 }); }, 220 + k * 48); })(i);
+    }
+    // Arch lights: idle = odds / evens fade in turn (CSS); any win = fast blink, then a running chase, then back to idle (CSS classes only).
+    var archEl = q('cas-arch'), fzTimers = [];
+    function setArch(c) { if (archEl) archEl.className = 'cas-arch' + (c ? ' ' + c : ''); }
+    function stopFrenzy() { fzTimers.splice(0).forEach(clearTimeout); setArch(''); }
+    function frenzy(total) {
+      stopFrenzy(); setArch('fz-blink');
+      fzTimers.push(setTimeout(function () { if (alive) setArch('fz-chase'); }, Math.min(1300, total * 0.4)));
+      fzTimers.push(setTimeout(function () { if (alive) setArch(''); }, total));
     }
     function clearTray() { trayGen++; q('cas-fx').innerHTML = ''; announceAll(); items.splice(0).forEach(function (it) { it.el.style.transition = 'opacity .25s'; it.el.style.opacity = '0'; later(function () { it.el.remove(); }, 300); }); }
     // ---- prize capsule: tap to open, then the drone that was actually won pops out (real art, name and rarity) ----
@@ -313,7 +341,7 @@
     function announceAll() { capRes.splice(0).forEach(announce); }   // "added to Drone Bag" toast: on the reveal, or when a new pull / closing skips it
     function openCap(it) {
       if (!alive || !it || !it.cap || it.opened) return;
-      it.opened = true; it.rest = true; it.vy = 0; it.vx = 0;
+      it.opened = true; guard('frenzy', function () { frenzy(3000); }); it.rest = true; it.vy = 0; it.vx = 0;
       it.el.classList.remove('ready'); it.el.classList.add('shake'); hideMsg(); sfx('casinoThunk');
       var gen = it.gen; later(function () { if (gen === trayGen) burst(it); }, 420);
     }
@@ -445,7 +473,7 @@
       if (!res || res.blocked) { if (res && res.blocked) api.toast(res.blocked); sfx('casinoNope'); return; }
       try {
         setBux(api.bux() - (res.h || 0));
-        hideMsg(); clearTray(); flash = 0;
+        hideMsg(); clearTray(); flash = 0; stopFrenzy();
         sfx('casinoClunk'); sfx('casinoWhirr');
         startSpin(res);
       } catch (e) {   // the prize is already saved: show nothing fancy, but grant the XP / announce it and unlock the machine
@@ -486,7 +514,7 @@
     function destroy() {
       if (!alive) return; alive = false;
       cancelAnimationFrame(raf); window.removeEventListener('resize', onResize);
-      timers.forEach(clearTimeout);
+      timers.forEach(clearTimeout); fzTimers.splice(0).forEach(clearTimeout);
       try { if (spinning && result) { spinning = false; api.reveal(result, true); } } catch (e) { if (window.console) console.warn('casino close', e); }   // closed mid-spin: prize was already saved; grant the pending XP now
       try { announceAll(); } catch (e) { }   // closed before (or without) tapping the capsule: still tell the player what they won
     }
