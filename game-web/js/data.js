@@ -582,8 +582,24 @@ window.WS_DATA = {
     ]
   },
 
-  // 1.0.6: in-game patch notes (shown once after updating, and from Settings). Simplified and fun-only: no fixes, no hidden/locked features.
+  // 1.0.7: in-game patch notes (shown once after updating, and from Settings). Simplified and fun-only: no hidden/locked features.
   PATCH_NOTES: {
+    version: '1.0.7',
+    sections: [
+      { icon: '🔄', title: "What's New", bullets: [
+        'The Item Exchange is open! Some Community Fields have turned into Item Exchanges. Bring your bag items and sell them for $H, as many as you like in one go.',
+        'The Whoop Casino now pays out triples! Line up three of a kind and coins and XP pour out of the machine, and your odds of hitting one just got better.'
+      ] },
+      { icon: '🎰', title: 'Also New', bullets: [
+        'New achievement: Big Spender! The Encounter Journal now keeps track of how much $H you have spent at the casino.',
+        'Gym Boss fights now cost 3 Spare Props.',
+        'The Bribe Robot Lady button works again, so you can swap your daily challenge for a new one.'
+      ] }
+    ]
+  },
+
+  // 1.0.6 kept for reference; the in-game screen reads PATCH_NOTES only.
+  PATCH_NOTES_1_0_6: {
     version: '1.0.6',
     sections: [
       { icon: '🎰', title: "What's New", bullets: [
