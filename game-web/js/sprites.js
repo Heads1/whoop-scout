@@ -1360,7 +1360,7 @@ window.WhoopSprites.drawHeroFront = function (ctx, cx, cy, size, gear = {}, avat
   }
   const PIN_ART = {};
   // NWC-EVENT (REMOVE-CLAUSE: drop nwcgym and nwcshop pin kinds)
-  const PIN_KINDS = ['shop', 'gym', 'battle', 'propstop', 'bando', 'merch', 'casino', 'nwcgym', 'nwcshop'];
+  const PIN_KINDS = ['shop', 'gym', 'battle', 'propstop', 'bando', 'merch', 'casino', 'exchange', 'nwcgym', 'nwcshop'];
   function repaintPinCanvases(kind) {
     if (typeof document === 'undefined') return;
     const cvs = document.querySelectorAll('canvas[data-draw="mappin"][data-kind="' + kind + '"]');
@@ -1441,7 +1441,7 @@ window.WhoopSprites.drawHeroFront = function (ctx, cx, cy, size, gear = {}, avat
       // Lightweight fallback if WebP is still decoding on first frame
       ctx.scale(W / 80, H / 100);
       shadow(ctx, 40, 92, 22, 5.5);
-      ctx.fillStyle = kind === 'gym' ? '#F59E0B' : kind === 'shop' ? '#78350F' : kind === 'battle' ? '#DC2626' : kind === 'bando' ? '#B91C1C' : kind === 'merch' ? '#7C3AED' : kind === 'casino' ? '#9F1239' : '#22C55E';
+      ctx.fillStyle = kind === 'gym' ? '#F59E0B' : kind === 'shop' ? '#78350F' : kind === 'battle' ? '#DC2626' : kind === 'bando' ? '#B91C1C' : kind === 'merch' ? '#7C3AED' : kind === 'casino' ? '#9F1239' : kind === 'exchange' ? '#1E3A5F' : '#22C55E';
       ctx.strokeStyle = INK; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(40, 50, 24, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }

@@ -3055,6 +3055,16 @@
     }
     return allSpots;
   }
+  // Item Exchange (prototype): about 1 in D.EXCHANGE.gymShare Community Gyms is an Exchange instead. Stable per gym id (never
+  // the date or the player), so every pilot sees the same ones. Event gyms (NWC) are separate kinds and are never touched.
+  function isExchangeId(id) { const n = (D.EXCHANGE && D.EXCHANGE.gymShare) || 0; return n > 0 && (hash32(String(id) + '|item-exchange') >>> 4) % n === 0; }
+  function applyExchanges(list) {
+    for (const s of list) {
+      if (s.kind !== 'gym' || !isExchangeId(s.id)) continue;
+      s.kind = 'exchange'; s.gymLabel = s.label; s.label = 'Item Exchange'; delete s.leader;
+    }
+    return list;
+  }
   function finishSpots(list, here) {
     const anchor = here || pos || { lat: 40.7812, lon: -73.9665 };
     const { tx: tx0, ty: ty0 } = spotTileOf(anchor.lat, anchor.lon);
@@ -3066,7 +3076,7 @@
         }
       }
       union.sort((a, b) => String(a.id).localeCompare(String(b.id)));
-      const empty = enforceGymSpacing(ensureNearbyMerch(union));
+      const empty = applyExchanges(enforceGymSpacing(ensureNearbyMerch(union)));
       // NWC-EVENT (REMOVE-CLAUSE: event gym/shop pins injected into the map, 1 of 3 injectSpots calls)
       if (window.NWC && NWC.injectSpots) NWC.injectSpots(empty);
       return empty;
@@ -3085,6 +3095,7 @@
     out.sort((a, b) => String(a.id).localeCompare(String(b.id)));
     enforceGymSpacing(out);
     ensureNearbyMerch(out);
+    applyExchanges(out);
     // If a standalone synthetic list had parks only on non-gym tiles, promote 1 deterministic park.
     if (!out.some(s => s.kind === 'gym')) {
       const cands = out.filter(s => s.kind === 'battle').sort((a, b) => (hash32(b.id + '|gym') - hash32(a.id + '|gym')));
@@ -3171,7 +3182,7 @@
       if (deduped.some(k => k.kind === s.kind && distM(k, s) < 22)) continue;
       deduped.push(applyDailyMerch(s));
     }
-    const unionOut = enforceGymSpacing(ensureNearbyMerch(deduped));
+    const unionOut = applyExchanges(enforceGymSpacing(ensureNearbyMerch(deduped)));
     // NWC-EVENT (REMOVE-CLAUSE: injectSpots call 3 of 3)
     if (window.NWC && NWC.injectSpots) NWC.injectSpots(unionOut);
     return unionOut;
@@ -3221,7 +3232,7 @@
     }
   }
   // NWC-EVENT (REMOVE-CLAUSE: drop the nwcgym and nwcshop keys)
-  const PIN_SIZE = { battle: [58, 64], gym: [52, 96], shop: [62, 60], propstop: [56, 62], bando: [56, 58], merch: [62, 60], casino: [62, 60], nwcgym: [110, 200], nwcshop: [62, 60] };
+  const PIN_SIZE = { battle: [58, 64], gym: [52, 96], shop: [62, 60], propstop: [56, 62], bando: [56, 58], merch: [62, 60], casino: [62, 60], exchange: [62, 120], nwcgym: [110, 200], nwcshop: [62, 60] };
   // ------------------------------------------------------------------ b43 Bando (t231u)
   // t440u: which clothing stores are Infinity Loops Merch rotates each local calendar day
   // (same layout for everyone on that day). ?storeday=N overrides the seed for tests.
@@ -5011,7 +5022,7 @@
       return;
     }
     if (!reachable(s.lat, s.lon)) return;
-    enterTarget(s.lat, s.lon, () => ((s.kind === 'shop' || s.kind === 'merch') ? openShop(s) : s.kind === 'casino' ? openCasino(s) : s.kind === 'propstop' ? openPropStop(s) : s.kind === 'gym' ? openGym(s) : s.kind === 'bando' ? openBando(s) : openBattleGround(s)));
+    enterTarget(s.lat, s.lon, () => ((s.kind === 'shop' || s.kind === 'merch') ? openShop(s) : s.kind === 'casino' ? openCasino(s) : s.kind === 'exchange' ? openExchange(s) : s.kind === 'propstop' ? openPropStop(s) : s.kind === 'gym' ? openGym(s) : s.kind === 'bando' ? openBando(s) : openBattleGround(s)));
   }
   const pilotSignature = name => (D.PILOT_SIGNATURES && name && D.PILOT_SIGNATURES[name]) || null;
   function choosePilot(sp) {
@@ -7190,6 +7201,111 @@
     const img = sp ? `<img src="${monSrc(f.num, f.sex || 'm', false, false, f.xmasVariant)}" alt="" style="width:44px;height:44px;object-fit:contain">` : partsIcon(f.num, 44);
     if (f.type === 'drone') return `<div class="bando-find r-drone">${img}<b>${esc(f.name)}</b><small>salvaged drone</small></div>`;
     return `<div class="bando-find r-parts">${partsIcon(f.num, 44)}<b>${f.n ? '×' + f.n + ' ' : ''}${esc(f.name)} Parts</b><small>drone parts</small></div>`;
+  }
+  // ------------------------------------------------------------------ Item Exchange (sell-only)
+  function exchangePrice(k) { const v = Math.floor(Number(D.EXCHANGE && D.EXCHANGE.prices && D.EXCHANGE.prices[k])); return Number.isFinite(v) && v > 0 ? v : 0; }
+  let exchangeBusy = false;
+  // Sells qty of item k in ONE step. qty must be a whole number from 1 up to what the bag holds right now (re-read at the
+  // moment of sale), so a stale screen, a double tap or a bad value can never sell what is not there or pay twice.
+  function exchangeSell(k, qty) {
+    if (exchangeBusy) return false;
+    const q = qty === undefined ? 1 : qty;
+    const price = exchangePrice(k), have = Math.floor(Number((save.items && save.items[k]) || 0));
+    if (!D.ITEMS[k] || !price || !Number.isInteger(q) || q < 1 || q > have) return false;
+    exchangeBusy = true;
+    try {
+      save.items[k] = have - q;
+      save.bux = (Number(save.bux) || 0) + price * q;
+      persist();
+      try { updateHud(); } catch (e) { /* ignore */ }
+      refreshItemBags();
+    } finally { exchangeBusy = false; }
+    playSfx('buy');
+    toast('Sold ' + q + ' ' + D.ITEMS[k].name + ' for $H ' + fmt(price * q), 'good');
+    return true;
+  }
+  // Quantity pop-up: number box with - / + / Max, live "Sell N X for $H total?" line. Same ghost-click guard as the Robot Lady
+  // bribe: clicks are ignored until a new press starts inside the pop-up.
+  function openExchangeQty(k, onSold) {
+    const it = D.ITEMS[k], price = exchangePrice(k), have = Math.floor(Number((save.items && save.items[k]) || 0));
+    if (!it || !price || have < 1) return null;
+    const prev = document.getElementById('xch-modal'); if (prev) prev.remove();
+    const wrap = document.createElement('div');
+    wrap.className = 'ws-modal-backdrop'; wrap.id = 'xch-modal';
+    wrap.innerHTML = '<div class="ws-modal-card" role="dialog" aria-modal="true">' +
+      '<div class="ws-modal-title">Sell ' + esc(it.name) + '</div>' +
+      '<div class="ws-modal-msg">You have ' + fmt(have) + ' · $H ' + fmt(price) + ' each</div>' +
+      '<div class="xch-qty-row"><button type="button" class="btn-ghost xch-step" id="xch-minus" aria-label="Less">−</button>' +
+      '<input type="number" id="xch-qty" class="xch-qty" inputmode="numeric" min="1" max="' + have + '" step="1" value="1" aria-label="How many to sell">' +
+      '<button type="button" class="btn-ghost xch-step" id="xch-plus" aria-label="More">+</button>' +
+      '<button type="button" class="btn-ghost xch-max" id="xch-max">Max</button></div>' +
+      '<div class="ws-modal-msg xch-total" id="xch-total"></div>' +
+      '<div class="ws-modal-btns"><button type="button" class="btn-ghost" id="xch-cancel">Cancel</button>' +
+      '<button type="button" class="btn-primary" id="xch-sell">Sell</button></div></div>';
+    document.body.appendChild(wrap);
+    let pressedInside = false, done = false;
+    wrap.addEventListener('pointerdown', () => { pressedInside = true; }, true);
+    wrap.addEventListener('click', ev => { if (!pressedInside) { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation(); } }, true);
+    const inp = wrap.querySelector('#xch-qty'), sell = wrap.querySelector('#xch-sell'), tot = wrap.querySelector('#xch-total');
+    // a valid quantity is a whole number from 1 to what you own; anything else (empty, 0, negative, decimal) reads as 0 = invalid
+    const qtyOf = () => { const raw = String(inp.value).trim(); if (!/^[0-9]+$/.test(raw)) return 0; const n = Number(raw); return n >= 1 && n <= have ? n : 0; };
+    const refresh = () => {
+      const n = qtyOf();
+      sell.disabled = !n;
+      tot.textContent = n ? 'Sell ' + fmt(n) + ' ' + it.name + ' for $H ' + fmt(n * price) + ' total?' : 'Enter a whole number from 1 to ' + fmt(have);
+    };
+    const setQ = n => { inp.value = String(Math.max(1, Math.min(have, Math.floor(Number(n)) || 1))); refresh(); };
+    // typing: anything over what you own snaps to Max right away; 0 / negative / decimal stay invalid (Sell greyed) until fixed or left
+    inp.addEventListener('input', () => { const raw = String(inp.value).trim(); if (/^[0-9]+$/.test(raw) && Number(raw) > have) inp.value = String(have); refresh(); });
+    const settle = () => { const raw = String(inp.value).trim(), v = Number(raw); setQ(raw !== '' && Number.isFinite(v) ? Math.floor(v) : 1); };
+    inp.addEventListener('change', settle);
+    inp.addEventListener('blur', () => { if (!qtyOf()) settle(); });
+    wrap.querySelector('#xch-minus').onclick = () => setQ((qtyOf() || 1) - 1);
+    wrap.querySelector('#xch-plus').onclick = () => setQ((qtyOf() || 0) + 1);
+    wrap.querySelector('#xch-max').onclick = () => setQ(have);
+    const dismiss = () => wrap.remove();
+    wrap.onclick = ev => { if (ev.target === wrap) dismiss(); };
+    wrap.querySelector('#xch-cancel').onclick = dismiss;
+    sell.onclick = () => {
+      if (done) return;
+      const n = qtyOf(); if (!n) { refresh(); return; }
+      done = true; dismiss();
+      if (exchangeSell(k, n) && onSold) onSold();
+    };
+    refresh();
+    return wrap;
+  }
+  function openExchange(s) {
+    const html = `${header('<img src="img/locations/exchange.webp" alt="" style="height:30px;width:auto;display:block;">', 'Item Exchange', 'Sell bag items for $H', closeBtn, 'linear-gradient(135deg,#1E3A5F,#2563EB)')}
+      <div class="screen-pad" style="gap:10px;">
+        <div class="xch-bal">Your balance: <b id="xch-bux">$H ${fmt(save.bux)}</b></div>
+        <div class="item-grid" id="xch-grid"></div>
+        <button class="btn-ghost" data-close>Back</button>
+      </div>`;
+    const el = openLayer(html, {});
+    wireClose(el);
+    const paint = () => {
+      if (!el.isConnected) return;
+      const b = $('#xch-bux', el); if (b) b.textContent = '$H ' + fmt(save.bux);
+      const rows = Object.entries(D.ITEMS).filter(([k]) => exchangePrice(k) > 0 && Number((save.items && save.items[k]) || 0) > 0);
+      $('#xch-grid', el).innerHTML = rows.length ? rows.map(([k, it]) => `
+          <div class="item-tile r-${it.rarity} xch-tile" data-xch="${k}">
+            <div class="item-tile-icon">${itemIcon(k, 44)}</div>
+            <div class="item-tile-info">
+              <div class="item-tile-head"><span class="item-tile-name">${esc(it.name)}</span><span class="item-tile-rarity">${it.rarity === 'ultra' ? 'ultra rare' : esc(it.rarity)}</span></div>
+              <div class="xch-price">$H ${fmt(exchangePrice(k))}</div>
+            </div>
+            <span class="qty-badge">×${Number(save.items[k]) || 0}</span>
+          </div>`).join('') : '<div class="dc-empty">Your Item Bag is empty. Come back with something to sell!</div>';
+      hydrate($('#xch-grid', el));
+      el.querySelectorAll('[data-xch]').forEach(t => bindTap(t, () => {
+        const k = t.dataset.xch;
+        if (!D.ITEMS[k] || !(Number(save.items[k]) > 0)) { paint(); return; }
+        openExchangeQty(k, paint);
+      }));
+    };
+    paint();
+    return el;
   }
   function openBando(s) {
     let tick = null;
@@ -12465,7 +12581,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { openCasino, casinoSpin, casinoReveal, casinoAnnounce, casinoRollDrone, casinoCanSpin, isCasinoId, applyCasino, get casinoUi() { return casinoUi; }, CASINO_COST, CASINO_PITY, casinoForce: (k) => { casinoForceNext = testHooksAllowed() ? (k || null) : null; return casinoForceNext; }, dcBribe, dcBribeUsed: () => dcBribeUsed(dcState()), droneGrade, dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, syncGoldenClass, goldenDayDecision, syncGen2Splash, gen2SplashDecision, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { openExchange, openExchangeQty, exchangeSell, exchangePrice, applyExchanges, isExchangeId, openCasino, casinoSpin, casinoReveal, casinoAnnounce, casinoRollDrone, casinoCanSpin, isCasinoId, applyCasino, get casinoUi() { return casinoUi; }, CASINO_COST, CASINO_PITY, casinoForce: (k) => { casinoForceNext = testHooksAllowed() ? (k || null) : null; return casinoForceNext; }, dcBribe, dcBribeUsed: () => dcBribeUsed(dcState()), droneGrade, dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, syncGoldenClass, goldenDayDecision, syncGen2Splash, gen2SplashDecision, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
 
 
     // v0.7 hooks

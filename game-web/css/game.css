@@ -3311,3 +3311,14 @@ html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
    other screen is untouched. */
 html.ws-night #layer.casino-open { filter: none; }
 html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-open .casino-layer canvas { filter: none; }
+
+/* Item Exchange (prototype) */
+.xch-bal { text-align: center; font-weight: 800; font-size: 14px; }
+.xch-price { font-weight: 900; font-size: 15px; color: #15803D; margin-top: 2px; }
+.xch-tile { cursor: pointer; }
+.xch-qty-row { display: flex; gap: 6px; align-items: center; margin-top: 12px; }
+.xch-qty { flex: 1; min-width: 0; text-align: center; font-size: 18px; font-weight: 900; padding: 8px 4px; border: 2px solid #CBD5E1; border-radius: 12px; background: #fff; color: #0F172A; }
+.xch-step { width: 40px; padding: 8px 0; font-size: 18px; font-weight: 900; border-radius: 12px; }
+.xch-max { padding: 8px 10px; font-size: 13px; font-weight: 900; border-radius: 12px; }
+.xch-total { text-align: center; color: #15803D; font-weight: 800; min-height: 16px; }
+#xch-sell:disabled { opacity: .45; }
