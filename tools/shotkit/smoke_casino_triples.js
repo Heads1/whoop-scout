@@ -1,5 +1,5 @@
-// Smoke (pt845u): Whoop Casino new triples. 3 XP stars (1/150, 2,000 XP, Stick Time doubles), 3 coin stacks (1/60, $H 2,500),
-// 3 large coins (1/200, $H 5,000), 3 cherries (1/100, 1 random item, Bando weights minus Drone Parts). Each triple is landed on the
+// Smoke (pt845u): Whoop Casino new triples. 3 XP stars (1/100, 2,000 XP, Stick Time doubles), 3 coin stacks (1/40, $H 2,500),
+// 3 large coins (1/100, $H 5,000), 3 cherries (1/60, 1 random item, Bando weights minus Drone Parts). Each triple is landed on the
 // real machine by seeding the outcome roll, checked for reels / payout / message, and screenshotted. Rates measured over many
 // natural spins; drone / GiftCard odds unchanged; a pity spin is never a triple; spent counts the spin cost only.
 const { launch, check, w } = require('./xmas_smoke_lib');
@@ -18,10 +18,10 @@ const seedPull = async (p, v) => {   // the lever fires the spin a moment after 
 };
 const B = 1 / 8 + 1 / 60;
 const TR = [
-  { kind: 'xp3', v: B + 0.003, sym: 'xp', odds: 1 / 150, label: '3 XP stars' },
-  { kind: 'stack3', v: B + 1 / 150 + 0.008, sym: 'coinstack', odds: 1 / 60, label: '3 coin stacks' },
-  { kind: 'coin3', v: B + 1 / 150 + 1 / 60 + 0.002, sym: 'coin', odds: 1 / 200, label: '3 large coins' },
-  { kind: 'cherry3', v: B + 1 / 150 + 1 / 60 + 1 / 200 + 0.005, sym: 'cherry', odds: 1 / 100, label: '3 cherries' },
+  { kind: 'xp3', v: B + 0.003, sym: 'xp', odds: 1 / 100, label: '3 XP stars' },
+  { kind: 'stack3', v: B + 1 / 100 + 0.008, sym: 'coinstack', odds: 1 / 40, label: '3 coin stacks' },
+  { kind: 'coin3', v: B + 1 / 100 + 1 / 40 + 0.002, sym: 'coin', odds: 1 / 100, label: '3 large coins' },
+  { kind: 'cherry3', v: B + 1 / 100 + 1 / 40 + 1 / 100 + 0.005, sym: 'cherry', odds: 1 / 60, label: '3 cherries' },
 ];
 (async () => {
   const L = await launch();
@@ -68,7 +68,7 @@ const TR = [
       const N = 200000, got = {}; let added = 0;
       for (let i = 0; i < N; i++) { S.bux = 100000; S.casino.sinceEpic = 0; Math.random = () => { const x = rng(); return x; };
         // force the cherry band on the first draw only
-        let first = true; Math.random = () => { if (first) { first = false; return 0.1416667 + 1 / 150 + 1 / 60 + 1 / 200 + 0.005; } return rng(); };
+        let first = true; Math.random = () => { if (first) { first = false; return 0.1416667 + 1 / 100 + 1 / 40 + 1 / 100 + 0.005; } return rng(); };
         const before = Object.assign({}, S.items); const r = __ws.casinoSpin(); Math.random = R;
         if (r.kind !== 'cherry3') { got.NOT = (got.NOT || 0) + 1; continue; }
         got[r.item] = (got[r.item] || 0) + 1; if ((S.items[r.item] || 0) === (before[r.item] || 0) + 1) added++;
@@ -102,8 +102,8 @@ const TR = [
     const f = k => (M.c[k] || 0) / M.N;
     const near = (a, b, tol) => Math.abs(a - b) <= tol * b;
     const rates = {}; for (const k of ['drone', 'card', 'h', 'xp3', 'stack3', 'coin3', 'cherry3']) rates[k] = +(f(k) * 100).toFixed(3) + '% (1 in ' + (f(k) ? (1 / f(k)).toFixed(1) : '-') + ')';
-    wrap('rates over ' + M.N.toLocaleString('en-US') + ' natural spins: stars 1/150, stacks 1/60, large coins 1/200, cherries 1/100', TR.every(t => near(f(t.kind), t.odds, 0.12)), JSON.stringify(rates));
-    wrap('drone ~1 in 8 and GiftCard ~1 in 60 unchanged; triples come out of the small-payout bucket', near(f('drone'), 1 / 8, 0.05) && near(f('card'), 1 / 60, 0.12) && near(f('h'), 1 - 1 / 8 - 1 / 60 - 1 / 150 - 1 / 60 - 1 / 200 - 1 / 100, 0.01), JSON.stringify(rates));
+    wrap('rates over ' + M.N.toLocaleString('en-US') + ' natural spins: stars 1/100, stacks 1/40, large coins 1/100, cherries 1/60', TR.every(t => near(f(t.kind), t.odds, 0.12)), JSON.stringify(rates));
+    wrap('drone ~1 in 8 and GiftCard ~1 in 60 unchanged; triples come out of the small-payout bucket', near(f('drone'), 1 / 8, 0.05) && near(f('card'), 1 / 60, 0.12) && near(f('h'), 1 - 1 / 8 - 1 / 60 - 1 / 100 - 1 / 40 - 1 / 100 - 1 / 60, 0.01), JSON.stringify(rates));
     wrap('reels always match the outcome (small payout never 3 of a kind; triples always 3 matching) and payouts exact', M.badSym === 0, 'bad ' + M.badSym);
 
     // pity: 40th spin without an Epic is an Epic drone even when the roll lands in a triple band; triples count toward pity

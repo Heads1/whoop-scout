@@ -9,7 +9,7 @@ const shot = async (p, name, clip) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recur
 let fails = 0;
 const wrap = (name, ok, detail) => { check(name, ok, detail); if (!ok) fails++; };
 const B = 1 / 8 + 1 / 60;
-const V = { xp3: B + 0.003, stack3: B + 1 / 150 + 0.008, coin3: B + 1 / 150 + 1 / 60 + 0.002, cherry3: B + 1 / 150 + 1 / 60 + 1 / 200 + 0.005 };
+const V = { xp3: B + 0.003, stack3: B + 1 / 100 + 0.008, coin3: B + 1 / 100 + 1 / 40 + 0.002, cherry3: B + 1 / 100 + 1 / 40 + 1 / 100 + 0.005 };
 (async () => {
   const L = await launch();
   try {

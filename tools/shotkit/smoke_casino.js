@@ -148,7 +148,7 @@ const totalXp = (p, s) => p.evaluate(s => { let t = s.xp; for (let l = 1; l < s.
     // ---- 6. pity counter (saved)
     const pity = await p.evaluate(() => {
       const S = __ws.save, R = Math.random; S.casino.sinceEpic = 37;
-      let q = 0; const seq = [0.99, 0.2, 0.6, 0.9, 0.4]; Math.random = () => seq[q++ % seq.length];   // every natural roll lands on the $H branch
+      let q = 0; const seq = [0.99, 0.3, 0.6, 0.9, 0.4]; Math.random = () => seq[q++ % seq.length];   // every natural roll lands on the $H branch (above the triple bands, which end at ~0.206)
       const a = __ws.casinoSpin(); const n38 = S.casino.sinceEpic;
       const b = __ws.casinoSpin(); const n39 = S.casino.sinceEpic;
       const c = __ws.casinoSpin(); const n40 = S.casino.sinceEpic;

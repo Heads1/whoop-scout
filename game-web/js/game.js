@@ -7774,7 +7774,7 @@
   const CASINO_BOOST = 3;
   const CASINO_SHINY = 1 / 100;   // flat shiny chance per casino drone; streak and NWC multipliers do not apply
   // pt845u: new triples, taken out of the small-payout bucket (checked after drone / card, never on a pity spin)
-  const CASINO_TRIPLE_ODDS = [['xp3', 1 / 150], ['stack3', 1 / 60], ['coin3', 1 / 200], ['cherry3', 1 / 100]];
+  const CASINO_TRIPLE_ODDS = [['xp3', 1 / 100], ['stack3', 1 / 40], ['coin3', 1 / 100], ['cherry3', 1 / 60]];   // Heads picked proposal A (was 1/150, 1/60, 1/200, 1/100)
   const CASINO_CHERRY_POOL = [{ k: 'lipo', w: 15 }, { k: 'glue', w: 28 }, { k: 'iron', w: 8 }, { k: 'vtx', w: 7 }, { k: 'props', w: 6 }, { k: 'beacon', w: 2.49 }, { k: 'stick', w: 1.5 }, { k: 'sciencewall', w: 1.5 }, { k: 'giftcard', w: 1.5 }, { k: 'karen', w: 1 }];   // Bando loot weights minus Drone Parts
   let casinoUi = null, casinoForceNext = null;
   function casinoSpent() { const v = save.casino && typeof save.casino === 'object' ? Math.floor(Number(save.casino.spent)) : 0; return Number.isFinite(v) && v > 0 ? v : 0; }   // pt831u
