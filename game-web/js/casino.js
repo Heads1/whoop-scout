@@ -20,6 +20,7 @@
   var CELL = 200, STRIP = CELL * ORDER.length, PHI = 1.15;
   var VMAX = 2600, D_STOP = 520, OV = 30;
 
+  var WRAP_PAD = 320;   // rows of the strip repeated under it so a source rect that runs past the end still reads the strip's top (same pixels as the old double-height copy)
   var stripCache = null;
   function loadStrips(cb) {
     if (stripCache) { cb(stripCache); return; }
@@ -27,7 +28,7 @@
     ['reel_strip', 'reel_strip_blur'].forEach(function (k) {
       var im = new Image();
       im.onload = im.onerror = function () {
-        var c = document.createElement('canvas'); c.width = im.naturalWidth || CELL; c.height = (im.naturalHeight || STRIP) * 2;
+        var c = document.createElement('canvas'); c.width = im.naturalWidth || CELL; c.height = (im.naturalHeight || STRIP) + WRAP_PAD;   // b110: was 2x the strip (200x4800): over the 4096 px GPU texture limit of many phones
         var g = c.getContext('2d'); try { g.drawImage(im, 0, 0); g.drawImage(im, 0, im.naturalHeight); } catch (e) { }
         out[k] = c;
         if (++n === 2) { stripCache = out; cb(out); }
@@ -96,7 +97,7 @@
       '<div class="casino-stage" id="cas-stage">' +
         '<canvas class="cas-reels" id="cas-reels"></canvas>' +
         '<img class="cas-abs" src="' + IMG + 'machine_body.webp" style="left:0;top:0;width:649px;height:1059px" alt="" draggable="false">' +
-        '<div class="cas-arch" id="cas-arch">' + ARCH.map(function (b, i) { return '<i class="g' + (i % 4) + '" style="left:' + b[0] + 'px;top:' + b[1] + 'px"></i>'; }).join('') + '</div>' +
+        '<div class="cas-arch" id="cas-arch">' + [0, 1, 2, 3].map(function (g) { return '<b class="g' + g + '">' + ARCH.map(function (b, i) { return i % 4 === g ? '<i style="left:' + b[0] + 'px;top:' + b[1] + 'px"></i>' : ''; }).join('') + '</b>'; }).join('') + '</div>' +
         '<div class="cas-sign" id="cas-sign"><div class="cas-sign-plate"><i class="cas-bulb l1"></i><i class="cas-bulb l2"></i><span class="cas-sign-lbl">PER PULL</span><i class="cas-sign-sep"></i><span class="cas-sign-price"><img src="' + IMG + 'coin.webp" alt="" draggable="false"><span id="cas-price"></span></span><i class="cas-bulb r1"></i><i class="cas-bulb r2"></i></div></div>' +
         '<div class="cas-chute" id="cas-chute"></div>' +
         '<img class="cas-abs" src="' + IMG + 'tray_lip.webp" style="left:95px;top:944px;width:385px;height:46px" alt="" draggable="false">' +
@@ -149,12 +150,55 @@
     // (inside each reel, never reaching the next one, so painting it after all three reels equals painting it after each), paintTop =
     // chrome dividers, glass glare, inner shadow, side arrows.
     var baseCv = null, baseCtx = null, baseOk = false, staticDrawn = false;
-    function paintBase(g2) {
+    // b110 casino freeze (always mid-spin): while the reels move the painter used to issue one drawImage per 2-px row (~600 a frame,
+    // from a 200x4800 source canvas). Rows where the drum curve is (almost) straight are now drawn as one stretched piece: the curve
+    // is followed to within 0.2 source px, so the picture is the same (the old rows were themselves straight 2-px pieces), with ~6x fewer
+    // draws. Segment ends sit on the same 2-px row grid. Built once per canvas size. Only while a reel moves: the reels at rest (and the
+    // win-pulse cache) are still painted row by row, so the still picture is exactly the old one.
+    var segKey = '', segCache = null, rowMode = 'auto', gradKey = '', gradCache = null;
+    function rowSegs(H, R, Rs, step) {
+      var key = H + '|' + R + '|' + Rs + '|' + step;
+      if (key === segKey) return segCache;
+      var ys = [], y, out = [];
+      for (y = 0; y < H; y += step) ys.push(y);
+      ys.push(y);
+      var pf = function (yy) { return Rs * Math.asin(Math.max(-1, Math.min(1, (yy - H / 2) / R))); }, pv = ys.map(pf);
+      var a = 0;
+      while (a < ys.length - 1) {
+        var b = a + 1;
+        while (b + 1 < ys.length && ys[b + 1] - ys[a] <= 96 && pv[b + 1] - pv[a] <= 240) {
+          var ok = true, nb = b + 1;
+          for (var m = a + 1; m < nb; m++) { var t = (ys[m] - ys[a]) / (ys[nb] - ys[a]); if (Math.abs(pv[a] + (pv[nb] - pv[a]) * t - pv[m]) > 0.2) { ok = false; break; } }
+          if (!ok) break; b = nb;
+        }
+        out.push(ys[a], ys[b], pv[a], pv[b]); a = b;
+      }
+      segKey = key; segCache = out; return out;
+    }
+    function stripRect(g2, src, v, hs, dx, dy, dw, dh) {   // source rect that runs past the padded copy (never with the shipped sizes): split it
+      var lim = src.height;
+      if (v + hs <= lim) { g2.drawImage(src, 0, v, CELL, hs, dx, dy, dw, dh); return; }
+      var h1 = Math.max(0, STRIP - v), f = h1 / hs;
+      if (h1 > 0) g2.drawImage(src, 0, v, CELL, h1, dx, dy, dw, dh * f);
+      g2.drawImage(src, 0, 0, CELL, hs - h1, dx, dy + dh * f, dw, dh * (1 - f));
+    }
+    function grads(W, H, g, rw) {   // the per-reel edge shading gradients and the glass/chrome gradients depend on the canvas size only
+      var key = W + 'x' + H;
+      if (key === gradKey) return gradCache;
+      var edge = [];
+      for (var i = 0; i < 3; i++) {
+        var x = g + i * (rw + g), eg = ctx.createLinearGradient(x, 0, x + rw, 0);
+        eg.addColorStop(0, 'rgba(10,0,20,.45)'); eg.addColorStop(0.1, 'rgba(10,0,20,0)'); eg.addColorStop(0.9, 'rgba(10,0,20,0)'); eg.addColorStop(1, 'rgba(10,0,20,.45)');
+        edge.push(eg);
+      }
+      gradKey = key; gradCache = { edge: edge }; return gradCache;
+    }
+    function paintBase(g2, noShade) {
       var W = cv.width, H = cv.height;
       g2.globalAlpha = 1; g2.fillStyle = '#160822'; g2.fillRect(0, 0, W, H);
       if (!sharp) return false;
       var g = W * 0.035, rw = (W - 4 * g) / 3, k = CELL / rw, R = H / (2 * Math.sin(PHI)), Rs = R * k;
-      var step = Math.max(1, Math.round(dpr * 0.75));
+      var step = Math.max(1, Math.round(dpr * 0.75)), merged = rowMode === 'merged' || (rowMode === 'auto' && (reels[0].mode !== 'idle' || reels[1].mode !== 'idle' || reels[2].mode !== 'idle')), segs = merged ? rowSegs(H, R, Rs, step) : null, gr = grads(W, H, g, rw);
       for (var i = 0; i < 3; i++) {
         var r = reels[i], x = g + i * (rw + g);
         var blurA = Math.min(1, Math.max(0, (Math.abs(r.v) - 500) / 1700));
@@ -162,18 +206,23 @@
         var base = ((r.off % STRIP) + STRIP) % STRIP;
         for (var s = 0; s < srcs.length; s++) {
           g2.globalAlpha = srcs[s][1];
-          for (var y = 0; y < H; y += step) {
+          if (segs) {
+            for (var j = 0; j < segs.length; j += 4) {
+              var ya = segs[j], yb = segs[j + 1], sp0 = segs[j + 2], hs = Math.max(0.5, segs[j + 3] - sp0);
+              var vv = base + sp0; vv = ((vv % STRIP) + STRIP) % STRIP;
+              stripRect(g2, srcs[s][0], vv, hs, x, ya, rw, (yb - ya) + 0.5);
+            }
+          } else for (var y = 0; y < H; y += step) {   // one draw per row: reels at rest
             var p0 = Math.asin(Math.max(-1, Math.min(1, (y - H / 2) / R))), p1 = Math.asin(Math.max(-1, Math.min(1, (y + step - H / 2) / R)));
             var v = base + Rs * p0; v = ((v % STRIP) + STRIP) % STRIP;
-            g2.drawImage(srcs[s][0], 0, v, CELL, Math.max(0.5, Rs * (p1 - p0)), x, y, rw, step + 0.5);
+            stripRect(g2, srcs[s][0], v, Math.max(0.5, Rs * (p1 - p0)), x, y, rw, step + 0.5);
           }
         }
         g2.globalAlpha = 1;
+        if (noShade) continue;
         g2.fillStyle = shadeGrad; g2.fillRect(x, 0, rw, H);
         g2.fillStyle = specGrad; g2.fillRect(x, 0, rw, H);
-        var eg = g2.createLinearGradient(x, 0, x + rw, 0);
-        eg.addColorStop(0, 'rgba(10,0,20,.45)'); eg.addColorStop(0.1, 'rgba(10,0,20,0)'); eg.addColorStop(0.9, 'rgba(10,0,20,0)'); eg.addColorStop(1, 'rgba(10,0,20,.45)');
-        g2.fillStyle = eg; g2.fillRect(x, 0, rw, H);
+        g2.fillStyle = gr.edge[i]; g2.fillRect(x, 0, rw, H);
       }
       return true;
     }
@@ -203,6 +252,23 @@
       g2.fillStyle = '#ffcf3a';
       [0, W].forEach(function (sx) { var d = sx ? -1 : 1; g2.beginPath(); g2.moveTo(sx, H / 2 - 9 * sc); g2.lineTo(sx + d * 11 * sc, H / 2); g2.lineTo(sx, H / 2 + 9 * sc); g2.fill(); });
     }
+    // While the reels move: the drum shading, edge shadows, chrome dividers, glass glare and arrows (16 full-size gradient fills, the
+    // biggest GPU cost of a spinning frame) never change, so they are painted once into an overlay and laid on with one drawImage.
+    var ovCv = null, ovKey = '';
+    function overlay() {
+      var W = cv.width, H = cv.height, key = W + 'x' + H + '|' + S + '|' + dpr;
+      if (ovCv && ovKey === key) return ovCv;
+      ovCv = document.createElement('canvas'); ovCv.width = W; ovCv.height = H; ovKey = key;
+      var o = ovCv.getContext('2d'), g = W * 0.035, rw = (W - 4 * g) / 3, gr = grads(W, H, g, rw);
+      for (var i = 0; i < 3; i++) { var x = g + i * (rw + g); o.fillStyle = shadeGrad; o.fillRect(x, 0, rw, H); o.fillStyle = specGrad; o.fillRect(x, 0, rw, H); o.fillStyle = gr.edge[i]; o.fillRect(x, 0, rw, H); }
+      paintTop(o);
+      return ovCv;
+    }
+    function drawReelsMoving() {
+      if (flash > 0 || !sharp) return drawReelsFull();
+      if (!paintBase(ctx, true)) return false;
+      ctx.globalAlpha = 1; ctx.drawImage(overlay(), 0, 0); return true;
+    }
     function drawReelsFull() { if (paintBase(ctx)) { paintFlash(ctx); paintTop(ctx); return true; } return false; }
     function drawReelsCached() {   // reels at rest while the win outline pulses: one cached copy of the reels instead of redrawing them
       if (!baseCv || baseCv.width !== cv.width || baseCv.height !== cv.height) { baseCv = document.createElement('canvas'); baseCv.width = cv.width; baseCv.height = cv.height; baseCtx = baseCv.getContext('2d'); baseOk = false; }
@@ -211,7 +277,7 @@
     }
     function drawReels() {
       var moving = false; for (var i = 0; i < 3; i++) if (reels[i].mode !== 'idle') moving = true;
-      if (moving) { staticDrawn = false; baseOk = false; drawReelsFull(); return; }
+      if (moving) { staticDrawn = false; baseOk = false; drawReelsMoving(); return; }
       if (flash > 0) { staticDrawn = false; drawReelsCached(); return; }
       if (staticDrawn) return;   // nothing moved since the last paint: the canvas already shows it
       staticDrawn = drawReelsFull();
@@ -282,7 +348,7 @@
       }
     }
     var timers = [], capRes = [], trayGen = 0;
-    function later(fn, ms) { timers.push(setTimeout(function () { if (alive) fn(); }, ms)); }
+    function later(fn, ms) { var id = setTimeout(function () { var k = timers.indexOf(id); if (k >= 0) timers.splice(k, 1); if (alive) fn(); }, ms); timers.push(id); }   // fired ids leave the list (it used to grow by ~20 per pull, forever)
     function pile() { var n = 0; items.forEach(function (i) { if (i.coin) n++; }); return Math.min(5, n >> 1); }
     function drop(type, res, opts) {
       var el, w, h;
@@ -533,6 +599,17 @@
       get trayCount() { return items.length; },
       cacheCheck: function () { if (spinning || !sharp) return null; var a = null, b = null, W = cv.width, H = cv.height; drawReelsCached(); a = ctx.getImageData(0, 0, W, H).data; drawReelsFull(); b = ctx.getImageData(0, 0, W, H).data; var n = 0; for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return { bytes: a.length, diff: n }; },
       get reelsPainted() { return staticDrawn; },
+      rowCompare: function (offs, vs) {   // test only: the merged-row painter vs the old one-draw-per-row painter, same reel state
+        if (spinning || !sharp) return null;
+        var keep = reels.map(function (r) { return [r.off, r.v]; }), W = cv.width, H = cv.height;
+        reels.forEach(function (r, i) { r.off = offs[i]; r.v = vs[i]; });
+        rowMode = 'legacy'; drawReelsFull(); var a = ctx.getImageData(0, 0, W, H).data;
+        rowMode = 'merged'; paintBase(ctx, true); ctx.globalAlpha = 1; ctx.drawImage(overlay(), 0, 0); rowMode = 'auto'; var b = ctx.getImageData(0, 0, W, H).data;
+        reels.forEach(function (r, i) { r.off = keep[i][0]; r.v = keep[i][1]; }); invalidateReels();
+        var mx = 0, sum = 0, over = 0;
+        for (var i = 0; i < a.length; i++) { var d = Math.abs(a[i] - b[i]); if (d > mx) mx = d; sum += d; if (d > 24) over++; }
+        return { mean: +(sum / a.length).toFixed(3), max: mx, over24: +(100 * over / a.length).toFixed(3), segs: segCache ? segCache.length / 4 : 0 };
+      },
       get message() { return msg.textContent; }
     };
     return ctl;

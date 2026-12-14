@@ -25,7 +25,7 @@ const V = { xp3: B + 0.003, stack3: B + 1 / 100 + 0.008, coin3: B + 1 / 100 + 1 
     const perFrame = async ms => { const m0 = await p.metrics(); const a = await p.evaluate(() => [window.__dc, window.__fr, window.__ft]); await w(ms); const b = await p.evaluate(() => [window.__dc, window.__fr, window.__ft]); const m1 = await p.metrics(); const fr = Math.max(1, b[1] - a[1]);
       const per = k => +(((m1[k] - m0[k]) / fr) * 1000).toFixed(3);   // per frame: ms of main-thread task / script / layout / style recalc, counts of layouts and style recalcs
       return { dc: (b[0] - a[0]) / fr, ms: (b[2] - a[2]) / fr, fr, taskMs: per('TaskDuration'), scriptMs: per('ScriptDuration'), layoutMs: per('LayoutDuration'), styleMs: per('RecalcStyleDuration'), layouts: +((m1.LayoutCount - m0.LayoutCount) / fr).toFixed(2), recalcs: +((m1.RecalcStyleCount - m0.RecalcStyleCount) / fr).toFixed(2) }; };
-    const arch = () => p.evaluate(() => { const a = document.querySelector('.cas-arch'); const bulbs = [...a.querySelectorAll('i')]; return { cls: a.className, n: bulbs.length, op: bulbs.map(b => +getComputedStyle(b).opacity), anims: document.getAnimations().length, nm: getComputedStyle(bulbs[0]).animationName }; });
+    const arch = () => p.evaluate(() => { const a = document.querySelector('.cas-arch'); const grp = [0,1,2,3].map(g => [...a.querySelectorAll('b.g' + g + ' i')]); const bulbs = []; for (let k = 0; k < 21; k++) bulbs.push(grp[k % 4][Math.floor(k / 4)]);; return { cls: a.className, n: bulbs.length, op: bulbs.map(b => +getComputedStyle(b).opacity * +getComputedStyle(b.parentNode).opacity), anims: document.getAnimations().length, nm: getComputedStyle(bulbs[0].parentNode).animationName }; });
     const archClip = () => p.evaluate(() => { const r = document.querySelector('.cas-arch').parentNode.getBoundingClientRect(), k = r.width / 712; return { x: Math.max(0, r.left + 30 * k), y: Math.max(0, r.top), width: 580 * k, height: 360 * k }; });
     const pull = async v => { await p.evaluate(v => { window.__R = Math.random; Math.random = () => v; __ws.save.casino.sinceEpic = 0; __ws.casinoUi.pull(); }, v);
       for (let i = 0; i < 60; i++) { if (await p.evaluate(() => __ws.casinoUi.spinning)) break; await w(25); } await p.evaluate(() => { if (window.__R) { Math.random = window.__R; window.__R = null; } }); };
@@ -35,7 +35,7 @@ const V = { xp3: B + 0.003, stack3: B + 1 / 100 + 0.008, coin3: B + 1 / 100 + 1 
     // ---- 1. idle
     let a = await arch();
     wrap('21 arch bulbs, idle', a.n === 21 && a.cls === 'cas-arch', a.cls + ' ' + a.n);
-    wrap('idle uses a CSS animation (casArchFade)', a.nm === 'casArchFade' && a.anims >= 21, a.nm + ' anims=' + a.anims);
+    wrap('idle uses a CSS animation (casArchFade)', a.nm === 'casArchFade' && a.anims >= 4, a.nm + ' anims=' + a.anims);
     await p.evaluate(() => document.getAnimations().forEach(x => { x.pause(); x.currentTime = 0; }));
     a = await arch(); const clip = await archClip();
     const ev0 = a.op.filter((_, i) => i % 2 === 0), od0 = a.op.filter((_, i) => i % 2 === 1);

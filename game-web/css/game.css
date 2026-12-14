@@ -3268,20 +3268,21 @@ html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
 /* Arch lights (js/casino.js): a dark "bulb off" disc over each of the 21 bulbs painted on the arch. Only opacity is animated (compositor, no repaint).
    Idle: even bulbs (groups g0 + g2) and odd bulbs (g1 + g3) fade in turn, slowly. Win: .fz-blink (fast hard blink) then .fz-chase (running lights). */
 .casino-stage .cas-arch { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
-.casino-stage .cas-arch i { position: absolute; width: 33px; height: 33px; margin: -16.5px 0 0 -16.5px; border-radius: 50%; opacity: 0; pointer-events: none;
-  background: radial-gradient(circle at 42% 38%, #a8826a 0, #8a5c52 20%, #74476a 52%, #6a3775 70%, rgba(106,55,117,.97) 86%, rgba(106,55,117,0) 100%);
+.casino-stage .cas-arch b { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; pointer-events: none;
   -webkit-animation: casArchFade 3.6s ease-in-out infinite; animation: casArchFade 3.6s ease-in-out infinite; }
-.casino-stage .cas-arch i.g1, .casino-stage .cas-arch i.g3 { -webkit-animation-delay: -1.8s; animation-delay: -1.8s; }
+.casino-stage .cas-arch i { position: absolute; width: 33px; height: 33px; margin: -16.5px 0 0 -16.5px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 42% 38%, #a8826a 0, #8a5c52 20%, #74476a 52%, #6a3775 70%, rgba(106,55,117,.97) 86%, rgba(106,55,117,0) 100%);}
+.casino-stage .cas-arch b.g1, .casino-stage .cas-arch b.g3 { -webkit-animation-delay: -1.8s; animation-delay: -1.8s; }
 @-webkit-keyframes casArchFade { 0%, 100% { opacity: 0; } 50% { opacity: .96; } }
 @keyframes casArchFade { 0%, 100% { opacity: 0; } 50% { opacity: .96; } }
-.casino-stage .cas-arch.fz-blink i { -webkit-animation: casArchBlink .24s steps(1, end) infinite; animation: casArchBlink .24s steps(1, end) infinite; -webkit-animation-delay: 0s; animation-delay: 0s; }
-.casino-stage .cas-arch.fz-blink i.g1, .casino-stage .cas-arch.fz-blink i.g3 { -webkit-animation-delay: -.12s; animation-delay: -.12s; }
+.casino-stage .cas-arch.fz-blink b { -webkit-animation: casArchBlink .24s steps(1, end) infinite; animation: casArchBlink .24s steps(1, end) infinite; -webkit-animation-delay: 0s; animation-delay: 0s; }
+.casino-stage .cas-arch.fz-blink b.g1, .casino-stage .cas-arch.fz-blink b.g3 { -webkit-animation-delay: -.12s; animation-delay: -.12s; }
 @-webkit-keyframes casArchBlink { 0% { opacity: 0; } 50% { opacity: .96; } }
 @keyframes casArchBlink { 0% { opacity: 0; } 50% { opacity: .96; } }
-.casino-stage .cas-arch.fz-chase i { -webkit-animation: casArchBlink .48s steps(1, end) infinite; animation: casArchBlink .48s steps(1, end) infinite; -webkit-animation-delay: 0s; animation-delay: 0s; }
-.casino-stage .cas-arch.fz-chase i.g1 { -webkit-animation-delay: -.12s; animation-delay: -.12s; }
-.casino-stage .cas-arch.fz-chase i.g2 { -webkit-animation-delay: -.24s; animation-delay: -.24s; }
-.casino-stage .cas-arch.fz-chase i.g3 { -webkit-animation-delay: -.36s; animation-delay: -.36s; }
+.casino-stage .cas-arch.fz-chase b { -webkit-animation: casArchBlink .48s steps(1, end) infinite; animation: casArchBlink .48s steps(1, end) infinite; -webkit-animation-delay: 0s; animation-delay: 0s; }
+.casino-stage .cas-arch.fz-chase b.g1 { -webkit-animation-delay: -.12s; animation-delay: -.12s; }
+.casino-stage .cas-arch.fz-chase b.g2 { -webkit-animation-delay: -.24s; animation-delay: -.24s; }
+.casino-stage .cas-arch.fz-chase b.g3 { -webkit-animation-delay: -.36s; animation-delay: -.36s; }
 /* prize capsule (generic) + tap-to-open reveal. Filters sit on boxes, not on the pictures, so night mode never touches them. */
 .casino-stage .cas-cap { position: absolute; left: 0; top: 0; will-change: transform; pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .casino-stage .cas-cap img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; -webkit-user-drag: none; }

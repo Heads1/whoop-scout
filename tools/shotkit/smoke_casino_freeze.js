@@ -1,6 +1,6 @@
 // Smoke (casino freeze report, pt847u): the casino screen must never hang or lock.
 // 1) the reel canvas is not repainted every frame any more (drawImage calls per frame: 0 at rest, ~1 while the win outline pulses on
-//    the cached reels, hundreds only while the reels move) and the cached painter is pixel-identical to the full painter;
+//    the cached reels, about a hundred while the reels move (merged rows, was ~600)) and the cached painter is pixel-identical to the full painter;
 // 2) a throwing sound / spin / reveal can not kill the animation loop or leave the machine locked, a pull that throws before paying
 //    anything gives the $H and counters back, and a spin that never ends is ended by force;
 // 3) a run of real animated pulls (lever, capsule taps, quick re-pulls, forced shinies) never gets stuck and leaks nothing (heap, DOM nodes).
@@ -31,7 +31,7 @@ const wrap = (name, ok, detail) => { check(name, ok, detail); if (!ok) fails++; 
     await pull('h');
     await w(1300);
     const spin = await perFrame(800);
-    wrap('reels still paint every frame while they spin', spin > 100, spin.toFixed(0) + ' drawImage/frame');
+    wrap('reels still paint every frame while they spin', spin > 30, spin.toFixed(0) + ' drawImage/frame');
     wrap('spin finishes', await waitIdle()); await w(600);
     const small = await perFrame(1500);
     wrap('after a small payout the reels are not repainted (<= 1/frame)', small <= 1, small.toFixed(1));
