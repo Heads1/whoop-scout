@@ -3055,14 +3055,41 @@
     }
     return allSpots;
   }
-  // Item Exchange (prototype): about 1 in D.EXCHANGE.gymShare Community Gyms is an Exchange instead. Stable per gym id (never
-  // the date or the player), so every pilot sees the same ones. Event gyms (NWC) are separate kinds and are never touched.
-  function isExchangeId(id) { const n = (D.EXCHANGE && D.EXCHANGE.gymShare) || 0; return n > 0 && (hash32(String(id) + '|item-exchange') >>> 4) % n === 0; }
+  // Item Exchange: about 1 in D.EXCHANGE.fieldShare small Community Fields (kind 'battle') is an Exchange instead. Stable per
+  // field id (never the date or the player), so every pilot sees the same ones. Big Community Gyms ('gym') are never
+  // converted. Bandos and event spots (NWC) are separate kinds and are never touched either.
+  function isExchangeId(id) { const n = (D.EXCHANGE && D.EXCHANGE.fieldShare) || 0; return n > 0 && (hash32(String(id) + '|item-exchange') >>> 4) % n === 0; }
   function applyExchanges(list) {
-    for (const s of list) {
-      if (s.kind !== 'gym' || !isExchangeId(s.id)) continue;
-      s.kind = 'exchange'; s.gymLabel = s.label; s.label = 'Item Exchange'; delete s.leader;
+    // Cluster rule (Heads): Community Fields within EXCHANGE.clusterM of each other (linked through neighbours) form a
+    // cluster, and a cluster keeps at most ONE Exchange: the eligible field with the lowest hash. Fields outside any
+    // cluster are unaffected. The cluster is worked out over the Community Fields in the loaded map area (the 3x3 tiles
+    // around you, ~2 km), so a cluster that runs past the edge of that area can, rarely, keep a different one for a
+    // player whose area is centred elsewhere; the edge of that area is normally off screen.
+    const fields = list.filter(s => s.kind === 'battle');
+    const R = Number(D.EXCHANGE && D.EXCHANGE.clusterM) || 0;
+    const parent = fields.map((_, i) => i);
+    const find = i => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+    const size = fields.map(() => 1);
+    if (R > 0) for (let i = 0; i < fields.length; i++) for (let j = i + 1; j < fields.length; j++) {
+      if (distM(fields[i], fields[j]) > R) continue;
+      const a = find(i), b = find(j);
+      if (a !== b) { parent[b] = a; size[a] += size[b]; }
     }
+    const rank = s => hash32(String(s.id) + '|item-exchange-cluster');
+    const keep = new Map();   // cluster root -> eligible field with the lowest hash
+    fields.forEach((s, i) => {
+      if (!isExchangeId(s.id)) return;
+      const root = find(i);
+      if (size[root] < 2) return;
+      const cur = keep.get(root);
+      if (!cur || rank(s) < rank(cur) || (rank(s) === rank(cur) && String(s.id) < String(cur.id))) keep.set(root, s);
+    });
+    fields.forEach((s, i) => {
+      if (!isExchangeId(s.id)) return;
+      const root = find(i);
+      if (size[root] >= 2 && keep.get(root) !== s) return;
+      s.kind = 'exchange'; s.fieldLabel = s.label; s.label = 'Item Exchange';
+    });
     return list;
   }
   function finishSpots(list, here) {

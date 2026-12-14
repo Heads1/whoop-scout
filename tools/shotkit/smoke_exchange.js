@@ -1,4 +1,4 @@
-// Smoke: Item Exchange (sell-only, multi-sell). Price table covers every bag item (exact final table), gym -> Exchange conversion is
+// Smoke: Item Exchange (sell-only, multi-sell). Price table covers every bag item (exact final table), Community Field -> Exchange conversion is
 // stable and leaves the other gyms alone, and the sell flow with REAL touch taps (ghost-click guard): pick -> quantity pop-up
 // (number box, -/+/Max) -> confirm. Covers selling a quantity, clamping/validation (0, negative, decimal, empty, over the stack),
 // a big stack (400 LiPo), Cancel / tap-outside, a double confirm paying once, overselling, and reload.
@@ -24,16 +24,71 @@ const open = (p, items, bux) => p.evaluate((items, bux) => { const S = __ws.save
     const rank = { common: 0, uncommon: 1, rare: 2, ultra: 3 };
     wrap('a rarer tier never sells for less than a commoner tier', pt.prices.every(([, a, ra]) => pt.prices.every(([, b, rb]) => !(rank[ra] < rank[rb]) || a < b)), '');
     wrap('unknown item id has no price', await p.evaluate(() => __ws.exchangePrice('nope') === 0 && __ws.exchangePrice('__proto__') === 0), '');
-    // ---- placement
+    // ---- placement: about 1 in 4 small Community Fields ('battle') become Exchanges; big Community Gyms never convert
     const pl = await p.evaluate(() => {
       const all = []; for (let tx = -9270; tx < -9230; tx++) for (let ty = 6780; ty < 6820; ty++) all.push(...__ws.resolveTileSpots([], tx, ty, true));
-      const gyms = all.filter(s => s.kind === 'gym');
-      const a = __ws.applyExchanges(JSON.parse(JSON.stringify(gyms))), b = __ws.applyExchanges(JSON.parse(JSON.stringify(gyms)));
+      const fields = all.filter(s => s.kind === 'battle');
+      const a = __ws.applyExchanges(JSON.parse(JSON.stringify(fields))), b = __ws.applyExchanges(JSON.parse(JSON.stringify(fields)));
       const ex = a.filter(s => s.kind === 'exchange');
-      return { n: gyms.length, ex: ex.length, same: JSON.stringify(a) === JSON.stringify(b), labels: [...new Set(ex.map(s => s.label))], stillGym: a.filter(s => s.kind === 'gym').length, nonGymTouched: __ws.applyExchanges(all.filter(s => s.kind !== 'gym').map(s => Object.assign({}, s))).some(s => s.kind === 'exchange') };
+      const allAfter = __ws.applyExchanges(JSON.parse(JSON.stringify(all)));
+      const gymsBefore = all.filter(s => s.kind === 'gym'), gymsAfter = allAfter.filter(s => s.kind === 'gym');
+      // the real map path (buildTileUnion -> finishSpots pipeline used by the map)
+      const { tx, ty } = __ws.spotTileOf(40.7812, -73.9665);
+      const c = {}; c[__ws.spotTileOf(40.7812, -73.9665).tx] = 1;
+      const gymIds = new Set(gymsBefore.map(g => g.id));
+      return { n: fields.length, ex: ex.length, same: JSON.stringify(a) === JSON.stringify(b), labels: [...new Set(ex.map(s => s.label))],
+        stillFields: a.filter(s => s.kind === 'battle').length,
+        gyms: gymsBefore.length, gymsAfter: gymsAfter.length, gymsSame: JSON.stringify(gymsBefore) === JSON.stringify(gymsAfter),
+        fromGym: allAfter.filter(s => s.kind === 'exchange' && gymIds.has(s.id)).length,
+        fromField: allAfter.filter(s => s.kind === 'exchange').every(s => fields.some(f => f.id === s.id)),
+        bandos: all.filter(s => s.kind === 'bando').length, bandosAfter: allAfter.filter(s => s.kind === 'bando').length,
+        mapEx: (__ws.spots || []).filter(s => s.kind === 'exchange').length, mapGyms: (__ws.spots || []).filter(s => s.kind === 'gym').length, mapFields: (__ws.spots || []).filter(s => s.kind === 'battle').length };
     });
-    wrap('about 1 in 4 gyms become an Item Exchange (15-35%)', pl.ex / pl.n > 0.15 && pl.ex / pl.n < 0.35, pl.ex + '/' + pl.n);
-    wrap('placement is deterministic, rest stay gyms, only gyms convert', pl.same && pl.stillGym === pl.n - pl.ex && !pl.nonGymTouched && pl.labels.join() === 'Item Exchange', JSON.stringify(pl));
+    wrap('about 1 in 4 Community Fields become an Item Exchange (15-35%)', pl.ex / pl.n > 0.15 && pl.ex / pl.n < 0.35, pl.ex + '/' + pl.n);
+    wrap('placement is deterministic, rest stay fields, every Exchange was a field', pl.same && pl.stillFields === pl.n - pl.ex && pl.fromField && pl.labels.join() === 'Item Exchange', JSON.stringify(pl));
+    wrap('big Community Gyms never convert (same count, same data)', pl.gyms > 0 && pl.gymsAfter === pl.gyms && pl.gymsSame && pl.fromGym === 0, JSON.stringify({ gyms: pl.gyms, after: pl.gymsAfter, same: pl.gymsSame, fromGym: pl.fromGym }));
+    wrap('Bandos never convert', pl.bandos === pl.bandosAfter, pl.bandos + ' -> ' + pl.bandosAfter);
+    wrap('live map has Exchanges and still has gyms and fields', pl.mapEx > 0 && pl.mapGyms > 0 && pl.mapFields > 0, JSON.stringify({ ex: pl.mapEx, gyms: pl.mapGyms, fields: pl.mapFields }));
+    // ---- cluster rule: at most one Exchange per cluster of Community Fields (EXCHANGE.clusterM, provisional 500 m)
+    const cl = await p.evaluate(() => {
+      const D = WS_DATA, R = D.EXCHANGE.clusterM, keep = R;
+      const __h = o => { let h = 2166136261 >>> 0; const str = String(o.id) + '|item-exchange-cluster'; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+      const mk = () => { const all = []; for (let tx = -9270; tx < -9230; tx++) for (let ty = 6780; ty < 6820; ty++) all.push(...__ws.resolveTileSpots([], tx, ty, true)); return all; };
+      const dm = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 111320 * Math.cos(a.lat * Math.PI / 180));
+      const clusters = (fields, r) => { const n = fields.length, par = fields.map((_, i) => i); const f = i => { while (par[i] !== i) i = par[i]; return i; };
+        if (r > 0) for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (dm(fields[i], fields[j]) <= r) par[f(j)] = f(i);
+        const size = {}; for (let i = 0; i < n; i++) size[f(i)] = (size[f(i)] || 0) + 1; return { root: i => f(i), size }; };
+      D.EXCHANGE.clusterM = 0; const before = __ws.applyExchanges(mk());
+      D.EXCHANGE.clusterM = keep; const after = __ws.applyExchanges(mk()), again = __ws.applyExchanges(mk());
+      const fields = before.filter(s => s.kind === 'battle' || s.kind === 'exchange');
+      const C = clusters(fields, R);
+      const exB = new Set(before.filter(s => s.kind === 'exchange').map(s => s.id)), exA = new Set(after.filter(s => s.kind === 'exchange').map(s => s.id));
+      const per = {}; fields.forEach((s, i) => { if (exA.has(s.id)) { const r = C.root(i); per[r] = (per[r] || 0) + 1; } });
+      let viol = 0, multi = 0; for (const r in C.size) if (C.size[r] > 1) { multi++; if ((per[r] || 0) > 1) viol++; }
+      // removed ones were eligible; kept ones were eligible; a field outside any cluster is unchanged
+      let outsideChanged = 0; fields.forEach((s, i) => { if (C.size[C.root(i)] < 2 && exB.has(s.id) !== exA.has(s.id)) outsideChanged++; });
+      const subset = [...exA].every(id => exB.has(id));
+      // lowest hash kept in each multi-Exchange cluster
+      let lowestOk = true; const byRoot = {}; fields.forEach((s, i) => { if (exB.has(s.id)) { const r = C.root(i); (byRoot[r] = byRoot[r] || []).push(s); } });
+      for (const r in byRoot) if (C.size[r] > 1 && byRoot[r].length > 1) { const want = byRoot[r].slice().sort((a, b) => (__h(a) - __h(b)) || String(a.id).localeCompare(String(b.id)))[0]; if (!exA.has(want.id)) lowestOk = false; }
+      // synthetic: 3 eligible fields close together + 1 eligible field far away
+      const elig = []; for (let n = 0; n < 4000 && elig.length < 4; n++) if (__ws.isExchangeId('syn-' + n)) elig.push('syn-' + n);
+      const o = { lat: 40.78, lon: -73.96 }, dLat = m => m / 111320;
+      const syn = [{ id: elig[0], d: 0 }, { id: elig[1], d: 150 }, { id: elig[2], d: 300 }, { id: elig[3], d: 3000 }].map(x => ({ id: x.id, kind: 'battle', lat: o.lat + dLat(x.d), lon: o.lon, label: 'Community Field' }));
+      const synAfter = __ws.applyExchanges(syn.map(s => Object.assign({}, s)));
+      const synAfter2 = __ws.applyExchanges(syn.slice().reverse().map(s => Object.assign({}, s)));
+      const synEx = synAfter.filter(s => s.kind === 'exchange').map(s => s.id);
+      const wantSyn = [elig[0], elig[1], elig[2]].slice().sort((a, b) => (__h({ id: a }) - __h({ id: b })) || a.localeCompare(b))[0];
+      return { R, before: exB.size, after: exA.size, clusters: multi, viol, outsideChanged, subset, lowestOk, deterministic: JSON.stringify(after) === JSON.stringify(again),
+        synEx, wantSyn, farKept: synEx.includes(elig[3]), synOrderFree: JSON.stringify(synEx.slice().sort()) === JSON.stringify(synAfter2.filter(s => s.kind === 'exchange').map(s => s.id).sort()) };
+    });
+    wrap('cluster distance constant is set (provisional 500 m)', cl.R === 500, cl.R);
+    wrap('cluster rule: no cluster of Community Fields has more than one Exchange', cl.clusters > 0 && cl.viol === 0, JSON.stringify({ clusters: cl.clusters, violating: cl.viol }));
+    wrap('cluster rule only removes Exchanges, never adds; fields outside clusters unchanged', cl.subset && cl.outsideChanged === 0 && cl.after <= cl.before, JSON.stringify({ before: cl.before, after: cl.after, outsideChanged: cl.outsideChanged }));
+    wrap('cluster rule keeps the eligible field with the lowest hash', cl.lowestOk, '');
+    wrap('cluster rule is deterministic', cl.deterministic && cl.synOrderFree, '');
+    wrap('synthetic cluster of 3 eligible fields keeps exactly one (lowest hash); the far field stays an Exchange', cl.synEx.length === 2 && cl.synEx.includes(cl.wantSyn) && cl.farKept, JSON.stringify(cl.synEx));
+    console.log('CLUSTER before=' + cl.before + ' after=' + cl.after + ' clusters=' + cl.clusters);
 
     // ---- pick screen + quantity pop-up (touch)
     await open(p, { lipo: 400, glue: 3, karen: 1 }, 1000); await w(500);

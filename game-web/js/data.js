@@ -169,10 +169,15 @@ window.WS_DATA = {
   // (18 shop tiers, prices and unlock levels stay the same). Item ids: lipo, glue (E6000), iron, beacon.
   BEGINNER_BAG: { tier: 0, level: 1, cap: 70, price: 0, name: "Beginner Bag", packColor: "#94A3B8", packAccent: "#E2E8F0", fx: "solid", tierLabel: "Beginner" },
   BEGINNER_BUNDLE: { items: { lipo: 1, glue: 2, iron: 1, beacon: 1 } },
-  // Item Exchange: sell-only. Bag item -> $H. gymShare = 1 in N Community Gyms become an Exchange (picked from the gym's
-  // stable id only). prices = THE price table (whole $H per item): change numbers here only.
+  // Item Exchange: sell-only. Bag item -> $H. fieldShare = 1 in N small Community Fields (battle grounds) become an Exchange
+  // (picked from the field's stable id only). Big Community Gyms are never converted. prices = THE price table (whole $H per item): change numbers here only.
   EXCHANGE: {
-    gymShare: 4,
+    fieldShare: 4,
+    // clusterM: Community Fields within this many metres of each other (linked through neighbours) are one cluster, and a
+    // cluster keeps at most one Exchange. PROVISIONAL GUESS, waiting on Heads: 500 m = the gym-spacing distance
+    // (MIN_GYM_DIST_M). The 240 m "near a Community Field" spawn radius was considered, but the generated test map has
+    // about one field per ~670 m tile, so 240 m almost never groups fields. 0 turns the cluster rule off.
+    clusterM: 500,
     prices: { lipo: 100, glue: 150, iron: 1400, vtx: 1500, props: 1500, beacon: 2250, stick: 2500, sciencewall: 2500, giftcard: 3000, karen: 4000 }
   },
   // CA-24 evolutions (player action on the drone detail screen; names/art in js/evolutions.js)
