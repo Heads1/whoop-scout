@@ -7764,13 +7764,14 @@
   }
   // ------------------------------------------------------------------ Whoop Casino (pt811u/pt815u)
   // Slot machine: $H 2,500 a spin. ~1 in 8 spins is a drone hit (a real wild-pool drone, no Mythics, 3x the wild odds for
-  // shiny / Rare / Epic, IVs 10-15), ~1 in 60 is a GoodBang GiftCard, every other spin pays back a small amount of $H plus
+  // Rare / Epic, a flat 1 in 100 shiny chance, IVs 10-15), ~1 in 60 is a GoodBang GiftCard, every other spin pays back a small amount of $H plus
   // a little XP (normal XP path, so Stick Time doubling and level-ups apply). Pity: the 40th spin in a row without an Epic
   // is an Epic, then the count resets (save.casino.sinceEpic). The prize is saved the moment the lever drops; the XP is
   // granted when the reels stop (or when the screen is closed mid-spin). UI/animation: js/casino.js.
   const CASINO_COST = 2500, CASINO_PITY = 40;
   const CASINO_ODDS = { drone: 1 / 8, card: 1 / 60 };
   const CASINO_BOOST = 3;
+  const CASINO_SHINY = 1 / 100;   // flat shiny chance per casino drone; streak and NWC multipliers do not apply
   let casinoUi = null, casinoForceNext = null;
   function casinoSpent() { const v = save.casino && typeof save.casino === 'object' ? Math.floor(Number(save.casino.spent)) : 0; return Number.isFinite(v) && v > 0 ? v : 0; }   // pt831u
   function casinoState() {
@@ -7797,7 +7798,7 @@
     if (!entries.length) entries = (forceEpic ? base.filter(m => m.rarity === 'epic') : base).map(m => ({ k: m, w: 1 }));
     let m = pickWeighted(entries, rng).k;
     if (!forceEpic) m = regionRareSwap(m, 'casino|' + Math.random(), undefined, save.level);
-    const shiny = rng() * shinyOdds() < CASINO_BOOST;
+    const shiny = rng() < CASINO_SHINY;
     const sex = rng() < 0.5 ? 'f' : 'm';
     const ivs = [randInt(10, 15, rng), randInt(10, 15, rng), randInt(10, 15, rng)];
     return { mon: m.num, rarity: m.rarity, shiny, sex, ivs };

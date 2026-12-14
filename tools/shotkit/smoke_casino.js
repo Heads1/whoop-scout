@@ -132,6 +132,10 @@ const totalXp = (p, s) => p.evaluate(s => { let t = s.xp; for (let l = 1; l < s.
     const many = await p.evaluate(() => { const out = []; for (let i = 0; i < 400; i++) out.push(__ws.casinoRollDrone(false)); const ep = []; for (let i = 0; i < 60; i++) ep.push(__ws.casinoRollDrone(true)); return { myth: out.filter(d => d.rarity === 'mythic' || d.rarity === 'legendary').length, lowIv: out.concat(ep).filter(d => d.ivs.some(v => v < 10 || v > 15)).length, epicOk: ep.every(d => d.rarity === 'epic'), rar: out.reduce((a, d) => (a[d.rarity] = (a[d.rarity] || 0) + 1, a), {}), mons: new Set(out.map(d => d.mon)).size, gen2: out.filter(d => d.mon >= 104).length }; });
     wrap('400 drone rolls: no Mythic, all IVs 10-15, many species, Rare/Epic boosted', many.myth === 0 && many.lowIv === 0 && many.mons > 20 && (many.rar.rare || 0) + (many.rar.epic || 0) > 40, JSON.stringify(many));
     wrap('pity rolls are always Epic; Gen 2 stays locked before Jan 2', many.epicOk && many.gen2 === 0);
+    // casino shiny: flat 1 in 100 per casino drone (stubbed uniform rng, 20,000 rolls)
+    const sh = await p.evaluate(() => { let seed = 12345; const rng = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; let n = 0, e = 0; for (let i = 0; i < 20000; i++) if (__ws.casinoRollDrone(false, rng).shiny) n++; for (let i = 0; i < 20000; i++) if (__ws.casinoRollDrone(true, rng).shiny) e++;
+      return { n, e, rate: n / 20000, pityRate: e / 20000 }; });
+    wrap('casino drone shiny rate about 1 in 100 over 20,000 stubbed rolls (normal and pity Epic rolls)', Math.abs(sh.rate - 0.01) < 0.003 && Math.abs(sh.pityRate - 0.01) < 0.003, JSON.stringify(sh));
 
     // ---- 5. GiftCard win
     s0 = await snap(p);
