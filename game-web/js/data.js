@@ -885,6 +885,29 @@ window.WS_DATA = {
     },
   ],
 
+  // Field Gauntlet (pt898u): entered at a Community Field. pots = what each cleared round adds to the unbanked pot.
+  // scaling = rounds 1-4 (level offset from your level, stat multiplier, foe rarity); round 5 = Field Champion squad
+  // (buildBossSquad at your level + 5, boss AI, champion.teamBuff on the squad multipliers). growPotMult = the "Bigger Pot" pick.
+  // checkpointRound clear banks checkpointShare of the pot. clearRareChance = chance of 1 item from clearRarePool on a full clear.
+  // outfit: first-clear piece, OFF until its art is approved (enabled: false = nothing is shown or granted; the first clear is
+  // remembered and the piece is handed over once it is switched on and its CLOTHES_CATALOG entry + art exist).
+  GAUNTLET: {
+    entryItem: 'props', entryCost: 1, runsPerDay: 3,
+    pots: [{ xp: 100, bux: 80 }, { xp: 150, bux: 120 }, { xp: 200, bux: 160 }, { xp: 275, bux: 220 }, { xp: 400, bux: 320 }],
+    scaling: [
+      { lvlOff: 0, rm: 1.05, rarity: 'uncommon' },
+      { lvlOff: 1, rm: 1.12, rarity: 'uncommon' },
+      { lvlOff: 2, rm: 1.20, rarity: 'rare' },
+      { lvlOff: 3, rm: 1.28, rarity: 'rare' }
+    ],
+    champion: { teamBuff: 0.9 },
+    growPotMult: 1.25,
+    checkpointRound: 3, checkpointShare: 0.5,
+    clearItems: { props: 2 },
+    clearRareChance: 0.10, clearRarePool: [{ k: 'sciencewall', w: 1 }, { k: 'stick', w: 1 }],
+    outfit: { key: 'hat:whoop_champ_snapback', name: 'Whoop Champ Snapback', enabled: false }
+  },
+
   COSMETICS: {
     '90% Frog Hoodie':         { leaderId: 'heads',      slot: 'top',     style: 'frog_hoodie',    color: '#22C55E', accent: '#16A34A', desc: "Heads's signature green 90% frog hoodie." },
     'OG Wizard Hoodie':        { leaderId: 'og',         slot: 'top',     style: 'wizard_hoodie',  color: '#991B1B', accent: '#D97706', desc: "OG's crimson-and-gold wizard hoodie." },

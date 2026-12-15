@@ -5909,7 +5909,7 @@
       : (fullSrc ? `<img class="f2-rival-full" src="${esc(fullSrc)}" alt="${esc(fullAlt || '')}"/>` : '');
     const bossTitle = (isBoss && partner) ? (leader.duoName || `${leader.name} & ${partner.name}`) : (isBoss ? leader.name : f.pilot);
     const rar = rarityById(e.rarity);
-    const sky = f.type === 'boss' ? 'boss' : f.type === 'park' ? 'park' : 'wild';
+    const sky = f.type === 'boss' ? 'boss' : (f.type === 'park' || f.type === 'gauntlet') ? 'park' : 'wild';
     const pipsHtml = (f.enemyTeam && f.enemyTeam.length > 1)
       ? `<span class="f2-epips" id="f2-epips">${f.enemyTeam.map((tm, idx) => `<span class="f2-epip ${idx < (f.enemyIdx || 0) ? 'ko' : idx === (f.enemyIdx || 0) ? 'cur' : ''}"></span>`).join('')}</span>`
       : '';
@@ -6317,7 +6317,7 @@
         if (fx.recoil) { addHp(who, -Math.max(1, Math.round(total * fx.recoil))); }
         if (fx.stun && rand() < fx.stun * tMult) {
           if (tgt === 'foe') f.stunTurns = Math.max(f.stunTurns, fx.stunT || 1);
-          else { f.meStun = Math.max(f.meStun, fx.stunT || 1); if (f.type === 'boss') f.bossStunCount = (f.bossStunCount || 0) + 1; }
+          else { f.meStun = Math.max(f.meStun, fx.stunT || 1); if (f.type === 'boss' || f.bossAi) f.bossStunCount = (f.bossStunCount || 0) + 1; }
           setTimeout(() => { playSfx('debuff'); fxText(tEl, 'STUNNED', 'stun'); }, 420 * SLOWMO);
         }
         if (fx.burn) { setMod(T, 'burn', fx.burn * tMult, fx.burnT || 3); setTimeout(() => { playSfx('burn'); fxText(tEl, 'BURN', 'crit'); }, 520 * SLOWMO); }
@@ -6367,7 +6367,7 @@
     const list = unlocked.length ? unlocked : rawList;
     const foe = sideOf('foe'), meSide = sideOf('me'), hpFrac = e.hp / e.maxHp;
 
-    if (f.type === 'boss') {
+    if (f.type === 'boss' || f.bossAi) {   // f.bossAi: Field Gauntlet champion uses the boss AI
       const pSt = hpOf('me'), foeSt = hpOf('foe');
       const tm = typeMult(typeOf('foe'), typeOf('me'));
       const lipoT = f.lipoTurns > 0 ? 2 : 1;
@@ -6449,7 +6449,7 @@
       if (es) es.innerHTML = `${esc(nxt.name)}${sexGlyph(nxt)}${variantPills(nxt)}`;
       const ep = fq('#f2-epips');
       if (ep) ep.innerHTML = f.enemyTeam.map((_, idx) => `<span class="f2-epip ${idx < f.enemyIdx ? 'ko' : idx === f.enemyIdx ? 'cur' : ''}"></span>`).join('');
-      fxText('enemy', `${leader ? leader.name : 'Boss'} sends ${nxt.speciesName || nxt.name}!`, 'boost');
+      fxText('enemy', `${leader ? leader.name : (f.foeName || 'Boss')} sends ${nxt.speciesName || nxt.name}!`, 'boost');
       roundTick();
       if (f.lipoTurns > 0) f.lipoTurns--;
       f.turn++; f.busy = false;
@@ -6732,6 +6732,7 @@
     playSfx('buzzStop'); playSfx('win');
     recordResult(true);
     if (f.type === 'bando') { bandoAmbushWon(f); return; }   // Bando Ambush: loot goes to the bag, no XP or $H
+    if (f.type === 'gauntlet') { gauntletRoundWon(f); return; }   // Field Gauntlet: the pot grows, no per-fight XP or $H
     let xp, bux = 0, drop = null, rareDrop = null, tough = false, lvlGap = 0, partWon = null;
     const L = save.level;
     if (f.type === 'wild') {
@@ -7052,6 +7053,7 @@
     recordResult(false);
     if (f.type === 'wild') save.cleared[f.spawn.key] = Date.now();
     if (f.type === 'bando') bandoAmbushLost(f);
+    if (f.type === 'gauntlet') gauntletLost();
     persist();
     closeTop();
     const who = f.type === 'boss' ? D.LEADERS.find(l => l.id === f.leaderId).name : f.pilot;
@@ -7082,6 +7084,7 @@
     dailyNote('flee', { type: f.type });
     if (f.type === 'wild' && f.spawn && f.spawn.key) save.cleared[f.spawn.key] = Date.now();
     if (f.type === 'bando') bandoAmbushLost(f);
+    if (f.type === 'gauntlet') gauntletLost();
     persist();
     closeTop();
     fight = null; setTimeout(flushTradesAfterFight, 0);
@@ -7404,15 +7407,315 @@
     }, 1000);
     return el;
   }
+  // ------------------------------------------------------------------ Field Gauntlet (pt898u)
+  // Entered at a Community Field (Battle Ground) for 1 Prop Set, up to D.GAUNTLET.runsPerDay runs a day (local calendar day,
+  // trustedNow()). A run is 5 fights in a row that get harder each round; round 5 is a Field Champion squad (buildBossSquad +
+  // the boss move AI) about 5 levels above you. Your whoops' HP carries over (nothing is healed between fights). After rounds
+  // 1-4 you pick a Glue, a LiPo (added to the bag) or a bigger pot (+25%), then cash out (bank the pot) or keep going. Clearing
+  // round 3 auto-banks half the pot (checkpoint). Losing or fleeing forfeits whatever is not banked. Banked = paid right away.
+  // Clearing round 5 pays the pot + 2 Prop Sets + a small chance at a Science Wall or Stick Time; the first full clear also
+  // earns an exclusive outfit piece, which stays OFF (D.GAUNTLET.outfit.enabled) until its art is approved: until then the
+  // first clear is only remembered (outfitOwed) and the piece is handed over once it is switched on.
+  // State: save.gauntlet (local + cloud save). Old saves simply have no save.gauntlet; gauntletState() fills it in.
+  const GT = () => D.GAUNTLET || {};
+  function gauntletState() {
+    if (!save.gauntlet || typeof save.gauntlet !== 'object' || Array.isArray(save.gauntlet)) save.gauntlet = {};
+    const st = save.gauntlet;
+    if (typeof st.day !== 'string') st.day = '';
+    st.runs = Math.max(0, Math.floor(Number(st.runs) || 0));
+    st.clears = Math.max(0, Math.floor(Number(st.clears) || 0));
+    st.firstClearAt = Number(st.firstClearAt) || 0;
+    st.outfitOwed = !!st.outfitOwed;
+    const today = dcDayKey(trustedNow());
+    if (st.day !== today && today > st.day) { st.day = today; st.runs = 0; }   // never rolls backwards
+    const r = st.run;
+    if (r && (typeof r !== 'object' || !r.pot || !(r.round >= 1 && r.round <= gauntletRounds()))) st.run = null;
+    // A run whose fight was cut off (app closed mid-fight) counts as a loss: the unbanked pot is gone.
+    if (st.run && st.run.phase === 'fight' && !(fight && fight.type === 'gauntlet')) { st.run = null; st.lastEnd = 'lost'; }
+    return st;
+  }
+  const gauntletRounds = () => Math.max(1, (GT().pots || []).length || 5);
+  const gauntletRunsLeft = () => Math.max(0, (Number(GT().runsPerDay) || 3) - gauntletState().runs);
+  function gauntletBaseLvl() {
+    const teamLvls = teamDrones().map(d => Number(d.lvl) || save.level || 1);
+    return Math.max(save.level || 1, ...teamLvls);   // same "your level" the Gym Boss squad is built from
+  }
+  function gauntletPayout(p) {
+    const xp = boostXp(Math.max(0, Math.round(p.xp || 0)));
+    const bux = Math.max(0, Math.round(p.bux || 0));
+    if (bux) save.bux += bux;
+    if (xp) gainXp(xp, { raw: true });
+    return { xp, bux };
+  }
+  // Hand over the first-clear outfit piece once it is switched on (its art approved). Safe to call any time.
+  function gauntletGrantOutfit() {
+    const st = gauntletState(), o = GT().outfit || {};
+    if (!st.outfitOwed || !o.enabled || !o.key) return false;
+    if (!(D.CLOTHES_CATALOG || []).some(c => c.key === o.key)) return false;
+    if (!Array.isArray(save.ownedClothes)) save.ownedClothes = [];
+    if (!save.ownedClothes.includes(o.key)) save.ownedClothes.push(o.key);
+    st.outfitOwed = false;
+    persist();
+    return true;
+  }
+  function gauntletFoe(run, round) {
+    const sc = (GT().scaling || [])[round - 1] || { lvlOff: round - 1, rm: 1 + 0.08 * (round - 1), rarity: 'rare' };
+    const lvl = clamp(gauntletBaseLvl() + (sc.lvlOff || 0), 1, D.MAX_LEVEL);
+    const key = run.id + '|r' + round;
+    const pool = MON.filter(m => !m.starter && m.rarity === sc.rarity);
+    const pilot = D.PILOTS[hash32(key + 'pilot') % D.PILOTS.length];
+    // NWC-EVENT (KEEP: swapNwcOnly call, Field Gauntlet foe)
+    let m = swapNwcOnly(pool[hash32(key) % pool.length] || MON[0], pool, key);
+    m = regionRareSwap(m, key);
+    const enemy = monEnemy(m, lvl, sc.rm || 1, null, { rarity: sc.rarity, sex: hash32(key + 'sex') % 2 ? 'f' : 'm' });
+    return { enemy, pilot };
+  }
+  function gauntletChampion(run) {
+    const ch = GT().champion || {};
+    const pilot = D.PILOTS[hash32(run.id + '|champ') % D.PILOTS.length];
+    const leader = { id: 'gauntlet-champ|' + pilot, name: pilot, teamBuff: Number(ch.teamBuff) || 1 };
+    // buildBossSquad's base level is (your level + 3 + min(2, tier)); tier 2 makes it your level + 5 (squad +4 / +5 / +7).
+    const squad = buildBossSquad(leader, { id: run.id + '|champ', tier: 2 });
+    return { squad, pilot };
+  }
+  function gauntletFight() {
+    const st = gauntletState(), run = st.run;
+    if (!run) return false;
+    if (!canFight()) return false;
+    const n = gauntletRounds(), r = run.round, spot = { id: run.spotId, label: run.spotLabel, tier: run.tier, kind: 'battle' };
+    run.phase = 'fight';
+    persist();
+    closeAll();
+    if (r >= n) {
+      const { squad, pilot } = gauntletChampion(run);
+      beginFight({ type: 'gauntlet', bossAi: true, foeName: pilot, gauntletRound: r, spot, tier: run.tier, pilot, title: 'Field Gauntlet · Final Round', subtitle: pilot + ' · Field Champion', enemyTeam: squad, enemyIdx: 0, enemy: squad[0], bossStunCount: 0 });
+    } else {
+      const { enemy, pilot } = gauntletFoe(run, r);
+      beginFight({ type: 'gauntlet', gauntletRound: r, spot, tier: run.tier, pilot, title: 'Field Gauntlet · Round ' + r, subtitle: pilot, enemy });
+    }
+    toast('🏁 Field Gauntlet · ' + (r >= n ? 'Final Round: Field Champion!' : 'Round ' + r + '/' + n), 'good', 'gauntlet-round');
+    return true;
+  }
+  function startGauntlet(s) {
+    const st = gauntletState(), cost = Number(GT().entryCost) || 1, k = GT().entryItem || 'props';
+    if (st.run) { gauntletResume(); return false; }
+    if (gauntletRunsLeft() <= 0) { toast('No Field Gauntlet runs left today. Come back tomorrow!', 'warn'); return false; }
+    if ((save.items[k] || 0) < cost) { toast('You need ' + cost + ' ' + D.ITEMS[k].name + ' to enter the Field Gauntlet', 'warn'); return false; }
+    if (!canFight()) return false;
+    save.items[k] -= cost;
+    st.runs++;
+    st.run = { id: s.id + '|' + st.day + '|' + st.runs, spotId: s.id, spotLabel: s.label || 'Community Field', tier: s.tier || 1, round: 1, phase: 'ready', pot: { xp: 0, bux: 0 }, banked: { xp: 0, bux: 0 }, startedAt: Date.now() };
+    refreshItemBags();
+    return gauntletFight();
+  }
+  // Win of one round (called from winFight; the fight screen is still open).
+  function gauntletRoundWon(f) {
+    const st = gauntletState(), run = st.run, cfg = GT(), n = gauntletRounds();
+    if (run) run.phase = 'won';
+    closeTop();
+    fight = null; setTimeout(flushTradesAfterFight, 0);
+    if (!run) { persist(); return; }
+    const r = run.round, add = (cfg.pots || [])[r - 1] || { xp: 0, bux: 0 };
+    run.pot.xp += add.xp; run.pot.bux += add.bux;
+    let checkpoint = null;
+    if (r === (Number(cfg.checkpointRound) || 3) && r < n) {
+      const share = Number(cfg.checkpointShare) || 0.5;
+      const part = { xp: Math.floor(run.pot.xp * share), bux: Math.floor(run.pot.bux * share) };
+      run.pot.xp -= part.xp; run.pot.bux -= part.bux;
+      checkpoint = gauntletPayout(part);
+      run.banked.xp += checkpoint.xp; run.banked.bux += checkpoint.bux;
+    }
+    if (r >= n) { gauntletCleared(run); return; }
+    run.phase = 'pick';
+    run.checkpoint = checkpoint;
+    persist(); updateHud();
+    renderSpawns();
+    openGauntletPick();
+  }
+  function gauntletEnd(why) {
+    const st = gauntletState(), run = st.run;
+    if (!run) return null;
+    st.run = null; st.lastEnd = why;
+    persist();
+    return run;
+  }
+  // Lose or flee (from loseFight / endFightFlee): the unbanked pot is gone; banked rewards were already paid.
+  function gauntletLost() {
+    const run = gauntletEnd('lost');
+    if (!run) return;
+    const lost = run.pot.xp || run.pot.bux;
+    setTimeout(() => toast('🏁 Field Gauntlet over' + (lost ? ' · unbanked pot lost (' + fmt(run.pot.xp) + ' XP, $H ' + fmt(run.pot.bux) + ')' : '') + (run.banked.xp || run.banked.bux ? ' · banked rewards kept' : ''), 'warn', 'gauntlet-lost'), 600);
+  }
+  function gauntletPick(k) {
+    const st = gauntletState(), run = st.run;
+    if (!run || run.phase !== 'pick') return false;
+    if (k === 'pot') {
+      const m = Number(GT().growPotMult) || 1.25;
+      run.pot.xp = Math.round(run.pot.xp * m); run.pot.bux = Math.round(run.pot.bux * m);
+    } else if (k === 'glue' || k === 'lipo') {
+      addItems({ [k]: 1 });
+    } else return false;
+    run.picked = k;
+    run.phase = 'cash';
+    persist();
+    return true;
+  }
+  function gauntletCashOut() {
+    const st = gauntletState(), run = st.run;
+    if (!run || run.phase !== 'cash') return null;
+    const paid = gauntletPayout(run.pot);
+    gauntletEnd('cashed');
+    persist(); updateHud();
+    return paid;
+  }
+  function gauntletContinue() {
+    const st = gauntletState(), run = st.run;
+    if (!run || run.phase !== 'cash') return false;
+    run.round++;
+    run.phase = 'ready';
+    run.checkpoint = null; run.picked = null;
+    persist();
+    if (!gauntletFight()) { run.round--; run.phase = 'cash'; persist(); return false; }
+    return true;
+  }
+  function gauntletCleared(run) {
+    const st = gauntletState(), cfg = GT();
+    const paid = gauntletPayout(run.pot);
+    const items = Object.assign({}, cfg.clearItems || { props: 2 });
+    let rare = null;
+    if (rand() < (Number(cfg.clearRareChance) || 0)) { rare = pickWeighted(cfg.clearRarePool || [{ k: 'sciencewall', w: 1 }, { k: 'stick', w: 1 }]).k; items[rare] = (items[rare] || 0) + 1; }
+    const first = !st.firstClearAt;
+    st.clears++;
+    if (first) { st.firstClearAt = Date.now(); st.outfitOwed = true; }
+    gauntletEnd('cleared');
+    awardItems(items);
+    const outfit = first && gauntletGrantOutfit();
+    persist(); updateHud(); renderSpawns();
+    if (rare) playSfx('super');
+    openGauntletClear({ paid, banked: run.banked, items, rare, first, outfit });
+  }
+  const gtPotTxt = p => '⭐ ' + fmt(p.xp || 0) + ' XP · 🪙 $H ' + fmt(p.bux || 0);
+  function gauntletTeamHtml() {
+    return '<div class="row" style="gap:6px;justify-content:center;flex-wrap:wrap;">' + teamDrones().map(d => {
+      const s2 = droneStats(d);
+      return '<div class="card" style="padding:6px 8px;align-items:center;min-width:88px;text-align:center;">' + droneArt(d, 44, s2.hp <= 0) +
+        '<div style="font-size:10.5px;font-weight:900;">' + esc(d.name) + '</div><div class="hp-track" style="height:6px;"><div class="hp-fill-player ' + (s2.hp / s2.maxHp < 0.3 ? 'low' : '') + '" style="width:' + (100 * s2.hp / s2.maxHp) + '%"></div></div>' +
+        '<div class="muted" style="font-size:9.5px;">HP ' + s2.hp + '/' + s2.maxHp + '</div></div>';
+    }).join('') + '</div>';
+  }
+  function gauntletPipsHtml(doneRounds) {
+    const n = gauntletRounds();
+    let h = '';
+    for (let i = 1; i <= n; i++) h += '<span style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;font-size:12px;font-weight:900;border:2px solid ' + (i <= doneRounds ? '#16A34A;background:#DCFCE7;color:#166534' : '#CBD5E1;background:#F8FAFC;color:#64748B') + ';">' + (i === n ? '👑' : i) + '</span>';
+    return '<div class="row" id="gt-pips" style="gap:6px;justify-content:center;">' + h + '</div>';
+  }
+  function openGauntlet(s) {
+    const st = gauntletState(), cfg = GT(), cost = Number(cfg.entryCost) || 1, k = cfg.entryItem || 'props';
+    if (st.run) { gauntletResume(); return null; }
+    const left = gauntletRunsLeft(), have = save.items[k] || 0;
+    const total = (cfg.pots || []).reduce((a, p) => ({ xp: a.xp + p.xp, bux: a.bux + p.bux }), { xp: 0, bux: 0 });
+    const ok = left > 0 && have >= cost;
+    const html = '<div class="row" style="justify-content:space-between;"><div><div class="big-title">🏁 Field Gauntlet</div><div class="muted">' + esc(s.label || 'Community Field') + ' · 5 fights in a row</div></div>' + closeBtn + '</div>' +
+      '<div class="card" id="gt-rules" style="padding:10px 12px;gap:4px;font-size:12px;">' +
+        '<div>⚔️ <b>5 rounds</b>, each one tougher. Round 5 is the <b>Field Champion</b> squad.</div>' +
+        '<div>❤️ Your whoops\' HP <b>carries over</b> between fights.</div>' +
+        '<div>🎁 Between rounds pick a <b>' + esc(D.ITEMS.glue.name) + '</b>, a <b>' + esc(D.ITEMS.lipo.name) + '</b> or a <b>bigger pot</b>, then cash out or keep going.</div>' +
+        '<div>🏦 Clearing round 3 banks half the pot. Lose and the rest is gone.</div>' +
+        '<div>🏆 Clear all 5: pot (up to ' + gtPotTxt(total) + '+) + ' + ((cfg.clearItems || {}).props || 2) + ' ' + esc(D.ITEMS.props.name) + 's back, and a shot at a rare item.</div>' +
+      '</div>' +
+      gauntletPipsHtml(0) +
+      '<button class="btn-primary btn-sky" id="gt-enter" ' + (ok ? '' : 'disabled') + '>🏁 Enter · ' + cost + ' ' + esc(D.ITEMS[k].name) + ' (you have ' + have + ')</button>' +
+      '<div class="muted" id="gt-left" style="text-align:center;font-size:10.5px;">' + left + ' of ' + (Number(cfg.runsPerDay) || 3) + ' runs left today</div>';
+    const el = openLayer(html, { sheet: true });
+    el.id = 'gauntlet-entry';
+    wireClose(el);
+    $('#gt-enter', el).onclick = () => startGauntlet(s);
+    return el;
+  }
+  function gauntletResume() {
+    const run = gauntletState().run;
+    if (!run) return;
+    if (run.phase === 'pick') openGauntletPick();
+    else if (run.phase === 'cash') openGauntletCash();
+    else gauntletFight();
+  }
+  function openGauntletPick() {
+    const run = gauntletState().run;
+    if (!run) return null;
+    const m = Number(GT().growPotMult) || 1.25;
+    const grown = { xp: Math.round(run.pot.xp * m), bux: Math.round(run.pot.bux * m) };
+    const tile = (k, icon, name, sub) => '<button class="item-tile" data-gt-pick="' + k + '" style="flex:1;min-width:0;padding:8px 4px;display:flex;flex-direction:column;align-items:center;gap:3px;">' + icon + '<b style="font-size:12px;">' + name + '</b><div class="muted" style="font-size:10px;">' + sub + '</div></button>';
+    const html = '<div class="row" style="justify-content:space-between;"><div><div class="big-title">Round ' + run.round + ' cleared!</div><div class="muted">Field Gauntlet · pick one</div></div>' + closeBtn + '</div>' +
+      gauntletPipsHtml(run.round) +
+      (run.checkpoint ? '<div class="card" id="gt-checkpoint" style="padding:8px 12px;background:#ECFDF5;border-color:#86EFAC;font-size:12px;font-weight:800;color:#166534;">🏦 Checkpoint! Half the pot is banked: ' + gtPotTxt(run.checkpoint) + '</div>' : '') +
+      '<div class="card" style="padding:8px 12px;font-size:12.5px;font-weight:900;text-align:center;">Pot: ' + gtPotTxt(run.pot) + '</div>' +
+      '<div class="row" id="gt-pick" style="gap:8px;">' +
+        tile('glue', itemIcon('glue', 40), esc(D.ITEMS.glue.name), '+1 to your bag') +
+        tile('lipo', itemIcon('lipo', 40), esc(D.ITEMS.lipo.name), '+1 to your bag') +
+        tile('pot', '<span style="font-size:32px;line-height:40px;">💰</span>', 'Bigger Pot', '+' + Math.round((m - 1) * 100) + '% → ' + fmt(grown.xp) + ' XP') +
+      '</div>' + gauntletTeamHtml();
+    const el = openLayer(html, { sheet: true });
+    el.id = 'gauntlet-pick';
+    wireClose(el);
+    el.querySelectorAll('[data-gt-pick]').forEach(b => { b.onclick = () => { if (gauntletPick(b.getAttribute('data-gt-pick'))) { closeLayerEl(el); openGauntletCash(); } }; });
+    return el;
+  }
+  function openGauntletCash() {
+    const run = gauntletState().run;
+    if (!run) return null;
+    const n = gauntletRounds(), next = run.round + 1;
+    const pickTxt = run.picked === 'pot' ? 'Pot grew!' : run.picked ? '+1 ' + esc(D.ITEMS[run.picked].name) + ' in your bag' : '';
+    const html = '<div class="row" style="justify-content:space-between;"><div><div class="big-title">Cash out or keep going?</div><div class="muted">Field Gauntlet · ' + run.round + ' of ' + n + ' cleared' + (pickTxt ? ' · ' + pickTxt : '') + '</div></div>' + closeBtn + '</div>' +
+      gauntletPipsHtml(run.round) +
+      '<div class="card" style="padding:10px 12px;text-align:center;gap:2px;"><div class="muted" style="font-size:10.5px;font-weight:900;text-transform:uppercase;">Unbanked pot</div><div id="gt-pot" style="font-size:16px;font-weight:900;">' + gtPotTxt(run.pot) + '</div>' +
+        (run.banked.xp || run.banked.bux ? '<div class="muted" style="font-size:10.5px;">Already banked: ' + gtPotTxt(run.banked) + '</div>' : '') + '</div>' +
+      gauntletTeamHtml() +
+      '<button class="btn-primary btn-coral" id="gt-next">⚔️ Keep going · ' + (next >= n ? 'Field Champion' : 'Round ' + next) + '</button>' +
+      '<button class="btn-primary" id="gt-cash">🏦 Cash out · bank the pot</button>' +
+      '<div class="muted" style="text-align:center;font-size:10.5px;">Lose the next fight and the unbanked pot is gone.</div>';
+    const el = openLayer(html, { sheet: true });
+    el.id = 'gauntlet-cash';
+    wireClose(el);
+    $('#gt-next', el).onclick = () => { gauntletContinue(); };
+    $('#gt-cash', el).onclick = () => {
+      const paid = gauntletCashOut();
+      if (!paid) return;
+      closeLayerEl(el);
+      playSfx('buy');
+      toast('🏦 Cashed out: +' + fmt(paid.xp) + ' XP · +$H ' + fmt(paid.bux), 'good', 'gauntlet-cash');
+    };
+    return el;
+  }
+  function openGauntletClear(r) {
+    const o = GT().outfit || {};
+    const itemTiles = Object.entries(r.items).map(([k, q]) => '<span class="reward-icon-chip' + (k === r.rare ? ' rare-drop' : '') + '">' + itemIcon(k, 16) + ' +' + q + ' ' + esc(D.ITEMS[k].name) + (q > 1 && k === 'props' ? 's' : '') + '</span>').join('');
+    const html = header('🏆', 'Gauntlet Cleared!', 'Field Gauntlet · all 5 rounds', '', 'linear-gradient(135deg,#F59E0B,#16A34A)') +
+      '<div class="screen-pad" id="gauntlet-clear" style="gap:12px;">' +
+        gauntletPipsHtml(gauntletRounds()) +
+        '<div class="card" style="padding:12px;text-align:center;gap:6px;"><div style="font-size:18px;font-weight:900;">You beat the Field Champion!</div>' +
+          '<div class="compact-rewards" style="justify-content:center;"><span class="reward-icon-chip">⭐ +' + fmt(r.paid.xp) + ' XP</span><span class="reward-icon-chip bux">🪙 +$H ' + fmt(r.paid.bux) + '</span>' + itemTiles + '</div>' +
+          (r.banked && (r.banked.xp || r.banked.bux) ? '<div class="muted" style="font-size:10.5px;">Banked earlier this run: ' + gtPotTxt(r.banked) + '</div>' : '') +
+          (r.rare ? '<div style="font-size:12px;font-weight:900;color:#B45309;">✨ RARE DROP! ' + esc(D.ITEMS[r.rare].name) + '</div>' : '') +
+        '</div>' +
+        (r.outfit ? '<div class="card" style="padding:10px 12px;border-color:#F59E0B;background:#FFFBEB;font-size:12.5px;font-weight:900;">👕 First clear! Unlocked: ' + esc(o.name || '') + '</div>' : '') +
+        '<div class="win-bottom-wrap" style="margin-top:auto;"><button class="btn-primary" style="width:100%;" id="gt-done">Continue</button></div>' +
+      '</div>';
+    const el = openLayer(html, { bags: true });
+    el.id = 'gauntlet-clear-screen';
+    $('#gt-done', el).onclick = () => closeLayerEl(el);
+    return el;
+  }
   function openBattleGround(s) {
     const cooling = spotCooling(s);
     const html = `<div class="row" style="justify-content:space-between;"><div><div class="big-title">${esc(s.label)}</div>
         <div class="muted">Battle Ground · Tier ${s.tier} · ${esc(spotSubLabel(s, 'Local Park'))}${esc(spotDistSuffix(s))}</div></div>${closeBtn}</div>
       <div class="spot-hero"><canvas data-draw="mappin" data-kind="battle" width="160" height="200" style="width:80px;height:100px"></canvas></div>
       <button class="btn-primary btn-coral" id="bg-duel" ${cooling ? 'disabled' : ''}>⚔️ NPC Duel ${cooling ? '· cooling down' : '· free'}</button>
-      <div class="muted" style="text-align:center;font-size:10.5px;">Fight a local pilot. Gym leaders have their own spots.</div>`;
+      <div class="muted" style="text-align:center;font-size:10.5px;">Fight a local pilot. Gym leaders have their own spots.</div>
+      <button class="btn-primary btn-sky" id="bg-gauntlet">🏁 Field Gauntlet${gauntletState().run ? ' · continue run' : ` · ${Number(GT().entryCost) || 1} ${esc(D.ITEMS[GT().entryItem || 'props'].name)}`}</button>`;
     const el = openLayer(html, { sheet: true });
     wireClose(el);
+    $('#bg-gauntlet', el).onclick = () => { closeTop(); openGauntlet(s); };   // Field Gauntlet (pt898u)
     $('#bg-duel', el).onclick = () => {
       if (!canFight()) return;
       closeTop();
@@ -12410,6 +12713,13 @@
       Object.keys(M.backfilled || {}).forEach(id => { if (!A.backfilled[id]) A.backfilled[id] = M.backfilled[id]; });
       if (!M.needsBackfill) A.needsBackfill = false;
     }
+    // Field Gauntlet: runs used today and the first clear are never lost when the other copy is adopted
+    if (other.gauntlet && typeof other.gauntlet === 'object') {
+      const G = (chosen.gauntlet && typeof chosen.gauntlet === 'object') ? chosen.gauntlet : (chosen.gauntlet = {}), O = other.gauntlet;
+      if (O.day && O.day === G.day) G.runs = Math.max(Number(G.runs) || 0, Number(O.runs) || 0);
+      else if (O.day && !(G.day >= O.day)) { G.day = O.day; G.runs = Number(O.runs) || 0; }
+      if (O.firstClearAt && !G.firstClearAt) { G.firstClearAt = O.firstClearAt; G.outfitOwed = G.outfitOwed || !!O.outfitOwed; }
+    }
     for (const ck of ['spinCooldowns', 'parkCooldowns', 'gymCooldowns']) {
       chosen[ck] = chosen[ck] || {};
       for (const [id, ts] of Object.entries(other[ck] || {})) chosen[ck][id] = Math.max(Number(chosen[ck][id]) || 0, Number(ts) || 0);
@@ -13505,6 +13815,7 @@
   Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({ startTutorial, endTutorial, maybeStartTutorial, tutAdvance, get tutorialActive() { return !!tutorialEl; }, get cosmicActive() { return !!cosmicEl; }, get cosmicTime() { return cosmicHandle ? cosmicHandle.time() : -1; }, maybePlayCosmicIntro, endCosmicIntro, get tutorialStep() { return tutorialStep; }, get tutorialSteps() { return tutorialSteps.map(t => ({ pose: t.pose, text: t.text, screen: t.screen || '', last: !!t.last })); } }));
   // GEN2-LOCK test hooks
   Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({ xmasRule, isGen2Live, syncGen2, isGen2Num, gen2Hidden, persist, gen2ItemLocked, gen2LiveAtMs, gen2HeldCount, gen2SweepDrones, visibleDexList, friendsPending, checkGiftOrders, pumpTradeCompleteQueue, friendLookOf, dcEncList, storeCarried, cosmicBlocked, GEN2_LATCH_KEY, get gen2Live() { return gen2LiveState; }, get tradeCompleteQueueRef() { return tradeCompleteQueue; }, gen2ReqHidden, openIncomingOffer, endFightFlee }));
+  Object.assign(window.__ws, { gauntletState, gauntletRunsLeft, gauntletFoe, gauntletChampion, gauntletBaseLvl, startGauntlet, openGauntlet, openGauntletPick, openGauntletCash, gauntletPick, gauntletCashOut, gauntletContinue, gauntletGrantOutfit, gauntletResume });   // Field Gauntlet (pt898u)
   Object.assign(window.__ws, { startBandoSearch, bandoAmbushRoll, bandoAmbushFoe, loseFight, setBandoAmbush: m => { bandoAmbushMode = m || null; } });
 
   Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({
