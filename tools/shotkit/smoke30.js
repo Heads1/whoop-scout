@@ -83,7 +83,7 @@ const check = (name, ok, info = '') => {
   check('3. Notes are a short scrolling list grouped by theme with a Close button that fits on screen', pop.secs.length >= 2 && pop.n >= 6 && pop.closeVisible && pop.cardFits,
     JSON.stringify({ secs: pop.secs, n: pop.n, scrolls: pop.scrolls, closeVisible: pop.closeVisible, cardFits: pop.cardFits }));
   const text = pop.lis.join(' \n ');
-  const must = [/Field Gauntlet/, /Friend battles/, /PowerHour/, /Weekly challenges/, /31 new achievements/, /Exchange/, /accuracy/i];
+  const must = [/Field Gauntlet/, /Friend battles/, /PowerHour/, /Weekly challenges/, /31 new achievements/, /Snapback/, /Exchange/, /accuracy/i];
   const missing = must.filter(r => !r.test(text)).map(String);
   const jargon = text.match(/\bCA-\d+|\bb\d{2}\b|\bt\d{3}u\b|chroma|WebP|Chromium|deterministic|hysteresis|save migration|versionCode|smoke/gi);
   check('4. Notes cover every player-facing change since the last live build, in plain words (no internal jargon)', !missing.length && !jargon, JSON.stringify({ missing, jargon }));

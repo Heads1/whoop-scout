@@ -701,6 +701,7 @@ window.WS_DATA = {
         '31 new achievements to chase.'
       ] },
       { icon: '🛠️', title: 'Also New', bullets: [
+        "Clear the Field Gauntlet for the first time to win the Whoop Champ Snapback.",
         'Wild fights are tougher, and the Exchange is cheaper.',
         'Move accuracy now matters on the targeting ring.',
         'Bug fixes.'
