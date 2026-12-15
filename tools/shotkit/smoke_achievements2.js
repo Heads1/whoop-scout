@@ -268,7 +268,7 @@ const none = (list, ids) => ids.every(i => !list.includes(i));
       await p.evaluate(() => __ws.closeAll());
     };
     await bossWin('bardwell', 'a2-gym-1');
-    const b1 = await p.evaluate(() => ({ duo: __ws.save.journal.duoWins, bw: __ws.save.journal.bossWins, ids: (__ws.achCheck(), Object.keys(__ws.save.achievements.unlocked)), badge: !!__ws.save.badges.bardwell }));
+    const b1 = await p.evaluate(() => ({ duo: __ws.save.journal.duoWins || 0, bw: __ws.save.journal.bossWins, ids: (__ws.achCheck(), Object.keys(__ws.save.achievements.unlocked)), badge: !!__ws.save.badges.bardwell }));
     check('8d. beating a normal boss does not count as Duo Down', b1.badge && b1.duo === 0 && !b1.ids.includes('duodown') && b1.bw === 1, JSON.stringify(b1));
     await bossWin('heads', 'a2-gym-2');
     const b2 = await p.evaluate(() => ({ duo: __ws.save.journal.duoWins, ids: (__ws.achCheck(), Object.keys(__ws.save.achievements.unlocked)), badges: Object.keys(__ws.save.badges) }));
