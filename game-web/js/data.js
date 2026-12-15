@@ -180,6 +180,19 @@ window.WS_DATA = {
     clusterM: 500,
     prices: { lipo: 100, glue: 150, iron: 1400, vtx: 1500, props: 1500, beacon: 2250, stick: 2500, sciencewall: 2500, giftcard: 3000, karen: 4000 }
   },
+  // pt904u: fixed special map spots. Each one is a different landmark type every local calendar day (flips at the player's
+  // local midnight, same for every pilot): day startDay is rotation[0], the next day rotation[1], and so on, looping.
+  // Each day it is a normal landmark of that type (same pin, same screen). Shown to players within ~6 km of it.
+  // The day is the player's device-local date (same as the daily Merch store shuffle), so it flips at local midnight.
+  SPECIAL_SPOTS: [
+    // 7332 E 63rd St, Tulsa, OK 74133 (OSM / US Census geocode). Dec 15, 2026 = Item Exchange.
+    { id: 'tulsa63', lat: 36.07245, lon: -95.89451, startDay: '2026-12-15',
+      rotation: ['exchange', 'propstop', 'battle', 'shop', 'gym', 'bando', 'merch', 'casino'] },
+    // 5711 E 12th St, Tucson, AZ 85711 (US Census geocode). Same rotation, started 7 days earlier so Dec 15, 2026 = Whoop
+    // Casino and it is always one step behind Tulsa (the two are never the same type on the same day).
+    { id: 'tucson12', lat: 32.22063, lon: -110.87056, startDay: '2026-12-08',
+      rotation: ['exchange', 'propstop', 'battle', 'shop', 'gym', 'bando', 'merch', 'casino'] }
+  ],
   // CA-24 evolutions (player action on the drone detail screen; names/art in js/evolutions.js)
   EVOLUTION: {
     minLevel: 15,       // Pilot level needed (drones fly at pilot level)
