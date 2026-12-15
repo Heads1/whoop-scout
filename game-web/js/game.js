@@ -5713,7 +5713,8 @@
     const m = monByNum(sp.mon) || MON[0];
     if (sp.shiny == null) sp.shiny = shinyRoll(sp);
     // NWC-EVENT (REMOVE-CLAUSE: nwcVariant/red passed from the event spawn into the encounter)
-    const enemy = monEnemy(m, lvl, rm, null, { rarity: sp.rarity, sex: sp.sex, shiny: sp.shiny, evolved: !!sp.evolved, xmasVariant: !!sp.xmasVariant, nwcVariant: !!sp.nwcVariant, red: !!sp.red, golden: (sp.nwcVariant || sp.red) ? false : goldenRoll(sp) });
+    const wt = D.WILD_TOUGH || { hp: 1, dmg: 1 };   // balance: wild fights only (see data.js WILD_TOUGH)
+    const enemy = monEnemy(m, lvl, rm, { hp: wt.hp || 1, dmg: wt.dmg || 1, def: 1 }, { rarity: sp.rarity, sex: sp.sex, shiny: sp.shiny, evolved: !!sp.evolved, xmasVariant: !!sp.xmasVariant, nwcVariant: !!sp.nwcVariant, red: !!sp.red, golden: (sp.nwcVariant || sp.red) ? false : goldenRoll(sp) });
     // t387u: wild mythics and wild evolved forms are tankier in the fight (extra HP only; damage, defense and caught stats unchanged).
     const toughK = (sp.evolved ? ((D.EVOLUTION && D.EVOLUTION.wildHpMult) || 1.4) : 1) * (sp.rarity === 'mythic' ? ((D.EVOLUTION && D.EVOLUTION.wildMythicHpMult) || 1.6) : 1);
     if (toughK !== 1) { enemy.maxHp = Math.round(enemy.maxHp * toughK); enemy.hp = enemy.maxHp; }

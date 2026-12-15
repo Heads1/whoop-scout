@@ -130,7 +130,7 @@ const { launch, check } = require('./xmas_smoke_lib');
     });
     wrap('art loads for all 8 variants (m, f, shiny m, shiny f) in img/mon/', Object.values(dx.ok).every(v => !String(v).startsWith('MISSING')), JSON.stringify(dx.ok));
     wrap('WhoopDex shows #102 and #103 for every pilot, like any species', dx.dex102 && dx.dex103, 'cells=' + dx.cells);
-    wrap('species data: rare, no evolution, proposed stats and types', dx.s.rarity === 'rare' && dx.b.rarity === 'rare' && dx.s.type === 'Brushless' && dx.b.type === 'Carbon' && JSON.stringify(dx.s.stats) === '{"hp":120,"dmg":30,"def":18,"spd":32}' && JSON.stringify(dx.b.stats) === '{"hp":126,"dmg":32,"def":26,"spd":23}');
+    wrap('species data: rare, no evolution, proposed stats and types', dx.s.rarity === 'rare' && dx.b.rarity === 'rare' && dx.s.type === 'Brushless' && dx.b.type === 'Carbon' && JSON.stringify(dx.s.stats) === '{"hp":120,"dmg":30,"def":18,"spd":32}' && JSON.stringify(dx.b.stats) === '{"hp":100,"dmg":26,"def":21,"spd":18}');
     wrap('caught drones stay in the bag anywhere (outside both countries)', dx.bagHas === true);
     wrap('no page errors', L.errs.length === 0, L.errs.join(' | '));
   } catch (e) {

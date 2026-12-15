@@ -9402,7 +9402,7 @@ window.WS_MONSTERS = [
   "evo": "Canada only · does not evolve",
   "creature": "big brown beaver in a red buffalo-check flannel shirt",
   "desc": "A lumberjack beaver whoop in a cozy red flannel. It only lives in Canada, and it says sorry right after it slaps you with its tail.",
-  "stats": { "hp": 126, "dmg": 32, "def": 26, "spd": 23 },
+  "stats": { "hp": 100, "dmg": 26, "def": 21, "spd": 18 },
   "partsColor": { "p": "#B91C1C", "a": "#78350F" },
   "moves": [
    { "name": "Tail Slap", "short": "Tail Slap", "pow": 60, "text": "Paddle-tail slap, 96% accuracy; high critical chance.", "sig": false, "slot": "basic", "lockedUntilEvo": false, "fx": { "acc": 0.96, "crit": 0.3 } },

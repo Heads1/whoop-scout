@@ -5,7 +5,7 @@
 const { launch, check, w } = require('./xmas_smoke_lib');
 let fails = 0;
 const wrap = (name, ok, detail) => { check(name, ok, detail); if (!ok) fails++; };
-const FINAL = { lipo: 100, glue: 150, iron: 1400, vtx: 1500, props: 1500, beacon: 2250, stick: 2500, sciencewall: 2500, giftcard: 3000, karen: 4000 };
+const FINAL = { lipo: 70, glue: 105, iron: 1000, vtx: 1050, props: 1050, beacon: 1600, stick: 1750, sciencewall: 1750, giftcard: 2100, karen: 2800 };
 const center = async (p, sel) => { await p.evaluate(s => { const e = document.querySelector(s); if (e) e.scrollIntoView({ block: 'center' }); }, sel); await w(150); return p.evaluate(s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, sel); };
 const touch = async (p, sel) => { const c = await center(p, sel); if (!c) throw new Error('missing ' + sel); await p.touchscreen.tap(c.x, c.y); await w(350); };
 const view = p => p.evaluate(() => ({ bux: __ws.save.bux, items: JSON.parse(JSON.stringify(__ws.save.items)), modal: !!document.getElementById('xch-modal'), qty: (document.getElementById('xch-qty') || {}).value, total: ((document.getElementById('xch-total') || {}).textContent || '').trim(), sellOff: (document.getElementById('xch-sell') || {}).disabled, tiles: [...document.querySelectorAll('[data-xch]')].map(t => t.dataset.xch) }));
@@ -95,13 +95,13 @@ const open = (p, items, bux) => p.evaluate((items, bux) => { const S = __ws.save
     let v = await view(p);
     wrap('pick screen lists only items you have', v.tiles.join() === 'glue,karen,lipo' || v.tiles.slice().sort().join() === 'glue,karen,lipo', v.tiles.join());
     await touch(p, '[data-xch="lipo"]'); v = await view(p);
-    wrap('TOUCH tap on an item opens the quantity pop-up and it stays open; starts at 1', v.modal && v.qty === '1' && v.total === 'Sell 1 LiPo for $H 100 total?', JSON.stringify({ q: v.qty, t: v.total }));
+    wrap('TOUCH tap on an item opens the quantity pop-up and it stays open; starts at 1', v.modal && v.qty === '1' && v.total === 'Sell 1 LiPo for $H 70 total?', JSON.stringify({ q: v.qty, t: v.total }));
     await touch(p, '#xch-max'); v = await view(p);
-    wrap('Max = whole stack (400) and the total reads "Sell 400 LiPo for $H 40,000 total?"', v.qty === '400' && v.total === 'Sell 400 LiPo for $H 40,000 total?', JSON.stringify({ q: v.qty, t: v.total }));
+    wrap('Max = whole stack (400) and the total reads "Sell 400 LiPo for $H 28,000 total?"', v.qty === '400' && v.total === 'Sell 400 LiPo for $H 28,000 total?', JSON.stringify({ q: v.qty, t: v.total }));
     await touch(p, '#xch-plus'); v = await view(p);
     wrap('+ at Max stays at 400 (never above what you own)', v.qty === '400' && !v.sellOff, v.qty);
     await touch(p, '#xch-minus'); await touch(p, '#xch-minus'); v = await view(p);
-    wrap('- steps down (400 -> 398)', v.qty === '398' && v.total === 'Sell 398 LiPo for $H 39,800 total?', v.qty + ' ' + v.total);
+    wrap('- steps down (400 -> 398)', v.qty === '398' && v.total === 'Sell 398 LiPo for $H 27,860 total?', v.qty + ' ' + v.total);
     await setVal(p, '1'); await touch(p, '#xch-minus'); v = await view(p);
     wrap('- at 1 stays at 1 (never 0)', v.qty === '1' && !v.sellOff, v.qty);
     // typing with the real keyboard
@@ -144,23 +144,23 @@ const open = (p, items, bux) => p.evaluate((items, bux) => { const S = __ws.save
     await open(p, { lipo: 400, glue: 3, karen: 1 }, 1000); await w(500);
     // sell a quantity
     await touch(p, '[data-xch="lipo"]'); await setVal(p, '7'); await touch(p, '#xch-sell'); v = await view(p);
-    wrap('Sell 7: LiPo 400 -> 393, $H +700', !v.modal && v.items.lipo === 393 && v.bux === 1700, JSON.stringify({ bux: v.bux, lipo: v.items.lipo }));
+    wrap('Sell 7: LiPo 400 -> 393, $H +490', !v.modal && v.items.lipo === 393 && v.bux === 1490, JSON.stringify({ bux: v.bux, lipo: v.items.lipo }));
     // big stack
     await p.evaluate(() => { __ws.save.items.lipo = 400; __ws.save.bux = 1000; __ws.closeAll(); __ws.openExchange({ id: 'x' }); }); await w(400);
     await touch(p, '[data-xch="lipo"]'); await touch(p, '#xch-max'); await touch(p, '#xch-sell'); v = await view(p);
-    wrap('big stack: Max + Sell sells all 400 LiPo for $H 40,000 in one go', !v.modal && v.items.lipo === 0 && v.bux === 41000 && !v.tiles.includes('lipo'), JSON.stringify({ bux: v.bux, lipo: v.items.lipo, tiles: v.tiles }));
+    wrap('big stack: Max + Sell sells all 400 LiPo for $H 28,000 in one go', !v.modal && v.items.lipo === 0 && v.bux === 29000 && !v.tiles.includes('lipo'), JSON.stringify({ bux: v.bux, lipo: v.items.lipo, tiles: v.tiles }));
     // double confirm pays once
     await touch(p, '[data-xch="glue"]'); await setVal(p, '2');
     await p.evaluate(() => { const b = document.getElementById('xch-sell'); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); b.click(); b.click(); });
     await w(300); v = await view(p);
-    wrap('double confirm pays once (glue 3 -> 1, $H +300)', v.items.glue === 1 && v.bux === 41300, JSON.stringify({ bux: v.bux, glue: v.items.glue }));
+    wrap('double confirm pays once (glue 3 -> 1, $H +210)', v.items.glue === 1 && v.bux === 29210, JSON.stringify({ bux: v.bux, glue: v.items.glue }));
     // last item + oversell
     await touch(p, '[data-xch="karen"]'); await touch(p, '#xch-sell'); v = await view(p);
-    wrap('last Karen sells for $H 4,000 and the tile goes away', v.items.karen === 0 && v.bux === 45300 && !v.tiles.includes('karen'), JSON.stringify({ bux: v.bux, tiles: v.tiles }));
+    wrap('last Karen sells for $H 2,800 and the tile goes away', v.items.karen === 0 && v.bux === 32010 && !v.tiles.includes('karen'), JSON.stringify({ bux: v.bux, tiles: v.tiles }));
     const bad = await p.evaluate(() => { const S = __ws.save; S.items.glue = 5; const b = S.bux; const rs = [0, -1, 1.5, 6, 999, NaN, '2', null, Infinity].map(q => __ws.exchangeSell('glue', q)); rs.push(__ws.exchangeSell('karen', 1), __ws.exchangeSell('nope', 1)); return { rs, same: S.bux === b, glue: S.items.glue }; });
     wrap('exchangeSell rejects 0, negative, decimal, over-stack, non-numbers, items you lack', bad.rs.every(x => x === false) && bad.same && bad.glue === 5, JSON.stringify(bad));
     const okq = await p.evaluate(() => { const S = __ws.save, b = S.bux; const r = __ws.exchangeSell('glue', 5); return { r, d: S.bux - b, glue: S.items.glue }; });
-    wrap('exactly the whole stack is accepted', okq.r === true && okq.d === 750 && okq.glue === 0, JSON.stringify(okq));
+    wrap('exactly the whole stack is accepted', okq.r === true && okq.d === 525 && okq.glue === 0, JSON.stringify(okq));
     // ---- reload keeps it
     const keep = await view(p);
     await p.goto(p.url().replace('&fresh=1', ''), { waitUntil: 'domcontentloaded' });

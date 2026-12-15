@@ -197,7 +197,8 @@ window.WS_DATA = {
     // (MIN_GYM_DIST_M). The 240 m "near a Community Field" spawn radius was considered, but the generated test map has
     // about one field per ~670 m tile, so 240 m almost never groups fields. 0 turns the cluster rule off.
     clusterM: 500,
-    prices: { lipo: 100, glue: 150, iron: 1400, vtx: 1500, props: 1500, beacon: 2250, stick: 2500, sciencewall: 2500, giftcard: 3000, karen: 4000 }
+    // Balance (Heads, Dec 15): every sell price cut 30% (x0.7, rounded to tidy numbers: nearest 5 under 1000, nearest 50 from 1000 up).
+    prices: { lipo: 70, glue: 105, iron: 1000, vtx: 1050, props: 1050, beacon: 1600, stick: 1750, sciencewall: 1750, giftcard: 2100, karen: 2800 }
   },
   // pt904u: fixed special map spots. Each one is a different landmark type every local calendar day (flips at the player's
   // local midnight, same for every pilot): day startDay is rotation[0], the next day rotation[1], and so on, looping.
@@ -212,6 +213,9 @@ window.WS_DATA = {
     { id: 'tucson12', lat: 32.22063, lon: -110.87056, startDay: '2026-12-08',
       rotation: ['exchange', 'propstop', 'battle', 'shop', 'gym', 'bando', 'merch', 'casino'] }
   ],
+  // Balance (Heads, Dec 15): normal wild encounters only (startWildFight). Fight stats of the wild drone x these; gym bosses, NPC duels,
+  // Bando ambushes and caught-drone stats are untouched. hp 1.35 and dmg 1.25 land the wild's hits-to-KO-you at ~10-11 (was ~18).
+  WILD_TOUGH: { hp: 1.35, dmg: 1.25 },
   // CA-24 evolutions (player action on the drone detail screen; names/art in js/evolutions.js)
   EVOLUTION: {
     minLevel: 15,       // Pilot level needed (drones fly at pilot level)
