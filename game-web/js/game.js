@@ -1484,6 +1484,7 @@
     updateHud();
     scheduleCloud();
     maybeSyncFriendsProfile();
+    maybeSyncBattleTeam();
   }
 
   // ---- cloud bridge: native (Android + Firebase) or a mock for browser/headless testing
@@ -1675,8 +1676,10 @@
       + 55 * over40 * over40 * over40;
   };
   const BATTLE_TEAM_MAX = 3;
+  // Friend battles: the whoops picked for that one fight. The saved Battle Team is never changed by it.
+  let friendTeamIds = null;
   function teamDrones() {
-    const ids = Array.isArray(save.battleTeam) ? save.battleTeam : [];
+    const ids = Array.isArray(friendTeamIds) ? friendTeamIds : (Array.isArray(save.battleTeam) ? save.battleTeam : []);
     // Fix #14: a drone waiting in a trade never flies in a fight.
     return ids.map(id => save.drones.find(d => d && d.id === id)).filter(d => d && !isDronePendingTrade(d)).slice(0, BATTLE_TEAM_MAX);
   }
@@ -5900,7 +5903,7 @@
     fight = Object.assign({ turn: 1, lipoTurns: 0, stunTurns: 0, meStun: 0, vtxUsed: false, karenUsed: false, over: false, log: 'Your move!', drone: d, sides: { me: {}, foe: {} }, lastMoves: {} }, f);
     noteEnemySeen(fight.enemy);
     if (window.WhoopRadio) window.WhoopRadio.setDuck(true);
-    save.recentPilots = [f.pilot].concat(save.recentPilots.filter(n => n !== f.pilot)).slice(0, 3);
+    if (f.type !== 'friend') save.recentPilots = [f.pilot].concat(save.recentPilots.filter(n => n !== f.pilot)).slice(0, 3);   // a friend's name is not an NPC pilot
     if (f.type === 'wild') save.journal.pilotsMet[f.pilot] = (save.journal.pilotsMet[f.pilot] || 0) + 1;
     persist();
     renderFight();
@@ -5951,7 +5954,8 @@
     const hasSwap = canSwapInBattle();
     const leader = isBoss ? D.LEADERS.find(l => l.id === f.leaderId) : null;
     const partner = isBoss ? duoPartnerOf(leader) : null;
-    const pilotObj = (!isBoss && window.WS_PILOTS) ? window.WS_PILOTS.get(f.pilot) : null;
+    const isFriendB = f.type === 'friend';
+    const pilotObj = (!isBoss && !isFriendB && window.WS_PILOTS) ? window.WS_PILOTS.get(f.pilot) : null;
     if (isBoss && leader && S.pilotImage) {
       S.pilotImage(leader.bust); S.pilotImage(leader.full);
       if (partner) { S.pilotImage(partner.bust); S.pilotImage(partner.full); }
@@ -5960,7 +5964,9 @@
       ? `<span class="f2-duo-portraits"><canvas data-draw="leader" data-id="${leader.id}" width="84" height="84" class="f2-portrait boss"></canvas><canvas data-draw="leader" data-id="${partner.id}" width="84" height="84" class="f2-portrait boss"></canvas></span>`
       : isBoss
         ? `<canvas data-draw="leader" data-id="${f.leaderId}" width="104" height="104" class="f2-portrait boss"></canvas>`
-        : `<canvas data-draw="pilot" data-name="${esc(f.pilot)}" width="104" height="104" class="f2-portrait"></canvas>`;
+        : (isFriendB && friendLookOf(friendByUid(f.friendUid)))
+          ? `<canvas data-draw="friendhero" data-uid="${esc(f.friendUid)}" width="104" height="104" class="f2-portrait"></canvas>`
+          : `<canvas data-draw="pilot" data-name="${esc(f.pilot)}" width="104" height="104" class="f2-portrait"></canvas>`;
     const fullSrc = isBoss ? (leader && leader.full) : (pilotObj && pilotObj.full);
     const fullAlt = isBoss ? (leader && leader.name) : (pilotObj && pilotObj.name);
     const rivalFull = (isBoss && partner)
@@ -5968,7 +5974,7 @@
       : (fullSrc ? `<img class="f2-rival-full" src="${esc(fullSrc)}" alt="${esc(fullAlt || '')}"/>` : '');
     const bossTitle = (isBoss && partner) ? (leader.duoName || `${leader.name} & ${partner.name}`) : (isBoss ? leader.name : f.pilot);
     const rar = rarityById(e.rarity);
-    const sky = f.type === 'boss' ? 'boss' : (f.type === 'park' || f.type === 'gauntlet') ? 'park' : 'wild';
+    const sky = f.type === 'boss' ? 'boss' : (f.type === 'park' || f.type === 'gauntlet' || isFriendB) ? 'park' : 'wild';
     const pipsHtml = (f.enemyTeam && f.enemyTeam.length > 1)
       ? `<span class="f2-epips" id="f2-epips">${f.enemyTeam.map((tm, idx) => `<span class="f2-epip ${idx < (f.enemyIdx || 0) ? 'ko' : idx === (f.enemyIdx || 0) ? 'cur' : ''}"></span>`).join('')}</span>`
       : '';
@@ -5980,7 +5986,7 @@
         <div class="f2-enemy-card" id="enemy-card">
           ${portrait}
           <div class="grow">
-            <div class="row" style="justify-content:space-between;gap:4px;"><span class="f2-name">${esc(bossTitle)}${pipsHtml}</span>
+            <div class="row" style="justify-content:space-between;gap:4px;"><span class="f2-name">${esc(bossTitle)}${pipsHtml}${isFriendB && !f.rewarded ? '<span class="f2-practice-tag" id="f2-practice">PRACTICE</span>' : ''}</span>
               <span class="rarity-pill rarity-${rar.id === 'mythic' ? 'mythic' : rar.id}" id="f2-erarity" style="font-size:9px;">${isBoss ? `Boss ${((f.enemyIdx || 0) + 1)}/${(f.enemyTeam ? f.enemyTeam.length : 1)}` : rar.label} · Lv.${e.lvl}</span></div>
             <div class="f2-sub"><span id="f2-esub">${esc(e.name)}${sexGlyph(e)}${variantPills(e)}${xmasPill(e)}${e.mon && dexStateOf(dexKey(e.mon, e.evolved)) < 2 ? '<span class="new-dex-badge" id="f2-new-badge">NEW</span>' : ''}</span><span id="f2-ehp-txt"></span></div>
             <div class="hp-track"><div class="hp-fill-rival" id="f2-ehp"></div></div>
@@ -6454,7 +6460,7 @@
     const list = unlocked.length ? unlocked : rawList;
     const foe = sideOf('foe'), meSide = sideOf('me'), hpFrac = e.hp / e.maxHp;
 
-    if (f.type === 'boss' || f.bossAi) {   // f.bossAi: Field Gauntlet champion uses the boss AI
+    if (f.type === 'boss' || f.bossAi || f.type === 'friend') {   // f.bossAi: Field Gauntlet champion uses the boss AI; friend battles: the friend's team is played by the gym boss AI
       const pSt = hpOf('me'), foeSt = hpOf('foe');
       const tm = typeMult(typeOf('foe'), typeOf('me'));
       const lipoT = f.lipoTurns > 0 ? 2 : 1;
@@ -6531,12 +6537,13 @@
         if (bob) { bob.classList.toggle('grounded', isGrounded(nxt)); bob.innerHTML = nxt.mon ? monImg(nxt, 128) : whoopCanvas(nxt.colors, 118, false, nxt.traits, true); }
       }
       const er = fq('#f2-erarity');
-      if (er) er.textContent = `Boss ${f.enemyIdx + 1}/${f.enemyTeam.length} · Lv.${nxt.lvl}`;
+      if (er && f.type === 'friend') { const nr = rarityById(nxt.rarity); er.className = `rarity-pill rarity-${nr.id}`; er.textContent = `${nr.label} · Lv.${nxt.lvl}`; }
+      else if (er) er.textContent = `Boss ${f.enemyIdx + 1}/${f.enemyTeam.length} · Lv.${nxt.lvl}`;
       const es = fq('#f2-esub');
       if (es) es.innerHTML = `${esc(nxt.name)}${sexGlyph(nxt)}${variantPills(nxt)}`;
       const ep = fq('#f2-epips');
       if (ep) ep.innerHTML = f.enemyTeam.map((_, idx) => `<span class="f2-epip ${idx < f.enemyIdx ? 'ko' : idx === f.enemyIdx ? 'cur' : ''}"></span>`).join('');
-      fxText('enemy', `${leader ? leader.name : (f.foeName || 'Boss')} sends ${nxt.speciesName || nxt.name}!`, 'boost');
+      fxText('enemy', `${f.type === 'friend' ? f.friendName : leader ? leader.name : (f.foeName || 'Boss')} sends ${nxt.speciesName || nxt.name}!`, 'boost');
       roundTick();
       if (f.lipoTurns > 0) f.lipoTurns--;
       f.turn++; f.busy = false;
@@ -6817,6 +6824,7 @@
     f.over = true;
     if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
     playSfx('buzzStop'); playSfx('win');
+    if (f.type === 'friend') { friendBattleOver(f, true); return; }   // friend battle: its own small reward, no streak/journal fight count
     recordResult(true);
     if (f.type === 'bando') { bandoAmbushWon(f); return; }   // Bando Ambush: loot goes to the bag, no XP or $H
     if (f.type === 'gauntlet') { gauntletRoundWon(f); return; }   // Field Gauntlet: the pot grows, no per-fight XP or $H
@@ -7136,6 +7144,7 @@
     f.over = true;
     if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
     playSfx('defeat'); setTimeout(() => playSfx('lose'), 700);
+    if (f.type === 'friend') { friendBattleOver(f, false); return; }
     lastFight = { won: false, xp: 0, bux: 0, items: {} };
     recordResult(false);
     if (f.type === 'wild') save.cleared[f.spawn.key] = Date.now();
@@ -7165,6 +7174,7 @@
     if (!f) return;
     f.over = true;
     if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
+    if (f.type === 'friend') { friendBattleOver(f, false, true); return; }   // forfeiting a friend battle counts as a loss
     save.journal.flees++;
     save.journal.streak = 0;
     save.journal.streakHeatPaid = 0;
@@ -10722,6 +10732,7 @@
   function friendsBannerFor(req) {
     const name = req.fromName || 'A pilot';
     if (req.type === 'present') return `🎁 ${name} sent you a present! +$H ${req.bux || 0}`;
+    if (req.type === 'battle') return req.won ? `⚔️ ${name} beat your team` : `⚔️ Your team held against ${name}!`;
     if (req.type === 'trade' && req.payload && req.payload.counter) return name + ' replied to your trade. Tap to confirm';
     if (req.type === 'trade' && isGiftRequest(req)) return name + ' is gifting you a drone';
     if (req.type === 'trade') return name + ' sent a trade request';
@@ -10856,6 +10867,7 @@
     try { noticeDeclinedTrades(); } catch (e) { console.warn('noticeDeclinedTrades', e); }
     try { ackOldTradeResults(done); } catch (e) { /* ignore */ }
     try { receivePresents(); } catch (e) { console.warn('receivePresents', e); }
+    try { receiveBattleResults(); } catch (e) { console.warn('receiveBattleResults', e); }
     maybeToastNewRequests();
     try { boardCheckMine(false); } catch (e) { /* ignore */ }   // t766u: is my board card still up?
     refreshFriendsChrome();
@@ -11342,12 +11354,257 @@
     }
     if (got) { persist(); updateHud(); playSfx('buy'); }
   }
+  // ---- Friend battles (async). You fight a saved copy of a friend's 3-drone Battle Team (battleTeam/{uid}), played by
+  // the gym boss AI. Their drones are rebuilt here from species + IVs (+ evolved) at their level, capped at their profile
+  // level, and every drone goes through sanitizeIncomingDrone; stored stats are never used. One REWARDED battle per friend
+  // every 24 h (server-checked claim battleSent/{me}/to/{friend}, like presents); after that, practice battles with no rewards.
+  function friendBattleCfg() { return Object.assign({ cooldownMs: 86400000, winXp: [30, 3], winBux: [50, 1], lossXpShare: 0.34 }, D.FRIEND_BATTLE || {}); }
+  function friendBattleSupported() {
+    return !!(friendsApi && typeof friendsApi.battleTeamGet === 'function' && (typeof friendsApi.battleSupported !== 'function' || friendsApi.battleSupported()));
+  }
+  function battleLastMs(uid) {
+    const srv = friendsSnap && friendsSnap.battleSentAt && Number(friendsSnap.battleSentAt[uid]) || 0;
+    const loc = save && save.friends && save.friends.battleSentAt && Number(save.friends.battleSentAt[uid]) || 0;
+    return Math.max(srv, loc);
+  }
+  function battleCooldownLeftMs(uid, now = Date.now()) {
+    const last = battleLastMs(uid);
+    return last ? Math.max(0, last + friendBattleCfg().cooldownMs - now) : 0;
+  }
+  function friendBattleRewards(won, L = save.level) {
+    const C = friendBattleCfg(), lv = Math.max(1, Number(L) || 1);
+    const winXp = Math.round(C.winXp[0] + C.winXp[1] * lv);
+    return won ? { xp: winXp, bux: Math.round(C.winBux[0] + C.winBux[1] * lv) } : { xp: Math.round(winXp * C.lossXpShare), bux: 0 };
+  }
+  // The level their drones fight at: the snapshot's level, never above the friend's profile level (or ours if that is unknown).
+  function friendBattleLevel(docLevel, profileLevel) {
+    const a = Math.floor(Number(docLevel)) || 0, b = Math.floor(Number(profileLevel)) || 0;
+    const cap = b > 0 ? b : Math.max(1, save.level || 1);
+    return clamp(Math.min(a > 0 ? a : cap, cap), 1, D.MAX_LEVEL);
+  }
+  function friendBattleDrone(raw, lvl) {
+    const d = sanitizeIncomingDrone(raw);
+    if (!d || !d.mon || gen2Hidden(d.mon)) return null;
+    const sp = monByNum(d.mon);
+    if (!sp) return null;
+    const L = clamp(Math.floor(Number(lvl)) || 1, 1, D.MAX_LEVEL);
+    const base = makeMonDrone(sp.num, { ivs: d.ivs, rarity: d.rarity }).base;   // never the stored base/stats
+    const k = statScale(L) * evoMult(d);
+    const maxHp = Math.max(1, Math.round(base.hp * k));
+    const evoName = d.evolved && evoOf(sp.num) ? evoOf(sp.num).name : sp.name;
+    const e = { name: d.name || evoName, speciesName: evoName, lvl: L, rarity: d.rarity, mon: sp.num, sex: d.sex, shiny: !!d.shiny, type: sp.type,
+      maxHp, hp: maxHp, dmg: Math.round(base.dmg * k), def: Math.round(base.def * k), ivs: d.ivs.slice() };
+    if (d.evolved) e.evolved = true;
+    if (d.golden) e.golden = true;
+    if (d.xmasVariant) e.xmasVariant = true;
+    e.moves = movesFor(e);
+    return e;
+  }
+  function friendBattleSquad(doc, profileLevel) {
+    if (!doc || !Array.isArray(doc.team)) return [];
+    const L = friendBattleLevel(doc.level, profileLevel);
+    return doc.team.slice(0, 3).map(raw => friendBattleDrone(raw, L)).filter(Boolean);
+  }
+  // What friends fight: species, nickname, sex, rarity, IVs and the look flags of the 3 Battle Team whoops, plus our level.
+  // No stats and no moves (both are rebuilt from the species on the other phone).
+  function battleTeamSnapshot() {
+    const ids = Array.isArray(save.battleTeam) ? save.battleTeam : [];
+    const team = ids.map(id => (save.drones || []).find(d => d && d.id === id)).filter(d => d && d.mon && !gen2Hidden(d.mon)).slice(0, 3).map(d => {
+      const o = { mon: Number(d.mon), name: String(d.name || '').slice(0, 24), sex: d.sex === 'f' ? 'f' : 'm', shiny: !!d.shiny, rarity: String(d.rarity || ''), ivs: droneIvs(d) };
+      if (d.evolved) o.evolved = true;
+      if (d.golden) o.golden = true;
+      if (d.xmasVariant) o.xmasVariant = true;
+      return o;
+    });
+    return { v: 1, level: Math.max(1, Math.floor(Number(save.level) || 1)), team };
+  }
+  let lastBattleTeamKey = '', battleTeamTimer = null, battleTeamRetryAt = 0;
+  function maybeSyncBattleTeam() {
+    if (!friendsApi || !save || !account || !friendBattleSupported() || typeof friendsApi.battleTeamSave !== 'function') return;
+    if (Date.now() < battleTeamRetryAt) return;
+    let key = '';
+    try { key = JSON.stringify(battleTeamSnapshot()); } catch (e) { return; }
+    if (key === lastBattleTeamKey) return;
+    lastBattleTeamKey = key;
+    if (battleTeamTimer) clearTimeout(battleTeamTimer);
+    battleTeamTimer = setTimeout(() => {
+      battleTeamTimer = null;
+      let snap;
+      try { snap = battleTeamSnapshot(); } catch (e) { return; }
+      Promise.resolve(friendsApi.battleTeamSave(snap)).then(r => {
+        if (r && r.ok) return;
+        lastBattleTeamKey = '';                                // try again later (rules not deployed yet, offline...)
+        battleTeamRetryAt = Date.now() + 10 * 60000;
+      }).catch(() => { lastBattleTeamKey = ''; battleTeamRetryAt = Date.now() + 10 * 60000; });
+    }, params.get('mockfriends') === '1' ? 50 : 2500);
+  }
+  // Results of rewarded battles friends fought against our team: one notice each, then removed from the server.
+  function receiveBattleResults() {
+    if (!friendsSnap || !Array.isArray(friendsSnap.battleResults) || !friendsSnap.battleResults.length || !save) return;
+    if (fight && !fight.over) { tradesWaitingForFight = true; return; }
+    const fs = ensureFriendsSave();
+    fs.seenBattleResultIds = Array.isArray(fs.seenBattleResultIds) ? fs.seenBattleResultIds : [];
+    const have = new Set(fs.seenBattleResultIds);
+    let got = 0;
+    for (const r of friendsSnap.battleResults) {
+      if (!r || !r.id) continue;
+      if (!have.has(r.id)) {
+        have.add(r.id); fs.seenBattleResultIds.push(r.id);
+        showFriendsBanner({ id: 'battle-' + r.id, type: 'battle', fromName: r.fromName || 'A friend', won: !!r.won });
+        got++;
+      }
+      try { friendsApi.claimBattleResult && friendsApi.claimBattleResult(r.id); } catch (e) { /* ignore */ }
+    }
+    if (fs.seenBattleResultIds.length > 400) fs.seenBattleResultIds = fs.seenBattleResultIds.slice(-400);
+    if (got) persistLocal();
+  }
+  function battleBtnHtml(f) {
+    if (!friendBattleSupported()) return '';
+    const practice = battleCooldownLeftMs(f.uid) > 0;
+    return `<button type="button" class="friend-battle-btn${practice ? ' practice' : ''}" data-battle="${esc(f.uid)}" title="${practice ? 'Practice battle (no rewards)' : 'Battle their team'}" aria-label="Battle ${esc(f.name || 'friend')}"><span class="fp-ic">⚔️</span><small>${practice ? 'Practice' : 'Battle'}</small></button>`;
+  }
+  const FRIEND_BATTLE_RULES_MSG = "Friend battles aren't switched on yet. Try again soon.";
+  let friendBattleLoading = false;
+  async function openFriendBattle(uid) {
+    if (friendBattleLoading || (fight && !fight.over)) return null;
+    if (!friendBattleSupported()) { toast('Friend battles need the latest update.', 'warn'); return null; }
+    const f = friendByUid(uid);
+    if (!f) { toast('You can only battle friends.', 'warn'); return null; }
+    const nm = f.name || f.handle || 'Pilot';
+    const html = `${header('⚔️', `Battle ${esc(nm)}`, 'Friend Battle', '', 'linear-gradient(135deg,#7C3AED,#F97316)')}
+      <div class="screen-pad" style="gap:10px;" id="fb-pad"><div class="friends-offline" id="fb-loading">Loading ${esc(nm)}'s Battle Team…</div>
+        <button type="button" class="btn-ghost" data-close>← Back to Friends</button></div>`;
+    const el = openLayer(html);
+    el.id = el.id || 'fb-layer';
+    wireClose(el);
+    const pad = $('#fb-pad', el);
+    const bindBack = () => pad.querySelectorAll('[data-close]').forEach(b => bindTap(b, () => closeLayerEl(el)));
+    const showMsg = (id, msg) => { pad.innerHTML = `<div class="friends-offline" id="${id}">${esc(msg)}</div><button type="button" class="btn-ghost" data-close>← Back to Friends</button>`; bindBack(); };
+    friendBattleLoading = true;
+    let res = null, prof = null;
+    try {
+      [res, prof] = await Promise.all([
+        Promise.resolve(friendsApi.battleTeamGet(uid)).catch(() => null),
+        friendsApi.getProfile ? Promise.resolve(friendsApi.getProfile(uid)).catch(() => null) : Promise.resolve(null)
+      ]);
+    } finally { friendBattleLoading = false; }
+    if (!el.isConnected) return null;
+    if (!res || !res.ok) {
+      if (res && res.reason === 'rules') showMsg('fb-unavailable', FRIEND_BATTLE_RULES_MSG);
+      else if (res && res.reason === 'unavailable') showMsg('fb-unavailable', res.message || 'Friend battles need the latest update.');
+      else showMsg('fb-unavailable', "Couldn't load their Battle Team. Check your connection and try again.");
+      return el;
+    }
+    const profLvl = prof && prof.ok && Number(prof.level) > 0 ? Number(prof.level) : (Number(f.profileLevel) || Number(f.level) || 0);
+    const theirs = res.exists ? friendBattleSquad(res, profLvl) : [];
+    if (!theirs.length) { showMsg('fb-noteam', `${nm} hasn't set up a Battle Team yet. It shows up after they open the latest version.`); return el; }
+    const usable = d => d && droneStats(d).hp > 0 && !isDronePendingTrade(d);
+    let picks = (Array.isArray(save.battleTeam) ? save.battleTeam : []).map(id => (save.drones || []).find(d => d && d.id === id)).filter(usable).map(d => d.id).slice(0, 3);
+    let starting = false;
+    const card = (d, lvl, extra = '') => `<div class="fb-card r-${esc(d.rarity || 'common')}">${droneArt(d, 56)}<b>${esc(d.name)}${sexGlyph(d)}</b><small>${esc(rarityById(d.rarity).label)} · Lv.${lvl}</small>${variantPills(d)}${extra}</div>`;
+    const paint = () => {
+      const left = battleCooldownLeftMs(uid);
+      const rewarded = left <= 0;
+      const rw = friendBattleRewards(true);
+      const mine = [0, 1, 2].map(i => {
+        const d = picks[i] && (save.drones || []).find(x => x && x.id === picks[i]);
+        if (!d) return `<button type="button" class="fb-card fb-slot empty" data-fb-slot="${i}"><span class="fb-plus">+</span><small>Pick a whoop</small></button>`;
+        const st = droneStats(d);
+        return `<button type="button" class="fb-slot" data-fb-slot="${i}">${card(d, save.level, `<small class="fb-hp">HP ${st.hp}/${st.maxHp}</small>`)}</button>`;
+      }).join('');
+      pad.innerHTML = `
+        <div class="fb-mode ${rewarded ? 'rewarded' : 'practice'}" id="fb-mode">${rewarded
+          ? `Rewarded battle (1 per friend per day): win for +${fmt(rw.xp)} XP and +$H ${fmt(rw.bux)}.`
+          : `Practice battle · no rewards. Your next rewarded battle with ${esc(nm)} is in ${formatCooldownPill(left)}.`}</div>
+        <div class="friends-section-title">${esc(nm)}'s team</div>
+        <div class="fb-team" id="fb-their">${theirs.map(e => card(e, e.lvl)).join('')}</div>
+        <div class="friends-section-title">Your team <small class="muted">(tap to change)</small></div>
+        <div class="fb-team" id="fb-mine">${mine}</div>
+        <button type="button" class="btn-primary" id="fb-go" ${picks.length ? '' : 'disabled'}>⚔️ ${rewarded ? 'Battle!' : 'Practice battle'}</button>
+        <button type="button" class="btn-ghost" data-close>← Back to Friends</button>`;
+      hydrate(pad);
+      bindBack();
+      pad.querySelectorAll('[data-fb-slot]').forEach(b => b.onclick = () => {
+        const i = Number(b.dataset.fbSlot);
+        openDroneBag(null, { tradePick: {
+          title: 'Pick a whoop',
+          sub: `Pick a whoop to battle ${nm}'s team`,
+          blockFor: d => (!d.mon ? { code: 'missing', message: "That whoop can't fly in friend battles." }
+            : droneStats(d).hp <= 0 ? { code: 'crashed', message: 'That whoop is crashed. Repair it first.' }
+            : isDronePendingTrade(d) ? { code: 'pending', message: 'In a pending trade. Cancel it first.' }
+            : (picks.includes(d.id) && picks[i] !== d.id) ? { code: 'team', message: 'Already picked for this battle.' } : null),
+          onPick: d => { const next = picks.slice(); next[i] = d.id; picks = next.filter(Boolean).slice(0, 3); closeTop(); paint(); }
+        } });
+      });
+      const go = $('#fb-go', pad);
+      if (go) go.onclick = () => startFriendBattle();
+    };
+    async function startFriendBattle() {
+      if (starting || (fight && !fight.over)) return;
+      const ids = picks.map(id => (save.drones || []).find(d => d && d.id === id)).filter(usable).map(d => d.id).slice(0, 3);
+      if (!ids.length) { toast('Pick at least one healthy whoop.', 'warn'); return; }
+      starting = true;
+      let rewarded = false, claimAtMs = 0;
+      try {
+        if (battleCooldownLeftMs(uid) <= 0) {
+          const r = await Promise.resolve(friendsApi.battleStart(uid)).catch(() => null);
+          if (r && r.ok) {
+            rewarded = true; claimAtMs = Number(r.claimAtMs) || 0;
+            const fs = ensureFriendsSave();
+            fs.battleSentAt = fs.battleSentAt || {};
+            fs.battleSentAt[uid] = Date.now();
+            persistLocal();
+          } else toast(r && r.reason === 'cooldown' ? "Today's rewarded battle is used up, so this is a practice battle." : "Couldn't start a rewarded battle, so this is a practice battle.", 'warn');
+        }
+      } finally { starting = false; }
+      if (!el.isConnected || (fight && !fight.over)) return;
+      const squad = friendBattleSquad(res, profLvl);
+      if (!squad.length) return;
+      closeLayerEl(el);
+      friendTeamIds = ids;
+      beginFight({ type: 'friend', friendUid: uid, friendName: nm, rewarded, claimAtMs, pilot: nm, title: `Battle ${nm}`,
+        subtitle: rewarded ? 'Friend Battle' : 'Practice battle', enemyTeam: squad, enemyIdx: 0, enemy: squad[0], bossStunCount: 0 });
+    }
+    paint();
+    el._fbPaint = paint;
+    return el;
+  }
+  function friendBattleOver(f, won, fled) {
+    friendTeamIds = null;
+    let xp = 0, bux = 0;
+    if (f.rewarded) {
+      const rw = friendBattleRewards(won);
+      bux = rw.bux;
+      save.bux += bux;
+      xp = boostXp(rw.xp);
+      gainXp(xp, { raw: true });
+      if (won) save.journal.friendBattlesWon = (Number(save.journal.friendBattlesWon) || 0) + 1;
+      try { if (friendsApi && friendsApi.battleResult) Promise.resolve(friendsApi.battleResult({ toUid: f.friendUid, toName: f.friendName, won: !!won, claimAtMs: f.claimAtMs })).catch(() => {}); } catch (e) { /* ignore */ }
+    }
+    lastFight = { won: !!won, xp, bux, items: {} };
+    persist();
+    closeTop();   // the fight screen
+    const nm = f.friendName || 'Friend';
+    const title = won ? `You beat ${nm}'s team!` : `${nm}'s team held!`;
+    const html = `${header(won ? '🏆' : '💥', won ? 'You Won' : 'You Lost', esc(nm), f.rewarded ? '<span class="soft-chip sky">Friend Battle</span>' : '<span class="soft-chip">Practice battle</span>', won ? 'linear-gradient(135deg,#7C3AED,#0EA5E9)' : 'linear-gradient(135deg,#F43F5E,#F97316)')}
+      <div class="screen-pad" style="gap:12px;">
+        <div class="outcome-stage fb-outcome">${(f.enemyTeam || []).map(e => droneArt(e, 76, !!won)).join('')}</div>
+        <div class="fb-result-title" id="fb-result-title">${esc(title)}</div>
+        ${f.rewarded ? rewardChips({ xp, bux }) : '<div class="fb-mode practice" id="fb-result-practice">Practice battle · no rewards</div>'}
+        <div class="win-bottom-wrap" style="margin-top:auto;"><button class="btn-primary" style="width:100%;" id="fb-cont">Continue</button></div>
+      </div>`;
+    const el = openLayer(html, { bags: true, onClose: () => { fight = null; renderSpawns(); flushTradesAfterFight(); } });
+    $('#fb-cont', el).onclick = () => closeTop();
+    if (fled) toast('You forfeited the friend battle', 'warn');
+    return el;
+  }
   function friendsRowHtml(f) {
     const pending = (friendsSnap.outgoingTrades || []).some(r => r.toUid === f.uid);
     const nm = f.name || f.handle || 'Pilot';
     return `<div class="friends-row" data-friend="${esc(f.uid)}">
       <button type="button" class="friends-who" data-friend-view="${esc(f.uid)}" aria-label="View ${esc(nm)}">${friendAvatarHtml(f)}<span class="friends-name">${esc(nm)}</span></button>
       ${presentBtnHtml(f)}
+      ${battleBtnHtml(f)}
       <div class="friends-actions"><button type="button" class="btn-primary" data-trade="${esc(f.uid)}" ${pending ? 'disabled title="Offer already pending"' : ''}>${pending ? 'Pending' : 'Trade'}</button><button type="button" class="btn-ghost" data-remove="${esc(f.uid)}">Remove</button></div>
     </div>`;
   }
@@ -11801,6 +12058,7 @@
           else toast((r && r.message) || 'Could not decline', 'warn');
         });
         pad.querySelectorAll('[data-present]').forEach(b => b.onclick = () => sendFriendPresent(b.dataset.present, () => paint()));
+        pad.querySelectorAll('[data-battle]').forEach(b => b.onclick = () => openFriendBattle(b.dataset.battle));
         pad.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => {
           const uid = b.dataset.remove;
           const f = (friendsSnap.friends || []).find(x => x.uid === uid);
@@ -11834,6 +12092,7 @@
         if (add) add.onclick = () => openAddFriend(() => paint());
       } catch (e) { console.warn('friends wire', e); try { wireClose(el); } catch (e2) {} }
       pad._painting = false;
+      if (pendingOpen && pendingOpen.type === 'battle') pendingOpen = null;   // a battle notice just opens Friends
       if (pendingOpen && friendsListsLoaded()) {
         const req = pendingOpen;
         pendingOpen = null;
@@ -12489,7 +12748,8 @@
         <div class="kpi-3col"><div class="kpi-box"><div class="kpi-num">${j.flees}</div><div class="kpi-lbl">Flees</div></div>
           <div class="kpi-box"><div class="kpi-num">${j.spins}</div><div class="kpi-lbl">Prop Spins</div></div>
           <div class="kpi-box"><div class="kpi-num" id="j-walk-num">${isMetricUnits() ? j.km.toFixed(2) : (j.km * 0.621371).toFixed(2)}</div><div class="kpi-lbl" id="j-walk-lbl">${isMetricUnits() ? 'km Walked' : 'mi Walked'}</div></div></div>
-        <div class="kpi-3col"><div class="kpi-box"><div class="kpi-num" id="j-casino-spent" style="color:#BE185D;">$H ${fmt(casinoSpent())}</div><div class="kpi-lbl">$H at Casino</div></div></div>
+        <div class="kpi-3col"><div class="kpi-box"><div class="kpi-num" id="j-casino-spent" style="color:#BE185D;">$H ${fmt(casinoSpent())}</div><div class="kpi-lbl">$H at Casino</div></div>
+          <div class="kpi-box"><div class="kpi-num" id="j-friend-wins" style="color:#7C3AED;">${fmt(Number(j.friendBattlesWon) || 0)}</div><div class="kpi-lbl">Friend Battles Won</div></div></div>
         <div class="kpi-2col"><div class="kpi-box" style="text-align:left;padding:9px 12px;"><div class="kpi-lbl">RAREST OPPONENT</div>
             <div style="font-size:13px;font-weight:900;color:#B45309;">${j.rarest ? '★ ' + esc(j.rarest.name) : '—'}</div><div class="muted" style="font-size:10.5px;">${j.rarest ? rarityById(j.rarest.rarity).label + ' · ' + esc(j.rarest.pilot) : 'Win a wild fight'}</div></div>
           <div class="kpi-box" style="text-align:left;padding:9px 12px;"><div class="kpi-lbl">BATTLE RECORD</div>
@@ -13096,6 +13356,8 @@
     openTradePicker, openTradeConfirm, isDronePendingTrade, pendingTradeDroneIds, noticeDeclinedTrades, toggleTeamMember, tradeLabel, tradeBlockReason, canTradeDrone, tradeBlockNote, isMythicDrone, tradingConfig,
     simulatePeerAccept: (tradeId, drone) => friendsApi && friendsApi.simulatePeerAccept && friendsApi.simulatePeerAccept(tradeId, drone, (save && save.drones) || []),
     STOP_LOOK, STOP_LOOK_DEFAULT };
+  Object.assign(window.__ws, { openFriendBattle, friendBattleSquad, friendBattleDrone, friendBattleLevel, friendBattleRewards, battleTeamSnapshot, maybeSyncBattleTeam, receiveBattleResults, battleCooldownLeftMs, friendBattleSupported, openFriendsScreen: o => openFriends(o) });
+  Object.defineProperty(window.__ws, 'friendTeamIds', { get() { return friendTeamIds ? friendTeamIds.slice() : null; } });
 
   if (typeof window.wsTrustedNow !== 'function') window.wsTrustedNow = () => trustedNow();
   // NWC-EVENT (REMOVE-CLAUSE: hands the game API to nwc.js, incl. the openRepairHub/isDronePendingTrade hooks added for the raid)

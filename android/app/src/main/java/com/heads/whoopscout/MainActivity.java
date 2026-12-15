@@ -464,6 +464,22 @@ public class MainActivity extends Activity implements SensorEventListener {
         @JavascriptInterface public void friendsClaimPresent(final String opId, final String presentId) {   // Xmas update A
             main.post(new Runnable() { @Override public void run() { if (friends != null) friends.claimPresent(opId, presentId); } });
         }
+        // Friend battles (async): battleTeam/{uid}, battleSent/{me}/to/{friend}, battleResults/{id}
+        @JavascriptInterface public void friendsBattleTeamSave(final String opId, final String json) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.battleTeamSave(opId, json); } });
+        }
+        @JavascriptInterface public void friendsBattleTeamGet(final String opId, final String uid) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.battleTeamGet(opId, uid); } });
+        }
+        @JavascriptInterface public void friendsBattleStart(final String opId, final String json) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.battleStart(opId, json); } });
+        }
+        @JavascriptInterface public void friendsBattleResult(final String opId, final String json) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.battleResult(opId, json); } });
+        }
+        @JavascriptInterface public void friendsClaimBattleResult(final String opId, final String id) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.claimBattleResult(opId, id); } });
+        }
         @JavascriptInterface public void friendsSweepExpired(final String opId, final String ignored) {
             main.post(new Runnable() { @Override public void run() { if (friends != null) friends.sweepExpired(opId); } });
         }

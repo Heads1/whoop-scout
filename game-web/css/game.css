@@ -3350,4 +3350,26 @@ html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-
 }
 #app .whoop-marker.ph-feat .wm-img { filter: drop-shadow(0 0 7px rgba(253, 224, 71, .95)) drop-shadow(0 0 14px rgba(245, 158, 11, .75)) drop-shadow(0 3px 5px rgba(15, 23, 42, .4)); }
 @keyframes phGlow { 0%,100% { transform: scale(.82); opacity: .75; } 50% { transform: scale(1.12); opacity: 1; } }
+/* Friend battles */
+.friend-battle-btn { flex-shrink: 0; width: 52px; height: 56px; border-radius: 14px; border: 2px solid #C4B5FD; background: linear-gradient(180deg, #F5F3FF, #EDE9FE); color: #6D28D9; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; cursor: pointer; font: inherit; }
+.friend-battle-btn .fp-ic { font-size: 22px; line-height: 1; }
+.friend-battle-btn small { font-size: 10px; font-weight: 900; line-height: 1.1; }
+.friend-battle-btn:active { transform: scale(.95); }
+.friend-battle-btn.practice { border-color: #CBD5E1; background: #F1F5F9; color: #475569; }
+.fb-mode { border-radius: 14px; padding: 9px 12px; font-size: 12.5px; font-weight: 800; line-height: 1.35; }
+.fb-mode.rewarded { background: #EDE9FE; color: #5B21B6; border: 1.5px solid #C4B5FD; }
+.fb-mode.practice { background: #F1F5F9; color: #334155; border: 1.5px dashed #94A3B8; }
+.fb-team { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.fb-card { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 14px; border: 1.5px solid #E2E8F0; background: #FFFFFF; box-shadow: var(--shadow); text-align: center; min-width: 0; }
+.fb-card b { font-size: 11.5px; font-weight: 900; color: #0F172A; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fb-card small { font-size: 10px; font-weight: 800; color: #64748B; }
+.fb-card .fb-hp { color: #16A34A; }
+.fb-card.r-rare { border-color: #7DD3FC; } .fb-card.r-epic { border-color: #C4B5FD; } .fb-card.r-mythic { border-color: #FCD34D; }
+.fb-slot { padding: 0; border: none; background: none; font: inherit; cursor: pointer; min-width: 0; }
+.fb-slot > .fb-card { height: 100%; }
+.fb-slot.empty { border: 2px dashed #CBD5E1; border-radius: 14px; background: #F8FAFC; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 110px; color: #64748B; }
+.fb-plus { font-size: 26px; font-weight: 900; line-height: 1; }
+.fb-outcome { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 18px; background: linear-gradient(180deg, #EDE9FE, #BEEBC2); border-radius: 18px; }
+.fb-result-title { text-align: center; font-size: 20px; font-weight: 900; color: #1E293B; }
+.f2-practice-tag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 8px; background: #475569; color: #FFFFFF; font-size: 9px; font-weight: 900; letter-spacing: .04em; vertical-align: middle; }
 

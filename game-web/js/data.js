@@ -179,6 +179,11 @@ window.WS_DATA = {
   // Small reward rolled on the receiver's phone from the present id: some $H + 1-2 common/uncommon items, small rare chance.
   FRIEND_PRESENT: { cooldownMs: 24 * 3600 * 1000, bux: [15, 45], itemRolls: [{ n: 1, w: 60 }, { n: 2, w: 40 }],
     itemPool: [{ k: 'lipo', w: 45 }, { k: 'glue', w: 45 }, { k: 'props', w: 4 }, { k: 'iron', w: 3 }, { k: 'vtx', w: 2 }, { k: 'stick', w: 1 }, { k: 'sciencewall', w: 0.5 }] },
+  // Friend battles (async): you fight a saved copy of a friend's Battle Team. One REWARDED battle per friend every 24 h
+  // (server-checked, battleSent/{me}/to/{friend}), then unlimited practice battles with no rewards. Rewards are XP and $H
+  // only (no Parts, no items). Win: winXp[0] + winXp[1] * your level XP and winBux[0] + winBux[1] * level $H.
+  // Loss (or forfeit) in a rewarded battle: lossXpShare of the win XP, no $H.
+  FRIEND_BATTLE: { cooldownMs: 24 * 3600 * 1000, winXp: [30, 3], winBux: [50, 1], lossXpShare: 0.34 },
   // t342u: first-run Beginner Bundle. The Beginner Bag (20 slots, 70 since Dec 2026) is tier 0 and is NOT on the paid BAG_LADDER
   // (18 shop tiers, prices and unlock levels stay the same). Item ids: lipo, glue (E6000), iron, beacon.
   BEGINNER_BAG: { tier: 0, level: 1, cap: 70, price: 0, name: "Beginner Bag", packColor: "#94A3B8", packAccent: "#E2E8F0", fx: "solid", tierLabel: "Beginner" },

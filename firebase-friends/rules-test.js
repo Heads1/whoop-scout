@@ -104,6 +104,38 @@ async function no(name, p) { try { await assertFails(p); pass++; console.log('PA
   await no('board: signed-out read refused', f.getDoc(f.doc(env.unauthenticatedContext().firestore(), 'board/A')));
   await no("board: delete someone else's card refused", f.deleteDoc(f.doc(C, 'board/A')));
   await ok('board: delete my own card', f.deleteDoc(f.doc(B, 'board/B')));
+  // --- Friend battles (async)
+  const bteam = (uid, extra = {}) => Object.assign({ uid, v: 1, level: 12, team: [{ mon: 4, name: 'Orangie', sex: 'm', shiny: false, rarity: 'common', ivs: [1, 2, 3] }], updatedAt: f.serverTimestamp() }, extra);
+  await ok('battle: owner saves battleTeam', f.setDoc(f.doc(A, 'battleTeam/A'), bteam('A')));
+  await ok('battle: owner updates battleTeam', f.setDoc(f.doc(A, 'battleTeam/A'), bteam('A', { level: 13 })));
+  await no("battle: writing someone else's battleTeam refused", f.setDoc(f.doc(A, 'battleTeam/B'), bteam('B')));
+  await no('battle: extra field (stats) refused', f.setDoc(f.doc(A, 'battleTeam/A'), bteam('A', { stats: { hp: 9999 } })));
+  await no('battle: 4 drones refused', f.setDoc(f.doc(A, 'battleTeam/A'), bteam('A', { team: [{}, {}, {}, {}] })));
+  await no('battle: level 999 refused', f.setDoc(f.doc(A, 'battleTeam/A'), bteam('A', { level: 999 })));
+  await no('battle: backdated updatedAt refused', f.setDoc(f.doc(A, 'battleTeam/A'), bteam('A', { updatedAt: f.Timestamp.fromMillis(now() - 86400000) })));
+  await ok('battle: a friend reads my battleTeam', f.getDoc(f.doc(B, 'battleTeam/A')));
+  await ok('battle: a friend reads a missing battleTeam (not set up yet)', f.getDoc(f.doc(A, 'battleTeam/B')));
+  await no('battle: a non-friend cannot read my battleTeam', f.getDoc(f.doc(C, 'battleTeam/A')));
+  await no('battle: listing battleTeam refused', f.getDocs(f.collection(B, 'battleTeam')));
+  const claim = db => f.setDoc(f.doc(db, 'battleSent/' + (db === A ? 'A' : db === B ? 'B' : 'C') + '/to/' + (db === C ? 'A' : db === A ? 'B' : 'A')), { lastAt: f.serverTimestamp(), toUid: db === C ? 'A' : db === A ? 'B' : 'A' });
+  await ok('battle: A claims the rewarded battle with B', claim(A));
+  await no('battle: a second rewarded claim within 24 h refused', claim(A));
+  await no('battle: rewarded claim with a non-friend refused', claim(C));
+  const lastAt = (await f.getDoc(f.doc(A, 'battleSent/A/to/B'))).data().lastAt;
+  const res = (id, extra = {}) => f.setDoc(f.doc(A, 'battleResults/' + id), Object.assign({ fromUid: 'A', toUid: 'B', fromName: 'a', toName: 'b', won: true, claimAt: lastAt, createdAt: f.serverTimestamp() }, extra));
+  const rid = 'A_B_' + lastAt.toMillis();
+  await no('battle: result with the wrong id refused', res('A_B_123'));
+  await no('battle: result with a claimAt that is not my claim refused', res('A_B_' + (lastAt.toMillis() - 1000), { claimAt: f.Timestamp.fromMillis(lastAt.toMillis() - 1000) }));
+  await no('battle: result with extra fields (rewards) refused', res(rid, { bux: 9999 }));
+  await ok('battle: A posts the result for B', res(rid));
+  await no('battle: the same result again refused (one per claim)', res(rid, { won: false }));
+  await no('battle: C cannot post a result to A', f.setDoc(f.doc(C, 'battleResults/C_A_1'), { fromUid: 'C', toUid: 'A', fromName: 'c', toName: 'a', won: true, claimAt: lastAt, createdAt: f.serverTimestamp() }));
+  const bq = await f.getDocs(f.query(f.collection(B, 'battleResults'), f.where('toUid', '==', 'B')));
+  if (bq.size === 1) { pass++; console.log('PASS battle: B lists its results', bq.size); } else { failN++; console.log('FAIL battle: B lists results', bq.size); }
+  await no('battle: A cannot delete the result it sent', f.deleteDoc(f.doc(A, 'battleResults/' + rid)));
+  await ok('battle: B deletes the result after the notice', f.deleteDoc(f.doc(B, 'battleResults/' + rid)));
+  await env.withSecurityRulesDisabled(async c => { await f.setDoc(f.doc(c.firestore(), 'battleSent/A/to/B'), { lastAt: f.Timestamp.fromMillis(now() - 25 * 3600000), toUid: 'B' }); });
+  await ok('battle: after 24 h A can claim a rewarded battle with B again', claim(A));
   // players save rule untouched
   await ok('player save still writable', f.setDoc(f.doc(A, 'players/A'), { state: {}, updatedAtMs: now(), level: 3 }));
   console.log(`RULES ${pass} passed, ${failN} failed`);

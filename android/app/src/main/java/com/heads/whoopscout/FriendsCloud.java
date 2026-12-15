@@ -48,6 +48,11 @@ public class FriendsCloud {
     private final Executor mainExec = new Executor() { @Override public void execute(Runnable r) { main.post(r); } };
     private FirebaseFirestore db;
     private ListenerRegistration reqReg, friendReg, outReg, resultsReg, declinedReg, presentsReg, presentSentReg;
+    private ListenerRegistration battleSentReg, battleResultsReg;            // friend battles
+    private final JSONObject battleSentAt = new JSONObject();             // friendUid -> my last REWARDED battle claim (server time, ms)
+    private final List<JSONObject> battleResults = new ArrayList<>();     // results of rewarded battles friends fought against my team
+    private final Map<String, Timestamp> battleClaims = new HashMap<>();  // friendUid -> exact server time of my current claim
+    private boolean battleLoaded;
     private JSONObject lastProfile = new JSONObject();
     private final List<JSONObject> friends = new ArrayList<>();
     // Friends-list perf: public profile fields (name, level, look, photo, handle, lastSeen) are remembered per friend,
@@ -140,6 +145,11 @@ public class FriendsCloud {
             o.put("presents", pr);
             o.put("presentsLoaded", presentsLoaded);
             o.put("presentSentAt", presentSentAt);
+            o.put("battleSentAt", battleSentAt);
+            JSONArray br = new JSONArray();
+            for (JSONObject x : battleResults) br.put(x);
+            o.put("battleResults", br);
+            o.put("battleLoaded", battleLoaded);
             js.run("window.onNativeFriendsUpdate && window.onNativeFriendsUpdate(" + q(o.toString()) + ")");
         } catch (Exception e) {
             Log.w(TAG, "emitUpdate", e);
@@ -192,6 +202,8 @@ public class FriendsCloud {
         if (declinedReg != null) { declinedReg.remove(); declinedReg = null; }
         if (presentsReg != null) { presentsReg.remove(); presentsReg = null; }
         if (presentSentReg != null) { presentSentReg.remove(); presentSentReg = null; }
+        if (battleSentReg != null) { battleSentReg.remove(); battleSentReg = null; }
+        if (battleResultsReg != null) { battleResultsReg.remove(); battleResultsReg = null; }
     }
 
     // t488 perf: while the app is in the background, drop the four live Firestore listeners (they kept a network
@@ -200,7 +212,8 @@ public class FriendsCloud {
     private String pausedUid = null;
 
     void pause() {
-        if (reqReg == null && friendReg == null && outReg == null && resultsReg == null && declinedReg == null && presentsReg == null && presentSentReg == null) return;
+        if (reqReg == null && friendReg == null && outReg == null && resultsReg == null && declinedReg == null && presentsReg == null && presentSentReg == null
+            && battleSentReg == null && battleResultsReg == null) return;
         FirebaseUser u = user();
         pausedUid = u == null ? null : u.getUid();
         removeListeners();
@@ -212,7 +225,8 @@ public class FriendsCloud {
         if (uid == null || db == null) return;
         FirebaseUser u = user();
         if (u == null || !uid.equals(u.getUid())) return;   // signed out / switched while away: start() handles it
-        if (reqReg != null || friendReg != null || outReg != null || resultsReg != null || declinedReg != null || presentsReg != null || presentSentReg != null) return;
+        if (reqReg != null || friendReg != null || outReg != null || resultsReg != null || declinedReg != null || presentsReg != null || presentSentReg != null
+            || battleSentReg != null || battleResultsReg != null) return;
         listen(uid);
     }
 
@@ -435,6 +449,183 @@ public class FriendsCloud {
                 }
                 emitUpdate();
             });
+        // Friend battles: when I last claimed a rewarded battle with each friend (battleSent, server-checked 24 h), and the
+        // results of rewarded battles friends fought against my team. Before the rules are deployed both just fail quietly.
+        if (battleSentReg != null) battleSentReg.remove();
+        battleSentReg = db.collection("battleSent").document(uid).collection("to")
+            .addSnapshotListener(mainExec, (snap, err) -> {
+                if (err != null) { Log.w(TAG, "battleSent listen", err); return; }
+                if (snap != null) {
+                    for (QueryDocumentSnapshot d : snap) {
+                        Timestamp ts = d.getTimestamp("lastAt");
+                        if (ts != null) { try { battleSentAt.put(d.getId(), ts.toDate().getTime()); } catch (Exception ignored) { } }
+                    }
+                }
+                emitUpdate();
+            });
+        if (battleResultsReg != null) battleResultsReg.remove();
+        battleResultsReg = db.collection("battleResults").whereEqualTo("toUid", uid)
+            .addSnapshotListener(mainExec, (snap, err) -> {
+                if (err != null) { Log.w(TAG, "battleResults listen", err); battleLoaded = true; emitUpdate(); return; }
+                battleResults.clear();
+                if (snap != null) {
+                    for (QueryDocumentSnapshot d : snap) {
+                        try {
+                            JSONObject x = new JSONObject();
+                            x.put("id", d.getId());
+                            x.put("fromUid", d.getString("fromUid"));
+                            x.put("fromName", d.getString("fromName") == null ? "A friend" : d.getString("fromName"));
+                            x.put("won", Boolean.TRUE.equals(d.getBoolean("won")));
+                            Timestamp ts = d.getTimestamp("createdAt");
+                            x.put("createdAtMs", ts != null ? ts.toDate().getTime() : 0L);
+                            battleResults.add(x);
+                        } catch (Exception ignored) { }
+                    }
+                }
+                battleLoaded = true;
+                emitUpdate();
+            });
+    }
+
+    private static boolean denied(Exception e) {
+        String m = String.valueOf(e == null ? "" : e.getMessage());
+        return m.contains("PERMISSION_DENIED") || m.contains("permission");
+    }
+
+    // Friend battles: battleTeam/{me} is the snapshot friends fight (species, nickname, sex, rarity, IVs, look flags of my
+    // 3 Battle Team whoops, plus my level). No stats: the other phone rebuilds them. Only I can write it; friends read it.
+    void battleTeamSave(final String opId, String json) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Friend battles need an internet connection."); return; }
+        try {
+            JSONObject o = new JSONObject(json == null || json.isEmpty() ? "{}" : json);
+            JSONArray team = o.optJSONArray("team");
+            List<Object> list = new ArrayList<>();
+            if (team != null) for (int i = 0; i < team.length() && i < 3; i++) { JSONObject d = team.optJSONObject(i); if (d != null) list.add(jsonToMap(d)); }
+            Map<String, Object> m = new HashMap<>();
+            m.put("uid", u.getUid());
+            m.put("v", 1L);
+            m.put("level", Math.max(1L, Math.min(90L, o.optLong("level", 1))));
+            m.put("team", list);
+            m.put("updatedAt", FieldValue.serverTimestamp());
+            db.collection("battleTeam").document(u.getUid()).set(m)
+                .addOnSuccessListener(mainExec, v -> {
+                    JSONObject ok = new JSONObject();
+                    try { ok.put("ok", true); } catch (Exception ignored) { }
+                    emitResult(opId, true, ok);
+                })
+                .addOnFailureListener(mainExec, e -> fail(opId, denied(e) ? "rules" : "error", String.valueOf(e.getMessage())));
+        } catch (Exception e) { fail(opId, "error", String.valueOf(e.getMessage())); }
+    }
+
+    // A friend's snapshot. PERMISSION_DENIED here means the battle rules are not deployed yet (reason "rules").
+    void battleTeamGet(final String opId, final String friendUid) {
+        if (user() == null || db == null || friendUid == null || friendUid.isEmpty()) { fail(opId, "unavailable", "Friend battles need an internet connection."); return; }
+        db.collection("battleTeam").document(friendUid).get()
+            .addOnSuccessListener(mainExec, snap -> {
+                JSONObject o = new JSONObject();
+                try {
+                    o.put("ok", true);
+                    o.put("exists", snap != null && snap.exists());
+                    if (snap != null && snap.exists()) {
+                        if (snap.get("level") != null) o.put("level", snap.getLong("level"));
+                        Object team = snap.get("team");
+                        o.put("team", team instanceof List ? valueToJson(team) : new JSONArray());
+                        Timestamp ts = snap.getTimestamp("updatedAt");
+                        if (ts != null) o.put("updatedAtMs", ts.toDate().getTime());
+                    }
+                } catch (Exception ignored) { }
+                emitResult(opId, true, o);
+            })
+            .addOnFailureListener(mainExec, e -> {
+                if (denied(e)) fail(opId, "rules", "Friend battles aren't switched on yet.");
+                else fail(opId, "error", String.valueOf(e.getMessage()));
+            });
+    }
+
+    // Claim today's REWARDED battle with a friend: battleSent/{me}/to/{friend}.lastAt = server time. The rules allow it once
+    // per 24 h and only between friends (same pattern as presentSent). Denied = already used (reason "cooldown").
+    void battleStart(final String opId, String json) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Friend battles need an internet connection."); return; }
+        final String uid = u.getUid();
+        String to;
+        try { to = new JSONObject(json == null || json.isEmpty() ? "{}" : json).optString("toUid", ""); } catch (Exception e) { to = ""; }
+        if (to.isEmpty() || to.equals(uid)) { fail(opId, "missing", "Pick a friend first."); return; }
+        final String toUid = to;
+        final DocumentReference ref = db.collection("battleSent").document(uid).collection("to").document(toUid);
+        Map<String, Object> cd = new HashMap<>();
+        cd.put("lastAt", FieldValue.serverTimestamp());
+        cd.put("toUid", toUid);
+        ref.set(cd).addOnSuccessListener(mainExec, v -> ref.get(Source.SERVER)
+            .addOnSuccessListener(mainExec, snap -> {
+                Timestamp ts = snap == null ? null : snap.getTimestamp("lastAt");
+                long at = ts != null ? ts.toDate().getTime() : 0L;
+                if (ts != null) battleClaims.put(toUid, ts); else battleClaims.remove(toUid);
+                try { battleSentAt.put(toUid, at > 0 ? at : System.currentTimeMillis()); } catch (Exception ignored) { }
+                JSONObject ok = new JSONObject();
+                try { ok.put("ok", true); ok.put("claimAtMs", at); } catch (Exception ignored) { }
+                emitResult(opId, true, ok);
+                emitUpdate();
+            })
+            .addOnFailureListener(mainExec, e -> {   // claimed, but the exact time is unknown: still a rewarded battle, no notice
+                battleClaims.remove(toUid);
+                try { battleSentAt.put(toUid, System.currentTimeMillis()); } catch (Exception ignored) { }
+                JSONObject ok = new JSONObject();
+                try { ok.put("ok", true); ok.put("claimAtMs", 0L); } catch (Exception ignored) { }
+                emitResult(opId, true, ok);
+                emitUpdate();
+            }))
+        .addOnFailureListener(mainExec, e -> {
+            if (denied(e)) fail(opId, "cooldown", "You already had today's rewarded battle with this friend.");
+            else fail(opId, "error", String.valueOf(e.getMessage()));
+        });
+    }
+
+    // The result of a rewarded battle, for the friend: battleResults/{me}_{friend}_{claimMs}. One per claim (the id and
+    // claimAt must match my battleSent claim), only friends. The friend's game shows a notice and deletes it.
+    void battleResult(final String opId, String json) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Friend battles need an internet connection."); return; }
+        final String uid = u.getUid();
+        try {
+            JSONObject o = new JSONObject(json == null || json.isEmpty() ? "{}" : json);
+            String toUid = o.optString("toUid", "");
+            Timestamp claim = battleClaims.get(toUid);
+            if (toUid.isEmpty() || claim == null) { fail(opId, "missing", "No rewarded battle to report."); return; }
+            String fromName = lastProfile.optString("name", "Pilot");
+            String toName = o.optString("toName", "");
+            if (fromName.length() > 40) fromName = fromName.substring(0, 40);
+            if (toName.length() > 40) toName = toName.substring(0, 40);
+            Map<String, Object> m = new HashMap<>();
+            m.put("fromUid", uid);
+            m.put("toUid", toUid);
+            m.put("fromName", fromName);
+            m.put("toName", toName);
+            m.put("won", o.optBoolean("won", false));
+            m.put("claimAt", claim);
+            m.put("createdAt", FieldValue.serverTimestamp());
+            final String id = uid + "_" + toUid + "_" + claim.toDate().getTime();
+            battleClaims.remove(toUid);
+            db.collection("battleResults").document(id).set(m)
+                .addOnSuccessListener(mainExec, v -> {
+                    JSONObject ok = new JSONObject();
+                    try { ok.put("ok", true); ok.put("id", id); } catch (Exception ignored) { }
+                    emitResult(opId, true, ok);
+                })
+                .addOnFailureListener(mainExec, e -> fail(opId, denied(e) ? "rules" : "error", String.valueOf(e.getMessage())));
+        } catch (Exception e) { fail(opId, "error", String.valueOf(e.getMessage())); }
+    }
+
+    void claimBattleResult(final String opId, final String id) {
+        if (user() == null || db == null || id == null || id.isEmpty()) { fail(opId, "unavailable", "Friend battles are not available right now."); return; }
+        db.collection("battleResults").document(id).delete()
+            .addOnSuccessListener(mainExec, v -> {
+                JSONObject ok = new JSONObject();
+                try { ok.put("ok", true); } catch (Exception ignored) { }
+                emitResult(opId, true, ok);
+            })
+            .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
     }
 
     // Xmas update A: send one present to a friend. Two writes in one batch: presentSent/{me}/to/{friend}.lastAt and

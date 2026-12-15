@@ -156,6 +156,29 @@
     var presents = [];
     var presentSentAt = {};   // fromUid -> { toUid: ms }
     var PRESENT_COOLDOWN_MS = 24 * 3600 * 1000;
+    // Friend battles (mock of battleTeam/{uid}, battleSent/{from}/to/{to} and battleResults/{id}).
+    // ?mockbattlerules=0 acts like the Firestore rules are not deployed yet (every battle call is denied).
+    var battleRulesOk = !(params && params.get('mockbattlerules') === '0');
+    var BATTLE_COOLDOWN_MS = 24 * 3600 * 1000;
+    var battleTeams = {};     // uid -> { uid, v, level, team: [...], updatedAtMs }
+    var battleSentAt = {};    // fromUid -> { toUid: ms }
+    var battleResults = [];   // { id, fromUid, toUid, fromName, toName, won, claimAtMs, createdAtMs }
+    function battleSnapDrone(num, name, extra) {
+      var d = { mon: num, name: name, sex: 'm', shiny: false, rarity: 'rare', ivs: [10, 10, 10] };
+      if (extra) Object.keys(extra).forEach(function (k) { d[k] = extra[k]; });
+      return d;
+    }
+    battleTeams['uid-kathy'] = { uid: 'uid-kathy', v: 1, level: 12, updatedAtMs: now - 3600000, team: [
+      battleSnapDrone(5, 'Fuzzy Bee', { rarity: 'uncommon', ivs: [8, 9, 7], sex: 'f' }),
+      battleSnapDrone(6, 'Loopy', { rarity: 'uncommon', ivs: [11, 6, 9] }),
+      battleSnapDrone(1, 'Sparky', { rarity: 'rare', ivs: [12, 12, 10], shiny: true })
+    ] };
+    battleTeams['uid-steele'] = { uid: 'uid-steele', v: 1, level: 22, updatedAtMs: now - 7200000, team: [
+      battleSnapDrone(30, 'Thundermane', { rarity: 'epic', ivs: [10, 12, 11] }),
+      battleSnapDrone(2, 'Steele Two', { rarity: 'rare', ivs: [14, 13, 12] }),
+      battleSnapDrone(3, 'Steele Three', { rarity: 'rare', ivs: [9, 15, 8], sex: 'f' })
+    ] };
+    function battleDenied() { return { ok: false, reason: 'rules', message: 'Missing or insufficient permissions.' }; }
     function expireMs() {
       var days = 7;
       try {
@@ -341,7 +364,10 @@
           completedTrades: listOwnResults(),
           presents: presents.filter(function (p) { return p.toUid === myUid; }).map(clone),
           presentsLoaded: listReady,
-          presentSentAt: clone(presentSentAt[myUid] || {})
+          presentSentAt: clone(presentSentAt[myUid] || {}),
+          battleSentAt: battleRulesOk ? clone(battleSentAt[myUid] || {}) : {},
+          battleResults: battleRulesOk ? battleResults.filter(function (r) { return r.toUid === myUid; }).map(clone) : [],
+          battleLoaded: listReady
         };
       },
       onChange: function (fn) { listeners.push(fn); return function () { listeners = listeners.filter(function (x) { return x !== fn; }); }; },
@@ -661,6 +687,68 @@
       setPresentSentAgo: function (toUid, ms) { (presentSentAt[myUid] = presentSentAt[myUid] || {})[toUid] = Date.now() - ms; emit(); },
       // Fix #1: delete my own copy of an applied, old trade result.
       ackResult: function (tradeId) { if (tradeResults[myUid]) delete tradeResults[myUid][tradeId]; return Promise.resolve({ ok: true }); },
+      // ---- Friend battles
+      battleSupported: function () { return true; },
+      // battleTeam/{me}: only the owner writes (rules: keys, team is a list of at most 3, level is an int).
+      battleTeamSave: function (snap) {
+        if (!battleRulesOk) return Promise.resolve(battleDenied());
+        var team = snap && Array.isArray(snap.team) ? snap.team.slice(0, 3) : null;
+        if (!team) return Promise.resolve({ ok: false, reason: 'invalid', message: 'Bad team.' });
+        battleTeams[myUid] = { uid: myUid, v: 1, level: Math.max(1, Math.floor(Number(snap.level) || 1)), team: clone(team), updatedAtMs: Date.now() };
+        emit();
+        return Promise.resolve({ ok: true });
+      },
+      // battleTeam/{uid}: friends (and the owner) may read it.
+      battleTeamGet: function (uid) {
+        if (!battleRulesOk) return Promise.resolve(battleDenied());
+        if (uid !== myUid && !(friendIds[myUid] || {})[uid]) return Promise.resolve(battleDenied());
+        var doc = battleTeams[uid];
+        if (!doc) return Promise.resolve({ ok: true, exists: false });
+        return Promise.resolve({ ok: true, exists: true, level: doc.level, team: clone(doc.team), updatedAtMs: doc.updatedAtMs });
+      },
+      // battleSent/{me}/to/{friend}.lastAt: the rewarded-battle claim, at most one per friend per 24 h (like presentSent).
+      battleStart: function (toUid) {
+        if (!battleRulesOk) return Promise.resolve(battleDenied());
+        if (!(friendIds[myUid] || {})[toUid]) return Promise.resolve({ ok: false, reason: 'notfriends', message: 'You can only battle friends.' });
+        var mine = battleSentAt[myUid] = battleSentAt[myUid] || {};
+        if (mine[toUid] && Date.now() - mine[toUid] < BATTLE_COOLDOWN_MS) return Promise.resolve({ ok: false, reason: 'cooldown', message: 'Rewarded battle already used today.' });
+        var at = Date.now();
+        mine[toUid] = at;
+        emit();
+        return Promise.resolve({ ok: true, claimAtMs: at });
+      },
+      // battleResults/{me}_{friend}_{claimAtMs}: one result per claim, only for a claim that exists.
+      battleResult: function (r) {
+        if (!battleRulesOk) return Promise.resolve(battleDenied());
+        r = r || {};
+        var toUid = String(r.toUid || ''), claim = Number(r.claimAtMs) || 0;
+        if (!(friendIds[myUid] || {})[toUid]) return Promise.resolve({ ok: false, reason: 'notfriends' });
+        if (!claim || (battleSentAt[myUid] || {})[toUid] !== claim) return Promise.resolve(battleDenied());
+        var id = myUid + '_' + toUid + '_' + claim;
+        if (battleResults.some(function (x) { return x.id === id; })) return Promise.resolve(battleDenied());
+        battleResults.push({ id: id, fromUid: myUid, toUid: toUid, fromName: players[myUid].name, toName: String(r.toName || (players[toUid] && players[toUid].name) || ''), won: !!r.won, claimAtMs: claim, createdAtMs: Date.now() });
+        emit();
+        return Promise.resolve({ ok: true, id: id });
+      },
+      claimBattleResult: function (id) {
+        battleResults = battleResults.filter(function (x) { return !(x.id === id && x.toUid === myUid); });
+        emit();
+        return Promise.resolve({ ok: true });
+      },
+      // test hooks
+      injectBattleResult: function (fromUid, won, id) {
+        var from = players[fromUid] || players['uid-kathy'];
+        var claim = Date.now();
+        var x = { id: id || (from.uid + '_' + myUid + '_' + claim), fromUid: from.uid, toUid: myUid, fromName: from.name, toName: players[myUid].name, won: !!won, claimAtMs: claim, createdAtMs: claim };
+        battleResults.push(x);
+        emit();
+        return clone(x);
+      },
+      setBattleSentAgo: function (toUid, ms) { (battleSentAt[myUid] = battleSentAt[myUid] || {})[toUid] = Date.now() - ms; emit(); },
+      setBattleRules: function (ok) { battleRulesOk = !!ok; emit(); },
+      setBattleTeamDoc: function (uid, doc) { if (doc) battleTeams[uid] = clone(doc); else delete battleTeams[uid]; },
+      peekBattleTeam: function (uid) { return clone(battleTeams[uid] || null); },
+      peekBattleResults: function () { return clone(battleResults); },
       deferFriendsList: function (ms) {
         listReady = false;
         emit();
@@ -767,6 +855,28 @@
       ackResult: function (tradeId) {   // fix #1 (native method added in 1.0.3; older builds resolve 'unavailable')
         if (typeof W.Android.friendsAckResult !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable' });
         return call('friendsAckResult', tradeId);
+      },
+      // Friend battles. Builds without these native methods don't show the Battle button.
+      battleSupported: function () { return typeof W.Android.friendsBattleTeamGet === 'function'; },
+      battleTeamSave: function (snap) {
+        if (typeof W.Android.friendsBattleTeamSave !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable' });
+        return call('friendsBattleTeamSave', JSON.stringify(snap || {}));
+      },
+      battleTeamGet: function (uid) {
+        if (typeof W.Android.friendsBattleTeamGet !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable', message: 'Friend battles need the latest update.' });
+        return call('friendsBattleTeamGet', uid);
+      },
+      battleStart: function (toUid) {
+        if (typeof W.Android.friendsBattleStart !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable' });
+        return call('friendsBattleStart', JSON.stringify({ toUid: toUid }));
+      },
+      battleResult: function (r) {
+        if (typeof W.Android.friendsBattleResult !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable' });
+        return call('friendsBattleResult', JSON.stringify(r || {}));
+      },
+      claimBattleResult: function (id) {
+        if (typeof W.Android.friendsClaimBattleResult !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable' });
+        return call('friendsClaimBattleResult', id);
       }
     };
   }
@@ -795,7 +905,13 @@
       sweepExpired: function () { return Promise.resolve({ ok: true }); },
       boardPin: function () { return Promise.resolve({ ok: false, reason: 'unavailable', message: snap.message }); },
       boardMine: function () { return Promise.resolve({ ok: false, reason: 'unavailable' }); },
-      boardList: function () { return Promise.resolve({ ok: false, reason: 'unavailable', message: snap.message }); }
+      boardList: function () { return Promise.resolve({ ok: false, reason: 'unavailable', message: snap.message }); },
+      battleSupported: function () { return false; },
+      battleTeamSave: function () { return Promise.resolve({ ok: false, reason: 'unavailable' }); },
+      battleTeamGet: function () { return Promise.resolve({ ok: false, reason: 'unavailable', message: snap.message }); },
+      battleStart: function () { return Promise.resolve({ ok: false, reason: 'unavailable', message: snap.message }); },
+      battleResult: function () { return Promise.resolve({ ok: false, reason: 'unavailable' }); },
+      claimBattleResult: function () { return Promise.resolve({ ok: false, reason: 'unavailable' }); }
     };
   }
 
