@@ -3111,6 +3111,7 @@
       const empty = applyExchanges(enforceGymSpacing(ensureNearbyMerch(union)));
       // NWC-EVENT (REMOVE-CLAUSE: event gym/shop pins injected into the map, 1 of 3 injectSpots calls)
       if (window.NWC && NWC.injectSpots) NWC.injectSpots(empty);
+      injectSpecialSpots(empty, anchor);
       return empty;
     }
     const byTile = new Map();
@@ -3138,6 +3139,7 @@
     }
     // NWC-EVENT (REMOVE-CLAUSE: injectSpots call 2 of 3)
     if (window.NWC && NWC.injectSpots) NWC.injectSpots(out);
+    injectSpecialSpots(out, anchor);
     return out;
   }
   function parseOverpass(json, here) {
@@ -3217,6 +3219,7 @@
     const unionOut = applyExchanges(enforceGymSpacing(ensureNearbyMerch(deduped)));
     // NWC-EVENT (REMOVE-CLAUSE: injectSpots call 3 of 3)
     if (window.NWC && NWC.injectSpots) NWC.injectSpots(unionOut);
+    injectSpecialSpots(unionOut);
     return unionOut;
   }
   async function refreshSpots(force) {
@@ -3276,6 +3279,55 @@
     }
     return localDateKey();
   }
+  // pt904u: special spots (D.SPECIAL_SPOTS) that are a different landmark type each local calendar day. Picked from the
+  // date only (never the player), so every pilot sees the same type on the same day. ?spotday=YYYY-MM-DD overrides the day for tests.
+  const SPECIAL_LABELS = { exchange: 'Item Exchange', propstop: 'Prop-Stop', battle: 'Community Field', shop: 'Clothing Store', gym: 'Community Gym', bando: 'Bando', merch: 'Infinity Loops Merch', casino: 'Whoop Casino' };
+  const SPECIAL_NEAR_M = 6000;   // only added to the map for players within this distance of the spot
+  const SPECIAL_CLEAR_M = 22;    // a normal spot sitting right on top of it (same 22 m as the duplicate-spot rule) is left out so pins never stack
+  function dayNumOfKey(key) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || ''));
+    return m ? Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000) : null;
+  }
+  function specialSpotDay() {
+    const raw = params.get('spotday');
+    return (raw && dayNumOfKey(raw) != null) ? raw : localDateKey();
+  }
+  function specialSpotKind(def, dayKey) {
+    const rot = (def && Array.isArray(def.rotation)) ? def.rotation : [];
+    if (!rot.length) return null;
+    const d = dayNumOfKey(dayKey || specialSpotDay()), d0 = dayNumOfKey(def.startDay);
+    if (d == null || d0 == null) return rot[0];
+    const n = rot.length;
+    return rot[(((d - d0) % n) + n) % n];
+  }
+  function specialSpotFor(def, dayKey) {
+    const kind = specialSpotKind(def, dayKey);
+    if (!kind) return null;
+    // id carries the type, so each type keeps its own cooldown/stock state and the pin redraws when the type flips
+    const s = { id: 'special-' + def.id + '-' + kind, kind, lat: def.lat, lon: def.lon, label: SPECIAL_LABELS[kind] || 'Prop-Stop', special: def.id };
+    if (kind === 'battle') s.tier = 1;
+    if (kind === 'gym') { s.tier = 2; s.leader = gymLeaderFor(s).id; }
+    if (kind === 'bando') s.parkLabel = 'Community Field';
+    if (kind === 'exchange') s.fieldLabel = 'Community Field';
+    if (kind === 'merch' || kind === 'casino') s.shopLabel = 'Clothing Store';
+    return s;
+  }
+  function injectSpecialSpots(list, here) {
+    if (!Array.isArray(list)) return list;
+    const anchor = here || pos;
+    const add = [];
+    for (const def of (D.SPECIAL_SPOTS || [])) {
+      if (!def || !Number.isFinite(def.lat) || !Number.isFinite(def.lon)) continue;
+      if (!anchor || !Number.isFinite(anchor.lat) || distM(anchor, def) > SPECIAL_NEAR_M) continue;
+      const s = specialSpotFor(def);
+      if (s) add.push(s);
+    }
+    const kept = list.filter(s => s && !s.special && !add.some(a => distM(a, s) < SPECIAL_CLEAR_M));
+    kept.push(...add);
+    list.length = 0;
+    for (const s of kept) list.push(s);
+    return list;
+  }
   function isMerchId(id) { return hash32(String(id) + '|il-merch|' + storeDayId()) % 4 === 0; }  // t239u/t440u: ~1 in 4, shuffled daily
   function applyDailyMerch(s) {
     const copy = Object.assign({}, s);
@@ -3334,7 +3386,7 @@
   function relabelShopsForStoreDay() {
     const day = storeDayId();
     if (appliedStoreDay === day) return false;
-    spots = ensureNearbyMerch(spots.map(applyDailyMerch));
+    spots = injectSpecialSpots(ensureNearbyMerch(spots.filter(s => !s.special).map(applyDailyMerch)));
     appliedStoreDay = day;
     renderSpots();
     spawnBucket = null;
@@ -12985,7 +13037,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { openExchange, openExchangeQty, exchangeSell, exchangePrice, applyExchanges, isExchangeId, openCasino, casinoSpin, casinoReveal, casinoAnnounce, casinoClaim, openCasinoBagFull, casinoRollDrone, casinoCanSpin, isCasinoId, applyCasino, get casinoUi() { return casinoUi; }, CASINO_COST, CASINO_PITY, casinoForce: (k) => { casinoForceNext = testHooksAllowed() ? (k || null) : null; return casinoForceNext; }, dcBribe, dcBribeUsed: () => dcBribeUsed(dcState()), droneGrade, dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, syncGoldenClass, goldenDayDecision, syncGen2Splash, gen2SplashDecision, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { specialSpotKind, specialSpotFor, injectSpecialSpots, specialSpotDay, openExchange, openExchangeQty, exchangeSell, exchangePrice, applyExchanges, isExchangeId, openCasino, casinoSpin, casinoReveal, casinoAnnounce, casinoClaim, openCasinoBagFull, casinoRollDrone, casinoCanSpin, isCasinoId, applyCasino, get casinoUi() { return casinoUi; }, CASINO_COST, CASINO_PITY, casinoForce: (k) => { casinoForceNext = testHooksAllowed() ? (k || null) : null; return casinoForceNext; }, dcBribe, dcBribeUsed: () => dcBribeUsed(dcState()), droneGrade, dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, syncGoldenClass, goldenDayDecision, syncGen2Splash, gen2SplashDecision, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
 
 
     // v0.7 hooks
