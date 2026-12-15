@@ -8676,6 +8676,13 @@
     });
     return ov;
   }
+  // Level arc (visual only, not wired to any data yet): thin light semicircle over the drone image on the detail page, with a
+  // round white marker dot at a FIXED placeholder spot, the left end of the arc (so it never sits under the top-left chips on short phones). It will later show the parts-fed
+  // drone level multiplier. 240x122 viewBox, radius 116 around the sprite centre; scaled by CSS (.dd-level-arc).
+  const LEVEL_ARC_SVG = '<svg class="dd-level-arc" id="dd-level-arc" viewBox="0 0 240 122" aria-hidden="true" focusable="false">'
+    + '<path class="dd-level-arc-track" d="M 4 122 A 116 116 0 0 1 236 122" fill="none"/>'
+    + '<circle class="dd-level-arc-halo" cx="4" cy="122" r="9"/>'
+    + '<circle class="dd-level-arc-dot" cx="4" cy="122" r="5.5"/></svg>';
   function openDroneDetail(d, opts = {}) {
     if (d && gen2Hidden(d.mon)) return null;   // GEN2-LOCK
     const hostEl = opts.inPlaceEl || null;
@@ -8767,7 +8774,7 @@
           </div>
           ${(window.NWC && NWC.cornerBadges) ? NWC.cornerBadges(curD) : (curD.shiny ? '<span class="shiny-corner-logo' + (curD.golden ? ' with-golden' : '') + '" title="Shiny">✦</span>' : '') + (curD.golden ? '<span class="golden-corner-logo" title="Golden">★</span>' : '')}
           ${navArrows}
-          ${droneArt(curD, 196, crashed)}
+          <div class="dd-art-wrap">${LEVEL_ARC_SVG}${droneArt(curD, 196, crashed)}</div>
           <div class="dd-namebox">
             <div class="dd-name">${isDroneLocked(curD) ? '<span class="dd-lock-ic" id="dd-name-lock" title="Locked">🔒</span>' : ''}${esc(curD.name)}</div>
             ${sp ? `<span class="type-chip dd-type-sm t-${sp.type}">${sp.icon} ${sp.type}</span>` : ''}

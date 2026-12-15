@@ -579,7 +579,18 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 .drone-tile.crashed .dt-hp-txt { color: #C2410C; }
 
 /* Drone detail page */
-.dd-hero { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 46vh; padding: 44px 14px 14px; border-radius: 20px; background: linear-gradient(180deg,#E0F2FE,#F8FAFC); border: 2px solid #BAE6FD; touch-action: pan-y; }
+.dd-hero { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: calc(46vh + 20px); padding: 44px 14px 14px; border-radius: 20px; background: linear-gradient(180deg,#E0F2FE,#F8FAFC); border: 2px solid #BAE6FD; touch-action: pan-y; }
+/* Drone detail: drone image sits 20px lower (hero min-height grows by the same 20px) to make room for the level arc above it. */
+.dd-art-wrap { position: relative; display: flex; justify-content: center; margin-top: 20px; isolation: isolate; }
+/* Level arc (visual only): semicircle centred on the sprite, behind it, never taking taps. Scales down on narrow phones. */
+.dd-level-arc {
+  position: absolute; left: 50%; top: 50%; z-index: -1; overflow: visible; pointer-events: none;
+  width: min(240px, calc(100vw - 130px)); aspect-ratio: 240 / 122; height: auto;
+  transform: translate(-50%, -100%);
+}
+.dd-level-arc-track { stroke: #7DD3FC; stroke-width: 3; stroke-linecap: round; }
+.dd-level-arc-halo { fill: rgba(14, 165, 233, .16); }
+.dd-level-arc-dot { fill: #FFFFFF; stroke: #7DD3FC; stroke-width: 1.5; }
 .dd-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }   /* IVs tile removed: Max HP, DMG, DEF */
 .dd-stat { background: #F8FAFC; border: 1.5px solid #E2E8F0; border-radius: 12px; padding: 6px 4px; text-align: center; }
 .dd-stat b { display: block; font-size: 14px; font-weight: 900; color: #0F172A; }
