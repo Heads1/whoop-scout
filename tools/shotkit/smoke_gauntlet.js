@@ -1,7 +1,7 @@
 // Field Gauntlet smoke (pt898u): entry cost (1 Prop Set) at a Community Field, 3 runs a day, HP carries over between fights,
 // rounds get harder (round 5 = Field Champion squad at your level + 5 with the boss AI), the between-rounds pick, cash out,
 // the round 3 checkpoint (half the pot banked), losing forfeits the unbanked pot, and the full-clear rewards (2 Prop Sets,
-// rare roll, first-clear outfit kept OFF until its art is approved). Old saves (no save.gauntlet) are safe.
+// rare roll, first-clear Whoop Champ Snapback). Old saves (no save.gauntlet) are safe.
 // Run: NODE_PATH=/workspace/bag50/node_modules node tools/shotkit/smoke_gauntlet.js
 const path = require('path'), fs = require('fs');
 const { launch, w, check } = require('./xmas_smoke_lib');
@@ -134,11 +134,31 @@ const shot = (p, n) => p.screenshot({ path: path.join(OUT, n + '.png') });
   // run 3 cost 1 Prop Set, the clear gives 2 back -> net +1
   check('7b. full clear: 2 Prop Sets back (net +1 after the entry), clear screen shown, run ended', clr.props === 1 && clr.screen && clr.run === null && clr.clears === 1, JSON.stringify(clr));
   check('7c. the rare roll gives a Science Wall or Stick Time (forced to 100% here; live chance 10%)', clr.rare === 1, JSON.stringify(clr));
-  check('7d. first clear is remembered but the outfit piece stays OFF (nothing granted until its art is approved)', clr.first && clr.owed === true && clr.owned === 0, JSON.stringify(clr));
+  check('7d. first clear grants the Whoop Champ Snapback (hat:whoop_champ_snapback) right away', clr.first && clr.owed === false && clr.owned === 1 && await ws(() => __ws.save.ownedClothes.includes('hat:whoop_champ_snapback')), JSON.stringify(clr));
   const potTotal = await ws(() => WS_DATA.GAUNTLET.pots.reduce((a, p) => a + p.bux, 0));
   check('7e. over the whole run (round 3 checkpoint + the clear) the full pot is paid', clr.bux === potTotal, 'bux=' + clr.bux + ' total=' + potTotal);
-  const grant = await ws(() => { const o = WS_DATA.GAUNTLET.outfit; o.enabled = true; const noCat = __ws.gauntletGrantOutfit(); WS_DATA.CLOTHES_CATALOG.push({ key: o.key, slot: 'hat', id: o.key.split(':')[1], cat: 'Hat', name: o.name, price: 0 }); const yes = __ws.gauntletGrantOutfit(); const owned = __ws.save.ownedClothes.includes(o.key); WS_DATA.CLOTHES_CATALOG.pop(); __ws.save.ownedClothes = __ws.save.ownedClothes.filter(k => k !== o.key); o.enabled = false; __ws.gauntletState().outfitOwed = true; return { noCat, yes, owned }; });
-  check('7f. once switched on (and its catalog entry exists) the owed piece is handed over; with no catalog entry nothing happens', grant.noCat === false && grant.yes === true && grant.owned, JSON.stringify(grant));
+  const grant = await ws(() => {
+    const s = __ws.save, k = 'hat:whoop_champ_snapback';
+    s.ownedClothes = s.ownedClothes.filter(x => x !== k);
+    __ws.gauntletState().outfitOwed = true;            // an older save that cleared while the piece was still OFF
+    __ws.updateHud();
+    const owned = s.ownedClothes.includes(k), owed = __ws.gauntletState().outfitOwed;
+    const norm = __ws.normalizeSave(JSON.parse(JSON.stringify(s))).ownedClothes.includes(k);
+    return { owned, owed, norm };
+  });
+  check('7f. a save with outfitOwed gets the hat handed over (and it survives normalizeSave)', grant.owned && grant.owed === false && grant.norm, JSON.stringify(grant));
+  const shop = await ws(() => {
+    const cat = WS_DATA.CLOTHES_CATALOG.find(c => c.key === 'hat:whoop_champ_snapback');
+    const inStores = __ws.spots.filter(x => x.kind === 'shop' || x.kind === 'merch').slice(0, 30).some(sp => { try { return JSON.stringify(__ws.shopInventory(sp)).includes('whoop_champ_snapback'); } catch (e) { return false; } });
+    return { cat: !!cat && cat.reward === true && cat.price === 0, inStores, enabled: WS_DATA.GAUNTLET.outfit.enabled, hat: (WS_PLAYER.HATS || []).some(h => h.id === 'whoop_champ_snapback') };
+  });
+  check('7g. the hat is in the catalog (reward-only, never stocked in stores) and in the hat list; reward is ON', shop.cat && !shop.inStores && shop.enabled && shop.hat, JSON.stringify(shop));
+  await ws(() => { const s = __ws.save; if (!s.avatar) s.avatar = WS_PLAYER.randomAvatar('m', s.ownedClothes, s.cosmetics); s.avatar.hat = 'whoop_champ_snapback'; __ws.closeAll(); __ws.openWardrobe({ clothCat: 'hat' }); });
+  await w(1500);
+  await shot(p, '5-hat-on-character');
+  const worn = await ws(() => /whoop_champ_snapback/.test(document.body.innerHTML) && [...document.querySelectorAll('img')].filter(i => /hat_whoop_champ_snapback/.test(i.src)).every(i => i.complete && i.naturalWidth > 0));
+  check('7h. the wardrobe draws the pilot wearing the Whoop Champ Snapback, and its tile icon loads', worn, String(worn));
+  await ws(() => __ws.closeAll());
   await ws(() => { WS_DATA.GAUNTLET.clearRareChance = WS_DATA.GAUNTLET.__rc; __ws.closeAll(); });
 
   // ---- 8. 3 runs a day

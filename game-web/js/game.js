@@ -1994,6 +1994,7 @@
     if (typeof updateBeaconHud === 'function') updateBeaconHud();
     if (typeof updateStickHud === 'function') updateStickHud();
     try { dailyEnsure(); dailyRefreshUi(); } catch (e) { /* ignore */ }
+    try { if (save.gauntlet && save.gauntlet.outfitOwed) gauntletGrantOutfit(); } catch (e) { /* ignore */ }   // Field Gauntlet: an owed first-clear hat is handed over
   }
 
   // ------------------------------------------------------------------ canvases
@@ -7687,8 +7688,9 @@
   }
   // Hand over the first-clear outfit piece once it is switched on (its art approved). Safe to call any time.
   function gauntletGrantOutfit() {
-    const st = gauntletState(), o = GT().outfit || {};
-    if (!st.outfitOwed || !o.enabled || !o.key) return false;
+    // reads save.gauntlet directly (no gauntletState() side effects), so it is safe to call from updateHud()
+    const st = save && save.gauntlet, o = GT().outfit || {};
+    if (!st || typeof st !== 'object' || !st.outfitOwed || !o.enabled || !o.key) return false;
     if (!(D.CLOTHES_CATALOG || []).some(c => c.key === o.key)) return false;
     if (!Array.isArray(save.ownedClothes)) save.ownedClothes = [];
     if (!save.ownedClothes.includes(o.key)) save.ownedClothes.push(o.key);
@@ -8391,7 +8393,7 @@
     const cat = D.CLOTHES_CATALOG || [];
     const bySlot = {};
     // NWC-EVENT (KEEP: item.nwc keeps event clothes out of every regular store forever; they only came from raid drops and the pop-up shop)
-    for (const item of cat) { if (item.merch || item.xmas || item.nwc || item.cosmic || gen2ItemLocked(item) || isNewCloth(item)) continue; (bySlot[item.slot] = bySlot[item.slot] || []).push(item); }   // Northeast Whoop Champs items are sold only in the event pop-up shop; NEW CLOTHING is added on top (newClothStock) so existing stock is unchanged
+    for (const item of cat) { if (item.merch || item.xmas || item.nwc || item.cosmic || item.reward || gen2ItemLocked(item) || isNewCloth(item)) continue; (bySlot[item.slot] = bySlot[item.slot] || []).push(item); }   // Northeast Whoop Champs items are sold only in the event pop-up shop; NEW CLOTHING is added on top (newClothStock) so existing stock is unchanged
     const out = {};
     for (const sl of Object.keys(bySlot)) {
       const list = bySlot[sl].slice().sort((a, b) => (hash32(s.id + '|carry|' + a.key) - hash32(s.id + '|carry|' + b.key)) || a.key.localeCompare(b.key));

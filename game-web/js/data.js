@@ -416,6 +416,8 @@ window.WS_DATA = {
     { key: 'acc:headphones',     slot: 'acc',     id: 'headphones',     cat: 'Gear',      name: 'Headphones',     price: 135, desc: 'Over-ear wireless studio headphones.' },
     { key: 'acc:neckGoggles',    slot: 'acc',     id: 'neckGoggles',    cat: 'Gear',      name: 'Neck Goggles',   price: 150, desc: 'Spare FPV goggles slung around your neck.' },
 
+    // Field Gauntlet first-clear reward (pt898u): never sold (reward: true keeps it out of every store), front view only.
+    { key: 'hat:whoop_champ_snapback', slot: 'hat', id: 'whoop_champ_snapback', cat: 'Hat', reward: true, name: 'Whoop Champ Snapback', price: 0, desc: 'Race-day snapback with a checkered band and a whoop patch. Earned by clearing the Field Gauntlet.' },
     // NWC-EVENT (KEEP: CLOTHES_CATALOG entries for the 10 event items (nwc:true), until the closing ]. Earned items must keep their names, icons and layers. Their price 0 or pop-up shop only; item.nwc keeps them out of regular stores)
     // Northeast Whoop Champs 2027 (front-only). Raid drops + Champs Tee in the pop-up shop.
     { key: 'top:nwc_jersey',      slot: 'top',     id: 'nwc_jersey',      cat: 'NWC', nwc: true, name: 'weBLEED Jersey',       price: 0,   desc: 'Official weBLEEDfpv race jersey. Raid drop during Northeast Whoop Champs.' },
@@ -1005,7 +1007,7 @@ window.WS_DATA = {
     checkpointRound: 3, checkpointShare: 0.5,
     clearItems: { props: 2 },
     clearRareChance: 0.10, clearRarePool: [{ k: 'sciencewall', w: 1 }, { k: 'stick', w: 1 }],
-    outfit: { key: 'hat:whoop_champ_snapback', name: 'Whoop Champ Snapback', enabled: false }
+    outfit: { key: 'hat:whoop_champ_snapback', name: 'Whoop Champ Snapback', enabled: true }
   },
 
   COSMETICS: {

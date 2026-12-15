@@ -230,8 +230,11 @@
     { id: 'santa_hat',         label: 'Xmas Santa Hat',     tintable: false, cosmetic: 'Xmas Santa Hat', xmas: true, bossOnly: true },   // bossOnly: hidden in the wardrobe until won
     // NWC-EVENT (KEEP: event hats nwc_bucket and nwc_cap, on the 2 lines below)
     { id: 'nwc_bucket',        label: 'Champs Bucket Hat',  tintable: false, cosmetic: null, nwc: true },
-    { id: 'nwc_cap',           label: 'WeBleed Cap',        tintable: false, cosmetic: null, nwc: true }
+    { id: 'nwc_cap',           label: 'WeBleed Cap',        tintable: false, cosmetic: null, nwc: true },
+    // Field Gauntlet first-clear reward (never sold; shows in the wardrobe only once owned). Front view only.
+    { id: 'whoop_champ_snapback', label: 'Whoop Champ Snapback', tintable: false, cosmetic: null, frontOnly: true, reward: true }
   ];
+  for (const ang of ['front34', 'side', 'back34', 'back']) LAYER_ALIAS[ang + '/hat_whoop_champ_snapback'] = 'hat_whoop_champ_snapback';
 
   const PACKS = [
     { id: 'none',    label: 'No Backpack',        tintable: false, cosmetic: null },
