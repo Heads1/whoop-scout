@@ -26,6 +26,7 @@ exports.launch = async function (libOpts = {}) {
       let d;
       Object.defineProperty(window, 'WS_DATA', { configurable: true, enumerable: true, get() { return d; }, set(v) { d = v; try { if (v && v.NWC_EVENT) v.NWC_EVENT.hardOff = false; } catch (e) {} } });
     });
+    if (opts.init) await p.evaluateOnNewDocument(opts.init, opts.initArg);   // smoke_powerhour: freeze the phone clock before any page script runs
     await p.setViewport({ width: 412, height: 915 });
     const fresh = opts.fresh === false ? '' : '&fresh=1';
     await p.goto(`http://127.0.0.1:${port}/index.html?mock=${opts.mock || '40.7812,-73.9665'}&nooverpass=1&noweather=1&noradio=1&hour=13${fresh}&autologin=1&any=1&starter=1&bag=1&lvl=22${extra || ''}`, { waitUntil: 'domcontentloaded' });

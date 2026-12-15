@@ -4413,7 +4413,7 @@
     }
     return null;
   }
-  function computePoiSpawns(cx0, cy0, bucket, envTag, baseCtx, playerLvl, existingOut, poolCache, poiSpots, poiBufM, droneBufM) {
+  function computePoiSpawns(cx0, cy0, bucket, envTag, baseCtx, playerLvl, existingOut, poolCache, poiSpots, poiBufM, droneBufM, ph) {
     const sb = D.SPAWN_BALANCE || {};
     const rollsCfg = sb.poiSpawnRolls || {
       gym:      { max: 2, p1: 0.92, p2: 0.55 },
@@ -4433,8 +4433,9 @@
       const r = rngFrom(`${D.WORLD_SEED}|poi|${spot.id}|${bucket}|${envTag}`);
       const r1 = r(), r2 = r();
       let n = 0;
-      if (r1 < cfg.p1) n++;
-      if (n > 0 && cfg.max >= 2 && r2 < cfg.p2) n++;
+      const phK = ph ? ph.spawnMult : 1;   // Hump Day PowerHour: x1.3 odds, capped at a sure thing
+      if (r1 < Math.min(1, cfg.p1 * phK)) n++;
+      if (n > 0 && cfg.max >= 2 && r2 < Math.min(1, cfg.p2 * phK)) n++;
       if (!n) continue;
       const scx = Math.floor(spot.lon / CELL_LON), scy = Math.floor(spot.lat / CELL_LAT);
       const sx = Math.floor(scx / 4), sy = Math.floor(scy / 4);
@@ -4451,7 +4452,7 @@
       const baseAngle = r() * Math.PI * 2;
       for (let i = 0; i < n; i++) {
         const key = `poi:${spot.id}:${bucket}:${envTag}:${i}`;
-        const worldMon = pickWeighted(cellPool, r).m;
+        const worldMon = powerHourSwap(ph, key, pickWeighted(cellPool, r).m);
         const sex = r() < 0.5 ? 'm' : 'f';
         const ivs = [randInt(0, 15, r), randInt(0, 15, r), randInt(0, 15, r)];
         const lvlOff = randInt(-1, 2, r);
@@ -4504,7 +4505,7 @@
     for (let i = waveRes; i < extraCount; i += W) {   // t477u: this wave's share of the old 10-minute batch
       const bKey = `beacon:w${wave}:${qLat}:${qLon}:${i}`;
       const r = rngFrom(`${D.WORLD_SEED}|${bKey}|${envTag}`);
-      const worldMon = pickWeighted(cellPool, r).m;
+      const worldMon = powerHourSwap(powerHourLive(), bKey, pickWeighted(cellPool, r).m);
       const sex = r() < 0.5 ? 'm' : 'f';
       const ivs = [randInt(0, 15, r), randInt(0, 15, r), randInt(0, 15, r)];
       const lvlOff = randInt(-1, 2, r);
@@ -4559,9 +4560,11 @@
     const playerLvl = save.level || 1;
     const cx0 = Math.floor(center.lon / CELL_LON), cy0 = Math.floor(center.lat / CELL_LAT);
     const poolCache = new Map();
-    const zeroCut = sb.cellZeroCutoff != null ? sb.cellZeroCutoff : 0.936;
-    const singleCut = sb.cellSingleCutoff != null ? sb.cellSingleCutoff : 0.957;
-    const patch3Cut = sb.cellPatch3Cutoff != null ? sb.cellPatch3Cutoff : 0.986;
+    const ph = (overrideCtx && overrideCtx.noPowerHour) ? null : powerHourLive();   // Hump Day PowerHour: featured species + x1.3 spawns while it is on
+    const phCut = c => ph ? 1 - (1 - c) * ph.spawnMult : c;   // every non-empty outcome becomes spawnMult times as likely
+    const zeroCut = phCut(sb.cellZeroCutoff != null ? sb.cellZeroCutoff : 0.936);
+    const singleCut = phCut(sb.cellSingleCutoff != null ? sb.cellSingleCutoff : 0.957);
+    const patch3Cut = phCut(sb.cellPatch3Cutoff != null ? sb.cellPatch3Cutoff : 0.986);
     const out = [];
     for (let cx = cx0 - 3; cx <= cx0 + 3; cx++) for (let cy = cy0 - 3; cy <= cy0 + 3; cy++) {
       const r = rngFrom(`${D.WORLD_SEED}|${cx}|${cy}|${bucket}|${envTag}`);
@@ -4591,7 +4594,7 @@
         const key = `${cx}:${cy}:${bucket}:${envTag}:${i}`;
         let availPool = isPatch ? cellPool.filter(e => !usedWorldNums.has(e.m.num)) : cellPool;
         if (!availPool.length) availPool = cellPool;
-        const worldMon = pickWeighted(availPool, r).m;
+        const worldMon = powerHourSwap(ph, key, pickWeighted(availPool, r).m, isPatch ? usedWorldNums : null);
         if (isPatch) usedWorldNums.add(worldMon.num);
         const sex = r() < 0.5 ? 'm' : 'f';
         const ivs = [randInt(0, 15, r), randInt(0, 15, r), randInt(0, 15, r)];
@@ -4651,7 +4654,7 @@
         }
       }
     }
-    const poiSpawns = computePoiSpawns(cx0, cy0, bucket, envTag, baseCtx, playerLvl, out, poolCache, poiSpots, poiBufM, droneBufM);
+    const poiSpawns = computePoiSpawns(cx0, cy0, bucket, envTag, baseCtx, playerLvl, out, poolCache, poiSpots, poiBufM, droneBufM, ph);
     out.push(...poiSpawns);
     // t332u: beacon drones are no longer tied to the beacon timer. Each batch is generated once (while the beacon is on), is
     // stored, and then lasts until the normal spawn refresh (same natural timeout as every other wild drone) or until caught.
@@ -4718,7 +4721,7 @@
           sp.mon = m.num; sp.species = m.name; sp.rarity = m.rarity; delete sp.regionDrone;
           continue;
         }
-        if (!rc || sp.rarity !== 'rare' || sp.evolved || sp.xmasVariant || sp.golden) continue;
+        if (!rc || sp.rarity !== 'rare' || sp.evolved || sp.xmasVariant || sp.golden || (ph && Number(sp.mon) === ph.mon)) continue;   // the PowerHour's featured rare stays itself
         const base = monByNum(sp.mon);
         const m = regionRareSwap(base, `${D.WORLD_SEED}|${sp.key}|wild`, rc, playerLvl);
         if (m && m !== base) { sp.mon = m.num; sp.species = m.name; sp.rarity = m.rarity; sp.regionDrone = true; }
@@ -4742,7 +4745,7 @@
     const tip = offsetLL(refPos.lat, refPos.lon, Math.sin(rad) * D.REACH_M, Math.cos(rad) * D.REACH_M);
     return distM(tip, sp) <= (DETECT_RADIUS_M + pad) || d <= (DETECT_REAR_FLOOR_M + pad);
   }
-  let spawnBucket = null, spawnCell = null, spawnEnv = null, spawnLvl = null, spawnBeaconOn = false, spawnBeaconSlot = 0;
+  let spawnBucket = null, spawnCell = null, spawnEnv = null, spawnLvl = null, spawnBeaconOn = false, spawnBeaconSlot = 0, spawnPh = '';
   let initialSpawnDone = false, prevDetectGroups = new Set(), seenDetectGroups = new Set();
   function renderSpawns() {
     if (!map || !mapReady) return;
@@ -4753,14 +4756,15 @@
     const pLvl = (save && save.level) || 1;
     const beaconOn = isBeaconActive();
     const bSlot = (beaconOn || beaconBatches.length) ? beaconSlotNow() : 0;   // t477u: also tick while old waves are still out
+    const phSig = powerHourSig();   // Hump Day PowerHour on/off + species: the spawn list is rebuilt when it flips
     const movedBubble = beaconOn && pos && (!beaconAnchor || distM(pos, beaconAnchor) > BEACON_BUBBLE_STEP_M);
-    if (b !== spawnBucket || cell !== spawnCell || envTag !== spawnEnv || pLvl !== spawnLvl || beaconOn !== spawnBeaconOn || bSlot !== spawnBeaconSlot || movedBubble) {
+    if (b !== spawnBucket || cell !== spawnCell || envTag !== spawnEnv || pLvl !== spawnLvl || beaconOn !== spawnBeaconOn || bSlot !== spawnBeaconSlot || phSig !== spawnPh || movedBubble) {
       if (b !== spawnBucket || envTag !== spawnEnv) seenDetectGroups.clear();
       if (beaconOn && pos && (!beaconAnchor || distM(pos, beaconAnchor) > BEACON_BUBBLE_STEP_M)) beaconAnchor = { lat: pos.lat, lon: pos.lon };
       if (!beaconOn) beaconAnchor = null;
       spawns = computeSpawns(ctx);
       robotLady = rollRobotLady(spawns, `${b}|${(account && account.uid) || 'pilot'}`, b);
-      spawnBucket = b; spawnCell = cell; spawnEnv = envTag; spawnLvl = pLvl; spawnBeaconOn = beaconOn; spawnBeaconSlot = bSlot;
+      spawnBucket = b; spawnCell = cell; spawnEnv = envTag; spawnLvl = pLvl; spawnBeaconOn = beaconOn; spawnBeaconSlot = bSlot; spawnPh = phSig;
     }
 
     // Forward-biased detection around the leading tip of the player's movement circle + patch cohesion
@@ -4791,11 +4795,13 @@
         const im = markers.get(id).getElement().querySelector('.wm-img');
         if (im && im.getAttribute('src') !== wantSrc) im.src = wantSrc;
         if (im) im.classList.toggle('grounded', !!(sp.evolved && evoOf(sp.mon) && evoOf(sp.mon).grounded));
+        markers.get(id).getElement().classList.toggle('ph-feat', powerHourFeaturedMon(sp.mon));
         continue;
       }
       const el = document.createElement('div');
       el.className = 'whoop-marker mon-marker';
       el.dataset.mon = sp.mon;
+      if (powerHourFeaturedMon(sp.mon)) el.classList.add('ph-feat');   // Hump Day PowerHour: glow on the featured species
       if (sp.patchId) el.dataset.patchId = sp.patchId;
       // v0.7/v0.8: MapLibre owns root transform; .wm-dist scales by distance/zoom; .wm-sway handles wind.
       el.innerHTML = `<div class="wm-dist"><div class="wm-sway"><img class="wm-img${sp.evolved && evoOf(sp.mon) && evoOf(sp.mon).grounded ? ' grounded' : ''}" src="${wantSrc}" alt="${esc(sp.species)}" draggable="false"></div></div>`;
@@ -6746,7 +6752,7 @@
       if (f.enemy.shiny) save.journal.shiniesBeaten = (save.journal.shiniesBeaten || 0) + 1;
       // Xmas update: every wild win gives 1 Drone Part of that drone's species, buy it or not
       if (f.enemy.mon && (Number(D.WILD_WIN_PARTS) || 0) > 0) {
-        const pq = Number(D.WILD_WIN_PARTS) || 1;
+        const pq = (Number(D.WILD_WIN_PARTS) || 1) * powerHourPartsMult(f.enemy.mon);   // Hump Day PowerHour: x2 for the featured species only
         addSpeciesParts(f.enemy.mon, pq);
         const psp = monByNum(f.enemy.mon);
         partWon = { num: f.enemy.mon, qty: pq, name: psp ? psp.name : (f.enemy.speciesName || 'Drone') };
@@ -12984,7 +12990,7 @@
 
     // v0.7 hooks
     MON: MON_ALL, MON_POOL: MON, regionRareSwap, regionCountryNow, REGION_DRONE_OF, isRegionSpecies, grantBandoDrone, monSrc, movesFor, makeMonDrone, pickStarter, openStarterPicker, needsStarter, startWildFight, shinyOdds, playShinyIntro, enemyTurn, applyMove, afterPlayerAction,
-    forceShiny: (on = true) => { forceShinyNext = !!on; return forceShinyNext; }, sanitizeIncomingDrone, deliverGiftOrder, goldenDayCtx, goldenRoll, goldenRollKey, goldenOdds, goldPrepare, goldUrlOf, playGoldenIntro, localDayCtx, forceGolden: (on = true) => { forceGoldenNext = !!on; return forceGoldenNext; }, get goldCacheSize() { return Object.keys(goldCache).length; }, get goldFailCount() { return Object.keys(goldFail).length; }, get shinyIntro() { return shinyIntroEl; }, get radio() { return window.WhoopRadio; }, get sfx() { return window.WhoopSfx; }, wildRewards, updateSpawnScales, isNaturalShiny, swapDroneIntoFight, spotVisibleSpawns, openDexEntry, renderSpawns,
+    forceShiny: (on = true) => { forceShinyNext = !!on; return forceShinyNext; }, sanitizeIncomingDrone, deliverGiftOrder, goldenDayCtx, goldenRoll, goldenRollKey, goldenOdds, powerHourCtx, powerHourLive, powerHourPick, powerHourPool, powerHourPartsMult, powerHourFeaturedMon, powerHourTick, powerHourBannerText, isoWeekOf, goldPrepare, goldUrlOf, playGoldenIntro, localDayCtx, forceGolden: (on = true) => { forceGoldenNext = !!on; return forceGoldenNext; }, get goldCacheSize() { return Object.keys(goldCache).length; }, get goldFailCount() { return Object.keys(goldFail).length; }, get shinyIntro() { return shinyIntroEl; }, get radio() { return window.WhoopRadio; }, get sfx() { return window.WhoopSfx; }, wildRewards, updateSpawnScales, isNaturalShiny, swapDroneIntoFight, spotVisibleSpawns, openDexEntry, renderSpawns,
     // v0.9.2 hooks
     awardWalkDistance, partsCount, addSpeciesParts, partsColorFor, bagTierFor, syncBagGear, normalizeSave, drawHudPortrait, gymLeaderFor, gymCooldownLeftMs, localDateKey, gymSlotOf, gymNaturalLeader, gymRespawnAt, bossGroupOf, canTearDownDrone, openDexUnlockReveal, renderSpots, get markers() { return markers; }, pruneTileCache, get tileCachePruneResult() { return tileCachePruneResult; },
     // v0.9.3 hooks
@@ -13478,6 +13484,108 @@
     const y = d.getFullYear(), m = d.getMonth(), dd = d.getDate();
     return { year: String(y), dayStart: new Date(y, m, dd).getTime(), dayEnd: new Date(y, m, dd + 1).getTime() };
   }
+  // ====================================================================================================================
+  // HUMP DAY POWERHOUR: weekly event. Every Wednesday 6:00-7:00 PM on the pilot's own local calendar (D.POWER_HOUR), judged with the
+  // server-checked trustedNow() exactly like Golden Day (localDayCtx): moving the phone clock can't start it, and with no server
+  // time on the phone (CLOCK_GUARD) it is hard OFF. Switch: D.EVENTS.powerhour.on. One featured species per ISO week, picked
+  // from D.WORLD_SEED + the ISO year/week, so every phone gets the same one with no server. During the hour: about featuredShare
+  // of wild spawns are that species, total wild spawns x spawnMult, wild wins over it give partsMult x the normal Parts, a banner
+  // names it and its map markers glow. From leadMin before the start, a countdown banner shows instead.
+  // Optional Firebase override, same public doc as the Xmas flag (config/xmasEvent): powerHourSpecies = a Dex number (any rarity),
+  // powerHourSkip = true skips the event. Both arrive through Android.powerHourFlag() (JSON); window.__phRemote does it in tests.
+  // ====================================================================================================================
+  function isoWeekOf(y, m, d) {   // local calendar date -> ISO 8601 { year, week }
+    const t = new Date(Date.UTC(y, m, d));
+    const dow = t.getUTCDay() || 7;
+    t.setUTCDate(t.getUTCDate() + 4 - dow);
+    const y0 = Date.UTC(t.getUTCFullYear(), 0, 1);
+    return { year: t.getUTCFullYear(), week: Math.ceil(((t.getTime() - y0) / 86400000 + 1) / 7) };
+  }
+  function powerHourRemote() {
+    try {
+      let raw = window.__phRemote;
+      if (raw == null && NATIVE && window.Android && typeof Android.powerHourFlag === 'function') raw = Android.powerHourFlag();
+      if (raw == null || raw === '') return {};
+      const o = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      return { species: Number(o.species) || 0, skip: o.skip === true || o.skip === 1 || o.skip === '1' };
+    } catch (e) { return {}; }
+  }
+  // Never featured: starters, Mythics, region drones, NWC/WeBleed-only drones, the three Xmas-variant species, species without an
+  // evolution, and Gen 2 species before their launch (judged at the event's own day, and never while Gen 2 is hidden).
+  function powerHourEligible(m, ms) {
+    if (!m || !evoOf(m.num) || m.starter || m.rarity === 'mythic') return false;
+    if (isRegionSpecies(m) || isNwcOnlySpecies(m) || isXmasSpecies(m.num)) return false;
+    if (isGen2Num(m) && (ms < gen2LiveAtMs() || gen2Hidden(m))) return false;
+    return true;
+  }
+  function powerHourPool(rare, ms) {
+    const rar = rare ? ['rare'] : ['common', 'uncommon'];
+    return MON_ALL.filter(m => rar.includes(m.rarity) && powerHourEligible(m, ms));
+  }
+  // Pure + deterministic: same ISO year + week => the same species number on every phone (null if the pool is empty).
+  function powerHourPick(isoYear, week, ms) {
+    const P = D.POWER_HOUR, rare = (Number(P.rareEvery) || 4) > 0 && week % (Number(P.rareEvery) || 4) === 0;
+    const pool = powerHourPool(rare, ms == null ? Date.UTC(isoYear, 0, 4 + (week - 1) * 7, 12) : ms);
+    if (!pool.length) return null;
+    return pool[hash32(`${D.WORLD_SEED}|powerhour|${isoYear}-W${week}|${rare ? 'rare' : 'std'}`) % pool.length].num;
+  }
+  // ctx for "now" when the event's day is today and now is inside [start - lead, end): { active, mon, msToStart, msLeft, ... }; else null.
+  function powerHourCtx(now) {
+    const P = D.POWER_HOUR;
+    if (!P || !(D.EVENTS && D.EVENTS.powerhour && D.EVENTS.powerhour.on)) return null;   // master switch: EVENTS.powerhour.on
+    now = now == null ? trustedNow() : now;
+    if (CLOCK_GUARD && serverClockOffset() == null) return null;                          // unknown server time: hard off (like Golden Day)
+    const d = new Date(now);
+    if (d.getDay() !== P.day) return null;
+    const y = d.getFullYear(), mo = d.getMonth(), dd = d.getDate();
+    const start = new Date(y, mo, dd, P.startHour, 0, 0, 0).getTime(), end = new Date(y, mo, dd, P.endHour, 0, 0, 0).getTime();
+    const lead = start - (Number(P.leadMin) || 60) * 60000;
+    if (now < lead || now >= end) return null;
+    const rm = powerHourRemote();
+    if (rm.skip) return null;                                                             // Firebase: skip this week
+    const iw = isoWeekOf(y, mo, dd);
+    let mon = null;
+    if (rm.species && powerHourEligible(monByNum(rm.species), now)) mon = rm.species;     // Firebase: species override
+    if (mon == null) mon = powerHourPick(iw.year, iw.week, now);
+    if (mon == null) return null;
+    return { active: now >= start, mon, isoYear: iw.year, week: iw.week, rare: iw.week % (Number(P.rareEvery) || 4) === 0, start, end, lead,
+      msToStart: Math.max(0, start - now), msLeft: Math.max(0, end - now),
+      featuredShare: Number(P.featuredShare) || 0, spawnMult: Number(P.spawnMult) || 1, partsMult: Number(P.partsMult) || 1 };
+  }
+  function powerHourLive(now) { const c = powerHourCtx(now); return c && c.active ? c : null; }
+  function powerHourSig(now) { const c = powerHourLive(now); return c ? String(c.mon) : ''; }
+  function powerHourFeaturedMon(num, now) { const c = powerHourLive(now); return !!c && Number(num) === c.mon; }
+  function powerHourPartsMult(num, now) { const c = powerHourLive(now); return c && Number(num) === c.mon ? Math.max(1, c.partsMult) : 1; }
+  // Wild spawn roll: about featuredShare of spawns become the featured species (own seeded hash, so no other roll moves).
+  function powerHourSwap(ph, key, worldMon, used) {
+    if (!ph || !worldMon || worldMon.num === ph.mon) return worldMon;
+    if (used && used.has(ph.mon)) return worldMon;                                         // a patch never holds the same species twice
+    if (hash32(`${D.WORLD_SEED}|ph-feat|${key}`) % 1000 >= Math.round(ph.featuredShare * 1000)) return worldMon;
+    return monByNum(ph.mon) || worldMon;
+  }
+  // Banner text. An undiscovered species is shown the way the Dex shows it: no name until you own one ("???").
+  function powerHourBannerText(c, now) {
+    if (!c) return '';
+    const nm = D.POWER_HOUR.name;
+    if (!c.active) return `${nm} starts in ${formatBeaconTimer(c.msToStart)}`;
+    const m = monByNum(c.mon);
+    return `${nm}: ${m && dexStateOf(String(m.num)) >= 2 ? m.name : '???'}`;
+  }
+  let phLastText = null, phLastLive = null;
+  function powerHourTick() {
+    const el = document.getElementById('ph-banner');
+    if (!el) return;
+    const c = (gameStarted && save) ? powerHourCtx() : null;
+    const txt = powerHourBannerText(c);
+    const live = !!(c && c.active);
+    if (txt !== phLastText || live !== phLastLive) {
+      phLastText = txt; phLastLive = live;
+      el.textContent = txt;
+      el.classList.toggle('hidden', !txt);
+      el.classList.toggle('live', live);
+    }
+    if (mapReady && powerHourSig() !== spawnPh) renderSpawns();
+  }
   function xmasDayCtx(now) {
     const X = D.XMAS_DAY;
     if (!X || !(D.EVENTS && D.EVENTS.xmas.on)) return null;   // master switch: EVENTS.xmas.on
@@ -13739,7 +13847,7 @@
   }
   let goldWarmed = false;
   function goldenTick() { if (!goldWarmed && gameStarted && save) { goldWarmed = true; setTimeout(goldPrewarm, 800); } }   // pre-warm golden art once (cache; no jank in lists)
-  setInterval(() => { try { xmasDayTick(); xmasFlipWatch(); goldenTick(); syncGoldenClass(); syncGen2Splash(); } catch (e) { } try { syncGen2(); } catch (e) { } }, 1000);
+  setInterval(() => { try { xmasDayTick(); xmasFlipWatch(); goldenTick(); syncGoldenClass(); syncGen2Splash(); } catch (e) { } try { syncGen2(); } catch (e) { } try { powerHourTick(); } catch (e) { } }, 1000);
   function openIconLegend() {
     const items = [
       ['battle', 'Battle Ground', 'NPC pilots'],

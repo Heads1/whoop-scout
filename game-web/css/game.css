@@ -3324,3 +3324,27 @@ html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-
 .xch-max { padding: 8px 10px; font-size: 13px; font-weight: 900; border-radius: 12px; }
 .xch-total { text-align: center; color: #15803D; font-weight: 800; min-height: 16px; }
 #xch-sell:disabled { opacity: .45; }
+
+/* Hump Day PowerHour: countdown / live banner (HUD) + glow on the featured species' map markers */
+.ph-banner {
+  position: absolute; left: 50%; top: calc(78px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 11;
+  display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 150px); box-sizing: border-box;
+  padding: 5px 13px 5px 10px; border-radius: 999px; pointer-events: none;
+  background: rgba(15, 23, 42, 0.88); border: 1.5px solid #FBBF24; color: #FEF3C7;
+  box-shadow: 0 3px 12px rgba(245, 158, 11, 0.42), 0 2px 6px rgba(15, 23, 42, 0.25);
+  font-size: 11.5px; font-weight: 900; font-variant-numeric: tabular-nums; letter-spacing: .2px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.ph-banner::before { content: '\1F42B'; font-size: 14px; filter: drop-shadow(0 0 4px rgba(251, 191, 36, .9)); }
+.ph-banner.live { background: linear-gradient(135deg, #78350F, #B45309); border-color: #FDE68A; color: #FFFBEB; animation: phBannerPulse 1.8s ease-in-out infinite; }
+.ph-banner.hidden { display: none; }
+@keyframes phBannerPulse { 0%,100% { box-shadow: 0 3px 12px rgba(245,158,11,.42), 0 2px 6px rgba(15,23,42,.25); } 50% { box-shadow: 0 3px 18px rgba(251,191,36,.85), 0 2px 6px rgba(15,23,42,.25); } }
+.whoop-marker.ph-feat .wm-sway { position: relative; }
+.whoop-marker.ph-feat .wm-sway::before {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 132px; height: 132px; margin: -66px 0 0 -66px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(253, 224, 71, .78) 0%, rgba(251, 146, 60, .45) 50%, rgba(251, 146, 60, 0) 72%);
+  animation: phGlow 1.6s ease-in-out infinite;
+}
+#app .whoop-marker.ph-feat .wm-img { filter: drop-shadow(0 0 7px rgba(253, 224, 71, .95)) drop-shadow(0 0 14px rgba(245, 158, 11, .75)) drop-shadow(0 3px 5px rgba(15, 23, 42, .4)); }
+@keyframes phGlow { 0%,100% { transform: scale(.82); opacity: .75; } 50% { transform: scale(1.12); opacity: 1; } }
+

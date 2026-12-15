@@ -70,6 +70,7 @@ public class AuthCloud {
     private FirebaseFirestore db;
     private ListenerRegistration xmasReg;
     private String xmasFlag = "";
+    private String powerHourFlagJson = "";   // Hump Day PowerHour override from the same doc: {"species":N,"skip":true}, "" = none
     private CredentialManager credentialManager;
     private long saveSeq = 0;
 
@@ -97,6 +98,7 @@ public class AuthCloud {
             if (xmasReg != null) xmasReg.remove();
             xmasReg = db.collection("config").document("xmasEvent").addSnapshotListener(mainExec, (snap, err) -> {
                 if (err != null) { Log.w(TAG, "xmasEvent flag: " + err.getMessage()); return; }
+                powerHourFlagJson = readPowerHourFlag(snap);
                 if (snap == null || !snap.exists() || !snap.contains("enabled")) { xmasFlag = ""; return; }
                 Boolean v = snap.getBoolean("enabled");
                 xmasFlag = (v == null) ? "" : (v ? "1" : "0");
@@ -119,6 +121,19 @@ public class AuthCloud {
         startXmasFlagListener();
     }
     String xmasEventFlag() { return xmasFlag == null ? "" : xmasFlag; }
+    String powerHourFlag() { return powerHourFlagJson == null ? "" : powerHourFlagJson; }
+    // Optional config/xmasEvent fields for the weekly Hump Day PowerHour: powerHourSpecies (number, a Dex number) and powerHourSkip (boolean).
+    private static String readPowerHourFlag(com.google.firebase.firestore.DocumentSnapshot snap) {
+        try {
+            if (snap == null || !snap.exists()) return "";
+            long species = 0;
+            boolean skip = false;
+            try { if (snap.contains("powerHourSpecies")) { Long l = snap.getLong("powerHourSpecies"); if (l != null) species = l; } } catch (RuntimeException ignored) { }
+            try { if (snap.contains("powerHourSkip")) { Boolean b = snap.getBoolean("powerHourSkip"); skip = b != null && b; } } catch (RuntimeException ignored) { }
+            if (species <= 0 && !skip) return "";
+            return "{\"species\":" + species + ",\"skip\":" + (skip ? "true" : "false") + "}";
+        } catch (RuntimeException e) { return ""; }
+    }
 
     private String webClientId() {
         return act.getString(R.string.default_web_client_id);

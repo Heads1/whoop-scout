@@ -72,6 +72,20 @@ window.WS_DATA = {
   // server-checked trustedNow(); hard-off when the phone has no server time). Each wild encounter has a 1-in-`odds` chance (seeded
   // hash, independent of shiny) to be GOLDEN: a cosmetic per-drone flag (like shiny), no stat change, no Whoopdex entry.
   GOLDEN_DAY: { month: 1, day: 1, odds: 200 },   // on/off = EVENTS.newyear.on (the master switch, see EVENTS below the literal)
+  // Hump Day PowerHour (weekly): every Wednesday 6:00-7:00 PM on the pilot's own local calendar, judged with the server-checked
+  // trustedNow() like Golden Day (hard off with no server time). One featured species per ISO week, picked from WORLD_SEED + the
+  // week (same on every phone, no server): a common or uncommon that has an evolution, a rare every rareEvery-th week.
+  // on/off = EVENTS.powerhour.on (the master switch, see EVENTS below the literal). The hour changes only what is listed here.
+  POWER_HOUR: {
+    name: 'Hump Day PowerHour',
+    day: 3,                 // getDay(): 3 = Wednesday
+    startHour: 18, endHour: 19,   // local clock, [18:00, 19:00)
+    leadMin: 60,            // the countdown banner starts this many minutes before
+    featuredShare: 0.2,     // share of wild spawns that are the featured species during the hour
+    spawnMult: 1.3,         // total wild spawn rate during the hour (x1.3)
+    partsMult: 2,           // Drone Parts for a wild win over the featured species: WILD_WIN_PARTS x this (2 instead of 1)
+    rareEvery: 4            // every 4th ISO week (week % 4 === 0) the featured species is a rare instead
+  },
   // GEN2-LOCK (pt756u): every Gen 2 drone (#104-#131), the Cosmic Invasion intro and anything tagged gen2: true (e.g. a
   // CLOTHES_CATALOG entry) stay hidden until ONE worldwide moment: midnight Eastern Time on Jan 2, 2027 (05:00 UTC; EST is
   // UTC-5). Heads' decision after the leak hunt: the phone's time zone no longer moves the unlock (UTC+14 saw it ~19 h early).
@@ -943,7 +957,7 @@ window.WS_DATA = {
 // To end an event: set its  on  to false (one line). That removes everything the event adds; it never touches what a
 // player already owns (Xmas drones / clothing / Santa Hat / Sleigh Badge, golden drones stay in the save, Dex and bag and keep
 // working). Timing is NOT changed here: the December window is XMAS_EVENT.windowStart/windowEnd (+ Firebase config/xmasEvent),
-// Xmas Day is XMAS_DAY (Dec 25), Golden Day is GOLDEN_DAY (Jan 1). The Gen 2 lock (GEN2_RELEASE) is separate and unaffected.
+// Xmas Day is XMAS_DAY (Dec 25), Golden Day is GOLDEN_DAY (Jan 1), Hump Day PowerHour is POWER_HOUR (Wednesdays 6-7 PM). The Gen 2 lock (GEN2_RELEASE) is separate and unaffected.
 // docs/EVENT_SHUTOFF.md lists what each switch controls.
 // =====================================================================================================================
 WS_DATA.EVENTS = {
@@ -964,6 +978,10 @@ WS_DATA.EVENTS = {
   newyear: {
     on: true,                       // <<< MASTER SWITCH (New Year): Golden Day (1-in-200 wild encounters are Golden on Jan 1)
     rules: {}                       // Golden Day changes no gameplay number: golden is cosmetic only
+  },
+  powerhour: {
+    on: true,                       // <<< MASTER SWITCH (Hump Day PowerHour): the weekly Wednesday 6-7 PM event (banners, featured spawns, +30% spawns, double Parts, map glow)
+    rules: {}                       // every number it changes is in POWER_HOUR above (featuredShare, spawnMult, partsMult)
   }
 };
 (function (D) {

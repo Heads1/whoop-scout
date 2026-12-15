@@ -1,4 +1,4 @@
-# Event shut-off checklist (Xmas + New Year)
+# Event shut-off checklist (Xmas + New Year + Hump Day PowerHour)
 
 Everything holiday-related sits behind **one switch per holiday** in `game-web/js/data.js`, in `WS_DATA.EVENTS` (search for `MASTER SWITCH`).
 Each event has its own date window (unchanged, listed below); the switch is the manual kill on top of the dates.
@@ -74,6 +74,22 @@ when the phone has no server time. It ends at local midnight starting Jan 2. The
 **Stays:** owned Golden drones keep `golden`, their gold art, pills and corner badge, and trade/evolve as before.
 
 New Year has nothing else: no New Year clothing, boss, snow or store stock exists in the code. (The Gen 2 unlock on Jan 2 is a separate lock.)
+
+---
+
+## Hump Day PowerHour (weekly)  -  switch: `WS_DATA.EVENTS.powerhour.on`
+
+**One-line change:** in `game-web/js/data.js` change `on: true,   // <<< MASTER SWITCH (Hump Day PowerHour) ...` to `on: false,`. Everything below goes away together; nothing a pilot owns is touched (it only changes wild spawns and the Parts a wild win gives).
+
+**Timing:** every Wednesday 6:00-7:00 PM on the pilot's own local calendar (`WS_DATA.POWER_HOUR`: day 3, startHour 18, endHour 19), judged with the server-checked `trustedNow()` exactly like Golden Day, so moving the phone clock does nothing; with no server time on the phone it is hard off. The countdown banner runs from 5:00 PM (`leadMin` 60).
+
+**Featured species:** one per ISO week, from `WORLD_SEED` + ISO year + week (same on every phone, no server). A common or uncommon that has an evolution; every 4th ISO week (week % 4 = 0) a rare with an evolution. Never: starters, Mythics, region drones (#102, #103), NWC/WeBleed (#101), the three Xmas-variant species (Peep, Teepug-u, Rahlie), Gen 2 before its launch. Code: `powerHourPick` / `powerHourCtx` in game.js (next to `localDayCtx`).
+
+**While live:** about 20% of wild spawns are the featured species (`featuredShare`), wild spawns x1.3 (`spawnMult`, world cells and Bando/Gym/Field/shop spawns), a wild win over the featured species gives 2 Parts instead of 1 (`partsMult`; walking and teardown Parts are untouched), banner "Hump Day PowerHour: <Species>" (an undiscovered species shows ??? like the Dex), amber glow on the featured species' map markers.
+
+**Firebase (no release):** the same public doc as the Xmas flag, `config/xmasEvent`, can carry `powerHourSkip: true` (skip the event) and `powerHourSpecies: <Dex number>` (override the seeded pick; starters, Mythics, region, NWC, Xmas-variant and early Gen 2 are refused). Both are read through `Android.powerHourFlag()`, so the app needs this version of the APK.
+
+Test: `cd tools/shotkit && NODE_PATH=/workspace/bag50/node_modules node smoke_powerhour.js`
 
 ---
 

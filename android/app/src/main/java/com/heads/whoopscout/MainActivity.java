@@ -347,6 +347,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         @JavascriptInterface public String xmasEventFlag() {
             return cloud == null ? "" : cloud.xmasEventFlag();
         }
+        @JavascriptInterface public String powerHourFlag() {   // Hump Day PowerHour override (JSON) from config/xmasEvent, or ""
+            return cloud == null ? "" : cloud.powerHourFlag();
+        }
         @JavascriptInterface public String serverTimeOffsetMs() {
             return serverClock.offsetMs(System.currentTimeMillis(), android.os.SystemClock.elapsedRealtime());   // GEN2-LOCK: live, not a stale fixed offset
         }
