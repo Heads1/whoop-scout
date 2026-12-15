@@ -453,7 +453,47 @@ window.WS_DATA = {
     { id: 'skittles', name: 'Taste the Rainbow',                  stat: 'skittles', goal: 1,   text: 'Beat Skittles', reward: { xp: 150,  items: { props: 1, lipo: 1 } } },
     { id: 'sciencewaller', name: 'Science Waller',              stat: 'teardowns',  goal: 5000, text: 'Tear down 5,000 drones',                 reward: { xp: 2500, items: { karen: 1, beacon: 1, iron: 2 } } },
     // pt831u: lifetime $H spent on Whoop Casino pulls (save.casino.spent, counted from this update on)
-    { id: 'bigspender', name: 'Big Spender',                       stat: 'casinoSpent', goal: 1000000, text: 'Spend $H 1,000,000 at the Whoop Casino', reward: { xp: 1200, items: { karen: 1, beacon: 1 } } }
+    { id: 'bigspender', name: 'Big Spender',                       stat: 'casinoSpent', goal: 1000000, text: 'Spend $H 1,000,000 at the Whoop Casino', reward: { xp: 1200, items: { karen: 1, beacon: 1 } } },
+    // New achievements (Dex, Shinies, Evolutions, Bosses, Bandos and walking, Casino, Weather and time, Region, FPV jokes). goalDyn = the goal follows the game (see achGoal() in game.js).
+    { id: 'dex30', name: 'Pocket Full of Props', stat: 'dexSpecies', goal: 30, text: 'Own 30 different drone species in the WhoopDex', reward: { xp: 400, items: { iron: 1, lipo: 2 } } },
+    { id: 'dex65', name: 'Halfway to Whoopville', stat: 'dexSpecies', goal: 65, text: 'Own 65 different drone species in the WhoopDex', reward: { xp: 800, items: { beacon: 1, iron: 2 } } },
+    { id: 'dex100', name: 'Dexterity', stat: 'dexSpecies', goal: 100, text: 'Own 100 different drone species in the WhoopDex', reward: { xp: 1500, items: { karen: 1, beacon: 1, iron: 2 } } },
+    { id: 'dexall', name: "Gotta Fly 'Em All", stat: 'dexAll', goal: 102, goalDyn: 'dexAll', text: 'Own every drone species in the WhoopDex', reward: { xp: 3000, items: { sciencewall: 1, stick: 1, karen: 1 } } },
+    // New achievements (Shinies)
+    { id: 'shiny5', name: 'Glint in the Eye', stat: 'shinies', goal: 5, text: 'Own 5 different shiny drones', reward: { xp: 600, items: { karen: 1, props: 1 } } },
+    { id: 'shiny25', name: 'Chrome Dome', stat: 'shinies', goal: 25, text: 'Own 25 different shiny drones', reward: { xp: 2000, items: { karen: 1, beacon: 2, iron: 2 } } },
+    { id: 'shinyf', name: 'Shiny Female Bingo', stat: 'shinyFemale', goal: 1, text: 'Get a shiny female drone', reward: { xp: 300, items: { beacon: 1, lipo: 1 } } },
+    // New achievements (Evolutions)
+    { id: 'evolve10', name: 'Glow Up', stat: 'evolves', goal: 10, text: 'Evolve 10 drones', reward: { xp: 500, items: { beacon: 1, iron: 1 } } },
+    { id: 'evotypes', name: 'Full Send Family', stat: 'evoTypes', goal: 10, goalDyn: 'evoTypes', text: 'Evolve a drone of every type', reward: { xp: 1200, items: { karen: 1, beacon: 1 } } },
+    { id: 'evoshiny', name: 'Evolved Shiny', stat: 'evoShiny', goal: 1, text: 'Evolve a shiny drone', reward: { xp: 600, items: { iron: 1, beacon: 1 } } },
+    // New achievements (Bosses)
+    { id: 'allbosses', name: 'Badge Collector', stat: 'bossAll', goal: 13, goalDyn: 'bossAll', text: 'Beat every Gym Boss', reward: { xp: 2000, items: { karen: 1, beacon: 1, iron: 2 } } },
+    { id: 'gym50', name: 'Gym Membership', stat: 'bossWins', goal: 50, text: 'Beat 50 Gym Bosses', reward: { xp: 1200, items: { karen: 1, props: 2 } } },
+    { id: 'duodown', name: 'Duo Down', stat: 'duoWins', goal: 1, text: 'Beat Team Infinity Loops', reward: { xp: 300, items: { props: 1, lipo: 1 } } },
+    // New achievements (Bandos and walking)
+    { id: 'bando100', name: 'Urban Explorer', stat: 'bandoSearches', goal: 100, text: 'Search 100 Bandos', reward: { xp: 500, items: { vtx: 1, beacon: 1 } } },
+    { id: 'ambush25', name: 'Ambush Survivor', stat: 'ambushWins', goal: 25, text: 'Win 25 Bando Ambushes', reward: { xp: 600, items: { iron: 1, vtx: 2 } } },
+    { id: 'walk500', name: 'Battery Sag', stat: 'km', goal: 500, text: 'Walk 500 km (311 mi)', reward: { xp: 2000, items: { karen: 1, beacon: 2 } } },
+    { id: 'walkparts100', name: 'Buddy Walker', stat: 'walkParts', goal: 100, text: 'Earn 100 Parts from walking', reward: { xp: 500, items: { iron: 1, glue: 2 } } },
+    // New achievements (Casino)
+    { id: 'cherry', name: 'Cherry Picker', stat: 'casinoCherries', goal: 1, text: 'Line up 3 cherries at the Whoop Casino', reward: { xp: 200, items: { lipo: 2, glue: 1 } } },
+    { id: 'jackpot', name: 'Jackpot Jockey', stat: 'casinoJackpots', goal: 1, text: 'Hit the jackpot: 3 large coins at the Whoop Casino', reward: { xp: 500, items: { beacon: 1, vtx: 1 } } },
+    { id: 'house100', name: 'House Always Wins', stat: 'casinoNoDrone', goal: 100, text: 'Pull the Whoop Casino 100 times without winning a drone', reward: { xp: 400, items: { iron: 1, lipo: 1 } } },
+    // New achievements (Weather and time)
+    { id: 'storm', name: 'Storm Chaser', stat: 'stormCatches', goal: 1, text: 'Buy a drone from a wild pilot in the rain or a storm', reward: { xp: 150, items: { iron: 1, glue: 1 } } },
+    { id: 'fog', name: 'Fog of War', stat: 'fogCatches', goal: 1, text: 'Buy a drone from a wild pilot in the fog', reward: { xp: 200, items: { iron: 1, lipo: 1 } } },
+    { id: 'nightowl', name: 'Night Owl', stat: 'nightCatches', goal: 1, text: 'Buy a drone from a wild pilot at 3 AM', reward: { xp: 200, items: { vtx: 1, glue: 1 } } },
+    { id: 'snowday', name: 'Snow Day', stat: 'snowCatches', goal: 1, text: 'Buy a drone from a wild pilot in the snow', reward: { xp: 200, items: { iron: 1, lipo: 1 } } },
+    // New achievements (Region)
+    { id: 'patriot', name: 'Patriot', stat: 'screagle', goal: 1, text: 'Catch Screagle', reward: { xp: 250, items: { iron: 1, vtx: 1 } } },
+    { id: 'hoser', name: 'Hoser', stat: 'flannelbeaver', goal: 1, text: 'Catch Flannelbeaver', reward: { xp: 250, items: { iron: 1, vtx: 1 } } },
+    // New achievements (FPV jokes)
+    { id: 'turtle50', name: 'Turtle Mode', stat: 'flees', goal: 50, text: 'Flee from 50 battles', reward: { xp: 200, items: { glue: 2, lipo: 1 } } },
+    { id: 'yardsale', name: 'Yard Sale', stat: 'bestTeardownDay', goal: 100, text: 'Tear down 100 drones in one day', reward: { xp: 400, items: { props: 1, beacon: 1 } } },
+    { id: 'zip500', name: 'Zip-Tie Engineer', stat: 'repairs', goal: 500, text: 'Repair your drones 500 times', reward: { xp: 500, items: { iron: 2, glue: 3 } } },
+    { id: 'blackbox', name: 'Blackbox Says Otherwise', stat: 'fullHpLosses', goal: 1, text: 'Lose a battle after starting it with a full-HP team', reward: { xp: 150, items: { iron: 1 } } },
+    { id: 'propstrike', name: 'Prop Strike', stat: 'bestRingMiss', goal: 3, text: 'Miss 3 times in a row on the battle ring', reward: { xp: 100, items: { glue: 1, lipo: 1 } } }
   ],
   // 1.0.0 notes, kept for reference. Players wiped on their first 1.0.x launch (coming from 0.9.x) see these
   // after the 1.0.1 notes, so they still get the full 1.0 rundown.

@@ -817,6 +817,9 @@
       avatarSet: false
     };
   }
+  // Journal counters behind the newer achievements (all default to 0). Counted from the update on; achievements whose stat already
+  // exists in the save (dex, shinies, evolutions, boss wins, km, Bando searches, flees) are read live, so veterans get credit at once.
+  const ACH2_COUNTERS = ['ambushWins', 'walkParts', 'casinoCherries', 'casinoJackpots', 'casinoNoDrone', 'stormCatches', 'fogCatches', 'nightCatches', 'snowCatches', 'repairs', 'duoWins', 'fullHpLosses', 'ringMissRun', 'bestRingMiss', 'teardownDayN', 'bestTeardownDay', 'shinyFemale'];
   function normalizeSave(obj) {
     const d = defaultSave();
     const hadV095B35Flag = !!(obj && obj.bagMigratedV095B35);
@@ -859,6 +862,9 @@
     if (s.journal.streakHeatPaid == null) { const st0 = s.journal.streak || 0; s.journal.streakHeatPaid = st0 >= 5 ? 5 : st0 >= 3 ? 3 : 0; }   // milestones: 3 and 5 (STREAK_HEAT_MILESTONES, declared later)
     if (!s.journal.pilotsMet || typeof s.journal.pilotsMet !== 'object') s.journal.pilotsMet = {};
     ['catches', 'wildBeacons', 'karenCalls', 'merchBuys', 'evolves'].forEach(k => { const v = Number(s.journal[k]); s.journal[k] = Number.isFinite(v) && v > 0 ? v : 0; });
+    // New achievements (Dex / Shinies / Bosses / Bandos / Casino / Weather / FPV jokes): extra journal counters. A missing or bad value loads as 0, so older saves load fine.
+    ACH2_COUNTERS.forEach(k => { const v = Number(s.journal[k]); s.journal[k] = Number.isFinite(v) && v > 0 ? Math.floor(v) : 0; });
+    if (typeof s.journal.teardownDayKey !== 'string') s.journal.teardownDayKey = '';
     // t258u achievements: migrate (never reset). Saves from before achievements get their progress backfilled once.
     const hadAch = !!(obj && obj.achievements && typeof obj.achievements === 'object');
     if (!achOn()) {
@@ -2296,6 +2302,7 @@
       let earnedParts = 0;
       while (save.walkPartM >= WALK_PART_MILE_M) { save.walkPartM -= WALK_PART_MILE_M; earnedParts++; }
       if (earnedParts > 0) {
+        save.journal.walkParts = (save.journal.walkParts || 0) + earnedParts;   // Buddy Walker
         const total = addSpeciesParts(ad.mon, earnedParts);
         const pc = partsColorFor(ad.mon);
         for (let i = 0; i < earnedParts; i++) showCustomOrb('parts', pc.p, pc.a);
@@ -5902,6 +5909,7 @@
     if (d && d.id && save.activeDroneId !== d.id) save.activeDroneId = d.id;
     fight = Object.assign({ turn: 1, lipoTurns: 0, stunTurns: 0, meStun: 0, vtxUsed: false, karenUsed: false, over: false, log: 'Your move!', drone: d, sides: { me: {}, foe: {} }, lastMoves: {} }, f);
     noteEnemySeen(fight.enemy);
+    fight.fullHpStart = team.length > 0 && team.every(x => { const st = droneStats(x); return st.hp >= st.maxHp; });   // Blackbox Says Otherwise
     if (window.WhoopRadio) window.WhoopRadio.setDuck(true);
     if (f.type !== 'friend') save.recentPilots = [f.pilot].concat(save.recentPilots.filter(n => n !== f.pilot)).slice(0, 3);   // a friend's name is not an NPC pilot
     if (f.type === 'wild') save.journal.pilotsMet[f.pilot] = (save.journal.pilotsMet[f.pilot] || 0) + 1;
@@ -6170,6 +6178,7 @@
       foot.className = 'f2-timing-foot ' + res.tier;
       foot.textContent = res.tier === 'miss' ? 'MISS!' : `${res.label} (${pct}%)`;
       dailyNote('hit', { tier: res.tier, type: fight && fight.type });
+      noteRingTap(res.tier);   // Prop Strike
       playSfx((res.tier === 'perfect' || res.tier === 'full') ? 'super' : res.tier === 'half' ? 'hit' : 'miss');
       setTimeout(() => {
         ov.remove();
@@ -6178,6 +6187,12 @@
     };
     ov.addEventListener('pointerdown', lockTap);
     ov.addEventListener('click', lockTap);
+  }
+  // Prop Strike: misses in a row on your own attack ring (any other tap breaks the run).
+  function noteRingTap(tier) {
+    const j = save.journal;
+    if (tier === 'miss') { j.ringMissRun = (j.ringMissRun || 0) + 1; if (j.ringMissRun > (j.bestRingMiss || 0)) j.bestRingMiss = j.ringMissRun; }
+    else j.ringMissRun = 0;
   }
   function onEnemyTap() {
     const f = fight;
@@ -6878,6 +6893,7 @@
         renderSpots();
       }
       save.journal.bossWins++;
+      if (leader && leader.duoWith) save.journal.duoWins = (save.journal.duoWins || 0) + 1;   // Duo Down
       if (rand() < 0.65) drop = rand() < 0.55 ? 'iron' : 'vtx';
     }
     // pt298u: a pilot's signature drop (Windchill Cap) on your first win against him, wild or Community Field
@@ -7010,6 +7026,7 @@
     const cPlace = nearPlace ? nearPlace.label : (f.spawn ? `${f.spawn.lat.toFixed(3)}°, ${f.spawn.lon.toFixed(3)}°` : 'Wild field');
     const isNewDex = !!(e.mon && dexStateOf(dexKey(e.mon, e.evolved)) < 2);
     save.journal.catches = (save.journal.catches || 0) + 1;
+    noteWildCatchWeather();
     dailyNote('catch', { etype: (monByNum(e.mon) || {}).type, wild: !!f && f.type === 'wild' });   // pt720u
     // NWC-EVENT (REMOVE-CLAUSE: nwcVariant/red/preview carried onto the caught drone; earned drones keep the saved flags)
     save.drones.push(makeMonDrone(e.mon, { id: 'd-' + f.spawn.key.replace(/:/g, '-'), rarity: e.rarity, sex: e.sex, shiny: e.shiny, ivs: iv, hp: 0, origin: f.pilot, caughtAt: Date.now(), caughtPlace: cPlace, xmasVariant: !!(e.xmasVariant || (f.spawn && f.spawn.xmasVariant)), golden: !!e.golden, nwcVariant: !!(e.nwcVariant || (f.spawn && f.spawn.nwcVariant)), red: !!(e.red || (f.spawn && f.spawn.red)), preview: !!(window.NWC && NWC.isTest && NWC.isTest()), name: (e.nwcVariant || (f.spawn && f.spawn.nwcVariant)) && window.NWC && NWC.speciesName ? NWC.speciesName(e.mon, true) : undefined }));
@@ -7147,6 +7164,7 @@
     if (f.type === 'friend') { friendBattleOver(f, false); return; }
     lastFight = { won: false, xp: 0, bux: 0, items: {} };
     recordResult(false);
+    if (f.fullHpStart) save.journal.fullHpLosses = (save.journal.fullHpLosses || 0) + 1;   // Blackbox Says Otherwise
     if (f.type === 'wild') save.cleared[f.spawn.key] = Date.now();
     if (f.type === 'bando') bandoAmbushLost(f);
     if (f.type === 'gauntlet') gauntletLost();
@@ -7305,6 +7323,7 @@
   // Win: hand over the held loot, plus the bonus find if one was rolled.
   function bandoAmbushWon(f) {
     const b = f.bando, h = b.held;
+    save.journal.ambushWins = (save.journal.ambushWins || 0) + 1;   // Ambush Survivor
     const c = bandoCollect(h.s, h.keys, h.r);
     if (b.bonus) { c.items[b.bonus] = (c.items[b.bonus] || 0) + 1; c.finds.push({ type: 'item', k: b.bonus, bonus: true }); }
     bandoApplyItems(c.items);
@@ -8434,6 +8453,10 @@
       for (let tries = 0; tries < 64 && !sy; tries++) { const t = [0, 1, 2].map(() => fill[Math.floor(rand() * fill.length)]); if (!(t[0] === t[1] && t[1] === t[2])) sy = t; }
       res.syms = sy || ['coin', 'coinstack', 'xp'];
     }
+    { const jn = save.journal;   // casino achievements: Cherry Picker (3 cherries), Jackpot Jockey (3 large coins), House Always Wins (a pull with no drone)
+      if (kind === 'cherry3') jn.casinoCherries = (jn.casinoCherries || 0) + 1;
+      if (kind === 'coin3') jn.casinoJackpots = (jn.casinoJackpots || 0) + 1;
+      if (kind !== 'drone') jn.casinoNoDrone = (jn.casinoNoDrone || 0) + 1; }
     persist();
     updateHud();
     if (res.drone && !res.bagFull) refreshDroneViews();
@@ -8879,6 +8902,7 @@
     const st = droneStats(d);
     if (st.hp >= st.maxHp) { toast(`${d.name} is already at full HP`); return false; }
     save.items[key]--;
+    save.journal.repairs = (save.journal.repairs || 0) + 1;   // Zip-Tie Engineer
     dailyNote('repair');
     setDroneHp(d, key === 'iron' ? st.maxHp : Math.min(st.maxHp, st.hp + Math.ceil(st.maxHp / 2)));
     persist();
@@ -8966,6 +8990,7 @@
     save.items.sciencewall--;
     save.drones = save.drones.filter(x => x !== d);
     save.journal.teardowns = (save.journal.teardowns || 0) + 1;
+    noteTeardownDay(1);
     dailyNote('teardown');
     save.journal.scienceWalls = (save.journal.scienceWalls || 0) + 1;
     removeFromTeam(d.id);
@@ -9352,6 +9377,7 @@
             if (why || !save.drones.includes(curD)) { toast(why || 'That whoop is no longer in your bag.', 'warn'); return; }
             save.drones = save.drones.filter(x => x !== curD);
             save.journal.teardowns = (save.journal.teardowns || 0) + 1;
+            noteTeardownDay(1);
             dailyNote('teardown');
             removeFromTeam(curD.id);
             if (curD.mon) {
@@ -9771,6 +9797,7 @@
           if (!targets.length) { toast('Nothing left to tear down.', 'warn'); return; }
           n = targets.length;
           save.journal.teardowns = (save.journal.teardowns || 0) + n;
+          noteTeardownDay(n);
           for (let i = 0; i < n; i++) dailyNote('teardown');
           const rmIds = new Set(targets.map(d => d.id));
           save.drones = save.drones.filter(d => !rmIds.has(d.id));
@@ -10048,6 +10075,35 @@
   var ICON_TROPHY = '<svg class="ic-svg" width="26" height="26" viewBox="0 0 48 48" aria-hidden="true"><path d="M14 10H7.5c0 7 3 10.5 8 11.5M34 10h6.5c0 7-3 10.5-8 11.5" fill="none" stroke="#B45309" stroke-width="3" stroke-linecap="round"/><path d="M13 5h22v11c0 8-5 13.5-11 13.5S13 24 13 16z" fill="#FACC15" stroke="#B45309" stroke-width="2.2" stroke-linejoin="round"/><path d="M17.5 8.5v7c0 4 1.6 7 4 8.6" fill="none" stroke="#FEF9C3" stroke-width="2.4" stroke-linecap="round"/><path d="M24 11.5l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z" fill="#FFFBEB"/><rect x="20.5" y="29" width="7" height="6.5" fill="#EAB308" stroke="#B45309" stroke-width="2"/><rect x="14" y="35" width="20" height="8" rx="2.5" fill="#92400E" stroke="#78350F" stroke-width="2"/><rect x="19" y="37.6" width="10" height="2.6" rx="1.2" fill="#FDE68A"/></svg>';
   var ICON_ARM_CURL = '<svg class="ic-svg" width="28" height="28" viewBox="0 0 48 48" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><g transform="translate(24 24) scale(0.9) rotate(-40) translate(-24 -24)"><rect x="8" y="21.6" width="32" height="4.8" rx="2" fill="#B45309" stroke="#78350F" stroke-width="1.6"/><rect x="8.5" y="14" width="5.5" height="20" rx="2.4" fill="#94A3B8" stroke="#475569" stroke-width="1.6"/><rect x="34" y="14" width="5.5" height="20" rx="2.4" fill="#94A3B8" stroke="#475569" stroke-width="1.6"/><rect x="2.5" y="10.5" width="7.5" height="27" rx="3" fill="#94A3B8" stroke="#475569" stroke-width="2"/><rect x="38" y="10.5" width="7.5" height="27" rx="3" fill="#94A3B8" stroke="#475569" stroke-width="2"/><path d="M5 15v9" stroke="#E2E8F0" stroke-width="1.6" stroke-linecap="round"/><path d="M40.5 15v9" stroke="#E2E8F0" stroke-width="1.6" stroke-linecap="round"/></g></svg>';
   var ICON_FRIENDS = '<svg class="ic-svg" width="26" height="26" viewBox="0 0 48 48" aria-hidden="true"><circle cx="18" cy="15" r="7" fill="#7DD3FC" stroke="#0369A1" stroke-width="2"/><path d="M6.5 36.5c1.2-8 6-12 11.5-12s10.3 4 11.5 12" fill="#BAE6FD" stroke="#0369A1" stroke-width="2" stroke-linecap="round"/><circle cx="33" cy="16.5" r="6" fill="#FDBA74" stroke="#C2410C" stroke-width="2"/><path d="M26 36.5c1-6.5 4.8-10 9-10 4.4 0 8.4 3.4 9.5 10" fill="#FED7AA" stroke="#C2410C" stroke-width="2" stroke-linecap="round"/></svg>';
+  // Weather / time achievements: a wild catch counts for the weather shown on the map and the local hour at that moment.
+  function noteWildCatchWeather() {
+    try {
+      const j = save.journal, w = (currentEnvState() || {}).weather;
+      if (w === 'thunderstorm' || w === 'rain' || w === 'heavy_rain' || w === 'drizzle') j.stormCatches = (j.stormCatches || 0) + 1;   // Storm Chaser
+      else if (w === 'fog') j.fogCatches = (j.fogCatches || 0) + 1;     // Fog of War
+      else if (w === 'snow') j.snowCatches = (j.snowCatches || 0) + 1;  // Snow Day
+      if (new Date(trustedNow()).getHours() === 3) j.nightCatches = (j.nightCatches || 0) + 1;   // Night Owl: the 3 AM hour
+    } catch (err) { /* never block a catch */ }
+  }
+  // Yard Sale: teardowns in one local day (resets when the day changes).
+  function noteTeardownDay(n) {
+    const j = save.journal, k = dcDayKey(trustedNow());
+    if (j.teardownDayKey !== k) { j.teardownDayKey = k; j.teardownDayN = 0; }
+    j.teardownDayN = (j.teardownDayN || 0) + n;
+    if (j.teardownDayN > (j.bestTeardownDay || 0)) j.bestTeardownDay = j.teardownDayN;
+  }
+  // Dex helpers for the achievements: base species only (evolved forms are their own Dex entries), Gen 2 stays out until it is live.
+  const achBaseDex = () => DEX_LIST.filter(e => !e.evo && !gen2Hidden(e.num));
+  const achDexAllList = () => achBaseDex().filter(e => !isNwcOnlySpecies(e.num));   // "every species": the Event-only drone is not required
+  const achBossRoster = () => allYearLeaders().filter(l => !l.xmasOnly);         // every year-round boss (seasonal Santa is not required)
+  const achEvoTypes = () => { const t = new Set(); achBaseDex().forEach(e => { if (evoOf(e.num)) { const m = monByNum(e.num); if (m && m.type) t.add(m.type); } }); return t; };
+  // Goal for a few achievements follows the game (new drones / bosses / types raise it), others use the fixed goal in data.js.
+  function achGoal(a) {
+    if (a.goalDyn === 'dexAll') return achDexAllList().length || a.goal;
+    if (a.goalDyn === 'bossAll') return achBossRoster().length || a.goal;
+    if (a.goalDyn === 'evoTypes') return achEvoTypes().size || a.goal;
+    return a.goal;
+  }
   function achStat(key) {
     const j = save.journal || {};
     if (key === 'km') return Number(j.km) || 0;
@@ -10060,6 +10116,18 @@
     if (key === 'multiprops') return (save.badges && save.badges.multiprops) ? 1 : 0;   // MULTIPROPS: first win
     if (key === 'skittles') return (save.badges && save.badges.skittles) ? 1 : 0;   // SKITTLES: first win
     if (key === 'casinoSpent') return casinoSpent();   // pt831u: Big Spender
+    if (key === 'dexSpecies') return achBaseDex().filter(e => dexStateOf(e.key) >= 2).length;                       // Dex: species owned
+    if (key === 'dexAll') return achDexAllList().filter(e => dexStateOf(e.key) >= 2).length;                        // Gotta Fly 'Em All
+    if (key === 'shinyFemale') return (Number(j.shinyFemale) > 0 || (save.drones || []).some(d => d && d.shiny && d.sex === 'f')) ? 1 : 0;
+    if (key === 'evoTypes') {                                                                                       // Full Send Family: types with an owned evolved form
+      const got = new Set(); DEX_LIST.forEach(e => { if (e.evo && !gen2Hidden(e.num) && dexStateOf(e.key) >= 2) { const m = monByNum(e.num); if (m && m.type) got.add(m.type); } });
+      return got.size;
+    }
+    if (key === 'evoShiny') return (DEX_LIST.some(e => e.evo && !gen2Hidden(e.num) && dexStateOf(e.key) >= 2 && dexShinyOf(e.key)) || (save.drones || []).some(d => d && d.evolved && d.shiny)) ? 1 : 0;
+    if (key === 'bossAll') return achBossRoster().filter(l => save.badges && save.badges[l.id]).length;            // Badge Collector
+    if (key === 'duoWins') return Math.max(Number(j.duoWins) || 0, (save.badges && (save.badges.heads || save.badges.og)) ? 1 : 0);   // Duo Down (backfills from the badges)
+    if (key === 'screagle') return dexStateOf('102') >= 2 ? 1 : 0;                                                  // Patriot
+    if (key === 'flannelbeaver') return dexStateOf('103') >= 2 ? 1 : 0;                                             // Hoser
     return Number(j[key]) || 0;
   }
   const achUnlockedCount = () => D.ACHIEVEMENTS.filter(a => save.achievements && save.achievements.unlocked[a.id]).length;
@@ -10073,10 +10141,11 @@
   const ACH_OFF = ['shot', 'starter', 'fresh', 'seedlegacy', 'autologin'].some(k => params.has(k)) && params.get('ach') !== '1';
   function achCheck() {
     if (!achOn() || !save || !save.achievements || !gameStarted || ACH_OFF) return [];
+    if (!(Number(save.journal.shinyFemale) > 0) && (save.drones || []).some(d => d && d.shiny && d.sex === 'f')) save.journal.shinyFemale = 1;   // remembered even if she is torn down later
     if (fight && !fight.over) return [];          // never interrupt a battle: checked again after it ends
     if (needsStarter()) return [];
     const A = save.achievements, backfill = !!A.needsBackfill, now = Date.now();
-    const got = D.ACHIEVEMENTS.filter(a => !A.unlocked[a.id] && achStat(a.stat) >= a.goal);
+    const got = D.ACHIEVEMENTS.filter(a => !A.unlocked[a.id] && achStat(a.stat) >= achGoal(a));
     A.needsBackfill = false;
     if (!got.length) { if (backfill) persistLocal(); return []; }
     let xp = 0; const items = {};
@@ -10088,7 +10157,7 @@
     }
     // banners: one per achievement; a big backfill shows the first two and a "+N more" banner
     const names = got.map(a => a.name);
-    if (backfill && names.length > 3) achBanner(names.slice(0, 2).concat([`+${names.length - 2} more achievements`]));
+    if (names.length > 3) achBanner(names.slice(0, 2).concat([`+${names.length - 2} more achievements`]));
     else achBanner(names);
     playSfx('levelup');
     persist();
@@ -10150,13 +10219,13 @@
     achOpenScreenSafe();
   }
   function achProgressText(a) {
-    const v = achStat(a.stat);
+    const v = achStat(a.stat), goal = achGoal(a);
     if (a.stat === 'km') {
-      if (isMetricUnits()) return `${Math.min(v, a.goal).toFixed(v < 10 ? 2 : 1)} / ${a.goal} km`;
-      const mi = v * 0.621371, gmi = a.goal * 0.621371;
+      if (isMetricUnits()) return `${Math.min(v, goal).toFixed(v < 10 ? 2 : 1)} / ${goal} km`;
+      const mi = v * 0.621371, gmi = goal * 0.621371;
       return `${Math.min(mi, gmi).toFixed(mi < 10 ? 2 : 1)} / ${gmi.toFixed(gmi < 100 ? 1 : 0)} mi`;
     }
-    return `${fmt(Math.min(v, a.goal))} / ${fmt(a.goal)}`;
+    return `${fmt(Math.min(v, goal))} / ${fmt(goal)}`;
   }
   function openAchievements() {
     const html = `${header(ICON_TROPHY, 'Achievements', 'Rewards for exploring, battling & walking', `<span class="soft-chip bux" id="ach-count">${achUnlockedCount()}/${D.ACHIEVEMENTS.length}</span>`, 'linear-gradient(135deg,#F59E0B,#EA580C)')}
@@ -10166,8 +10235,8 @@
       const A = save.achievements;
       const rows = D.ACHIEVEMENTS.map(a => {
         const on = !!A.unlocked[a.id];
-        const v = achStat(a.stat), pct = Math.max(0, Math.min(100, Math.round(100 * v / a.goal)));
-        const showBar = !on && a.goal > 1;
+        const v = achStat(a.stat), goalN = achGoal(a), pct = Math.max(0, Math.min(100, Math.round(100 * v / goalN)));
+        const showBar = !on && goalN > 1;
         const reward = `<span class="ach-xp">+${fmt(a.reward.xp)} XP</span>` + Object.entries(a.reward.items || {}).map(([k, q]) => `<span class="ach-item r-${esc((D.ITEMS[k] || {}).rarity || 'common')}" title="${esc((D.ITEMS[k] || {}).name || k)}">${itemIcon(k, 18)}${q > 1 ? `×${q}` : ''}</span>`).join('');
         const when = on ? new Date(A.unlocked[a.id]).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
         return `<div class="ach-row ${on ? 'on' : 'locked'}" data-ach="${a.id}">
