@@ -5355,8 +5355,10 @@
   function wcDef(id) { const w = WC(); return (w.bonus && w.bonus.id === id) ? w.bonus : ((w.pool || []).find(c => c.id === id) || null); }
   function dcDefOf(e) { return e ? (e.w ? wcDef(e.id) : dcDef(e.id)) : null; }
   function dcXpOf(def, e) { return (def && def.xp != null) ? Number(def.xp) || 0 : ((e && e.w) ? (Number(WC().xp) || 5000) : (Number(DC().xp) || 1000)); }
-  // Power Hour (built separately): the catch card is only offered / counted when the game has an isPowerHour() helper.
-  function powerHourNow() { try { return typeof isPowerHour === 'function' && !!isPowerHour(); } catch (e) { return false; } }
+  // Hump Day PowerHour: the catch card is offered while the event is switched on (D.EVENTS.powerhour.on + D.POWER_HOUR), and a catch
+  // counts only while powerHourLive() says it is live now (Wed 6-7 PM on the server-checked clock; the lead-in hour doesn't count).
+  function powerHourOffered() { return !!(D.POWER_HOUR && D.EVENTS && D.EVENTS.powerhour && D.EVENTS.powerhour.on); }
+  function powerHourNow() { try { return !!powerHourLive(); } catch (e) { return false; } }
   function wcWeekKey(t) { const d = new Date(t); const back = (d.getDay() + 6) % 7; return dcDayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() - back, 12).getTime()); }
   function wcNextMonday(t) { const d = new Date(t); const back = (d.getDay() + 6) % 7; return new Date(d.getFullYear(), d.getMonth(), d.getDate() - back + 7, 0, 0, 0, 0).getTime(); }
   function wcLeftText(now) { const ms = Math.max(0, wcNextMonday(now) - now), days = Math.floor(ms / 86400000); return (days ? days + 'd ' : '') + formatHMS(ms % 86400000); }
@@ -5376,7 +5378,7 @@
   const wcClaimable = () => { try { return wcAll().filter(e => e && e.done && !e.claimed).length; } catch (e) { return 0; } };
   function wcEligible(def) {
     if (!def) return false;
-    if (def.need === 'powerhour') return typeof isPowerHour === 'function';
+    if (def.need === 'powerhour') return powerHourOffered();
     return dcEligible(def);
   }
   const wcMakeEntry = (def, week, r) => ({ w: 1, id: def.id, day: week, goal: def.goal, n: 0, done: 0, claimed: 0, look: ['a', 'b', 'c'][Math.floor(r() * 3) % 3] });

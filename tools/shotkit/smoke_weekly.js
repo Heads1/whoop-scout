@@ -1,7 +1,8 @@
 // Weekly Challenges (Robot Lady): data, seeding per pilot + week, Monday reset, progress (reusing the daily tracking), rewards
 // (5,000 XP + a rare item), the all-3 bonus (Robot Lady's mystery drone), old-save safety and the Weekly section UI.
 // Run: NODE_PATH=/workspace/bag50/node_modules node tools/shotkit/smoke_weekly.js   (WEEKLY_SHOTS=/dir also saves screenshots)
-const { launch, check, w } = require('./xmas_smoke_lib');
+const { launch, check, w, at } = require('./xmas_smoke_lib');
+const WED = (h, m = 0, s = 0) => new Date(2026, 11, 16, h, m, s).getTime();   // Wed Dec 16, 2026, local time
 (async () => {
   const L = await launch();
   let fails = 0;
@@ -42,17 +43,16 @@ const { launch, check, w } = require('./xmas_smoke_lib');
     const seedSrc = await p.evaluate(() => fetch('js/game.js').then(r => r.text()).then(t => t.includes('rngFrom(`weekly|${dcUid()}|${week}`)')));
     wrap('seed = pilot id (dcUid) + week', seedSrc);
 
-    // ---- 2b. Power Hour guard
+    // ---- 2b. Power Hour card: offered while the event is switched on (EVENTS.powerhour.on), left out when it is off
     const ph = await p.evaluate(() => {
-      const def = WS_DATA.WEEKLY_CHALLENGES.pool.find(c => c.id === 'w_powerhour');
-      const none = __ws.wcEligible(def);
-      const pickedNone = (() => { const s = new Set(); for (let i = 0; i < 80; i++) __ws.wcPick('x-' + i, []).forEach(e => s.add(e.id)); return s.has('w_powerhour'); })();
-      window.isPowerHour = () => false; const off = __ws.wcEligible(def);
-      const pickedOn = (() => { const s = new Set(); for (let i = 0; i < 80; i++) __ws.wcPick('x-' + i, []).forEach(e => s.add(e.id)); return s.has('w_powerhour'); })();
-      delete window.isPowerHour;
-      return { none, pickedNone, off, pickedOn };
+      const def = WS_DATA.WEEKLY_CHALLENGES.pool.find(c => c.id === 'w_powerhour'), E = WS_DATA.EVENTS.powerhour, was = E.on;
+      const picked = () => { const s = new Set(); for (let i = 0; i < 80; i++) __ws.wcPick('x-' + i, []).forEach(e => s.add(e.id)); return s.has('w_powerhour'); };
+      E.on = false; const offElig = __ws.wcEligible(def), offPick = picked();
+      E.on = true; const onElig = __ws.wcEligible(def), onPick = picked();
+      E.on = was;
+      return { offElig, offPick, onElig, onPick, was };
     });
-    wrap('Power Hour card is left out of the pool until isPowerHour() exists, then offered', !ph.none && !ph.pickedNone && ph.off && ph.pickedOn, JSON.stringify(ph));
+    wrap('Power Hour card is in the pool while the PowerHour event is on, out when it is switched off', !ph.offElig && !ph.offPick && ph.onElig && ph.onPick, JSON.stringify(ph));
 
     // ---- 3. Monday reset
     const r = await p.evaluate(() => {
@@ -97,9 +97,6 @@ const { launch, check, w } = require('./xmas_smoke_lib');
       const w74 = c.n; N('battle', { win: true, type: 'wild' }); out.wins75 = w74 === 74 && !!c.done && c.n === 75;
       c = set('w_boss3')[0]; N('battle', { win: true, type: 'wild' }); N('battle', { win: false, type: 'boss' }); N('battle', { win: true, type: 'park' }); rep(2, 'battle', { win: true, type: 'boss' }); const bs2 = c.n; N('battle', { win: true, type: 'boss' }); out.boss3 = bs2 === 2 && !!c.done;
       c = set('w_perfect30')[0]; rep(10, 'hit', { tier: 'perfect', type: 'wild' }); rep(10, 'hit', { tier: 'perfect', type: 'boss' }); rep(5, 'hit', { tier: 'perfect', type: 'park' }); N('hit', { tier: 'full', type: 'wild' }); N('hit', { tier: 'miss', type: 'wild' }); const p25 = c.n; rep(5, 'hit', { tier: 'perfect', type: 'boss' }); out.perfect30 = p25 === 25 && !!c.done && c.n === 30;
-      // Power Hour catch card: counts wild catches only while isPowerHour() is true
-      window.isPowerHour = () => false; c = set('w_powerhour')[0]; rep(2, 'catch', { wild: true }); const off = c.n;
-      window.isPowerHour = () => true; N('catch', { wild: false }); rep(2, 'catch', { wild: true }); const on2 = c.n; N('catch', { wild: true }); out.powerhour = off === 0 && on2 === 2 && !!c.done; delete window.isPowerHour;
       const table = [['w_catch15', 'catch', { wild: true }, 15], ['w_spin25', 'spin', {}, 25], ['w_field10', 'battle', { win: true, type: 'park' }, 10], ['w_teardown15', 'teardown', {}, 15],
         ['w_beatrare5', 'battle', { win: true, type: 'wild', rarity: 'rare' }, 5], ['w_items10', 'item', {}, 10], ['w_repair10', 'repair', {}, 10]];
       out.table = {};
@@ -109,8 +106,25 @@ const { launch, check, w } = require('./xmas_smoke_lib');
       return out;
     });
     wrap('progress: bandos (and the daily bando challenge moves too, untouched), walking, 75 wins (wild/boss/park), 3 bosses, 30 perfects', g.bando && g.dailyKept && g.walk && g.wins75 && g.boss3 && g.perfect30, JSON.stringify(g));
-    wrap('progress: Power Hour catch counts only while isPowerHour() is true', g.powerhour);
     wrap('progress: the other 7 cards (catch 15, spin 25, field 10, teardown 15, beat rare 5, items 10, repair 10)', Object.values(g.table).every(Boolean) && g.rareNo, JSON.stringify(g.table));
+
+    // ---- 4b. Power Hour catches, with the trusted clock frozen (server-checked clock; the phone clock cannot fake it)
+    const phCase = async (ts, label) => {
+      const q = await L.open(at(ts), { settle: 1500 });
+      const o = await q.evaluate(() => {
+        const W = __ws, def = WS_DATA.WEEKLY_CHALLENGES.pool.find(c => c.id === 'w_powerhour');
+        const st = W.weeklyEnsure(); st.cards = [{ w: 1, id: 'w_powerhour', day: st.week, goal: def.goal, n: 0, done: 0, claimed: 0, look: 'a' }]; st.bonus.n = 0; st.bonus.done = 0;
+        const c = st.cards[0], live = !!W.powerHourLive(), phNow = W.powerHourNow();
+        W.dailyNote('catch', { wild: false }); W.dailyNote('catch', { wild: true }); W.dailyNote('catch', { wild: true });
+        const n2 = c.n; W.dailyNote('catch', { wild: true });
+        return { live, phNow, n2, n3: c.n, done: !!c.done, elig: W.wcEligible(def) };
+      });
+      await q.close();
+      return o;
+    };
+    const phLive = await phCase(WED(18, 30), 'live'), phLead = await phCase(WED(17, 30), 'lead'), phAfter = await phCase(WED(19, 0, 1), 'after'), phTue = await phCase(new Date(2026, 11, 15, 18, 30).getTime(), 'tue');
+    wrap('Power Hour catch card: Wed 6:30 PM (frozen trusted clock) counts wild catches only (not non-wild), 3 = done', phLive.live && phLive.phNow && phLive.n2 === 2 && phLive.n3 === 3 && phLive.done && phLive.elig, JSON.stringify(phLive));
+    wrap('Power Hour catch card: lead-in hour (5:30 PM), just after 7 PM and Tuesday 6:30 PM do not count', [phLead, phAfter, phTue].every(o => !o.live && !o.phNow && o.n3 === 0 && !o.done), JSON.stringify([phLead, phAfter, phTue]));
 
     // ---- 5 + 6. rewards and bonus
     const rw = await p.evaluate(() => {
