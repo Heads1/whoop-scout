@@ -2148,6 +2148,9 @@
   function closeAll() { while (stack.length) closeTop(); }
   window.onNativeBack = function () {
     if (tutorialEl) { endTutorial('skipped'); return true; }   // pt724u: Back skips Robot Lady's tour
+    // An Exchange sell-quantity pop-up (or the casino's bag-full pop-up) is open: Back closes only that pop-up, the screen under it stays.
+    const popup = document.getElementById('xch-modal') || document.getElementById('cas-full-modal');
+    if (popup) { if (typeof popup._dismiss === 'function') popup._dismiss(); else popup.remove(); return true; }
     if (loginEl && stack.length && stack[stack.length - 1].el === loginEl) return false; // let Android leave the app from the title screen
     if (stack.length && stack[stack.length - 1].opts.locked) return true;            // starter picker: a choice is required
     if (fight && !fight.over && stack.length && stack[stack.length - 1].opts.fight) {
@@ -7291,6 +7294,7 @@
     wrap.querySelector('#xch-plus').onclick = () => setQ((qtyOf() || 0) + 1);
     wrap.querySelector('#xch-max').onclick = () => setQ(have);
     const dismiss = () => wrap.remove();
+    wrap._dismiss = dismiss;   // Android Back (onNativeBack) closes just this pop-up
     wrap.onclick = ev => { if (ev.target === wrap) dismiss(); };
     wrap.querySelector('#xch-cancel').onclick = dismiss;
     sell.onclick = () => {
@@ -7937,9 +7941,10 @@
     if ((Number(save.bux) || 0) < CASINO_COST) return 'bux';
     if (fight && !fight.over) return 'Finish the fight first';
     if (!save.droneBag || !save.droneBag.owned) return 'You must own a Drone Bag';
-    if (bagCount() >= save.droneBag.cap) return 'Your Drone Bag is full (' + bagCount() + '/' + save.droneBag.cap + ')';
+    if (bagCount() >= save.droneBag.cap && !casinoFullBagPull()) return 'Your Drone Bag is full (' + bagCount() + '/' + save.droneBag.cap + ')';
     return '';
   }
+  const casinoFullBagPull = () => !!(D.CASINO && D.CASINO.fullBagPull);   // see data.js CASINO.fullBagPull
   // A real wild-pool drone: the regular species (no starters, no Mythics, no event-only), each weighted like a wild spawn
   // right now (time / weather), Rare and Epic weights x3, gated by pilot level like wild drones. forceEpic: pity.
   function casinoRollDrone(forceEpic, rng = rand) {
@@ -7981,9 +7986,16 @@
       const now = Date.now();
       const d = makeMonDrone(dd.mon, { id: 'd-casino-' + now.toString(36) + '-' + Math.floor(rand() * 1e6).toString(36), rarity: dd.rarity, sex: dd.sex, shiny: dd.shiny, ivs: dd.ivs, origin: 'Whoop Casino', caughtAt: now, caughtPlace: 'Whoop Casino' });
       setDroneHp(d, droneStats(d).maxHp);
-      save.drones.push(d);
-      markDex(d.mon, true, d.shiny);
-      save.journal.catches = (save.journal.catches || 0) + 1;
+      if (bagCount() >= (Number(save.droneBag.cap) || 0)) {
+        // Full bag (only reachable when CASINO.fullBagPull is on): the drone is NOT in the bag, Dex or catch count. It waits in res
+        // (pending) until casinoClaim puts it in once there is room, or is lost when the player spins again / leaves. The $H, spin
+        // count and pity below are settled right here, exactly as for any other win (one pull = one roll, never re-rolled).
+        res.bagFull = true; res.pending = true;
+      } else {
+        save.drones.push(d);
+        markDex(d.mon, true, d.shiny);
+        save.journal.catches = (save.journal.catches || 0) + 1;
+      }
       if (d.rarity === 'epic') st.sinceEpic = 0;
       res.drone = d; res.pity = pity;
       const sym = d.shiny ? 'shiny' : d.rarity === 'epic' ? 'epic' : d.rarity === 'rare' ? 'rare' : 'drone';
@@ -8022,7 +8034,7 @@
     }
     persist();
     updateHud();
-    if (res.drone) refreshDroneViews();
+    if (res.drone && !res.bagFull) refreshDroneViews();
     if (kind === 'card' || kind === 'cherry3') refreshItemBags();
     return res;
   }
@@ -8061,8 +8073,53 @@
   function casinoAnnounce(res) {
     if (!res || !res.drone || res.announced) return;
     res.announced = true;
+    if (res.bagFull && res.pending) { res.pending = false; res.lost = true; toast(res.drone.name + ' was lost: your Drone Bag was full', 'warn'); return; }   // spun again / left the casino without making room
     toast(res.drone.name + ' added to Drone Bag', 'good');
   }
+  // Claim a drone that was won with a full bag (res.bagFull + res.pending). Only once, only while it is still pending, only with room.
+  function casinoClaim(res) {
+    if (!res || !res.drone || !res.bagFull || !res.pending || res.lost || res.claimed) return { ok: false, why: 'gone' };
+    if (!save.droneBag || !save.droneBag.owned || bagCount() >= (Number(save.droneBag.cap) || 0)) return { ok: false, why: 'full' };
+    res.pending = false; res.claimed = true; res.announced = true;
+    if (!save.drones.some(x => x && x.id === res.drone.id)) {
+      save.drones.push(res.drone);
+      markDex(res.drone.mon, true, res.drone.shiny);
+      save.journal.catches = (save.journal.catches || 0) + 1;
+    }
+    persist();
+    updateHud();
+    refreshDroneViews();
+    toast(res.drone.name + ' added to Drone Bag', 'good');
+    return { ok: true };
+  }
+  // "Drone Bag is full" pop-up for a casino drone win. Clear Bag -> onClear, Cancel / tap outside / Android Back -> onCancel.
+  // Same ghost-click guard as the Robot Lady bribe confirm and the Exchange quantity pop-up: clicks are ignored until a new
+  // press starts inside the pop-up.
+  function openCasinoBagFull(res, { onClear, onCancel } = {}) {
+    const prev = document.getElementById('cas-full-modal'); if (prev) prev.remove();
+    const cap = (save.droneBag && save.droneBag.cap) || 0;
+    const wrap = document.createElement('div');
+    wrap.className = 'ws-modal-backdrop'; wrap.id = 'cas-full-modal';
+    wrap.innerHTML = '<div class="ws-modal-card" role="dialog" aria-modal="true">' +
+      '<div class="ws-modal-title">Your Drone Bag is full</div>' +
+      '<div class="ws-modal-msg">' + esc(res && res.drone ? res.drone.name : 'Your drone') + ' is waiting, but your bag is full (' + bagCount() + '/' + cap + '). Clear some space to take it. If you spin again or leave the casino, it is lost.</div>' +
+      '<div class="ws-modal-btns"><button type="button" class="btn-ghost" id="cas-full-cancel">Cancel</button>' +
+      '<button type="button" class="btn-primary" id="cas-full-clear">Clear Bag</button></div></div>';
+    document.body.appendChild(wrap);
+    let pressedInside = false, done = false;
+    wrap.addEventListener('pointerdown', () => { pressedInside = true; }, true);
+    wrap.addEventListener('click', ev => { if (!pressedInside) { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation(); } }, true);
+    const finish = cb => { if (done) return; done = true; wrap.remove(); if (cb) cb(); };
+    const cancel = () => finish(onCancel);
+    wrap._dismiss = cancel;   // Android Back (onNativeBack) closes just this pop-up
+    wrap.onclick = ev => { if (ev.target === wrap) cancel(); };
+    wrap.querySelector('#cas-full-cancel').onclick = cancel;
+    wrap.querySelector('#cas-full-clear').onclick = () => finish(onClear);
+    return wrap;
+  }
+  // Clear Bag: the game's own Drone Bag screen (tap to inspect, hold a tile for batch teardown) opened over the casino. Nothing is deleted
+  // here; the player chooses what to release. When that screen closes, the casino is told so it can claim the waiting drone.
+  function casinoOpenBag(res, afterClose) { openDroneBag(null, { afterClose: () => { try { if (afterClose) afterClose(); } catch (e) { console.warn('casino bag close', e); } } }); }
   function openCasino(s) {
     if (!window.WSCasino) return null;
     const html = '<div class="casino-screen" id="casino-screen"><div class="casino-top">' + closeBtn + '<span class="soft-chip bux casino-bux" id="cas-bux">$H ' + fmt(save.bux) + '</span></div></div>';
@@ -8072,7 +8129,7 @@
     el.classList.add('casino-layer');
     if (layerEl) layerEl.classList.add('casino-open');   // night mode: the casino is art, so #layer is not inverted while it is open
     wireClose(el);
-    ui = window.WSCasino.mount(el, { cost: CASINO_COST, bux: () => Number(save.bux) || 0, canSpin: casinoCanSpin, spin: () => casinoSpinSafe(), reveal: (r, quiet) => { try { casinoReveal(r, quiet); } catch (e) { console.warn('casino reveal', e); } }, announce: casinoAnnounce, art: d => monArtSrc(d), toast: m => toast(m, 'warn') });
+    ui = window.WSCasino.mount(el, { cost: CASINO_COST, bux: () => Number(save.bux) || 0, canSpin: casinoCanSpin, spin: () => casinoSpinSafe(), reveal: (r, quiet) => { try { casinoReveal(r, quiet); } catch (e) { console.warn('casino reveal', e); } }, announce: casinoAnnounce, claim: casinoClaim, bagFull: openCasinoBagFull, openBag: casinoOpenBag, hasRoom: () => bagCount() < (Number(save.droneBag && save.droneBag.cap) || 0), art: d => monArtSrc(d), toast: m => toast(m, 'warn') });
     casinoUi = ui;
     return el;
   }
@@ -9029,7 +9086,7 @@
         <button class="btn-ghost" data-close>Back</button>
       </div>
       <button type="button" class="btn-danger db-tear-fab hidden" id="db-sel-tear" disabled>♻ Teardown</button>`;
-    const el = openLayer(html, { bags: false, battleSwap: bSwap, onClose: () => { if (bSwap && forced && fight && !fight.over && droneStats(fight.drone).hp <= 0) { const ko = fq('#f2-ko'); if (ko) ko.classList.remove('hidden'); } } });
+    const el = openLayer(html, { bags: false, battleSwap: bSwap, onClose: () => { if (swapOpts && swapOpts.afterClose) swapOpts.afterClose(); if (bSwap && forced && fight && !fight.over && droneStats(fight.drone).hp <= 0) { const ko = fq('#f2-ko'); if (ko) ko.classList.remove('hidden'); } } });
     wireClose(el);
     const tbBtn = $('#db-tiers-btn', el);
     if (tbBtn) tbBtn.onclick = () => openBagUpgrades({ onBought: () => { closeTop(); openDroneBag(repairKey, swapOpts); } });
@@ -12608,7 +12665,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { openExchange, openExchangeQty, exchangeSell, exchangePrice, applyExchanges, isExchangeId, openCasino, casinoSpin, casinoReveal, casinoAnnounce, casinoRollDrone, casinoCanSpin, isCasinoId, applyCasino, get casinoUi() { return casinoUi; }, CASINO_COST, CASINO_PITY, casinoForce: (k) => { casinoForceNext = testHooksAllowed() ? (k || null) : null; return casinoForceNext; }, dcBribe, dcBribeUsed: () => dcBribeUsed(dcState()), droneGrade, dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, syncGoldenClass, goldenDayDecision, syncGen2Splash, gen2SplashDecision, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { openExchange, openExchangeQty, exchangeSell, exchangePrice, applyExchanges, isExchangeId, openCasino, casinoSpin, casinoReveal, casinoAnnounce, casinoClaim, openCasinoBagFull, casinoRollDrone, casinoCanSpin, isCasinoId, applyCasino, get casinoUi() { return casinoUi; }, CASINO_COST, CASINO_PITY, casinoForce: (k) => { casinoForceNext = testHooksAllowed() ? (k || null) : null; return casinoForceNext; }, dcBribe, dcBribeUsed: () => dcBribeUsed(dcState()), droneGrade, dailyEnsure, dailyNote, dailyClaim, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, syncGoldenClass, goldenDayDecision, syncGen2Splash, gen2SplashDecision, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
 
 
     // v0.7 hooks

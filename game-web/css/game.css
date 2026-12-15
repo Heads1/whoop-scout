@@ -3243,6 +3243,8 @@ html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
 .casino-msg { position: absolute; left: 50%; z-index: 7; text-align: center; pointer-events: none; color: #fff; font-size: 22px; font-weight: 900; line-height: 1.05; padding: 8px 20px 9px; border-radius: 18px; background: linear-gradient(#3a1260, #1b0633); border: 3px solid #f2c14e; box-shadow: 0 0 0 2px #5b1d86, 0 6px 0 rgba(0,0,0,.5), 0 0 24px rgba(255,79,216,.5); text-shadow: 0 2px 0 rgba(0,0,0,.65); opacity: 0; -webkit-transform: translateX(-50%) scale(.6); transform: translateX(-50%) scale(.6); transition: opacity .18s, transform .35s cubic-bezier(.2,1.6,.4,1); white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; }
 .casino-msg.show { opacity: 1; -webkit-transform: translateX(-50%) scale(1); transform: translateX(-50%) scale(1); }
 .casino-msg small { display: block; font-size: 14px; color: #ffd54a; margin-top: 3px; }
+.casino-msg small.cas-full { color: #ff9a9a; }
+.casino-stage .cas-fx .cas-droneW.pend { pointer-events: auto; cursor: pointer; }
 .casino-msg.big { font-size: 26px; color: #fff3c4; text-shadow: 0 2px 0 #6b2a00, 0 0 16px #ffd54a; background: linear-gradient(#6a1fa0, #2a0848); box-shadow: 0 0 0 2px #8a2bd0, 0 6px 0 rgba(0,0,0,.5), 0 0 36px rgba(255,213,74,.8); }
 .casino-stage { position: absolute; left: 0; top: 0; width: 712px; height: 1060px; -webkit-transform-origin: 0 0; transform-origin: 0 0; }
 .casino-stage .cas-abs { position: absolute; -webkit-user-drag: none; pointer-events: none; }

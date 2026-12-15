@@ -130,6 +130,18 @@ const open = (p, items, bux) => p.evaluate((items, bux) => { const S = __ws.save
     wrap('tap outside closes it, nothing sold', !v.modal && v.bux === 1000 && v.items.lipo === 400, JSON.stringify({ bux: v.bux, lipo: v.items.lipo }));
     await touch(p, '[data-xch="lipo"]'); await touch(p, '#xch-cancel'); v = await view(p);
     wrap('Cancel closes it, nothing sold', !v.modal && v.bux === 1000 && v.items.lipo === 400, '');
+    // Android Back (window.onNativeBack, what MainActivity.onBackPressed calls) with the quantity pop-up open: close ONLY the pop-up
+    await touch(p, '[data-xch="lipo"]'); await setVal(p, '5');
+    const bk1 = await p.evaluate(() => ({ open: !!document.getElementById('xch-modal') }));
+    const bk2 = await p.evaluate(() => { const r = window.onNativeBack(); return { r, modal: !!document.getElementById('xch-modal'), grid: !!document.getElementById('xch-grid'), title: ((document.querySelector('.sub-title') || {}).textContent || '') }; }); await w(200);
+    v = await view(p);
+    wrap('Back with the quantity pop-up open closes only the pop-up (handled, Exchange screen still there, nothing sold)', bk1.open && bk2.r === true && !bk2.modal && bk2.grid && /Item Exchange/.test(bk2.title) && v.bux === 1000 && v.items.lipo === 400, JSON.stringify({ bk1, bk2, bux: v.bux, lipo: v.items.lipo }));
+    await touch(p, '[data-xch="lipo"]'); v = await view(p);
+    wrap('after Back the same item opens the pop-up again (Exchange still works)', v.modal && v.qty === '1', JSON.stringify({ modal: v.modal, qty: v.qty }));
+    await touch(p, '#xch-cancel');
+    const bk3 = await p.evaluate(() => { const r = window.onNativeBack(); return { r, grid: !!document.getElementById('xch-grid'), modal: !!document.getElementById('xch-modal') }; }); await w(300);
+    wrap('Back again (no pop-up open) leaves the Exchange as before', bk3.r === true && !bk3.grid && !bk3.modal, JSON.stringify(bk3));
+    await open(p, { lipo: 400, glue: 3, karen: 1 }, 1000); await w(500);
     // sell a quantity
     await touch(p, '[data-xch="lipo"]'); await setVal(p, '7'); await touch(p, '#xch-sell'); v = await view(p);
     wrap('Sell 7: LiPo 400 -> 393, $H +700', !v.modal && v.items.lipo === 393 && v.bux === 1700, JSON.stringify({ bux: v.bux, lipo: v.items.lipo }));

@@ -401,7 +401,7 @@
       fzTimers.push(setTimeout(function () { if (alive) setArch('fz-chase'); }, Math.min(1300, total * 0.4)));
       fzTimers.push(setTimeout(function () { if (alive) setArch(''); }, total));
     }
-    function clearTray() { trayGen++; q('cas-fx').innerHTML = ''; announceAll(); items.splice(0).forEach(function (it) { it.el.style.transition = 'opacity .25s'; it.el.style.opacity = '0'; later(function () { it.el.remove(); }, 300); }); }
+    function clearTray() { trayGen++; q('cas-fx').innerHTML = ''; pend = null; pendEl = null; announceAll(); items.splice(0).forEach(function (it) { it.el.style.transition = 'opacity .25s'; it.el.style.opacity = '0'; later(function () { it.el.remove(); }, 300); }); }
     // ---- prize capsule: tap to open, then the drone that was actually won pops out (real art, name and rarity) ----
     function announce(res) { if (api.announce) api.announce(res); }
     function announceAll() { capRes.splice(0).forEach(announce); }   // "added to Drone Bag" toast: on the reveal, or when a new pull / closing skips it
@@ -450,8 +450,39 @@
       var dw = add('div', 'cas-droneW', 'left:' + (cx - D / 2) + 'px;top:' + (FY - D / 2) + 'px;width:' + D + 'px;height:' + D + 'px;opacity:0');
       dw.innerHTML = '<div class="cas-droneB"><img src="' + (api.art ? api.art(d) : '') + '" alt="" draggable="false"></div>';
       tween(dw, [{ transform: 'translateY(200px) scale(.12)', opacity: 0 }, { transform: 'translateY(-18px) scale(1.12)', opacity: 1, offset: 0.72 }, { transform: 'translateY(0px) scale(1)', opacity: 1 }], { duration: 850, delay: 150, easing: 'cubic-bezier(.2,.9,.3,1)' }, alv);
-      later(function () { say(res.title + (res.sub ? '<small>' + res.sub + '</small>' : ''), true); announce(res); }, 330);
+      later(function () {
+        if (res.bagFull && res.pending) {   // won with a full Drone Bag: no "added" toast; the drone waits (pending) behind the bag-full pop-up
+          pend = res; pendEl = dw; pendNote(res);
+          dw.classList.add('pend'); dw.addEventListener('click', function (e) { e.stopPropagation(); if (pend === res) pendTap(); });
+          later(function () { if (pend === res && res.pending) pendPopup(); }, 1100);   // let the drone pop out first
+          return;
+        }
+        say(res.title + (res.sub ? '<small>' + res.sub + '</small>' : ''), true); announce(res);
+      }, 330);
     }
+    // ---- a drone won with a full Drone Bag (only when CASINO.fullBagPull is on): pop-up -> Clear Bag / Cancel -> claim ----
+    var pend = null, pendEl = null;
+    function pendNote(res) {   // result screen: the drone, and a clear note that the bag is full and the drone can't be taken yet
+      say(res.title + (res.sub ? '<small>' + res.sub + '</small>' : '') + '<small class="cas-full">Drone Bag full: you can\'t take it yet</small><small>Tap the drone to make room</small>', true);
+    }
+    function pendPopup() {
+      var res = pend; if (!res || !res.pending || !api.bagFull) return;
+      api.bagFull(res, {
+        onCancel: function () { if (pend === res && alive) pendNote(res); },   // back to the result screen, drone still shown, still can't be taken
+        onClear: function () {
+          if (pend !== res || !alive) return;
+          api.openBag(res, function () { if (alive && pend === res) pendClaim(res, true); });   // the game's own Drone Bag screen: the player picks what to release
+        }
+      });
+    }
+    function pendClaim(res, fromBag) {
+      var r = api.claim(res);
+      if (r && r.ok) { pend = null; if (pendEl) pendEl.classList.remove('pend'); say(res.title + (res.sub ? '<small>' + res.sub + '</small>' : '') + '<small>Added to Drone Bag</small>', true); return true; }
+      if (!res.pending) { pend = null; if (pendEl) pendEl.classList.remove('pend'); return false; }   // already lost / claimed
+      if (fromBag) pendNote(res); else pendPopup();   // back from the bag screen without room: stay on the result with the note; a tap on the drone asks again
+      return false;
+    }
+    function pendTap() { if (pend && pend.pending) pendClaim(pend, false); }
     // Front-view lever, drawn on one canvas as a single solid piece. The arm swings about the horizontal axle on the right side of the
     // cabinet: th = 0 is straight up, th = PI/2 points at the player, larger th hangs down. The knob keeps its orthographic position
     // (y = HUB.y - L cos th, so it stays under the finger); only sizes get a weak perspective as the arm comes toward the player.
@@ -582,6 +613,7 @@
       cancelAnimationFrame(raf); window.removeEventListener('resize', onResize);
       timers.forEach(clearTimeout); fzTimers.splice(0).forEach(clearTimeout);
       try { if (spinning && result) { spinning = false; api.reveal(result, true); } } catch (e) { if (window.console) console.warn('casino close', e); }   // closed mid-spin: prize was already saved; grant the pending XP now
+      pend = null; try { var fm = document.getElementById('cas-full-modal'); if (fm) fm.remove(); } catch (e) { }
       try { announceAll(); } catch (e) { }   // closed before (or without) tapping the capsule: still tell the player what they won
     }
     window.addEventListener('resize', onResize);
@@ -610,6 +642,7 @@
         for (var i = 0; i < a.length; i++) { var d = Math.abs(a[i] - b[i]); if (d > mx) mx = d; sum += d; if (d > 24) over++; }
         return { mean: +(sum / a.length).toFixed(3), max: mx, over24: +(100 * over / a.length).toFixed(3), segs: segCache ? segCache.length / 4 : 0 };
       },
+      get pendingDrone() { return pend && pend.pending ? pend.drone : null; },
       get message() { return msg.textContent; }
     };
     return ctl;

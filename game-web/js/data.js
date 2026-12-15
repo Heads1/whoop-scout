@@ -171,6 +171,11 @@ window.WS_DATA = {
   BEGINNER_BUNDLE: { items: { lipo: 1, glue: 2, iron: 1, beacon: 1 } },
   // Item Exchange: sell-only. Bag item -> $H. fieldShare = 1 in N small Community Fields (battle grounds) become an Exchange
   // (picked from the field's stable id only). Big Community Gyms are never converted. prices = THE price table (whole $H per item): change numbers here only.
+  // Whoop Casino. fullBagPull: false = a pull is blocked while the Drone Bag is full (nothing charged), as it has always been.
+  // true = a full-bag pull is allowed: if it hits a drone, the drone is held "pending" (not in the bag) behind a "Drone Bag is
+  // full" pop-up (Clear Bag / Cancel); it is lost if the player spins again or leaves the casino without making room.
+  // OFF until Heads confirms (his request assumed a full-bag win already happened; today the pull is refused up front).
+  CASINO: { fullBagPull: false },
   EXCHANGE: {
     fieldShare: 4,
     // clusterM: Community Fields within this many metres of each other (linked through neighbours) are one cluster, and a
