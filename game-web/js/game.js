@@ -6035,7 +6035,7 @@
     setMode('target');
   }
   function moveMenuHtml(d) {
-    return movesFor(d).map(m => `<button class="f2-move ${m.locked ? 'locked' : ''}" data-move="${m.idx}" ${m.locked ? 'aria-disabled="true"' : ''} title="${esc(m.locked ? m.name + ' — unlocks when evolved' : m.text)}"><span class="f2-move-ic">${m.locked ? '🔒' : m.icon}</span><span class="grow"><b>${esc(m.name)}<span class="pw">${m.pow || '—'}</span></b><small>${m.locked ? '🔒 Unlocks when evolved' : esc(m.tag)}</small></span></button>`).join('');
+    return movesFor(d).map(m => `<button class="f2-move ${m.locked ? 'locked' : ''}" data-move="${m.idx}" ${m.locked ? 'aria-disabled="true"' : ''} title="${esc(m.locked ? m.name + ' — unlocks when evolved' : m.text)}"><span class="f2-move-ic">${m.locked ? '🔒' : m.icon}</span><span class="grow"><b>${esc(m.name)}<span class="pw">${m.pow || '—'}</span></b><small>${m.locked ? '🔒 Unlocks when evolved' : esc(m.tag)}</small></span>${m.locked ? '' : `<span class="f2-move-acc" title="Accuracy: lower accuracy means smaller Full and Perfect zones">🎯 ${Math.round((m.acc != null ? m.acc : 0.95) * 100)}%</span>`}</button>`).join('');
   }
   function rememberedMove() {
     const d = fight ? fight.drone : activeDrone();
@@ -6061,12 +6061,38 @@
     const a3 = 0.5 * Math.sqrt(Math.max(0, (-d + r1 + r2) * (d + r1 - r2) * (d - r1 + r2) * (d + r1 + r2)));
     return Math.max(0, a1 + a2 - a3);
   }
-  function evalTimingOverlap(dist, rT = TIMING_CFG.rT, rM = TIMING_CFG.rM) {
+  // Accuracy-scaled targeting: a move's accuracy shrinks the Full + Perfect zones (the Half zone / any-touch stays as is).
+  // zone scale = move accuracy (1% per point under 100, floored at 75%) x a small enemy-debuff factor (see timingDebuffShrink).
+  const ACC_RING = { floor: 0.75, perEffectMin: 0.05, perEffectMax: 0.10, perEffectK: 0.35, debuffCap: 0.12, minScale: 0.65 };
+  function accZoneScale(acc) { const a = acc == null || isNaN(acc) ? 0.95 : Number(acc); return clamp(a, ACC_RING.floor, 1); }
+  // Enemy accuracy-down on me (accDown) and enemy dodge-up (dodge) each shrink the zones 5-10% (0.35 x the effect's strength, clamped), capped at 12% together.
+  function timingDebuffShrink(meSide, foeSide) {
+    const one = v => v > 0 ? clamp(v * ACC_RING.perEffectK, ACC_RING.perEffectMin, ACC_RING.perEffectMax) : 0;
+    const a = meSide ? modV(meSide, 'accDown') : 0, d = foeSide ? modV(foeSide, 'dodge') : 0;
+    return Math.min(ACC_RING.debuffCap, one(a) + one(d));
+  }
+  function timingZoneScale(mv, meSide, foeSide) {
+    const acc = mv ? (mv.acc != null ? mv.acc : (mv.fx && mv.fx.acc != null ? mv.fx.acc : 0.95)) : 0.95;
+    return Math.max(ACC_RING.minScale, accZoneScale(acc) * (1 - timingDebuffShrink(meSide, foeSide)));
+  }
+  function overlapRatio(dist, rT, rM) {
     const targetArea = Math.PI * rT * rT;
-    const ratio = targetArea > 0 ? clamp(circleOverlapArea(dist, rT, rM) / targetArea, 0, 1) : 0;
+    return targetArea > 0 ? clamp(circleOverlapArea(dist, rT, rM) / targetArea, 0, 1) : 0;
+  }
+  // Distance from target centre where the Full zone ends (overlap ratio = 0.5): ~27.5 px at the default rings.
+  function timingFullDist(rT = TIMING_CFG.rT, rM = TIMING_CFG.rM) {
+    let lo = 0, hi = rT + rM;
+    for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (overlapRatio(mid, rT, rM) > 0.5) lo = mid; else hi = mid; }
+    return lo;
+  }
+  // zoneScale (default 1 = old behaviour): Perfect + Full are judged at dist / zoneScale, so both zones shrink by that factor; Half = any real touch.
+  function evalTimingOverlap(dist, rT = TIMING_CFG.rT, rM = TIMING_CFG.rM, zoneScale = 1) {
+    const real = overlapRatio(dist, rT, rM);
+    const zs = zoneScale > 0 && zoneScale < 1 ? zoneScale : 1;
+    const ratio = zs === 1 ? real : overlapRatio(dist / zs, rT, rM);
     if (ratio >= 0.9995) return { tier: 'perfect', mult: 1.5, label: 'PERFECT!', overlap: ratio };
     if (ratio > 0.5) return { tier: 'full', mult: 1, label: 'FULL HIT!', overlap: ratio };
-    if (ratio > 0) return { tier: 'half', mult: 0.5, label: 'HALF HIT!', overlap: ratio };
+    if (real > 0) return { tier: 'half', mult: 0.5, label: 'HALF HIT!', overlap: Math.min(ratio, 0.5) || real };
     return { tier: 'miss', mult: 0, label: 'MISS!', overlap: 0 };
   }
   function timingPatternForMove(mv) {
@@ -6102,11 +6128,13 @@
     f.busy = true; setMode('idle'); updateFightUi();
     const pat = timingPatternForMove(mv);
     const { w, h, cx, cy, rT, rM } = TIMING_CFG;
+    const zoneScale = timingZoneScale(mv, f.sides && f.sides.me, f.sides && f.sides.foe);
+    const innerD = (timingFullDist(rT, rM) * zoneScale * 2).toFixed(1);
     const ov = document.createElement('div');
     ov.className = 'f2-timing';
     ov.id = 'f2-timing';
     ov.innerHTML = `<div class="f2-timing-stage" style="width:${w}px;height:${h}px;">
-      <div class="f2-timing-target" id="f2-timing-target" style="left:${cx}px;top:${cy}px;width:${rT * 2}px;height:${rT * 2}px;">HIT</div>
+      <div class="f2-timing-target" id="f2-timing-target" style="left:${cx}px;top:${cy}px;width:${rT * 2}px;height:${rT * 2}px;">HIT<i class="f2-timing-inner" id="f2-timing-inner" style="width:${innerD}px;height:${innerD}px;"></i></div>
       <div class="f2-timing-mover" id="f2-timing-mover" style="left:${cx + pat.rx}px;top:${cy}px;width:${rM * 2}px;height:${rM * 2}px;"></div>
     </div>
     <div class="f2-timing-foot" id="f2-timing-foot"></div>`;
@@ -6130,7 +6158,7 @@
       locked = true;
       if (raf) cancelAnimationFrame(raf);
       const dist = Math.hypot(curPos.x - cx, curPos.y - cy);
-      const res = evalTimingOverlap(dist, rT, rM);
+      const res = evalTimingOverlap(dist, rT, rM, zoneScale);
       const pct = Math.round(res.overlap * 100);
       mover.classList.add(res.tier);
       foot.className = 'f2-timing-foot ' + res.tier;
@@ -13047,7 +13075,7 @@
     // v0.9.2 hooks
     awardWalkDistance, partsCount, addSpeciesParts, partsColorFor, bagTierFor, syncBagGear, normalizeSave, drawHudPortrait, gymLeaderFor, gymCooldownLeftMs, localDateKey, gymSlotOf, gymNaturalLeader, gymRespawnAt, bossGroupOf, canTearDownDrone, openDexUnlockReveal, renderSpots, get markers() { return markers; }, pruneTileCache, get tileCachePruneResult() { return tileCachePruneResult; },
     // v0.9.3 hooks
-    teamDrones, isOnTeam, toggleTeamMember, canFight, circleOverlapArea, evalTimingOverlap, timingPatternForMove, timingPosAt, TIMING_CFG, openAttackTiming, openCustomizer, promptAvatarSetup,
+    teamDrones, isOnTeam, toggleTeamMember, canFight, circleOverlapArea, evalTimingOverlap, accZoneScale, timingDebuffShrink, timingZoneScale, timingFullDist, ACC_RING, timingPatternForMove, timingPosAt, TIMING_CFG, openAttackTiming, openCustomizer, promptAvatarSetup,
     isMetricUnits, fmtDist, fmtSpeedKmh, fmtTempC, fmtWeightG, fmtSizeMm, droneSpecs, WALK_MILESTONE_M, WALK_PART_MILE_M,
     get displayPos() { return displayPos; }, get heroState() { return lastHeroState; }, get heroMode() { return '2d'; }, get orbitState() { return { smoothedRelDeg, yawRad: null, paused: false }; }, get pickLoserLine() { return pickLoserLine; }, isClothOwned, buildBossSquad, pickEnemyMove, vibrateShort, get vibrateCount() { return vibrateCount; }, get shownBearing() { return shownBearing; }, isSpawnDetected, activeDetectBearing, get smoothedSpeed() { return smoothedSpeed; }, get walkAnchor() { return walkAnchor; }, updateMapPerspective, rollSpinCount,
     openBeaconGift, maybePromptBeaconGift, openWelcome, grantBeginnerBundle, needsWelcome, openPatchNotes, maybePromptPatchNotes, patchNotesPending, openResetNotice, currentResetEpoch, saveNeedsReset, applyResetIfNeeded, epochOf, RESET_BACKUP_KEY, get APP_VERSION() { return APP_VERSION; }, orderGiftCard, checkGiftOrders, giftDebugFastForward, giftRollDrone, giftOrdersHtml, openGiftCardDialog, openGiftArrival, rollParkGiftDrop, formatHMS, get giftArrivalOpen() { return !!(giftArrivalEl && giftArrivalEl.isConnected); }, activateStickTime, stickTimeRemainingMs, isStickTimeActive, checkStickTimeExpiry, updateStickHud, boostXp, openStickTimeDialog, rollParkStickDrop, activateBeacon, beaconRemainingMs, isBeaconActive, checkBeaconExpiry, updateBeaconHud, formatBeaconTimer, rollParkBeaconDrop,

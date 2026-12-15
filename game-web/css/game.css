@@ -469,6 +469,9 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 .f2-move small { display: block; font-size: 9.5px; line-height: 1.15; opacity: .8; white-space: normal; max-height: 2.4em; overflow: hidden; }
 .f2-move.on { outline: 3px solid #FACC15; }
 .f2-move .pw { font-size: 9px; font-weight: 900; color: #64748B; margin-left: 3px; }
+.f2-move { position: relative; }
+.f2-move .f2-move-acc { position: absolute; left: 6px; bottom: 3px; width: 34px; text-align: center; font-size: 7.5px; font-weight: 900; line-height: 1; color: #9A3412; opacity: .85; white-space: nowrap; pointer-events: none; }
+.f2-timing-inner { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 50%; border: 1.5px dashed rgba(255, 255, 255, 0.4); box-sizing: border-box; pointer-events: none; transition: width .12s, height .12s; }
 
 /* Starter picker */
 .sp-wrap { position: absolute; inset: 0; display: flex; flex-direction: column; background: linear-gradient(180deg,#D9F2FF 0%,#EFF9FF 55%,#BEEBC2 100%); padding: calc(env(safe-area-inset-top,0px) + 16px) 14px 16px; gap: 10px; overflow-y: auto; }
