@@ -182,7 +182,15 @@
   }
 
   // NWC-EVENT (KEEP-SLIM: speciesName, monSrc, isWebleedNum, cornerBadges, pills render earned WeBleed/Red drones; move into game.js, drop the nwcOn() gate)
-  function speciesName(num, nwcVariant) {
+  // evolved=true returns the evolved form's name from WS_EVOLUTIONS ("WeBleed Proculord" ...). Callers that omit it get the base name as before.
+  function evoEntryOf(num) { const E = window.WS_EVOLUTIONS || {}; return E[Number(num)] || null; }
+  function speciesName(num, nwcVariant, evolved) {
+    const ev = evolved ? evoEntryOf(num) : null;
+    if (ev && ev.name) {
+      if (/^WeBleed /.test(ev.name)) return ev.name;
+      if (Number(num) === 101 || (nwcVariant && SKIN_OF[num])) return 'WeBleed ' + ev.name;
+      return ev.name;
+    }
     if (Number(num) === 101) return 'Bleedwing';
     if (nwcVariant && SKIN_OF[num]) return 'WeBleed ' + SKIN_OF[num];
     return SKIN_OF[num] || '';
@@ -197,7 +205,9 @@
     const pad = String(n).padStart(3, '0');
     const red = !!(d && d.red);
     const tag = red && shiny ? 'wbrs' : red ? 'wbr' : shiny ? 'wbs' : 'wb';
-    return 'img/mon/' + pad + '-' + tag + '.webp';
+    // evolved WeBleed art lives in img/evo/NNN-wb*.webp (same tags as img/mon); only when the species has an evolution entry
+    const folder = evolved && evoEntryOf(n) ? 'evo' : 'mon';
+    return 'img/' + folder + '/' + pad + '-' + tag + '.webp';
   }
 
   function isWebleedNum(n) { n = Number(n); return n === 16 || n === 26 || n === 29 || n === 101; }

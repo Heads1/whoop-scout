@@ -250,7 +250,7 @@
   const isGrounded = d => !!(d && d.evolved && evoOf(d.mon) && evoOf(d.mon).grounded);
   const groundCls = d => (isGrounded(d) ? ' grounded' : '');
   // NWC-EVENT (KEEP-SLIM: shows the WeBleed species name on earned variant drones; needs NWC.speciesName moved into game.js)
-  const speciesLabel = d => { const sp = monOf(d); if (!sp) return (d && d.name) || ''; if (d && (d.nwcVariant || d.red) && window.NWC && NWC.speciesName) return NWC.speciesName(sp.num, true); const ev = d.evolved && evoOf(sp.num); return ev ? ev.name : sp.name; };
+  const speciesLabel = d => { const sp = monOf(d); if (!sp) return (d && d.name) || ''; if (d && (d.nwcVariant || d.red) && window.NWC && NWC.speciesName) return NWC.speciesName(sp.num, true, !!d.evolved); const ev = d.evolved && evoOf(sp.num); return ev ? ev.name : sp.name; };
   // t316u Dex order: every base species is followed by its evolved form, which is its own Dex entry. Mythics without an
   // evolution (Iso #099, Invertix #100) stay at the end; Infinity #015 just has no follow-up. Internal ids never change:
   // base entries use key "N" (= species num, save.dex), evo entries use key "eN" (save.dexEvo). dexNo = display number.
@@ -937,6 +937,8 @@
     // one" -> owned. Any drone already evolved also registers its entry (and its shiny). Runs every load; never lowers.
     if (!s.dexEvoV2) { for (const k of Object.keys(s.dexEvo)) if (s.dexEvo[k]) s.dexEvo[k] = 2; s.dexEvoV2 = true; }
     for (const d of (Array.isArray(s.drones) ? s.drones : [])) if (d && d.mon && d.evolved && evoOf(d.mon)) { s.dexEvo[d.mon] = 2; if (d.shiny) s.dexEvoShiny[d.mon] = 1; }
+    // WeBleed drones evolved before the evolved WeBleed names existed: the default name follows to the evolved WeBleed name (nicknames stay)
+    for (const d of (Array.isArray(s.drones) ? s.drones : [])) if (d && d.mon && d.evolved && evoOf(d.mon) && (d.nwcVariant || d.red) && window.NWC && NWC.speciesName && d.name === NWC.speciesName(d.mon, true, false)) d.name = NWC.speciesName(d.mon, true, true);
     // CA-23: gym leaders the player has met (seen at a gym / fought). Migration: anyone already beaten or fought counts.
     if (!s.leadersMet || typeof s.leadersMet !== 'object') s.leadersMet = {};
     for (const id of Object.keys(s.badges || {})) s.leadersMet[id] = s.leadersMet[id] || 1;
@@ -8655,7 +8657,9 @@
     const sp = monOf(d), before = Object.assign({}, d);
     const oldMax = droneStats(d).maxHp;
     save.parts[d.mon] = Math.max(0, partsCount(d.mon) - ev.parts);
-    if (d.name === sp.name) d.name = ev.name;          // keep nicknames; default name follows the species
+    // WeBleed variants: the default name is "WeBleed <species>", so it follows to "WeBleed <evolved form>"; nicknames stay.
+    if ((d.nwcVariant || d.red) && window.NWC && NWC.speciesName && d.name === NWC.speciesName(d.mon, true, false)) d.name = NWC.speciesName(d.mon, true, true);
+    else if (d.name === sp.name) d.name = ev.name;     // keep nicknames; default name follows the species
     d.evolved = true; d.evolvedAt = Date.now();
     // t339u: evolving from the Drone Bag always gives a strong evolution: every IV is lifted to at least 12 (random 12-15).
     if (!sp.starter && Array.isArray(d.ivs) && d.ivs.length === 3) {
@@ -8676,13 +8680,13 @@
   function playEvolution(from, to, done) {
     const freeze = params.get('evofreeze');
     const el = document.createElement('div'); el.id = 'evo-anim'; el.className = 'evo-anim st-start';
-    el.innerHTML = `<div class="evo-stage"><div class="evo-glow"></div><img class="evo-img" src="${(() => { const b = monSrc(from.mon, from.sex, from.shiny, false, from.xmasVariant); return (to.golden && goldUrlOf(b)) || b; })()}" alt="">
+    el.innerHTML = `<div class="evo-stage"><div class="evo-glow"></div><img class="evo-img" src="${(() => { const b = monSrc(from.mon, from.sex, from.shiny, false, from.xmasVariant, from); return (to.golden && goldUrlOf(b)) || b; })()}" alt="">
       <div class="evo-ball"></div></div><div class="evo-text">What? ${esc(from.name)} is evolving!</div>`;
     document.body.appendChild(el);
     const img = $('.evo-img', el), txt = $('.evo-text', el);
-    const newSrc = monSrc(to.mon, to.sex, to.shiny, true, to.xmasVariant);
+    const newSrc = monSrc(to.mon, to.sex, to.shiny, true, to.xmasVariant, to);
     const pre = new Image(); pre.src = newSrc;
-    if (to.golden) { goldPrepare(newSrc); goldPrepare(monSrc(from.mon, from.sex, from.shiny, false, from.xmasVariant)); }   // golden stays golden: art ready before the swap
+    if (to.golden) { goldPrepare(newSrc); goldPrepare(monSrc(from.mon, from.sex, from.shiny, false, from.xmasVariant, from)); }   // golden stays golden: art ready before the swap
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const T = reduced ? { shake: 300, cover: 300, hold: 200, fade: 400, fill: 400, end: 900 } : { shake: 1800, cover: 650, hold: 450, fade: 1500, fill: 1100, end: 1600 };
     let t = 0; const at = [];
