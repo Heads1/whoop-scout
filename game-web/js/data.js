@@ -703,7 +703,6 @@ window.WS_DATA = {
       { icon: '🛠️', title: 'Also New', bullets: [
         'Wild fights are tougher, and the Exchange is cheaper.',
         'Move accuracy now matters on the targeting ring.',
-        'New boss looks, and two rotating hotspots that switch landmarks every day.',
         'Bug fixes.'
       ] }
     ]
