@@ -689,8 +689,28 @@ window.WS_DATA = {
     ]
   },
 
-  // 1.0.7: in-game patch notes (shown once after updating, and from Settings). Simplified and fun-only: no hidden/locked features.
+  // 1.0.9: in-game patch notes (shown once after updating, and from Settings). Simplified and fun-only: no hidden/locked features.
   PATCH_NOTES: {
+    version: '1.0.9',
+    sections: [
+      { icon: '🔄', title: "What's New", bullets: [
+        'Field Gauntlet! Enter at any Community Field, fight 5 rounds that get harder, and push your luck for a bigger prize.',
+        'Friend battles! Pick your team of 3 and battle your friends from your Friends list.',
+        'Hump Day PowerHour! Every Wednesday evening, more drones show up and Parts pay double.',
+        'Weekly challenges with a bonus for finishing them all.',
+        '31 new achievements to chase.'
+      ] },
+      { icon: '🛠️', title: 'Also New', bullets: [
+        'Wild fights are tougher, and the Exchange is cheaper.',
+        'Move accuracy now matters on the targeting ring.',
+        'New boss looks, and two rotating hotspots that switch landmarks every day.',
+        'Bug fixes.'
+      ] }
+    ]
+  },
+
+  // 1.0.7 kept for reference; the in-game screen reads PATCH_NOTES only.
+  PATCH_NOTES_1_0_7: {
     version: '1.0.7',
     sections: [
       { icon: '🔄', title: "What's New", bullets: [

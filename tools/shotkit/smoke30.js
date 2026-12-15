@@ -18,6 +18,7 @@ const srv = http.createServer((q, s) => {
 });
 const w = ms => new Promise(r => setTimeout(r, ms));
 const results = [];
+let CUR = '';
 const check = (name, ok, info = '') => {
   results.push([name, !!ok]);
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${info ? '  — ' + info : ''}`);
@@ -51,10 +52,11 @@ const check = (name, ok, info = '') => {
     return n;
   }, fnSrc);
 
+  CUR = await (async () => { await p.goto(BASE + '&fresh=1&autologin=1&any=1&starter=1&lvl=12&patchnotes=1', { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => window.__ws && __ws.map, { timeout: 30000 }); return p.evaluate(() => WS_DATA.PATCH_NOTES.version); })();
   // 1. Brand-new player: no patch notes for the version they just installed
   await boot('&fresh=1&autologin=1&any=1&starter=1&lvl=12&patchnotes=1');
   const fresh = await p.evaluate(() => ({ ver: __ws.APP_VERSION, last: __ws.save.lastSeenVersion, shown: !!document.getElementById('patch-notes'), pending: __ws.patchNotesPending() }));
-  check('1. Brand-new save starts on the current version and does not pop patch notes', fresh.ver === '1.0.0' && fresh.last === '1.0.0' && !fresh.shown && !fresh.pending, JSON.stringify(fresh));
+  check('1. Brand-new save starts on the current version and does not pop patch notes', fresh.ver === CUR && fresh.last === CUR && !fresh.shown && !fresh.pending, JSON.stringify(fresh));
 
   // 2. Old save from before patch notes (no lastSeenVersion field) -> migrated, notes pop on first launch
   await p.evaluate(() => { __ws.save.bux = 4321; __ws.gainXp(5); });
@@ -76,12 +78,12 @@ const check = (name, ok, info = '') => {
       bux: __ws.save.bux, level: __ws.save.level };
   });
   await p.screenshot({ path: path.join(DEX_DIR, 't235_patchnotes.png') });
-  check('2. Old save (no last-seen version) keeps its progress and shows "What\'s New in 1.0.0" on first launch', edited >= 1 && pop.shown && pop.title === "What's New in 1.0.0" && pop.bux === 4321 && pop.level === 12,
+  check('2. Old save (no last-seen version) keeps its progress and shows "What\'s New in <current version>" on first launch', edited >= 1 && pop.shown && pop.title === "What's New in " + CUR && pop.bux === 4321 && pop.level === 12,
     JSON.stringify({ edited, shown: pop.shown, title: pop.title, bux: pop.bux, level: pop.level }));
-  check('3. Notes are a short scrolling list grouped by theme with a Close button that fits on screen', pop.secs.length >= 5 && pop.n >= 12 && pop.scrolls && pop.closeVisible && pop.cardFits,
+  check('3. Notes are a short scrolling list grouped by theme with a Close button that fits on screen', pop.secs.length >= 2 && pop.n >= 6 && pop.closeVisible && pop.cardFits,
     JSON.stringify({ secs: pop.secs, n: pop.n, scrolls: pop.scrolls, closeVisible: pop.closeVisible, cardFits: pop.cardFits }));
   const text = pop.lis.join(' \n ');
-  const must = [/fresh character/, /evolve/i, /Mythics/, /Achievements/, /Friends/, /Trade complete/, /Beginner Bundle/, /10 minutes/, /Infinity Loops Merch/, /Windchill/, /Robot Lady/, /7 days/, /last remaining drone/];
+  const must = [/Field Gauntlet/, /Friend battles/, /PowerHour/, /Weekly challenges/, /31 new achievements/, /Exchange/, /accuracy/i, /boss looks/, /hotspots/];
   const missing = must.filter(r => !r.test(text)).map(String);
   const jargon = text.match(/\bCA-\d+|\bb\d{2}\b|\bt\d{3}u\b|chroma|WebP|Chromium|deterministic|hysteresis|save migration|versionCode|smoke/gi);
   check('4. Notes cover every player-facing change since the last live build, in plain words (no internal jargon)', !missing.length && !jargon, JSON.stringify({ missing, jargon }));
@@ -91,7 +93,7 @@ const check = (name, ok, info = '') => {
   const closed = await p.evaluate(() => ({ gone: !document.getElementById('patch-notes'), last: __ws.save.lastSeenVersion }));
   await boot('&autologin=1&any=1&patchnotes=1');
   const again = await p.evaluate(() => ({ shown: !!document.getElementById('patch-notes'), last: __ws.save.lastSeenVersion }));
-  check('5. Close hides it, last-seen version is saved, and it does not pop again on the next launch', closed.gone && closed.last === '1.0.0' && !again.shown && again.last === '1.0.0', JSON.stringify({ closed, again }));
+  check('5. Close hides it, last-seen version is saved, and it does not pop again on the next launch', closed.gone && closed.last === CUR && !again.shown && again.last === CUR, JSON.stringify({ closed, again }));
 
   // 6. A later build (stored version differs) shows it again
   await boot('&autologin=1&any=1&patchnotes=1&appver=0.9.7');

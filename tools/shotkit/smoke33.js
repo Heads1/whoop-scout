@@ -39,14 +39,14 @@ const DEX = path.resolve(__dirname, '../../dex');
   await p.screenshot({ path: path.join(DEX, 't258_character.png') });
   const grid = await p.$('.pilot-grid'); if (grid) await grid.screenshot({ path: path.join(DEX, 't258_character_buttons.png') });
   check('1. Character screen: Drone Bag replaced by Achievements (trophy SVG); Gym Leaders uses arm-curl SVG; overworld Drone Bag button still exists',
-    c1.ids.join(',') === 'pl-outfit,pl-journal,pl-leaders,pl-ach' && c1.achSvg && c1.leadSvg && c1.leadEmoji === '' && c1.overworldBag && /Achievements/.test(c1.achLabel), JSON.stringify(c1));
+    c1.ids.join(',') === 'pl-outfit,pl-friends,pl-journal,pl-leaders,pl-ach' && c1.achSvg && c1.leadSvg && c1.leadEmoji === '' && c1.overworldBag && /Achievements/.test(c1.achLabel), JSON.stringify(c1));
   const c2 = await p.evaluate(async () => {
     document.querySelector('#pl-ach').click(); await new Promise(r => setTimeout(r, 500));
     const rows = document.querySelectorAll('.ach-row').length, locked = document.querySelectorAll('.ach-row.locked').length;
     const r = await new Promise(res => { __ws.closeAll(); setTimeout(res, 200); });
     return { rows, locked, unlocked: Object.keys(__ws.save.achievements.unlocked).length };
   });
-  check('2. Fresh save: Achievements screen lists all 23 (incl. Xmas Major Award + Science Waller), all locked, nothing unlocked', c2.rows === 23 && c2.locked === 23 && c2.unlocked === 0, JSON.stringify(c2));
+  check('2. Fresh save: Achievements screen lists all 57 (incl. Xmas Major Award + Science Waller), all locked, nothing unlocked', c2.rows === 57 && c2.locked === 57 && c2.unlocked === 0, JSON.stringify(c2));
   // 3-5. unlock + payout + banner
   const u = await p.evaluate(async () => {
     const s = __ws.save; const xp0 = s.xp, lvl0 = s.level, glue0 = s.items.glue, lipo0 = s.items.lipo;

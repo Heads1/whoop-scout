@@ -132,7 +132,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   // ---------------------------------------------------------------- A. daily presents
   await p.waitForFunction(() => __ws.friendsSnap && __ws.friendsSnap.status === 'ready', { timeout: 15000 });
   await p.evaluate(() => __ws.openFriends()); await w(900); await clean();
-  const a0 = await p.evaluate(() => { const b = document.querySelector('.friend-present-btn'); const row = b && b.closest('.friends-row, .friend-row, li, div'); return { has: !!b, txt: b && b.innerText, before: !!(b && b.nextElementSibling && /friends-actions/.test(b.nextElementSibling.className)) }; });
+  const a0 = await p.evaluate(() => { const b = document.querySelector('.friend-present-btn'); const row = b && b.closest('.friends-row'); return { has: !!b, txt: b && b.innerText, before: !!(b && row && row.querySelector('.friends-actions') && (b.compareDocumentPosition(row.querySelector('.friends-actions')) & Node.DOCUMENT_POSITION_FOLLOWING)) }; });
   await p.evaluate(() => document.querySelector('.friend-present-btn').click()); await w(1200);
   const a1 = await p.evaluate(() => { const b = document.querySelector('.friend-present-btn'); return { txt: b && b.innerText, cooling: b && b.classList.contains('cooling') }; });
   await p.screenshot({ path: path.join(DEX, 'friend_present_btn.png') });
