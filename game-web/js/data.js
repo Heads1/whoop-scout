@@ -595,8 +595,20 @@ window.WS_DATA = {
     ]
   },
 
-  // 1.0.7: in-game patch notes (shown once after updating, and from Settings). Simplified and fun-only: no hidden/locked features.
+  // 1.0.8: in-game patch notes (shown once after updating, and from Settings). Simplified and fun-only: no hidden/locked features.
   PATCH_NOTES: {
+    version: '1.0.8',
+    sections: [
+      { icon: '🔄', title: "What's New", bullets: [
+        'New boss looks! Some of the bosses have a fresh new look.',
+        'Two new rotating hotspots have popped up on the map, and they switch to a different landmark every day.',
+        'Bug fixes.'
+      ] }
+    ]
+  },
+
+  // 1.0.7 kept for reference; the in-game screen reads PATCH_NOTES only.
+  PATCH_NOTES_1_0_7: {
     version: '1.0.7',
     sections: [
       { icon: '🔄', title: "What's New", bullets: [
