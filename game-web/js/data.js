@@ -173,6 +173,30 @@ window.WS_DATA = {
       "Excellent flying! It's dangerous to go alone, so take this!"
     ]
   },
+  // Weekly Challenges (from Robot Lady). 3 per pilot per week (Monday 00:00 local reset), picked from this pool and seeded by
+  // pilot + week. Progress reuses the daily tracking (dailyNote in game.js) with bigger goals. Every card pays 5,000 XP (Stick Time
+  // doubles it, like all XP) + one rare item. Finishing all 3 unlocks the bonus card: Robot Lady's mystery drone (the same
+  // boosted-rarity encounter as the dailies; a full queue pays a Beacon instead). need: 'powerhour' = only offered once the game has
+  // an isPowerHour() helper (Hump Day Power Hour); other needs are the dailies' (gym, minLvl).
+  WEEKLY_CHALLENGES: {
+    xp: 5000,
+    pool: [
+      { id: 'w_walk10',   icon: '🥾', kind: 'walk',       goal: 16093, title: 'Long Haul',          text: 'Walk 10 miles',                                      reward: { items: { beacon: 1 } } },
+      { id: 'w_wins75',   icon: '⚔️', kind: 'battleWin',  goal: 75,    title: 'Battle Hardened',    text: 'Win 75 battles',                                     reward: { items: { vtx: 1 } } },
+      { id: 'w_boss3',    icon: '🏆', kind: 'gymWin',     goal: 3,     title: 'Boss Rush',          text: 'Beat 3 Gym Bosses',                                  reward: { items: { props: 1 } }, need: 'gym' },
+      { id: 'w_bando10',  icon: '🏚️', kind: 'bando',      goal: 10,    title: 'Bando Baron',        text: 'Search 10 Bandos',                                   reward: { items: { iron: 1 } } },
+      { id: 'w_perfect30', icon: '🎯', kind: 'perfectAny', goal: 30,    title: 'Dead Center',        text: 'Land 30 PERFECT hits in the battle ring',            reward: { items: { vtx: 1 } } },
+      { id: 'w_powerhour', icon: '⚡', kind: 'catchPH',    goal: 3,     title: 'Power Hour Haul',    text: 'Catch 3 wild drones during Power Hour',              reward: { items: { stick: 1 } }, need: 'powerhour' },
+      { id: 'w_catch15',  icon: '🛍️', kind: 'catchWild',  goal: 15,    title: 'Drone Hoarder',      text: 'Catch 15 wild drones',                               reward: { items: { beacon: 1 } } },
+      { id: 'w_spin25',   icon: '🌀', kind: 'spin',       goal: 25,    title: 'Spin Cycle',         text: 'Spin 25 Prop-Stops',                                 reward: { items: { props: 1 } } },
+      { id: 'w_field10',  icon: '🌳', kind: 'fieldWin',   goal: 10,    title: 'Field Marshal',      text: 'Win 10 Community Field battles',                     reward: { items: { iron: 1 } } },
+      { id: 'w_teardown15', icon: '♻️', kind: 'teardown', goal: 15,    title: 'Salvage Crew',       text: 'Tear down 15 drones for Parts',                      reward: { items: { sciencewall: 1 } } },
+      { id: 'w_beatrare5', icon: '💎', kind: 'beatRare',  goal: 5,     title: 'Trophy Hunter',      text: 'Beat 5 Rare-or-better wild drones',                  reward: { items: { vtx: 1 } }, minLvl: 11 },
+      { id: 'w_items10',  icon: '🔋', kind: 'item',       goal: 10,    title: 'Pit Crew',           text: 'Use 10 items in battle',                             reward: { items: { beacon: 1 } } },
+      { id: 'w_repair10', icon: '🔧', kind: 'repair',     goal: 10,    title: 'Wrench Time',        text: 'Repair drones 10 times',                             reward: { items: { iron: 1 } } }
+    ],
+    bonus: { id: 'w_bonus', icon: '🤖', kind: 'bonus', goal: 3, title: 'Weekly Bonus', text: 'Finish all 3 weekly challenges', reward: { encounter: true }, xp: 0 }
+  },
   // t766u Pilot Board (Friends screen): cards fall off after cardDays; browsing shows a random batch from the newest fetchLimit cards.
   PILOT_BOARD: { cardDays: 7, batch: 6, fetchLimit: 60 },
   // Xmas update A: daily friend presents. 1 per friend every 24 h (server-checked), receiving is unlimited.

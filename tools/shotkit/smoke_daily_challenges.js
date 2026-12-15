@@ -374,7 +374,7 @@ const { launch, check, w } = require('./xmas_smoke_lib');
       res.repairReal = r1 === true && n1 === 1;
       res.repairDetail = { r1, n1, r2, n2: c.n };
       // Stick Time chips
-      const chip = () => { __ws.closeAll(); __ws.openChallenges(); const t = [...document.querySelectorAll('.dc-card .ach-xp')].map(x => x.textContent); __ws.closeAll(); return t; };
+      const chip = () => { __ws.closeAll(); __ws.openChallenges(); const t = [...document.querySelectorAll('[data-section="daily"] .dc-card .ach-xp')].map(x => x.textContent); __ws.closeAll(); return t; };
       st.curs = [mk('spin8'), mk('bando2'), mk('wins15')]; st.cur = st.curs[0];
       S.stickTimeUntil = 0; res.chipsOff = chip();
       S.stickTimeUntil = Date.now() + 3600000; res.chipsOn = chip();
