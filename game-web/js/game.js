@@ -14110,6 +14110,42 @@
     const m = monByNum(c.mon);
     return `${nm}: ${m && dexStateOf(String(m.num)) >= 2 ? m.name : '???'}`;
   }
+  // Keep the whole banner text (countdown time included) visible on narrow phones: the pill may use the free width beside it
+  // (clear of the Beacon / Stick Time pills when those overlap it), and only if that is still not enough the font shrinks a little.
+  let phFitSig = '';
+  function fitPowerHourBanner(el) {
+    if (el.classList.contains('hidden')) return;
+    const host = el.offsetParent || el.parentElement;
+    const hw = host.clientWidth;
+    const hr = host.getBoundingClientRect();
+    const top = el.offsetTop, bot = top + el.offsetHeight;
+    let rightEdge = hw - 8;
+    for (const id of ['hud-beacon', 'hud-stick']) {
+      const o = document.getElementById(id);
+      if (!o || o.classList.contains('hidden')) continue;
+      const r = o.getBoundingClientRect();
+      if (r.width > 0 && r.bottom - hr.top > top && r.top - hr.top < bot) rightEdge = Math.min(rightEdge, r.left - hr.left - 6);
+    }
+    const leftEdge = 8, avail = Math.max(40, rightEdge - leftEdge);
+    const sig = [el.textContent, hw, Math.round(avail), el.className].join('|');
+    if (sig === phFitSig && el.dataset.phFit === '1') return;
+    phFitSig = sig;
+    el.dataset.phFit = '1';
+    el.style.fontSize = ''; el.style.left = ''; el.style.transform = ''; el.style.maxWidth = '';
+    el.style.maxWidth = 'none';
+    const need = el.scrollWidth + 2;
+    if (need <= hw - 150) { el.style.maxWidth = ''; return; }          // fits the normal centered pill: unchanged look
+    el.style.maxWidth = Math.ceil(Math.min(need, avail)) + 'px';
+    const w = Math.min(need, avail);
+    const left = Math.max(leftEdge, Math.min((hw - w) / 2, rightEdge - w));
+    el.style.left = Math.round(left) + 'px';
+    el.style.transform = 'none';
+    if (need > avail) {
+      const base = parseFloat(getComputedStyle(el).fontSize) || 11.5;
+      let fs = base;
+      for (let i = 0; i < 24 && el.scrollWidth > el.clientWidth && fs > 8; i++) { fs = Math.max(8, fs - 0.25); el.style.fontSize = fs + 'px'; }
+    }
+  }
   let phLastText = null, phLastLive = null;
   function powerHourTick() {
     const el = document.getElementById('ph-banner');
@@ -14123,6 +14159,7 @@
       el.classList.toggle('hidden', !txt);
       el.classList.toggle('live', live);
     }
+    fitPowerHourBanner(el);
     if (mapReady && powerHourSig() !== spawnPh) renderSpawns();
   }
   function xmasDayCtx(now) {

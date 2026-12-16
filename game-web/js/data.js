@@ -248,7 +248,9 @@ window.WS_DATA = {
     { id: 'tucson12s', lat: 32.219283, lon: -110.870560, fixed: 'casino' },
     { id: 'tucson12w', lat: 32.220630, lon: -110.872153, fixed: 'casino' },
     // Permanent Whoop Casino at 123 Daniels Crescent, Ajax, ON. icon: 'timhortons' only swaps the map pin art.
-    { id: 'ajaxdaniels', lat: 43.868226, lon: -79.049787, fixed: 'casino', icon: 'timhortons' }
+    { id: 'ajaxdaniels', lat: 43.868226, lon: -79.049787, fixed: 'casino', icon: 'timhortons' },
+    // Permanent Whoop Casino at 201 Cheddington Rd, Linthicum, MD 21090 (OSM house 201 on Cheddington Road).
+    { id: 'linthicumcheddington', lat: 39.216428, lon: -76.657872, fixed: 'casino' }
   ],
   // Balance (Heads, Dec 15): normal wild encounters only (startWildFight). Fight stats of the wild drone x these; gym bosses, NPC duels,
   // Bando ambushes and caught-drone stats are untouched. hp 1.35 and dmg 1.25 land the wild's hits-to-KO-you at ~10-11 (was ~18).
