@@ -80,11 +80,12 @@ const check = (name, ok, info = '') => {
   await p.screenshot({ path: path.join(DEX_DIR, 't235_patchnotes.png') });
   check('2. Old save (no last-seen version) keeps its progress and shows "What\'s New in <current version>" on first launch', edited >= 1 && pop.shown && pop.title === "What's New in " + CUR && pop.bux === 4321 && pop.level === 12,
     JSON.stringify({ edited, shown: pop.shown, title: pop.title, bux: pop.bux, level: pop.level }));
-  check('3. Notes are a short scrolling list grouped by theme with a Close button that fits on screen', pop.secs.length >= 2 && pop.n >= 6 && pop.closeVisible && pop.cardFits,
+  check('3. Notes are a short scrolling list grouped by theme with a Close button that fits on screen', pop.secs.length === 1 && pop.n === 1 && pop.closeVisible && pop.cardFits,
     JSON.stringify({ secs: pop.secs, n: pop.n, scrolls: pop.scrolls, closeVisible: pop.closeVisible, cardFits: pop.cardFits }));
   const text = pop.lis.join(' \n ');
-  const must = [/Field Gauntlet/, /Friend battles/, /PowerHour/, /Weekly challenges/, /31 new achievements/, /Snapback/, /Exchange/, /accuracy/i];
+  const must = [/^Minor bug fixes\.$/];
   const missing = must.filter(r => !r.test(text)).map(String);
+  if (CUR !== '1.0.9a') missing.push('version ' + CUR);
   const jargon = text.match(/\bCA-\d+|\bb\d{2}\b|\bt\d{3}u\b|chroma|WebP|Chromium|deterministic|hysteresis|save migration|versionCode|smoke/gi);
   check('4. Notes cover every player-facing change since the last live build, in plain words (no internal jargon)', !missing.length && !jargon, JSON.stringify({ missing, jargon }));
 

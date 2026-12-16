@@ -696,7 +696,18 @@ window.WS_DATA = {
   },
 
   // 1.0.9: in-game patch notes (shown once after updating, and from Settings). Simplified and fun-only: no hidden/locked features.
+  // 1.0.9a: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
+    version: '1.0.9a',
+    sections: [
+      { icon: '🛠️', title: "What's New", bullets: [
+        'Minor bug fixes.'
+      ] }
+    ]
+  },
+
+  // 1.0.9 kept for reference; the in-game screen reads PATCH_NOTES only.
+  PATCH_NOTES_1_0_9: {
     version: '1.0.9',
     sections: [
       { icon: '🔄', title: "What's New", bullets: [
