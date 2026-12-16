@@ -240,7 +240,13 @@ window.WS_DATA = {
     // 5711 E 12th St, Tucson, AZ 85711 (US Census geocode). Same rotation, started 7 days earlier so Dec 15, 2026 = Whoop
     // Casino and it is always one step behind Tulsa (the two are never the same type on the same day).
     { id: 'tucson12', lat: 32.22063, lon: -110.87056, startDay: '2026-12-08',
-      rotation: ['exchange', 'propstop', 'battle', 'shop', 'gym', 'bando', 'merch', 'casino'] }
+      rotation: ['exchange', 'propstop', 'battle', 'shop', 'gym', 'bando', 'merch', 'casino'] },
+    // Four permanent Whoop Casinos in a circle 150 m around the Tucson spot (N / E / S / W). fixed: 'casino' = always a
+    // Whoop Casino, never part of the daily rotation.
+    { id: 'tucson12n', lat: 32.221977, lon: -110.870560, fixed: 'casino' },
+    { id: 'tucson12e', lat: 32.220630, lon: -110.868967, fixed: 'casino' },
+    { id: 'tucson12s', lat: 32.219283, lon: -110.870560, fixed: 'casino' },
+    { id: 'tucson12w', lat: 32.220630, lon: -110.872153, fixed: 'casino' }
   ],
   // Balance (Heads, Dec 15): normal wild encounters only (startWildFight). Fight stats of the wild drone x these; gym bosses, NPC duels,
   // Bando ambushes and caught-drone stats are untouched. hp 1.35 and dmg 1.25 land the wild's hits-to-KO-you at ~10-11 (was ~18).

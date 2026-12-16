@@ -3304,6 +3304,8 @@
     return (raw && dayNumOfKey(raw) != null) ? raw : localDateKey();
   }
   function specialSpotKind(def, dayKey) {
+    // fixed: '<kind>' = a permanent spot that is always that landmark type, on every date (no rotation).
+    if (def && typeof def.fixed === 'string' && SPECIAL_LABELS[def.fixed]) return def.fixed;
     const rot = (def && Array.isArray(def.rotation)) ? def.rotation : [];
     if (!rot.length) return null;
     const d = dayNumOfKey(dayKey || specialSpotDay()), d0 = dayNumOfKey(def.startDay);
