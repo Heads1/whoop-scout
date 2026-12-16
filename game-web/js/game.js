@@ -3323,6 +3323,7 @@
     if (kind === 'bando') s.parkLabel = 'Community Field';
     if (kind === 'exchange') s.fieldLabel = 'Community Field';
     if (kind === 'merch' || kind === 'casino') s.shopLabel = 'Clothing Store';
+    if (def && typeof def.icon === 'string') s.icon = def.icon;
     return s;
   }
   function injectSpecialSpots(list, here) {
@@ -3539,7 +3540,7 @@
     if (prev !== cooling) {
       el.dataset.cooling = cooling ? '1' : '0';
       const cv = el.querySelector('canvas');
-      if (cv && S.drawMapPin) S.drawMapPin(cv, s.kind, { cooling });
+      if (cv && S.drawMapPin) S.drawMapPin(cv, s.icon || s.kind, { cooling });
     }
   }
   function updateGymMarkerPills() {
@@ -3576,10 +3577,10 @@
         // Xmas update M: a few twinkling light dots over shops / merch / gyms during the event (CSS opacity only).
         const twinkle = (xmasOn() && (s.kind === 'shop' || s.kind === 'merch' || s.kind === 'gym')) ? '<span class="xmas-twinkle" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' : '';
         // NWC-EVENT (REMOVE-CLAUSE: 'nwcgym' branch of the gym cooldown pill in this marker template)
-        el.innerHTML = `<div class="sm-dist"><canvas data-draw="mappin" data-kind="${s.kind}" width="${w * 2}" height="${h * 2}" style="width:${w}px;height:${h}px"></canvas>${twinkle}${(s.kind === 'gym' || s.kind === 'nwcgym') ? '<div class="gym-cd-pill hidden"></div>' : ''}</div>`;
+        el.innerHTML = `<div class="sm-dist"><canvas data-draw="mappin" data-kind="${s.icon || s.kind}" width="${w * 2}" height="${h * 2}" style="width:${w}px;height:${h}px"></canvas>${twinkle}${(s.kind === 'gym' || s.kind === 'nwcgym') ? '<div class="gym-cd-pill hidden"></div>' : ''}</div>`;
         el.dataset.cooling = spotCooling(s) ? '1' : '0';
         const pinCv = el.querySelector('canvas');
-        if (pinCv && S.drawMapPin) S.drawMapPin(pinCv, s.kind, { cooling: spotCooling(s) });
+        if (pinCv && S.drawMapPin) S.drawMapPin(pinCv, s.icon || s.kind, { cooling: spotCooling(s) });
         el.addEventListener('click', ev => { ev.stopPropagation(); interactSpot(s.id); });
         m = new maplibregl.Marker({ element: el, anchor: 'bottom', pitchAlignment: 'viewport', rotationAlignment: 'viewport' }).setLngLat([s.lon, s.lat]).addTo(map);
         markers.set(s.id, m);
