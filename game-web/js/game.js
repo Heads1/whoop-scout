@@ -476,6 +476,8 @@
     if (sp.starter) d.starter = true;
     if (o.xmasVariant && isXmasSpecies(sp.num)) d.xmasVariant = true;
     if (o.golden) d.golden = true;   // New Year's Day surprise: cosmetic variant flag, like shiny
+    if (geoLLOk(o.caughtLat, o.caughtLon)) { d.caughtLat = Math.round(o.caughtLat * 1e4) / 1e4; d.caughtLon = Math.round(o.caughtLon * 1e4) / 1e4; }   // wild catch geotag
+    if (typeof o.caughtGeo === 'string' && o.caughtGeo) d.caughtGeo = o.caughtGeo;
     // NWC-EVENT (KEEP: saved drone flags nwcVariant/red on earned drones; do not strip from saves)
     if (o.nwcVariant) d.nwcVariant = true;
     if (o.red) d.red = true;
@@ -7140,6 +7142,144 @@
     const buy = $('#buy-btn', el);
     if (buy) buy.onclick = () => tryBuyDrone(el, price);
   }
+  // Wild catch geotag: a wild-caught drone's location line shows the city and state it was caught in ("Tulsa, OK")
+  // instead of the nearby spot name. The catch point is saved on the drone (caughtLat/caughtLon); the city is looked up
+  // in the background (OpenStreetMap Nominatim, Photon as a backup; both send CORS headers the WebView accepts) and
+  // saved as caughtGeo. Lookups are cached per ~1 km grid square (0.01 deg) in localStorage, run one at a time, at most
+  // one per 1.1 s, and a failed square waits 60 s before trying again. Offline or failed: the line keeps the old place text.
+  // Shop/casino/starter/event/trade drones have no catch point, so they keep their shop/place name as before.
+  const GEO_CACHE_KEY = 'ws.geoCache.v1', GEO_CACHE_MAX = 400, GEO_GAP_MS = 1100, GEO_RETRY_MS = 60000;
+  const US_STATE_ABBR = { Alabama: 'AL', Alaska: 'AK', Arizona: 'AZ', Arkansas: 'AR', California: 'CA', Colorado: 'CO', Connecticut: 'CT', Delaware: 'DE', 'District of Columbia': 'DC', Florida: 'FL', Georgia: 'GA', Hawaii: 'HI', Idaho: 'ID', Illinois: 'IL', Indiana: 'IN', Iowa: 'IA', Kansas: 'KS', Kentucky: 'KY', Louisiana: 'LA', Maine: 'ME', Maryland: 'MD', Massachusetts: 'MA', Michigan: 'MI', Minnesota: 'MN', Mississippi: 'MS', Missouri: 'MO', Montana: 'MT', Nebraska: 'NE', Nevada: 'NV', 'New Hampshire': 'NH', 'New Jersey': 'NJ', 'New Mexico': 'NM', 'New York': 'NY', 'North Carolina': 'NC', 'North Dakota': 'ND', Ohio: 'OH', Oklahoma: 'OK', Oregon: 'OR', Pennsylvania: 'PA', 'Rhode Island': 'RI', 'South Carolina': 'SC', 'South Dakota': 'SD', Tennessee: 'TN', Texas: 'TX', Utah: 'UT', Vermont: 'VT', Virginia: 'VA', Washington: 'WA', 'West Virginia': 'WV', Wisconsin: 'WI', Wyoming: 'WY', 'Puerto Rico': 'PR' };
+  let geoCache = null, geoChain = Promise.resolve(), geoLastAt = 0;
+  const geoPending = new Map(), geoFailAt = new Map();
+  function geoLLOk(lat, lon) {
+    if (lat == null || lon == null || lat === '' || lon === '') return false;
+    const a = Number(lat), b = Number(lon);
+    return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180 && !(a === 0 && b === 0);
+  }
+  function geoGridKey(lat, lon) { return (Math.round(lat * 100) / 100).toFixed(2) + ',' + (Math.round(lon * 100) / 100).toFixed(2); }
+  function geoCacheLoad() {
+    if (geoCache) return geoCache;
+    try { geoCache = JSON.parse(localStorage.getItem(GEO_CACHE_KEY) || '{}'); } catch (e) { geoCache = null; }
+    if (!geoCache || typeof geoCache !== 'object' || Array.isArray(geoCache)) geoCache = {};
+    return geoCache;
+  }
+  function geoCacheGet(lat, lon) {
+    if (!geoLLOk(lat, lon)) return null;
+    const v = geoCacheLoad()[geoGridKey(Number(lat), Number(lon))];
+    return typeof v === 'string' && v ? v : null;
+  }
+  function geoCachePut(lat, lon, name) {
+    const c = geoCacheLoad(), k = geoGridKey(lat, lon);
+    delete c[k]; c[k] = name;
+    const keys = Object.keys(c);
+    if (keys.length > GEO_CACHE_MAX) keys.slice(0, keys.length - GEO_CACHE_MAX).forEach(x => { delete c[x]; });
+    try { localStorage.setItem(GEO_CACHE_KEY, JSON.stringify(c)); } catch (e) { /* storage full: the memory cache still works */ }
+  }
+  // "Tulsa, OK" in the US (and "Toronto, ON" in Canada); "City, Region" elsewhere, or "City, Country" with no region.
+  function geoFormat(city, regionCode, region, country, cc) {
+    const clean = v => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 40) : '');
+    city = clean(city); regionCode = clean(regionCode); region = clean(region); country = clean(country); cc = clean(cc).toUpperCase();
+    if (!city) return null;
+    if (cc === 'US' || cc === 'CA') {
+      const ab = regionCode || (cc === 'US' ? US_STATE_ABBR[region] : '');
+      if (ab) return city + ', ' + ab;
+    }
+    if (region && region !== city) return city + ', ' + region;
+    if (country && country !== city) return city + ', ' + country;
+    return city;
+  }
+  async function geoFetchJson(url) {
+    const ctl = new AbortController();
+    const to = setTimeout(() => ctl.abort(), 8000);
+    try {
+      const res = await fetch(url, { signal: ctl.signal, headers: { Accept: 'application/json' } });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    } finally { clearTimeout(to); }
+  }
+  async function geoLookupNet(lat, lon) {
+    const la = lat.toFixed(4), lo = lon.toFixed(4);
+    try {
+      const j = await geoFetchJson('https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + la + '&lon=' + lo + '&zoom=13&addressdetails=1&accept-language=en');
+      const a = j && j.address;
+      if (a) {
+        const m = /^([A-Z]{2})-([A-Z0-9]{1,3})$/.exec(String(a['ISO3166-2-lvl4'] || ''));
+        const name = geoFormat(a.city || a.town || a.village || a.hamlet || a.municipality || a.suburb || a.county,
+          m && (m[1] === 'US' || m[1] === 'CA') ? m[2] : '', a.state || a.province || a.region, a.country, a.country_code);
+        if (name) return name;
+      }
+    } catch (e) { /* try the backup */ }
+    try {
+      const j = await geoFetchJson('https://photon.komoot.io/reverse?lat=' + la + '&lon=' + lo + '&lang=en');
+      const pr = j && Array.isArray(j.features) && j.features[0] && j.features[0].properties;
+      if (pr) {
+        const name = geoFormat(pr.city || pr.town || pr.village || (pr.type === 'city' ? pr.name : '') || pr.county, '', pr.state, pr.country, pr.countrycode);
+        if (name) return name;
+      }
+    } catch (e) { /* offline or both down */ }
+    return null;
+  }
+  // City/state for a point: a cached grid square right away, otherwise one queued network lookup. Resolves null on failure.
+  function geoResolve(lat, lon) {
+    if (!geoLLOk(lat, lon)) return Promise.resolve(null);
+    lat = Number(lat); lon = Number(lon);
+    const hit = geoCacheGet(lat, lon);
+    if (hit) return Promise.resolve(hit);
+    const k = geoGridKey(lat, lon);
+    if (geoPending.has(k)) return geoPending.get(k);
+    if (Date.now() - (geoFailAt.get(k) || 0) < GEO_RETRY_MS) return Promise.resolve(null);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { geoFailAt.set(k, Date.now()); return Promise.resolve(null); }
+    const p = geoChain.then(async () => {
+      const again = geoCacheGet(lat, lon);
+      if (again) return again;
+      const wait = geoLastAt + GEO_GAP_MS - Date.now();
+      if (wait > 0) await new Promise(r => setTimeout(r, wait));
+      geoLastAt = Date.now();
+      const name = await geoLookupNet(lat, lon);
+      if (name) geoCachePut(lat, lon, name); else geoFailAt.set(k, Date.now());
+      return name;
+    }).catch(() => null).finally(() => { geoPending.delete(k); });
+    geoChain = p.then(() => {}, () => {});
+    geoPending.set(k, p);
+    return p;
+  }
+  // Where a wild drone was caught. Drones caught before geotags have no saved point, but the wild spawn key in
+  // their id still has it (world cell "d-<cx>-<cy>-<bucket>-<time>|..." or beacon "d-beacon-w<n>-<lat*1e4>-<lon*1e4>-<i>"),
+  // and an old catch far from any spot saved "lat°, lon°" as its place.
+  function wildCatchLL(d) {
+    if (!d) return null;
+    if (geoLLOk(d.caughtLat, d.caughtLon)) return { lat: Number(d.caughtLat), lon: Number(d.caughtLon) };
+    const id = String(d.id || '');
+    let m = /^d-(-?\d+)-(-?\d+)-\d+-[a-z]+\|/.exec(id);
+    if (m) { const lat = (Number(m[2]) + 0.5) * CELL_LAT, lon = (Number(m[1]) + 0.5) * CELL_LON; if (geoLLOk(lat, lon)) return { lat, lon }; }
+    m = /^d-beacon-w\d+-(-?\d+)-(-?\d+)-\d+$/.exec(id);
+    if (m) { const lat = Number(m[1]) / 1e4, lon = Number(m[2]) / 1e4; if (geoLLOk(lat, lon)) return { lat, lon }; }
+    m = /^(-?\d{1,2}(?:\.\d+)?)°, (-?\d{1,3}(?:\.\d+)?)°$/.exec(String(d.caughtPlace || ''));
+    if (m && geoLLOk(m[1], m[2])) return { lat: Number(m[1]), lon: Number(m[2]) };
+    return null;
+  }
+  // The city/state to show for a wild drone right now (saved, or already in the cache), else null.
+  function droneGeoPlace(d) {
+    if (!d) return null;
+    if (typeof d.caughtGeo === 'string' && d.caughtGeo) return d.caughtGeo;
+    const ll = wildCatchLL(d);
+    return ll ? geoCacheGet(ll.lat, ll.lon) : null;
+  }
+  // Look up and save a wild drone's city/state in the background; onDone(name) runs once it is saved.
+  function geoTagDrone(d, onDone) {
+    if (!d || (typeof d.caughtGeo === 'string' && d.caughtGeo)) return;
+    const ll = wildCatchLL(d);
+    if (!ll) return;
+    const id = d.id;
+    geoResolve(ll.lat, ll.lon).then(name => {
+      if (!name) return;
+      const live = (save.drones || []).find(x => x && x.id === id);
+      if (!live) return;
+      if (live.caughtGeo !== name) { live.caughtGeo = name; persist(); }
+      if (onDone) onDone(name);
+    }).catch(() => { /* keep the old place text */ });
+  }
   function canBuyDrone() { return !!save.droneBag.owned; }   // t352u: the Beginner Bag lets new pilots buy right away (no Lv.5 gate)
   function tryBuyDrone(el, price) {
     const bubble = $('#buy-bubble', el);
@@ -7153,16 +7293,18 @@
     void rm;
     const nearPlace = spots.slice().sort((a, b) => distM(f.spawn || pos, a) - distM(f.spawn || pos, b)).find(sp => sp.label && distM(f.spawn || pos, sp) < 600);
     const cPlace = nearPlace ? nearPlace.label : (f.spawn ? `${f.spawn.lat.toFixed(3)}°, ${f.spawn.lon.toFixed(3)}°` : 'Wild field');
+    const cLL = f.spawn && geoLLOk(f.spawn.lat, f.spawn.lon) ? f.spawn : (pos && geoLLOk(pos.lat, pos.lon) ? pos : null);   // wild catch geotag
     const isNewDex = !!(e.mon && dexStateOf(dexKey(e.mon, e.evolved)) < 2);
     save.journal.catches = (save.journal.catches || 0) + 1;
     noteWildCatchWeather();
     dailyNote('catch', { etype: (monByNum(e.mon) || {}).type, wild: !!f && f.type === 'wild' });   // pt720u
     // NWC-EVENT (REMOVE-CLAUSE: nwcVariant/red/preview carried onto the caught drone; earned drones keep the saved flags)
-    save.drones.push(makeMonDrone(e.mon, { id: 'd-' + f.spawn.key.replace(/:/g, '-'), rarity: e.rarity, sex: e.sex, shiny: e.shiny, ivs: iv, hp: 0, origin: f.pilot, caughtAt: Date.now(), caughtPlace: cPlace, xmasVariant: !!(e.xmasVariant || (f.spawn && f.spawn.xmasVariant)), golden: !!e.golden, nwcVariant: !!(e.nwcVariant || (f.spawn && f.spawn.nwcVariant)), red: !!(e.red || (f.spawn && f.spawn.red)), preview: !!(window.NWC && NWC.isTest && NWC.isTest()), name: (e.nwcVariant || (f.spawn && f.spawn.nwcVariant)) && window.NWC && NWC.speciesName ? NWC.speciesName(e.mon, true) : undefined }));
+    save.drones.push(makeMonDrone(e.mon, { id: 'd-' + f.spawn.key.replace(/:/g, '-'), rarity: e.rarity, sex: e.sex, shiny: e.shiny, ivs: iv, hp: 0, origin: f.pilot, caughtAt: Date.now(), caughtPlace: cPlace, caughtLat: cLL ? cLL.lat : undefined, caughtLon: cLL ? cLL.lon : undefined, caughtGeo: cLL ? geoCacheGet(cLL.lat, cLL.lon) || undefined : undefined, xmasVariant: !!(e.xmasVariant || (f.spawn && f.spawn.xmasVariant)), golden: !!e.golden, nwcVariant: !!(e.nwcVariant || (f.spawn && f.spawn.nwcVariant)), red: !!(e.red || (f.spawn && f.spawn.red)), preview: !!(window.NWC && NWC.isTest && NWC.isTest()), name: (e.nwcVariant || (f.spawn && f.spawn.nwcVariant)) && window.NWC && NWC.speciesName ? NWC.speciesName(e.mon, true) : undefined }));
     if (e.xmasVariant || (f.spawn && f.spawn.xmasVariant)) markDexXmas(e.mon, true, !!(e.evolved && evoOf(e.mon)));
     if (e.evolved && evoOf(e.mon)) { const nd = save.drones[save.drones.length - 1]; nd.evolved = true; nd.name = evoOf(e.mon).name; markDexEvo(e.mon, true, e.shiny); }
     else markDex(e.mon, true, e.shiny);
     persist();
+    geoTagDrone(save.drones[save.drones.length - 1]);   // city/state looked up in the background; never holds up the catch
     toast(`${e.name} added to Drone Bag (Crashed — repair before flying)`, 'good');
     if (isNewDex) {
       closeTop();
@@ -9313,7 +9455,7 @@
         if (nextD) paintDetail(nextD, stepDir);
       };
       const caughtStr = curD.caughtAt ? new Date(curD.caughtAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Earlier';
-      const placeStr = curD.caughtPlace || (curD.starter ? 'Starter hangar' : curD.origin || 'Unknown');
+      const placeStr = droneGeoPlace(curD) || curD.caughtPlace || (curD.starter ? 'Starter hangar' : curD.origin || 'Unknown');
       const sexSymbol = curD.sex === 'f' ? '<span class="sexg f">♀</span>' : curD.sex === 'm' ? '<span class="sexg m">♂</span>' : '';
       const sexWord = curD.sex === 'f' ? 'Female' : curD.sex === 'm' ? 'Male' : '—';
       const moveRows = moves.map(mv => {
@@ -9341,7 +9483,7 @@
           <div class="card dd-details" style="font-size:12.5px;line-height:1.6;">
             <div class="card-title">DETAILS</div>
             <div id="dd-sex-row">${sexSymbol} ${sexWord}</div>
-            <div><b>Bought at:</b> ${esc(placeStr)}</div>
+            <div><b>Bought at:</b> <span id="dd-place" data-did="${esc(curD.id)}">${esc(placeStr)}</span></div>
             <div id="dd-walk-row"></div>
             <div class="muted" style="font-size:11px;">${esc(caughtStr)}</div>
           </div>
@@ -9410,6 +9552,8 @@
         if (walkRow) walkRow.innerHTML = curD.mon
           ? `<b>Buddy Walk:</b> ${fmtDist(save.walkPartM || 0, { preferMiles: true, smallMiDec: 2 })} / ${isMetricUnits() ? '1.6 km' : '1.0 mi'} (next Part)`
           : '';
+        // Wild catch geotag: a wild drone with no saved city yet gets it looked up now; the line updates if this drone is still shown.
+        geoTagDrone(curD, name => { const pl = $('#dd-place', el); if (pl && pl.dataset.did === String(curD.id)) pl.textContent = name; });
         const repBtn = $('#dd-repair', el), flyBtn = $('#dd-fly', el), tearBtn = $('#dd-tear', el), teamBtn = $('#dd-team', el);
         if (teamBtn) {
           const onT = isOnTeam(curD.id);
@@ -10568,6 +10712,8 @@
     d.hp = Math.round(num(d.hp, 0, 100000, d.base.hp));
     d.caughtAt = num(d.caughtAt, 0, Date.now() + 86400000, Date.now());
     if (d.caughtPlace != null && typeof d.caughtPlace !== 'string') d.caughtPlace = '';
+    if (geoLLOk(d.caughtLat, d.caughtLon)) { d.caughtLat = Number(d.caughtLat); d.caughtLon = Number(d.caughtLon); } else { delete d.caughtLat; delete d.caughtLon; }
+    if (typeof d.caughtGeo === 'string' && d.caughtGeo.trim()) d.caughtGeo = d.caughtGeo.trim().slice(0, 64); else delete d.caughtGeo;
     if (d.origin != null && typeof d.origin !== 'string') d.origin = 'Trade';
     delete d.locked;
     try { droneStats(d); } catch (e) { return null; }
