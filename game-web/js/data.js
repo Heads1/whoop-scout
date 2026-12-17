@@ -229,6 +229,16 @@ window.WS_DATA = {
     // Balance (Heads, Dec 15): every sell price cut 30% (x0.7, rounded to tidy numbers: nearest 5 under 1000, nearest 50 from 1000 up).
     prices: { lipo: 70, glue: 105, iron: 1000, vtx: 1050, props: 1050, beacon: 1600, stick: 1750, sciencewall: 1750, giftcard: 2100, karen: 2800 }
   },
+  // Store rotation (Heads, Dec 17): at the player's local midnight every clothing store spot re-rolls which store it is that
+  // day (same pick for every pilot: store id + local date). The pin never moves, only the store type. weight = share of
+  // stores: Infinity Loops Merch 1 : Clothing Store 3 is exactly the old "about 1 in 4 stores are Merch each day", so
+  // today's stores keep their type. Permanent casinos (SPECIAL_SPOTS fixed: 'casino') and Whoop Casino stores are not part
+  // of it. Holiday stores later: add { kind: '<kind>', weight: N, from: 'MM-DD', to: 'MM-DD' } (only in the rotation on
+  // those dates; the new kind also needs its pin art and store screen).
+  STORE_ROTATION: [
+    { kind: 'merch', weight: 1 },
+    { kind: 'shop', weight: 3 }
+  ],
   // pt904u: fixed special map spots. Each one is a different landmark type every local calendar day (flips at the player's
   // local midnight, same for every pilot): day startDay is rotation[0], the next day rotation[1], and so on, looping.
   // Each day it is a normal landmark of that type (same pin, same screen). Shown to players within ~6 km of it.

@@ -456,6 +456,12 @@ public class MainActivity extends Activity implements SensorEventListener {
         @JavascriptInterface public void friendsBoardList(final String opId, final String json) {
             main.post(new Runnable() { @Override public void run() { if (friends != null) friends.boardList(opId, json); } });
         }
+        @JavascriptInterface public void friendsMapTileGet(final String opId, final String tile) {   // permanent map spots registry
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.mapTileGet(opId, tile); } });
+        }
+        @JavascriptInterface public void friendsMapTilePut(final String opId, final String json) {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.mapTilePut(opId, json); } });
+        }
         @JavascriptInterface public void friendsAckResult(final String opId, final String tradeId) {   // fix #1
             main.post(new Runnable() { @Override public void run() { if (friends != null) friends.ackResult(opId, tradeId); } });
         }

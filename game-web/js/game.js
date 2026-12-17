@@ -3031,13 +3031,21 @@
     const copy = Object.assign({}, s);
     const h = hash32(copy.id);
     if (copy.kind === 'shop') copy.label = copy.label || 'Clothing Store';
-    if (copy.kind === 'shop' && isMerchId(copy.id)) { copy.kind = 'merch'; copy.shopLabel = copy.label; copy.label = 'Infinity Loops Merch'; }
-    if (copy.kind === 'battle' && isBandoId(copy.id)) { copy.kind = 'bando'; copy.parkLabel = copy.label || null; copy.label = 'Bando'; }
+    if (copy.kind === 'shop') { const sk = storeKindFor(copy.id); if (sk !== 'shop') { copy.kind = sk; copy.shopLabel = copy.label; copy.label = storeLabelOf(sk); } }
+    // Permanent spots (Dec 17): a Bando already saved in the spot registry (permBando) is always a Bando. noBando: stand-in
+    // WORLD_SEED spots shown only until a tile's real places load (Overpass failed) never become Bandos, so no Bando can
+    // appear there and then vanish.
+    if (copy.kind === 'battle' && !copy.noBando && (copy.permBando || isBandoId(copy.id))) { copy.kind = 'bando'; copy.parkLabel = copy.label || null; copy.label = 'Bando'; }
     if (copy.kind === 'battle') { copy.label = copy.label || 'Battle Ground'; copy.tier = copy.tier || 1; }
     if (copy.kind === 'gym') { copy.leader = gymLeaderFor(copy).id; copy.label = copy.label || 'Gym'; copy.tier = copy.tier || 2; }
     return copy;
   }
-  function resolveTileSpots(items, tx, ty, allowFallback) {
+  // opt.sticky: Set of saved Bando ids for this tile (always Bandos, never the tile's gym). opt.temp: stand-in tile
+  // (no saved places yet and Overpass failed): WORLD_SEED spots without Bandos. Every spot is tagged with its tile.
+  function resolveTileSpots(items, tx, ty, allowFallback, opt) {
+    const sticky = (opt && opt.sticky instanceof Set) ? opt.sticky : null;
+    const temp = !!(opt && opt.temp);
+    const tk = tileKey(tx, ty);
     const seen = new Set();
     const clean = [];
     for (const raw of (items || [])) {
@@ -3047,22 +3055,30 @@
     }
     clean.sort((a, b) => String(a.id).localeCompare(String(b.id)));
     if (!clean.length) {
-      return allowFallback ? generatedTileSpots(tx, ty).map(decorateSpot) : [];
+      if (!allowFallback) return [];
+      return generatedTileSpots(tx, ty).map(g => {
+        g.tile = tk;
+        if (temp) { g.noBando = true; g.tempTile = true; }
+        else if (sticky && sticky.has(g.id) && (g.kind === 'battle' || g.kind === 'gym')) { g.kind = 'battle'; g.label = 'Community Field'; g.permBando = true; }
+        return decorateSpot(g);
+      });
     }
-    // Deterministic per-tile gym promotion: zero player-position dependence.
+    // Deterministic per-tile gym promotion: zero player-position dependence. A saved (permanent) Bando is never the gym.
     const parks = clean.filter(s => s.kind === 'battle' || s.kind === 'gym' || s.kind === 'bando');
-    for (const p of parks) { p.kind = 'battle'; if (p.parkLabel !== undefined) { p.label = p.parkLabel; delete p.parkLabel; } }
-    if (parks.length && isGymTile(tx, ty)) {
-      parks.sort((a, b) => ((b.tier || 1) - (a.tier || 1)) || ((hash32(b.id + '|gym') - hash32(a.id + '|gym'))));
-      parks[0].kind = 'gym';
+    for (const p of parks) { p.kind = 'battle'; if (p.parkLabel !== undefined) { p.label = p.parkLabel; delete p.parkLabel; } if (sticky && sticky.has(p.id)) p.permBando = true; }
+    const gymCands = parks.filter(p => !p.permBando);
+    if (gymCands.length && isGymTile(tx, ty)) {
+      gymCands.sort((a, b) => ((b.tier || 1) - (a.tier || 1)) || ((hash32(b.id + '|gym') - hash32(a.id + '|gym'))));
+      gymCands[0].kind = 'gym';
     }
-    for (const sp of clean) if (sp.kind === 'merch' || sp.kind === 'casino') { sp.kind = 'shop'; if (sp.shopLabel !== undefined) { sp.label = sp.shopLabel; delete sp.shopLabel; } }
+    for (const sp of clean) { sp.tile = tk; if (temp) { sp.noBando = true; sp.tempTile = true; } }
+    for (const sp of clean) if (isRotatedStoreKind(sp.kind) || sp.kind === 'casino') { sp.kind = 'shop'; if (sp.shopLabel !== undefined) { sp.label = sp.shopLabel; delete sp.shopLabel; } }
     // CA-17: real-map tiles with no store get a deterministic extra store ~35% of the time
     if (!clean.some(s => s.kind === 'shop')) {
       const rs = rngFrom(`${D.WORLD_SEED}|xshop|${tx}|${ty}`);
       if (rs() < 0.35) {
         const b = tileBounds(tx, ty);
-        clean.push({ id: `gen-xs-${tx}-${ty}`, kind: 'shop', lat: b.minLat + (0.18 + rs() * 0.64) * (b.maxLat - b.minLat), lon: b.minLon + (0.18 + rs() * 0.64) * (b.maxLon - b.minLon), label: null, gen: true });
+        clean.push({ id: `gen-xs-${tx}-${ty}`, kind: 'shop', lat: b.minLat + (0.18 + rs() * 0.64) * (b.maxLat - b.minLat), lon: b.minLon + (0.18 + rs() * 0.64) * (b.maxLon - b.minLon), label: null, gen: true, tile: tk });
       }
     }
     return clean.map(decorateSpot);
@@ -3162,28 +3178,256 @@
   function parseOverpass(json, here) {
     return finishSpots(parseOverpassElements(json), here);
   }
-  function loadCachedTile(tx, ty) {
-    const k = tileKey(tx, ty);
-    const mem = tileMemCache.get(k);
-    if (mem && Date.now() - mem.t < 6 * 3600000) return mem.spots.map(applyDailyMerch);
+  // ------------------------------------------------------------------ Permanent map spots: shared spot registry (Dec 17)
+  // Heads: every map spot stays where it was first placed, and every Bando is permanent.
+  // The first good Overpass answer for a ~670 m tile is saved (raw OSM places, never the derived types) on the phone
+  // (localStorage, REG_KEY) and in the shared Firestore registry mapTiles/{tx_ty} (via the Friends bridge). After that the
+  // saved list is used instead of a fresh Overpass answer, so places never vanish or move, and every pilot gets the same
+  // list. A tile Overpass confirms has no places is saved as src 'gen' (its WORLD_SEED spots are always the same).
+  // Bandos: every Bando shown is saved with its tile (bandos list + a small never-pruned local index) and stays a Bando:
+  // never the tile's gym, never dropped by the 22 m duplicate rule. Places found later are only ADDED, never removed.
+  // Types are still worked out from the ids exactly as before, so existing Gyms/Fields/Bandos/stores keep their type.
+  // Firestore is optional: not signed in, offline, or the new rules not deployed yet -> the phone copy alone is used.
+  // ?nooverpass=1 (smokes) turns the registry off (plain WORLD_SEED spots, as before) unless &spotreg=1.
+  const REG_KEY = 'whoopscout.spotreg.v1';
+  const REG_BANDO_KEY = 'whoopscout.spotreg.bandos.v1';
+  const REG_KEEP = 300;                      // phone copies kept (least recently used dropped; the shared copy keeps all)
+  const REG_MAX_ITEMS = 400;                 // = the Firestore rules cap
+  const REG_RECHECK_MS = 30 * 86400000;      // re-ask Overpass after 30 days and ADD any new places
+  const REG_RECHECK_GEN_MS = 86400000;       // an "empty" tile is re-checked after a day
+  const REG_REMOTE_TIMEOUT_MS = 5000;
+  const REG_KINDS = ['battle', 'gym', 'bando', 'exchange', 'shop', 'merch', 'casino', 'propstop'];
+  const regMem = new Map();                  // tileKey -> entry
+  const regSyncState = new Map();            // tileKey -> 'busy' | 'done' (shared copy checked this session)
+  const regRecheckBusy = new Set();
+  let regBandoIdx = null;                    // { tileKey: [bando ids] }
+  let regRemoteOffUntil = 0, regRemoteReason = '', regSaveCount = 0, regRebuildTimer = 0;
+  const regOff = () => params.get('nooverpass') === '1' && params.get('spotreg') !== '1';
+  const regTileId = tk => String(tk).replace(':', '_');
+  const regTileXY = tk => { const m = /^(-?\d+)[:_](-?\d+)$/.exec(String(tk)); return m ? { tx: +m[1], ty: +m[2] } : null; };
+  // Raw place -> compact saved form. Derived types (gym/bando/exchange, merch/casino) are saved as their base place.
+  function regPack(sp) {
+    let k = sp.kind, l = sp.label;
+    if (k === 'gym' || k === 'bando' || k === 'exchange') { k = 'battle'; if (sp.parkLabel !== undefined) l = sp.parkLabel; else if (sp.fieldLabel !== undefined) l = sp.fieldLabel; }
+    else if (k === 'casino' || isRotatedStoreKind(k)) { k = 'shop'; if (sp.shopLabel !== undefined) l = sp.shopLabel; }
+    const o = { id: String(sp.id), k, la: Number(sp.lat), lo: Number(sp.lon) };
+    if (l) o.l = String(l).slice(0, 120);
+    if (sp.poiName) o.pn = String(sp.poiName).slice(0, 120);
+    if (sp.poiType) o.pt = String(sp.poiType).slice(0, 60);
+    if (sp.tier) o.ti = Math.max(1, Math.min(3, Math.floor(Number(sp.tier)) || 1));
+    return o;
+  }
+  function regUnpack(o) {
+    if (!o || typeof o.id !== 'string' || !o.id || !Number.isFinite(Number(o.la)) || !Number.isFinite(Number(o.lo))) return null;
+    if (!['battle', 'shop', 'propstop'].includes(o.k)) return null;
+    const sp = { id: o.id, kind: o.k, lat: Number(o.la), lon: Number(o.lo), label: o.l || null, poiName: o.pn || null, poiType: o.pt || null };
+    if (o.id.startsWith('osm-')) sp.osm = true; else sp.gen = true;
+    if (o.k === 'battle' && o.ti) sp.tier = o.ti;
+    return sp;
+  }
+  function regNormalize(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const src = raw.src === 'osm' ? 'osm' : raw.src === 'gen' ? 'gen' : null;
+    if (!src) return null;
+    const seen = new Set(), items = [];
+    for (const o of (Array.isArray(raw.items) ? raw.items : [])) {
+      if (!o || typeof o.id !== 'string' || seen.has(o.id) || !regUnpack(o)) continue;
+      seen.add(o.id);
+      const c = { id: o.id, k: o.k, la: Number(o.la), lo: Number(o.lo) };
+      if (o.l) c.l = String(o.l); if (o.pn) c.pn = String(o.pn); if (o.pt) c.pt = String(o.pt); if (o.ti) c.ti = Number(o.ti);
+      items.push(c);
+    }
+    const bandos = [...new Set((Array.isArray(raw.bandos) ? raw.bandos : []).filter(x => typeof x === 'string' && x))].sort();
+    return { v: 1, src: items.length ? 'osm' : src, items: items.slice(0, REG_MAX_ITEMS), bandos, t: Number(raw.t) || Date.now(), u: Number(raw.u) || 0 };
+  }
+  // Merge two copies of a tile. b (the shared copy) wins for a place both have, so every pilot gets the same coordinates.
+  // Nothing is ever removed: places and Bandos are unions; a tile with any real place is 'osm'.
+  function regMerge(a, b) {
+    if (!a && !b) return null;
+    if (!a || !b) return regNormalize(a || b);
+    const items = new Map();
+    for (const o of b.items) items.set(o.id, o);
+    for (const o of a.items) if (!items.has(o.id) && items.size < REG_MAX_ITEMS) items.set(o.id, o);
+    const list = [...items.values()].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+    const bandos = [...new Set([...b.bandos, ...a.bandos])].sort();
+    return { v: 1, src: (list.length || a.src === 'osm' || b.src === 'osm') ? 'osm' : 'gen', items: list, bandos, t: Math.min(Number(a.t) || Infinity, Number(b.t) || Infinity, Date.now()), u: Math.max(Number(a.u) || 0, Number(b.u) || 0) };
+  }
+  function regSame(a, b) {
+    if (!a || !b) return !a && !b;
+    if (a.src !== b.src || a.items.length !== b.items.length || a.bandos.length !== b.bandos.length) return false;
+    const ids = new Set(a.items.map(o => o.id));
+    return b.items.every(o => ids.has(o.id)) && a.bandos.every((x, i) => x === b.bandos[i]);
+  }
+  function regLoadBandoIdx() {
+    if (regBandoIdx) return regBandoIdx;
+    try { const o = JSON.parse(localStorage.getItem(REG_BANDO_KEY) || '{}'); regBandoIdx = (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; } catch (e) { regBandoIdx = {}; }
+    return regBandoIdx;
+  }
+  function regSaveBandoIdx() { try { localStorage.setItem(REG_BANDO_KEY, JSON.stringify(regLoadBandoIdx())); } catch (e) { } }
+  function regStickyFor(tk, entry) {
+    const idx = regLoadBandoIdx()[tk];
+    return new Set([...(entry ? entry.bandos : []), ...(Array.isArray(idx) ? idx : [])]);
+  }
+  // One-time seed from the old 6 h tile cache, so the map a pilot is looking at today stays as it is (incl. its Bandos).
+  function regFromOldCache(tx, ty) {
     try {
       const raw = JSON.parse(localStorage.getItem(`${CACHE_KEY}.${tx}.${ty}`) || 'null');
-      if (raw && raw.spots && Date.now() - raw.t < 6 * 3600000) {
-        tileMemPut(k, raw);
-        return raw.spots.map(applyDailyMerch);
+      if (!raw || !Array.isArray(raw.spots) || !raw.spots.length || Date.now() - raw.t >= TILE_CACHE_TTL_MS) return null;
+      const items = raw.spots.filter(sp => sp && sp.id && !sp.special && REG_KINDS.includes(sp.kind)).map(regPack);
+      const bandos = raw.spots.filter(sp => sp && sp.kind === 'bando').map(sp => String(sp.id));
+      return regNormalize({ src: 'osm', items, bandos, t: raw.t });
+    } catch (e) { return null; }
+  }
+  function regLoadLocal(tx, ty) {
+    if (regOff()) return null;
+    const k = tileKey(tx, ty);
+    if (regMem.has(k)) return regMem.get(k);
+    let e = null;
+    try { e = regNormalize(JSON.parse(localStorage.getItem(`${REG_KEY}.${tx}.${ty}`) || 'null')); } catch (er) { e = null; }
+    if (!e) { e = regFromOldCache(tx, ty); if (e) regSaveLocal(tx, ty, e); }
+    if (e) regMem.set(k, e);
+    return e;
+  }
+  function regPrune(keep) {
+    try {
+      const pre = REG_KEY + '.', live = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || k.indexOf(pre) !== 0) continue;
+        const m = (localStorage.getItem(k) || '').match(/^{"u":(d+)/);
+        live.push({ k, u: m ? Number(m[1]) : 0 });
       }
-    } catch (e) { }
-    return null;
+      if (live.length <= keep) return 0;
+      live.sort((x, y) => y.u - x.u);
+      const drop = live.slice(keep);
+      for (const d of drop) { localStorage.removeItem(d.k); const xy = /.(-?d+).(-?d+)$/.exec(d.k); if (xy) regMem.delete(tileKey(+xy[1], +xy[2])); }
+      return drop.length;
+    } catch (e) { return 0; }
+  }
+  function regSaveLocal(tx, ty, e) {
+    if (regOff() || !e) return;
+    const k = tileKey(tx, ty);
+    e.u = Date.now();
+    regMem.set(k, e);
+    if (e.bandos.length) {
+      const idx = regLoadBandoIdx(), had = Array.isArray(idx[k]) ? idx[k] : [];
+      const all = [...new Set([...had, ...e.bandos])].sort();
+      if (all.length !== had.length) { idx[k] = all; regSaveBandoIdx(); }
+    }
+    const json = JSON.stringify({ u: e.u, v: 1, src: e.src, t: e.t, bandos: e.bandos, items: e.items });
+    try { localStorage.setItem(`${REG_KEY}.${tx}.${ty}`, json); }
+    catch (er) { regPrune(Math.floor(REG_KEEP / 2)); try { localStorage.setItem(`${REG_KEY}.${tx}.${ty}`, json); } catch (er2) { } }   // storage full: drop old far-away copies, retry once
+    if (++regSaveCount % 20 === 0) regPrune(REG_KEEP);
+  }
+  // Saved tile -> map spots (same resolve as a fresh Overpass answer, plus the saved Bandos).
+  function regResolve(e, tx, ty) {
+    const tk = tileKey(tx, ty);
+    const sticky = regStickyFor(tk, e);
+    if (!e.items.length) return resolveTileSpots([], tx, ty, true, { sticky });
+    const raw = e.items.map(regUnpack).filter(Boolean);
+    const have = new Set(raw.map(sp => sp.id));
+    // A Bando saved from the tile's WORLD_SEED spots (before real places were found there) stays too.
+    for (const id of sticky) {
+      if (have.has(id) || !id.startsWith('gen-')) continue;
+      const g = generatedTileSpots(tx, ty).find(x => x.id === id);
+      if (g) raw.push(Object.assign({}, g, { kind: 'battle', label: 'Community Field' }));
+    }
+    return resolveTileSpots(raw, tx, ty, true, { sticky });
+  }
+  // Stand-in for a tile with no saved places while they load / when Overpass failed: WORLD_SEED spots without Bandos.
+  function regTempTile(tx, ty) { return resolveTileSpots([], tx, ty, true, { temp: true }); }
+  // Save every Bando now on the map with its tile (permanent from now on).
+  function regNoteBandos(list) {
+    if (regOff() || !Array.isArray(list)) return 0;
+    const add = new Map();
+    for (const sp of list) {
+      if (!sp || sp.kind !== 'bando' || sp.special || sp.tempTile || !sp.tile) continue;
+      sp.permBando = true;
+      const e = regMem.get(sp.tile);
+      if (!e || e.bandos.includes(String(sp.id))) continue;
+      if (!add.has(sp.tile)) add.set(sp.tile, []);
+      add.get(sp.tile).push(String(sp.id));
+    }
+    for (const [tk, ids] of add) {
+      const e = regMem.get(tk), xy = regTileXY(tk);
+      if (!e || !xy) continue;
+      e.bandos = [...new Set([...e.bandos, ...ids])].sort();
+      regSaveLocal(xy.tx, xy.ty, e);
+      if (regSyncState.get(tk) === 'done') regSyncState.delete(tk);   // push the new Bandos to the shared copy
+      regSyncTile(xy.tx, xy.ty);
+    }
+    return add.size;
+  }
+  // Old name kept: the 3x3 load uses whatever is saved on the phone (no network).
+  function loadCachedTile(tx, ty) {
+    if (regOff()) return null;
+    const e = regLoadLocal(tx, ty);
+    return e ? regResolve(e, tx, ty).map(applyDailyMerch) : null;
+  }
+  // ---- shared copy (Firestore mapTiles/{tx_ty} through the Friends bridge; mock adapter in ?mockfriends=1)
+  function regRemoteApi() {
+    if (regOff() || Date.now() < regRemoteOffUntil) return null;
+    const f = friendsApi;
+    return (f && typeof f.mapTileGet === 'function' && typeof f.mapTilePut === 'function') ? f : null;
+  }
+  const regTimeout = (pr, ms) => Promise.race([Promise.resolve(pr).catch(e => ({ ok: false, reason: 'error', message: String(e && e.message || e) })), new Promise(r => setTimeout(() => r({ ok: false, reason: 'timeout' }), ms))]);
+  function regRemoteFail(r) {
+    const reason = (r && r.reason) || 'error';
+    regRemoteReason = reason;
+    // rules not deployed yet / signed out / offline: stop asking for a while; the phone copy carries on alone.
+    regRemoteOffUntil = Date.now() + (reason === 'rules' ? 30 : 10) * 60000;
+  }
+  async function regRemoteGet(tk) {
+    const f = regRemoteApi();
+    if (!f) return null;
+    const r = await regTimeout(f.mapTileGet(regTileId(tk)), REG_REMOTE_TIMEOUT_MS);
+    if (!r || !r.ok) { regRemoteFail(r); return null; }
+    return { entry: r.exists ? regNormalize(r.tile) : null };
+  }
+  async function regSyncTile(tx, ty) {
+    const tk = tileKey(tx, ty);
+    if (regSyncState.get(tk) || !regRemoteApi() || !regLoadLocal(tx, ty)) return false;
+    regSyncState.set(tk, 'busy');
+    let changed = false;
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const g = await regRemoteGet(tk);
+        if (!g) return false;
+        const local = regLoadLocal(tx, ty), merged = regMerge(local, g.entry);
+        if (!regSame(merged, local)) { regSaveLocal(tx, ty, merged); changed = true; }
+        if (g.entry && regSame(merged, g.entry)) { regSyncState.set(tk, 'done'); return true; }
+        const f = regRemoteApi();
+        if (!f) return false;
+        const put = await regTimeout(f.mapTilePut({ tile: regTileId(tk), src: merged.src, items: merged.items, ids: merged.items.map(o => o.id), bandos: merged.bandos, create: !g.entry }), REG_REMOTE_TIMEOUT_MS);
+        if (put && put.ok) { regSyncState.set(tk, 'done'); return true; }
+        // refused: someone else saved this tile first (the rules only allow adding) -> read it again and merge, once
+        if (attempt || !put || put.reason !== 'rules') { regRemoteFail(put); return false; }
+      }
+      return false;
+    } finally {
+      if (regSyncState.get(tk) === 'busy') regSyncState.delete(tk);
+      if (changed) regRebuildSoon(tk);
+    }
+  }
+  function regSyncNearby() {
+    if (!pos || !regRemoteApi()) return;
+    const { tx: tx0, ty: ty0 } = spotTileOf(pos.lat, pos.lon);
+    for (let tx = tx0 - 1; tx <= tx0 + 1; tx++) for (let ty = ty0 - 1; ty <= ty0 + 1; ty++) if (!regSyncState.get(tileKey(tx, ty))) regSyncTile(tx, ty);
+  }
+  function regRebuildSoon(tk) {
+    if (!pos || !spotsTileKey) return;
+    const xy = regTileXY(tk), c = spotTileOf(pos.lat, pos.lon);
+    if (!xy || Math.abs(xy.tx - c.tx) > 1 || Math.abs(xy.ty - c.ty) > 1) return;
+    clearTimeout(regRebuildTimer);
+    regRebuildTimer = setTimeout(() => { if (!fetchingSpots) refreshSpots(true); }, 400);
   }
   const OVERPASS_MIRRORS = [
     'https://overpass-api.de/api/interpreter',
     'https://overpass.kumi.systems/api/interpreter',
     'https://overpass.private.coffee/api/interpreter'
   ];
-  async function fetchTileSpots(tx, ty, noOverpass) {
-    const cached = loadCachedTile(tx, ty);
-    if (cached) return cached;
-    if (noOverpass) return resolveTileSpots([], tx, ty, true);
+  // One tile from Overpass: { items } on a real answer (items may be empty = no places there), or null on failure.
+  async function overpassTile(tx, ty) {
     const b = tileBounds(tx, ty);
     const body = 'data=' + encodeURIComponent(overpassBboxQuery(b));
     for (const url of OVERPASS_MIRRORS) {
@@ -3195,31 +3439,67 @@
           clearTimeout(to);
           if (!res.ok) { if (attempt === 0 && (res.status === 429 || res.status >= 500)) continue; break; }
           const json = await res.json();
-          const rawItems = parseOverpassElements(json).filter(s =>
-            s.lat >= b.minLat && s.lat < b.maxLat && s.lon >= b.minLon && s.lon < b.maxLon
+          // Overpass answers a timeout / overload with HTTP 200 + a "remark" and no elements: that is a failure, not "no places".
+          if (!json || !Array.isArray(json.elements) || (json.remark && /error|timed out|out of memory/i.test(String(json.remark)))) { if (attempt === 0) continue; break; }
+          const items = parseOverpassElements(json).filter(sp =>
+            sp.lat >= b.minLat && sp.lat < b.maxLat && sp.lon >= b.minLon && sp.lon < b.maxLon
           );
-          const resolved = resolveTileSpots(rawItems, tx, ty, true);
-          // Only cache verified Overpass results when OSM data exists (don't lock transient empty results if offline).
-          if (rawItems.length > 0) {
-            const entry = { t: Date.now(), spots: resolved };
-            tileMemPut(tileKey(tx, ty), entry);
-            try { localStorage.setItem(`${CACHE_KEY}.${tx}.${ty}`, JSON.stringify(entry)); } catch (e) { }
-          }
-          return resolved;
+          return { items };
         } catch (e) {
           if (attempt === 0) continue;
           console.warn('overpass tile failed', url, tx, ty, e && e.message);
         }
       }
     }
-    return resolveTileSpots([], tx, ty, true);
+    return null;
+  }
+  // Re-ask Overpass for an old saved tile in the background and ADD any new places (never removes any).
+  async function regRecheck(tx, ty) {
+    const tk = tileKey(tx, ty);
+    if (regRecheckBusy.has(tk)) return;
+    regRecheckBusy.add(tk);
+    try {
+      const got = await overpassTile(tx, ty);
+      const cur = regLoadLocal(tx, ty);
+      if (!cur) return;
+      const fresh = got ? regNormalize({ src: got.items.length ? 'osm' : 'gen', items: got.items.map(regPack), bandos: [], t: cur.t }) : null;
+      const merged = fresh ? regMerge(fresh, cur) : cur;   // the saved copy wins for places both have
+      merged.t = got ? Date.now() : cur.t;
+      if (!got) return;
+      const grew = !regSame(merged, cur);
+      regSaveLocal(tx, ty, merged);
+      if (grew) { if (regSyncState.get(tk) === 'done') regSyncState.delete(tk); regSyncTile(tx, ty); regRebuildSoon(tk); }
+    } finally { regRecheckBusy.delete(tk); }
+  }
+  async function fetchTileSpots(tx, ty, noOverpass) {
+    if (regOff()) return resolveTileSpots([], tx, ty, true);   // ?nooverpass=1 test mode: plain WORLD_SEED spots, as before
+    const tk = tileKey(tx, ty);
+    let e = regLoadLocal(tx, ty);
+    if (!e) {   // not on this phone yet: another pilot may already have saved it
+      const g = await regRemoteGet(tk);
+      if (g && g.entry) { e = g.entry; regSaveLocal(tx, ty, e); regSyncState.set(tk, 'done'); }
+    }
+    if (e) {
+      if (!noOverpass && Date.now() - (Number(e.t) || 0) > (e.src === 'gen' ? REG_RECHECK_GEN_MS : REG_RECHECK_MS)) regRecheck(tx, ty);
+      regSyncTile(tx, ty);
+      return regResolve(e, tx, ty).map(applyDailyMerch);
+    }
+    if (noOverpass) return regTempTile(tx, ty);
+    const got = await overpassTile(tx, ty);
+    if (!got) return regTempTile(tx, ty);   // Overpass down: stand-in spots (no Bandos), nothing saved, asked again next load
+    e = regMerge(regLoadLocal(tx, ty), regNormalize({ src: got.items.length ? 'osm' : 'gen', items: got.items.map(regPack), bandos: [], t: Date.now() }));
+    regSaveLocal(tx, ty, e);
+    regSyncTile(tx, ty);
+    return regResolve(e, tx, ty).map(applyDailyMerch);
   }
   function buildTileUnion(tx0, ty0, tileMap) {
     const seen = new Set();
     const union = [];
     for (let tx = tx0 - 1; tx <= tx0 + 1; tx++) {
       for (let ty = ty0 - 1; ty <= ty0 + 1; ty++) {
-        const list = tileMap.get(tileKey(tx, ty)) || resolveTileSpots([], tx, ty, true);
+        // A tile whose places aren't loaded yet shows stand-in WORLD_SEED spots without Bandos (registry on), or the
+        // plain WORLD_SEED spots in ?nooverpass=1 test mode (registry off), as before.
+        const list = tileMap.get(tileKey(tx, ty)) || (regOff() ? resolveTileSpots([], tx, ty, true) : regTempTile(tx, ty));
         for (const s of list) {
           if (seen.has(s.id)) continue;
           seen.add(s.id);
@@ -3230,13 +3510,15 @@
     union.sort((a, b) => String(a.id).localeCompare(String(b.id)));
     const deduped = [];
     for (const s of union) {
-      if (deduped.some(k => k.kind === s.kind && distM(k, s) < 22)) continue;
+      // A saved (permanent) Bando is never dropped by the 22 m duplicate rule.
+      if (!s.permBando && deduped.some(k => k.kind === s.kind && distM(k, s) < 22)) continue;
       deduped.push(applyDailyMerch(s));
     }
     const unionOut = applyExchanges(enforceGymSpacing(ensureNearbyMerch(deduped)));
     // NWC-EVENT (REMOVE-CLAUSE: injectSpots call 3 of 3)
     if (window.NWC && NWC.injectSpots) NWC.injectSpots(unionOut);
     injectSpecialSpots(unionOut);
+    regNoteBandos(unionOut);   // every Bando shown is saved, so it stays a Bando from now on
     return unionOut;
   }
   async function refreshSpots(force) {
@@ -3348,19 +3630,45 @@
     for (const s of kept) list.push(s);
     return list;
   }
-  function isMerchId(id) { return hash32(String(id) + '|il-merch|' + storeDayId()) % 4 === 0; }  // t239u/t440u: ~1 in 4, shuffled daily
+  // Store rotation (Heads, Dec 17): at the player's local midnight every clothing store re-rolls which store it is that day,
+  // from WS_DATA.STORE_ROTATION (weight = share of stores; same pick for every pilot: store id + local date). The pin never
+  // moves, only the store type. Default list = Infinity Loops Merch 1 : Clothing Store 3, which is exactly the old
+  // "1 in 4 Merch" roll (t239u/t440u), store for store. Holiday stores later: add an entry (optional from/to 'MM-DD').
+  const STORE_ROTATION_DEFAULT = [{ kind: 'merch', weight: 1 }, { kind: 'shop', weight: 3 }];
+  const STORE_LABELS = { shop: 'Clothing Store', merch: 'Infinity Loops Merch' };
+  function storeLabelOf(kind) { return STORE_LABELS[kind] || SPECIAL_LABELS[kind] || 'Clothing Store'; }
+  function storeRotationOn(e, day) {
+    if (!e || (!e.from && !e.to)) return true;
+    const m = /^\d{4}-(\d{2}-\d{2})$/.exec(String(day || ''));
+    if (!m) return false;
+    const md = m[1], from = String(e.from || '01-01'), to = String(e.to || '12-31');
+    return from <= to ? (md >= from && md <= to) : (md >= from || md <= to);   // a window may wrap the new year (e.g. 12-20..01-02)
+  }
+  function storeRotation(day = storeDayId()) {
+    const src = Array.isArray(D.STORE_ROTATION) && D.STORE_ROTATION.length ? D.STORE_ROTATION : STORE_ROTATION_DEFAULT;
+    const list = src.filter(e => e && typeof e.kind === 'string' && e.kind !== 'casino' && Number(e.weight) > 0 && storeRotationOn(e, day))
+      .map(e => ({ kind: e.kind, weight: Math.floor(Number(e.weight)) || 1 }));
+    return list.some(e => e.kind === 'shop') ? list : list.concat([{ kind: 'shop', weight: 1 }]);
+  }
+  function isRotatedStoreKind(kind) { return kind === 'merch' || (kind !== 'shop' && kind !== 'casino' && (Array.isArray(D.STORE_ROTATION) ? D.STORE_ROTATION : STORE_ROTATION_DEFAULT).some(e => e && e.kind === kind)); }
+  function storeKindFor(id, day = storeDayId()) {
+    const rot = storeRotation(day);
+    const total = rot.reduce((n, e) => n + e.weight, 0);
+    let x = hash32(String(id) + '|il-merch|' + day) % total;
+    for (const e of rot) { if (x < e.weight) return e.kind; x -= e.weight; }
+    return 'shop';
+  }
+  function isMerchId(id) { return storeKindFor(id) === 'merch'; }
   function applyDailyMerch(s) {
     const copy = Object.assign({}, s);
-    if (copy.kind === 'merch' || copy.kind === 'casino') {
+    if (isRotatedStoreKind(copy.kind) || copy.kind === 'casino') {
       copy.kind = 'shop';
       if (copy.shopLabel !== undefined) { copy.label = copy.shopLabel; delete copy.shopLabel; }
     }
-    if (copy.kind === 'shop' && isMerchId(copy.id)) {
-      copy.kind = 'merch';
-      copy.shopLabel = copy.label;
-      copy.label = 'Infinity Loops Merch';
-    } else if (copy.kind === 'shop') {
-      copy.label = copy.label || 'Clothing Store';
+    if (copy.kind === 'shop') {
+      const sk = storeKindFor(copy.id);
+      if (sk !== 'shop') { copy.kind = sk; copy.shopLabel = copy.label; copy.label = storeLabelOf(sk); }
+      else copy.label = copy.label || 'Clothing Store';
     }
     return applyCasino(copy);
   }
@@ -3575,10 +3883,14 @@
     for (const s of spots) {
       keep.add(s.id);
       let m = markers.get(s.id);
+      // Dec 17: a spot whose type changed under the same id (a store flipping Clothing Store <-> Infinity Loops Merch at
+      // local midnight) used to keep its old pin art until the marker was rebuilt. Rebuild it when the type changes.
+      if (m && m.getElement().dataset.art !== String(s.icon || s.kind)) { m.remove(); markers.delete(s.id); m = null; }
       if (!m) {
         const [w, h] = PIN_SIZE[s.kind] || PIN_SIZE.propstop;
         const el = document.createElement('div');
         el.className = 'spot-marker kind-' + s.kind;
+        el.dataset.art = String(s.icon || s.kind);
         el.style.width = w + 'px'; el.style.height = h + 'px';
         // Xmas update M: a few twinkling light dots over shops / merch / gyms during the event (CSS opacity only).
         const twinkle = (xmasOn() && (s.kind === 'shop' || s.kind === 'merch' || s.kind === 'gym')) ? '<span class="xmas-twinkle" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' : '';
@@ -5104,6 +5416,7 @@
     if (Date.now() - lastWeatherAt > 15 * 60 * 1000) refreshWeather(false);
     if (spots.length && appliedStoreDay !== storeDayId()) relabelShopsForStoreDay();
     if (mapReady) { renderSpawns(); renderSpots(); }
+    try { regSyncNearby(); } catch (e) { }   // permanent spots: check the shared copy of the tiles around you
   }, 30000);
   setInterval(() => {
     if (mapReady && save && save.gymCooldowns && Object.keys(save.gymCooldowns).length) updateGymMarkerPills();
@@ -13743,6 +14056,17 @@
     openRepairHub, isDronePendingTrade,
     openItemBag   // NWC-EVENT (REMOVE-CLAUSE: pt699u raid-lobby Item bag button)
   });
+  // Permanent spots / store rotation test hooks (smoke_permanent_spots).
+  window.__ws.spotReg = {
+    REG_KEY, REG_BANDO_KEY, regOff, regPack, regUnpack, regNormalize, regMerge, regSame, regLoadLocal, regSaveLocal, regResolve,
+    regTempTile, regNoteBandos, regSyncTile, regSyncNearby, regRemoteGet, overpassTile, fetchTileSpots, loadCachedTile,
+    buildTileUnion, relabelShopsForStoreDay, renderSpots, storeKindFor, storeRotation, storeLabelOf, isRotatedStoreKind,
+    parseOverpassElements, tileKey, tileBounds, isGymTile, enforceGymSpacing, applyExchanges,
+    get state() { return { offUntil: regRemoteOffUntil, reason: regRemoteReason, sync: Object.fromEntries(regSyncState), mem: regMem.size, bandoIdx: regLoadBandoIdx() }; },
+    get friendsApi() { return friendsApi; },
+    get appliedStoreDay() { return appliedStoreDay; },
+    reset() { regMem.clear(); regSyncState.clear(); regBandoIdx = null; regRemoteOffUntil = 0; regRemoteReason = ''; }
+  };
 
 
   // ------------------------------------------------------------------ Robot Lady tutorial (pt724u)

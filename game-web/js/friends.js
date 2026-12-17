@@ -84,6 +84,7 @@
     // t766u Pilot Board (mock of board/{uid}): one card per pilot, pinnedAtMs stands in for the server pinnedAt.
     var BOARD_DAY = 86400000;
     var boardCards = {};
+    var mapTiles = {}, mapTilesRulesOk = true, mapTileCalls = [];   // permanent map spots registry (mock)
     function boardLook(body, skin, hair, hairColor, top, topColor, hat, bg) {
       return { v: 1, avatar: { body: body, skin: skin, face: 1, hair: hair, hairColor: hairColor, top: top, topColor: topColor, bottom: 'jeans', bottomColor: '#1E293B', hat: hat, hatColor: '#0EA5E9', fpvGoggles: true, bg: bg },
         gear: { hatColor: '#0EA5E9', packColor: '#14B8A6', packAccent: '#FACC15', bagTier: 2, worn: {} }, badges: 2 };
@@ -658,6 +659,33 @@
         return clone(req);
       },
       sweepExpired: function () { return Promise.resolve(sweepExpired()); },
+      // Permanent map spots (Dec 17): mock of the shared registry mapTiles/{tx_ty}. Same checks as firestore.rules:
+      // create, or update that only ADDS places/Bandos and never turns a real-place tile back to 'gen'.
+      mapTileGet: function (tile) {
+        mapTileCalls.push(['get', tile]);
+        if (!mapTilesRulesOk) return Promise.resolve({ ok: false, reason: 'rules', message: 'PERMISSION_DENIED' });
+        var d = mapTiles[tile];
+        return Promise.resolve(d ? { ok: true, exists: true, tile: clone(d) } : { ok: true, exists: false });
+      },
+      mapTilePut: function (doc) {
+        doc = clone(doc || {});
+        mapTileCalls.push(['put', doc.tile]);
+        if (!mapTilesRulesOk) return Promise.resolve({ ok: false, reason: 'rules', message: 'PERMISSION_DENIED' });
+        var cur = mapTiles[doc.tile];
+        var ids = Array.isArray(doc.ids) ? doc.ids : [], bandos = Array.isArray(doc.bandos) ? doc.bandos : [];
+        var ok = /^-?[0-9]{1,6}_-?[0-9]{1,6}$/.test(String(doc.tile || '')) && (doc.src === 'osm' || doc.src === 'gen')
+          && Array.isArray(doc.items) && doc.items.length <= 400 && ids.length === doc.items.length && bandos.length <= 200;
+        if (ok && cur) ok = !doc.create && cur.ids.every(function (x) { return ids.indexOf(x) >= 0; })
+          && cur.bandos.every(function (x) { return bandos.indexOf(x) >= 0; }) && !(cur.src === 'osm' && doc.src === 'gen');
+        if (ok && !cur && !doc.create) ok = false;
+        if (!ok) return Promise.resolve({ ok: false, reason: 'rules', message: 'PERMISSION_DENIED' });
+        mapTiles[doc.tile] = { v: 1, src: doc.src, items: clone(doc.items), ids: ids.slice(), bandos: bandos.slice(), t: cur ? cur.t : Date.now() };
+        return Promise.resolve({ ok: true });
+      },
+      setMapTilesRules: function (ok) { mapTilesRulesOk = !!ok; },
+      setMapTileDoc: function (tile, doc) { if (doc) mapTiles[tile] = clone(doc); else delete mapTiles[tile]; },
+      peekMapTile: function (tile) { return clone(mapTiles[tile] || null); },
+      peekMapTileCalls: function () { return clone(mapTileCalls); },
       sendPresent: function (toUid) {
         if (!(friendIds[myUid] || {})[toUid]) return Promise.resolve({ ok: false, reason: 'notfriends', message: 'You can only send presents to friends.' });
         var mine = presentSentAt[myUid] = presentSentAt[myUid] || {};
@@ -818,6 +846,16 @@
         if (typeof W.Android.friendsBoardList !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable', message: 'The Pilot Board needs the latest update.' });
         return call('friendsBoardList', JSON.stringify(q || {}));
       },
+      // Permanent map spots (Dec 17): shared registry mapTiles/{tx_ty}. Builds without these methods (or before the
+      // rules are deployed) just answer unavailable / rules and the game keeps its own phone copy.
+      mapTileGet: function (tile) {
+        if (typeof W.Android.friendsMapTileGet !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable' });
+        return call('friendsMapTileGet', String(tile || ''));
+      },
+      mapTilePut: function (doc) {
+        if (typeof W.Android.friendsMapTilePut !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable' });
+        return call('friendsMapTilePut', JSON.stringify(doc || {}));
+      },
       sendRequest: function (query, type) { return call('friendsSendRequest', JSON.stringify({ query: query, type: type || 'friend' })); },
       accept: function (id) { return call('friendsAccept', id); },
       decline: function (id) { return call('friendsDecline', id); },
@@ -906,6 +944,8 @@
       boardPin: function () { return Promise.resolve({ ok: false, reason: 'unavailable', message: snap.message }); },
       boardMine: function () { return Promise.resolve({ ok: false, reason: 'unavailable' }); },
       boardList: function () { return Promise.resolve({ ok: false, reason: 'unavailable', message: snap.message }); },
+      mapTileGet: function () { return Promise.resolve({ ok: false, reason: 'unavailable' }); },
+      mapTilePut: function () { return Promise.resolve({ ok: false, reason: 'unavailable' }); },
       battleSupported: function () { return false; },
       battleTeamSave: function () { return Promise.resolve({ ok: false, reason: 'unavailable' }); },
       battleTeamGet: function () { return Promise.resolve({ ok: false, reason: 'unavailable', message: snap.message }); },

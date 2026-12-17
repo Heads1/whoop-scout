@@ -387,6 +387,33 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.toUid == request.auth.uid;
     }
 
+    // Permanent map spots (Dec 17): shared registry, one doc per ~670 m map tile, id '<tx>_<ty>'. Any signed-in pilot may
+    // read, create, or ADD to a tile (places in items/ids, Bando ids in bandos); nothing can ever be removed, a tile with
+    // real places can't be turned back into a WORLD_SEED ('gen') tile, and docs are never deleted from the app.
+    function validMapTile(tile) {
+      let d = request.resource.data;
+      return tile.matches('^-?[0-9]{1,6}_-?[0-9]{1,6}$')
+        && d.keys().hasOnly(['v', 'src', 'items', 'ids', 'bandos', 'createdAt', 'updatedAt', 'updatedBy'])
+        && d.v == 1
+        && d.src in ['osm', 'gen']
+        && d.items is list && d.items.size() <= 400
+        && d.ids is list && d.ids.size() == d.items.size()
+        && d.bandos is list && d.bandos.size() <= 200
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+    match /mapTiles/{tile} {
+      allow read: if signedIn();
+      allow create: if signedIn() && validMapTile(tile)
+        && request.resource.data.createdAt == request.time;
+      allow update: if signedIn() && validMapTile(tile)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.ids.hasAll(resource.data.ids)
+        && request.resource.data.bandos.hasAll(resource.data.bandos)
+        && !(resource.data.src == 'osm' && request.resource.data.src == 'gen');
+      allow delete: if false;
+    }
+
     // Xmas event remote toggle. Public read (no auth). Writes only from the Firebase console (admin SDK).
     // Field: enabled (bool). Missing doc or missing field = "not set" (the app then uses the December window).
     match /config/{id} {

@@ -1666,6 +1666,66 @@ public class FriendsCloud {
             .addOnFailureListener(mainExec, e -> fail(opId, "error", String.valueOf(e.getMessage())));
     }
 
+    // ---- Permanent map spots (Dec 17): shared registry mapTiles/{tx_ty}. One doc per ~670 m map tile: the raw OSM places
+    // the first pilot there saved (items + ids), the ids of every Bando shown there (bandos), and src 'osm' | 'gen'. The game
+    // merges it with its own copy; the rules only let a write ADD places / Bandos. Denied (rules not deployed) -> "rules".
+    private static final java.util.regex.Pattern MAP_TILE_ID = java.util.regex.Pattern.compile("^-?[0-9]{1,6}_-?[0-9]{1,6}$");
+
+    void mapTileGet(final String opId, final String tile) {
+        if (user() == null || db == null) { fail(opId, "unavailable", "Not signed in."); return; }
+        if (tile == null || !MAP_TILE_ID.matcher(tile).matches()) { fail(opId, "missing", "Bad tile."); return; }
+        db.collection("mapTiles").document(tile).get()
+            .addOnSuccessListener(mainExec, snap -> {
+                JSONObject o = new JSONObject();
+                try {
+                    o.put("ok", true);
+                    boolean ex = snap != null && snap.exists();
+                    o.put("exists", ex);
+                    if (ex) {
+                        JSONObject t = new JSONObject();
+                        t.put("src", snap.getString("src") == null ? "osm" : snap.getString("src"));
+                        Object items = snap.get("items"), bandos = snap.get("bandos");
+                        t.put("items", items instanceof List ? valueToJson(items) : new JSONArray());
+                        t.put("bandos", bandos instanceof List ? valueToJson(bandos) : new JSONArray());
+                        Timestamp c = snap.getTimestamp("createdAt");
+                        t.put("t", c == null ? System.currentTimeMillis() : c.toDate().getTime());
+                        o.put("tile", t);
+                    }
+                } catch (Exception ignored) { }
+                emitResult(opId, true, o);
+            })
+            .addOnFailureListener(mainExec, e -> fail(opId, denied(e) ? "rules" : "error", String.valueOf(e.getMessage())));
+    }
+
+    void mapTilePut(final String opId, String json) {
+        FirebaseUser u = user();
+        if (u == null || db == null) { fail(opId, "unavailable", "Not signed in."); return; }
+        try {
+            JSONObject o = new JSONObject(json == null || json.isEmpty() ? "{}" : json);
+            String tile = o.optString("tile", "");
+            String src = o.optString("src", "");
+            JSONArray items = o.optJSONArray("items"), ids = o.optJSONArray("ids"), bandos = o.optJSONArray("bandos");
+            if (!MAP_TILE_ID.matcher(tile).matches() || !("osm".equals(src) || "gen".equals(src)) || items == null || ids == null || bandos == null
+                || items.length() > 400 || ids.length() != items.length() || bandos.length() > 200) { fail(opId, "missing", "Bad tile."); return; }
+            Map<String, Object> m = new HashMap<>();
+            m.put("v", 1L);
+            m.put("src", src);
+            m.put("items", jsonToValue(items));
+            m.put("ids", jsonToValue(ids));
+            m.put("bandos", jsonToValue(bandos));
+            m.put("updatedAt", FieldValue.serverTimestamp());
+            m.put("updatedBy", u.getUid());
+            if (o.optBoolean("create", false)) m.put("createdAt", FieldValue.serverTimestamp());
+            db.collection("mapTiles").document(tile).set(m, SetOptions.merge())
+                .addOnSuccessListener(mainExec, v -> {
+                    JSONObject r = new JSONObject();
+                    try { r.put("ok", true); } catch (Exception ignored) { }
+                    emitResult(opId, true, r);
+                })
+                .addOnFailureListener(mainExec, e -> fail(opId, denied(e) ? "rules" : "error", String.valueOf(e.getMessage())));
+        } catch (Exception e) { fail(opId, "error", String.valueOf(e.getMessage())); }
+    }
+
     private void fail(String opId, String reason, String message) {
         JSONObject err = new JSONObject();
         try { err.put("ok", false); err.put("reason", reason); err.put("message", message); } catch (Exception ignored) { }
