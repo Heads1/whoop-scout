@@ -106,7 +106,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   });
   const mc = pd['MetalCraft Jr.'], kw = pd.Kiwi;
   check('5. MetalCraft Jr. (p078) and Kiwi (p079) are in the encounter roster with art that loads (264x352 full, 256x256 bust), signature teams and lines',
-    mc.id === 'p078' && kw.id === 'p079' && mc.inRoster && kw.inRoster && mc.full[0] === 264 && kw.full[0] === 264 && mc.bust[0] === 256 && kw.bust[0] === 256 && mc.teamOk && kw.teamOk && mc.lines >= 2 && kw.lines >= 2 && mc.offer >= 2 && kw.offer >= 2 && pd.total === 79, JSON.stringify(pd));
+    mc.id === 'p078' && kw.id === 'p079' && mc.inRoster && kw.inRoster && mc.full[0] === 264 && kw.full[0] === 264 && mc.bust[0] === 256 && kw.bust[0] === 256 && mc.teamOk && kw.teamOk && mc.lines >= 2 && kw.lines >= 2 && mc.offer >= 2 && kw.offer >= 2 && pd.total === 80, JSON.stringify(pd));
 
   // 6. encounter + win screen for each
   for (const [name, shot, re] of [['MetalCraft Jr.', 'pilot_metalcraft.png', /sword|craft|respawn|build/i], ['Kiwi', 'pilot_kiwi.png', /Maverick|skate|dude|gnarly/i]]) {
