@@ -834,7 +834,7 @@
     s.settings = Object.assign(defaultSave().settings, s.settings || {});
     s.settings.screensaver = !!s.settings.screensaver;
     // Fix #13: 'hp' was missing here, so the HP sort reset to Recent on every load. 'evolved' is new (Xmas update K).
-    if (!['recent', 'az', 'dex', 'rarity', 'hp', 'evolved'].includes(s.settings.droneSort)) s.settings.droneSort = 'recent';
+    if (!['recent', 'az', 'dex', 'rarity', 'hp', 'evolved', 'canevolve'].includes(s.settings.droneSort)) s.settings.droneSort = 'recent';
     if (!['freedom', 'commie'].includes(s.settings.units)) s.settings.units = 'freedom';
     s.gear = Object.assign(defaultSave().gear, s.gear || {});
     if (!s.gear.worn || typeof s.gear.worn !== 'object') s.gear.worn = {};
@@ -9682,6 +9682,15 @@
       onConfirm: () => evolveDrone(d, after)
     });
   }
+  // Can Evolve sort: species has an evolution, not evolved yet, enough Parts, Pilot level reached, not in a pending trade.
+  function canEvolveNow(d) {
+    if (!d || !d.mon || d.evolved) return false;
+    const E = D.EVOLUTION || {}, ev = evoOf(d.mon);
+    if (!ev || !monOf(d)) return false;
+    if (isDronePendingTrade(d)) return false;
+    if (save.level < (E.minLevel || 15)) return false;
+    return partsCount(d.mon) >= (E.parts || 100);
+  }
   function evolveDrone(d, after) {
     const ev = evolveStatus(d); if (!ev.ok) return false;
     const sp = monOf(d), before = Object.assign({}, d);
@@ -10011,13 +10020,17 @@
     { id: 'dex', short: 'Dex #', badge: '#', label: 'Dex # ascending' },
     { id: 'rarity', short: 'Rarity', badge: '★', label: 'Rarity (rarest first)' },
     { id: 'hp', short: 'HP', badge: '♥', label: 'Overall HP (highest first)' },
-    { id: 'evolved', short: 'Evolved', badge: '⚡', label: 'Evolved only (highest HP first)' }
+    { id: 'evolved', short: 'Evolved', badge: '⚡', label: 'Evolved only (highest HP first)' },
+    { id: 'canevolve', short: 'Can Evolve', badge: '✨', label: 'Can Evolve only (enough Parts, highest HP first)' }
   ];
   const RARITY_RANK = { mythic: 5, legendary: 5, epic: 4, rare: 3, uncommon: 2, common: 1 };
   const AZ_COLLATOR = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
   function sortDrones(list, mode = (save.settings && save.settings.droneSort) || 'recent') {
     // Xmas update K: 'evolved' shows ONLY evolved drones, highest overall HP first.
     if (mode === 'evolved') { list = list.filter(d => d && d.evolved); mode = 'hp'; }
+    // 'canevolve' shows ONLY drones that can evolve right now: same check as the Evolve button (evolveStatus),
+    // minus the in-battle block (you can't evolve mid-battle, but the bag's battle swap still lists them).
+    if (mode === 'canevolve') { list = list.filter(d => canEvolveNow(d)); mode = 'hp'; }
     const indexed = list.map((d, i) => ({ d, i }));
     indexed.sort((a, b) => {
       if (mode === 'az') {
@@ -10261,7 +10274,7 @@
       withBagScroll(() => {
       // t496: heal items (glue / iron) only list drones that are below full health
       const sourcePool = bSwap ? teamDrones() : (repairKey ? save.drones.filter(isHurtDrone) : save.drones);
-      const sortMode = (curSort() === 'evolved' && (bSwap || repairKey)) ? 'hp' : curSort();   // never hide team/repair picks
+      const sortMode = ((curSort() === 'evolved' || curSort() === 'canevolve') && (bSwap || repairKey)) ? 'hp' : curSort();   // never hide team/repair picks
       const sorted = sortDrones(sourcePool, sortMode);
       const sortedIds = sorted.map(x => x.id);
       const subEl = $('.sub-subtitle', el), capEl = $('#db-cap-chip', el);
@@ -10277,6 +10290,11 @@
       }
       if (sortMode === 'evolved' && !sorted.length) {
         grid.innerHTML = `<div class="db-empty" id="db-empty"><div class="db-empty-ico">⚡</div><div class="db-empty-t">No evolved drones yet</div><div class="db-empty-s">Evolve a whoop and it shows up here. Pick another sort to see your whole bag.</div></div>`;
+        syncSortUi();
+        return;
+      }
+      if (sortMode === 'canevolve' && !sorted.length) {
+        grid.innerHTML = `<div class="db-empty" id="db-empty"><div class="db-empty-ico">✨</div><div class="db-empty-t">No drones ready to evolve</div><div class="db-empty-s">Collect enough Parts for a drone and it shows up here. Pick another sort to see your whole bag.</div></div>`;
         syncSortUi();
         return;
       }
