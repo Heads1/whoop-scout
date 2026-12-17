@@ -3389,3 +3389,6 @@ html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-
 .pn-body-alien { padding: 14px 14px 6px; }
 .pn-glyphs { border-radius: 16px; overflow: hidden; border: 1.5px solid #1E2A5A; background: #080E28; }
 .pn-glyphs-svg { display: block; width: 100%; height: auto; }
+
+/* Battle attack FX overlay (transparent canvas over the battle field; draws only while an attack animates) */
+.f2-fx-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6; }
