@@ -478,6 +478,7 @@
     if (o.golden) d.golden = true;   // New Year's Day surprise: cosmetic variant flag, like shiny
     if (geoLLOk(o.caughtLat, o.caughtLon)) { d.caughtLat = Math.round(o.caughtLat * 1e4) / 1e4; d.caughtLon = Math.round(o.caughtLon * 1e4) / 1e4; }   // wild catch geotag
     if (typeof o.caughtGeo === 'string' && o.caughtGeo) d.caughtGeo = o.caughtGeo;
+    if (o.shopBought) d.shopBought = true;   // shop geotag: bought from a shop (GoodBang, Whoop Casino), not wild-caught
     // NWC-EVENT (KEEP: saved drone flags nwcVariant/red on earned drones; do not strip from saves)
     if (o.nwcVariant) d.nwcVariant = true;
     if (o.red) d.red = true;
@@ -4246,6 +4247,8 @@
     save.items.giftcard = Math.max(0, save.items.giftcard - 1);
     if (!Array.isArray(save.giftOrders)) save.giftOrders = [];
     const order = { id: `gb-${now.toString(36)}-${Math.floor(rng() * 1e6).toString(36)}`, orderedAt: now, readyAt: now + giftDelayMs(), drone: giftRollDrone(rng) };
+    const buyLL = playerGeoLL();   // shop geotag: the player's spot when the order was placed (the drone arrives 24 h later)
+    if (buyLL) { order.buyLat = Math.round(buyLL.lat * 1e4) / 1e4; order.buyLon = Math.round(buyLL.lon * 1e4) / 1e4; }
     save.giftOrders.push(order);
     persist();
     refreshItemBags();
@@ -4261,7 +4264,10 @@
     if (dd.xmasVariant) d.xmasVariant = true;
     if (dd.golden) d.golden = true;
     if (dd.fullHp) setDroneHp(d, droneStats(d).maxHp);   // arrived in perfect shape
+    d.shopBought = true;
+    if (geoLLOk(o.buyLat, o.buyLon)) { d.caughtLat = Number(o.buyLat); d.caughtLon = Number(o.buyLon); const g = geoCacheGet(d.caughtLat, d.caughtLon); if (g) d.caughtGeo = g; }
     save.drones.push(d);
+    geoTagDrone(d);   // city looked up in the background
     const isNew = dexStateOf(dexKey(d.mon, false)) < 2;
     markDex(d.mon, true, d.shiny);
     if (d.xmasVariant) markDexXmas(d.mon, true, false);
@@ -7259,9 +7265,20 @@
     if (m && geoLLOk(m[1], m[2])) return { lat: Number(m[1]), lon: Number(m[2]) };
     return null;
   }
+  // The player's current spot for a shop purchase geotag, else null.
+  function playerGeoLL() { return pos && geoLLOk(pos.lat, pos.lon) ? { lat: Number(pos.lat), lon: Number(pos.lon) } : null; }
+  // The text of the details page location line: a wild drone shows only its city/state ("Tulsa, OK"); a shop-bought drone
+  // keeps its shop name with the city/state after " in " ("Whoop Casino in Tulsa, OK"), or just the shop name until known.
+  function dronePlaceLine(d) {
+    const base = (d && d.caughtPlace) || (d && d.starter ? 'Starter hangar' : (d && d.origin) || 'Unknown');
+    const geo = droneGeoPlace(d);
+    if (d && d.shopBought) return geo ? base + ' in ' + geo : base;
+    return geo || base;
+  }
   // The city/state to show for a wild drone right now (saved, or already in the cache), else null.
   function droneGeoPlace(d) {
     if (!d) return null;
+    if (d.shopBought && !geoLLOk(d.caughtLat, d.caughtLon)) return null;   // shop drones bought before shop geotags have no spot
     if (typeof d.caughtGeo === 'string' && d.caughtGeo) return d.caughtGeo;
     const ll = wildCatchLL(d);
     return ll ? geoCacheGet(ll.lat, ll.lon) : null;
@@ -8677,7 +8694,8 @@
       const pity = force === 'epic' || (force == null && st.sinceEpic >= CASINO_PITY);
       const dd = casinoRollDrone(pity);
       const now = Date.now();
-      const d = makeMonDrone(dd.mon, { id: 'd-casino-' + now.toString(36) + '-' + Math.floor(rand() * 1e6).toString(36), rarity: dd.rarity, sex: dd.sex, shiny: dd.shiny, ivs: dd.ivs, origin: 'Whoop Casino', caughtAt: now, caughtPlace: 'Whoop Casino' });
+      const d = makeMonDrone(dd.mon, { id: 'd-casino-' + now.toString(36) + '-' + Math.floor(rand() * 1e6).toString(36), rarity: dd.rarity, sex: dd.sex, shiny: dd.shiny, ivs: dd.ivs, origin: 'Whoop Casino', caughtAt: now, caughtPlace: 'Whoop Casino', shopBought: true });
+      { const buyLL = playerGeoLL(); if (buyLL) { d.caughtLat = Math.round(buyLL.lat * 1e4) / 1e4; d.caughtLon = Math.round(buyLL.lon * 1e4) / 1e4; const g = geoCacheGet(d.caughtLat, d.caughtLon); if (g) d.caughtGeo = g; } }   // shop geotag
       setDroneHp(d, droneStats(d).maxHp);
       if (bagCount() >= (Number(save.droneBag.cap) || 0)) {
         // Full bag (only reachable when CASINO.fullBagPull is on): the drone is NOT in the bag, Dex or catch count. It waits in res
@@ -8686,6 +8704,7 @@
         res.bagFull = true; res.pending = true;
       } else {
         save.drones.push(d);
+        geoTagDrone(d);   // city looked up in the background
         markDex(d.mon, true, d.shiny);
         save.journal.catches = (save.journal.catches || 0) + 1;
       }
@@ -8780,6 +8799,7 @@
     res.pending = false; res.claimed = true; res.announced = true;
     if (!save.drones.some(x => x && x.id === res.drone.id)) {
       save.drones.push(res.drone);
+      geoTagDrone(res.drone);
       markDex(res.drone.mon, true, res.drone.shiny);
       save.journal.catches = (save.journal.catches || 0) + 1;
     }
@@ -9455,7 +9475,7 @@
         if (nextD) paintDetail(nextD, stepDir);
       };
       const caughtStr = curD.caughtAt ? new Date(curD.caughtAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Earlier';
-      const placeStr = droneGeoPlace(curD) || curD.caughtPlace || (curD.starter ? 'Starter hangar' : curD.origin || 'Unknown');
+      const placeStr = dronePlaceLine(curD);
       const sexSymbol = curD.sex === 'f' ? '<span class="sexg f">♀</span>' : curD.sex === 'm' ? '<span class="sexg m">♂</span>' : '';
       const sexWord = curD.sex === 'f' ? 'Female' : curD.sex === 'm' ? 'Male' : '—';
       const moveRows = moves.map(mv => {
@@ -9553,7 +9573,7 @@
           ? `<b>Buddy Walk:</b> ${fmtDist(save.walkPartM || 0, { preferMiles: true, smallMiDec: 2 })} / ${isMetricUnits() ? '1.6 km' : '1.0 mi'} (next Part)`
           : '';
         // Wild catch geotag: a wild drone with no saved city yet gets it looked up now; the line updates if this drone is still shown.
-        geoTagDrone(curD, name => { const pl = $('#dd-place', el); if (pl && pl.dataset.did === String(curD.id)) pl.textContent = name; });
+        geoTagDrone(curD, () => { const pl = $('#dd-place', el); if (pl && pl.dataset.did === String(curD.id)) pl.textContent = dronePlaceLine(curD); });
         const repBtn = $('#dd-repair', el), flyBtn = $('#dd-fly', el), tearBtn = $('#dd-tear', el), teamBtn = $('#dd-team', el);
         if (teamBtn) {
           const onT = isOnTeam(curD.id);
@@ -10714,6 +10734,7 @@
     if (d.caughtPlace != null && typeof d.caughtPlace !== 'string') d.caughtPlace = '';
     if (geoLLOk(d.caughtLat, d.caughtLon)) { d.caughtLat = Number(d.caughtLat); d.caughtLon = Number(d.caughtLon); } else { delete d.caughtLat; delete d.caughtLon; }
     if (typeof d.caughtGeo === 'string' && d.caughtGeo.trim()) d.caughtGeo = d.caughtGeo.trim().slice(0, 64); else delete d.caughtGeo;
+    if (d.shopBought === true) d.shopBought = true; else delete d.shopBought;
     if (d.origin != null && typeof d.origin !== 'string') d.origin = 'Trade';
     delete d.locked;
     try { droneStats(d); } catch (e) { return null; }

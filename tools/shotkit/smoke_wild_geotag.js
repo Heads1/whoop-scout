@@ -48,7 +48,7 @@ const openDetail = (p, id) => p.evaluate(async id => { __ws.closeAll(); __ws.ope
     const saved = await p.evaluate(() => { const raw = JSON.stringify(__ws.save); return raw.includes('"caughtGeo":"Tulsa, OK"'); });
     wrap('caughtGeo is in the save', saved, '');
 
-    // 2. Shop drones keep the shop name.
+    // 2. Shop drones bought before shop geotags (no shopBought flag, no spot) keep showing just the shop name.
     await p.evaluate(() => {
       const src = __ws.save.drones.find(x => x.id === 'd-geo-test-wild');
       const mk = (id, origin, place) => { const d = JSON.parse(JSON.stringify(src)); d.id = id; d.origin = origin; d.caughtPlace = place; delete d.caughtLat; delete d.caughtLon; delete d.caughtGeo; __ws.save.drones.push(d); };
@@ -59,7 +59,7 @@ const openDetail = (p, id) => p.evaluate(async id => { __ws.closeAll(); __ws.ope
       await openDetail(p, id); await w(1800);
       const t = await placeText(p);
       const d = await p.evaluate(id => { const d = __ws.save.drones.find(x => x.id === id); return { geo: d.caughtGeo || null, lat: d.caughtLat == null ? null : d.caughtLat }; }, id);
-      wrap(id + ': shop drone still shows the shop name, nothing added to the save', t && t.t === want && !d.geo && d.lat == null, JSON.stringify({ t, d }));
+      wrap(id + ': older shop drone still shows just the shop name, nothing added to the save', t && t.t === want && !d.geo && d.lat == null, JSON.stringify({ t, d }));
       await p.evaluate(() => { const e = document.getElementById('dd-place'); if (e) e.closest('.dd-details').scrollIntoView({ block: 'center' }); });
       await w(300);
       if (shot === 'shop_goodbang_detail.png') await p.screenshot({ path: path.join(OUT, shot) });
@@ -97,6 +97,81 @@ const openDetail = (p, id) => p.evaluate(async id => { __ws.closeAll(); __ws.ope
     const again = await placeText(p2);
     wrap('after reload the Tulsa drone still shows "Tulsa, OK"', again && again.t === 'Tulsa, OK', JSON.stringify(again));
     await p2.close();
+
+    // 5. Shop-bought drones: real Whoop Casino spin and real GoodBang GiftCard order + delivery at Tulsa.
+    const shopBuy = await p.evaluate(() => {
+      __ws.closeAll();
+      __ws.save.bux = 999999;
+      const before = new Set(__ws.save.drones.map(d => d.id));
+      __ws.casinoForce('drone');
+      const r = __ws.casinoSpin();
+      const cas = __ws.save.drones.find(d => !before.has(d.id) && d.origin === 'Whoop Casino') || (r && r.drone) || null;
+      __ws.save.items = __ws.save.items || {}; __ws.save.items.giftcard = (__ws.save.items.giftcard || 0) + 1;
+      const o = __ws.orderGiftCard();
+      const order = o ? { buyLat: o.buyLat, buyLon: o.buyLon } : null;
+      const del = o ? __ws.deliverGiftOrder(o) : null;
+      const gb = del && del.drone ? del.drone : null;
+      const pick = d => d ? { id: d.id, shop: !!d.shopBought, lat: d.caughtLat, lon: d.caughtLon, geo: d.caughtGeo || null, place: d.caughtPlace } : null;
+      return { casino: pick(cas), gb: pick(gb), order, pending: !!(r && r.pending) };
+    });
+    const near = v => v != null && Math.abs(v - TULSA.lat) < 0.01;
+    wrap('casino drone win saves shopBought + the player spot', shopBuy.casino && shopBuy.casino.shop && near(shopBuy.casino.lat) && Math.abs(shopBuy.casino.lon - TULSA.lon) < 0.01, JSON.stringify(shopBuy.casino));
+    wrap('GoodBang order saves the player spot, delivery copies it onto the drone with shopBought', shopBuy.order && near(shopBuy.order.buyLat) && shopBuy.gb && shopBuy.gb.shop && near(shopBuy.gb.lat), JSON.stringify({ order: shopBuy.order, gb: shopBuy.gb }));
+    const shopCases = [[shopBuy.casino && shopBuy.casino.id, 'Whoop Casino in Tulsa, OK', 'shop_geotag_detail.png'], [shopBuy.gb && shopBuy.gb.id, 'GoodBang (from China) in Tulsa, OK', null]];
+    for (const [id, want, shot] of shopCases) {
+      if (!id) { wrap('shop drone id missing', false, want); continue; }
+      await openDetail(p, id);
+      let t = null;
+      for (let i = 0; i < 40; i++) { t = await placeText(p); if (t && t.t === want) break; await w(250); }
+      wrap(id + ': shop drone details show "' + want + '" on one line', t && t.t === want && t.row === 'Bought at: ' + want, JSON.stringify(t));
+      if (shot) {
+        await w(5000);   // let the GoodBang order toast fade before the screenshot
+        await p.evaluate(() => { const e = document.getElementById('dd-place'); if (e) e.closest('.dd-details').scrollIntoView({ block: 'center' }); });
+        await w(400);
+        await p.screenshot({ path: path.join(OUT, shot) });
+      }
+    }
+
+    // 6. Shop drone bought offline: shop name only (no dangling "in"); online again, the open line updates.
+    // fresh page with an empty lookup cache, then offline, so nothing cached can fill the city in
+    await p.evaluate(() => { try { localStorage.removeItem('ws.geoCache.v1'); } catch (e) {} });
+    const pOff = await L.open('&lvl=30', { mock: TULSA.lat + ',' + TULSA.lon, settle: 2000, fresh: false });
+    await pOff.evaluate(() => { try { localStorage.removeItem('ws.geoCache.v1'); } catch (e) {} });
+    await pOff.setOfflineMode(true);
+    const offBuy = await pOff.evaluate(() => {
+      __ws.closeAll();
+      const before = new Set(__ws.save.drones.map(d => d.id));
+      __ws.casinoForce('drone');
+      __ws.casinoSpin();
+      const d = __ws.save.drones.find(x => !before.has(x.id) && x.origin === 'Whoop Casino');
+      return d ? { id: d.id, lat: d.caughtLat } : null;
+    });
+    if (offBuy) { await openDetail(pOff, offBuy.id); await w(2500); }
+    const offShop = offBuy ? await placeText(pOff) : null;
+    wrap('offline: shop drone shows just the shop name', offShop && offShop.t === 'Whoop Casino' && offShop.row === 'Bought at: Whoop Casino', JSON.stringify({ offBuy, offShop }));
+    await pOff.setOfflineMode(false);
+    await pOff.close();
+    const p3 = await L.open('&lvl=30', { mock: TULSA.lat + ',' + TULSA.lon, settle: 2000, fresh: false });
+    if (offBuy) {
+      await openDetail(p3, offBuy.id);
+      let t = null;
+      for (let i = 0; i < 40; i++) { t = await placeText(p3); if (t && t.t !== 'Whoop Casino') break; await w(250); }
+      wrap('back online: the open shop drone line updates to "<Shop> in Tulsa, OK"', t && t.t === 'Whoop Casino in Tulsa, OK', JSON.stringify(t));
+    } else wrap('offline casino drone missing', false, '');
+    await p3.close();
+
+    // 7. sanitizeIncomingDrone (trade/gift arrivals) keeps the geotag fields and shopBought, drops junk.
+    const san = await p.evaluate(() => {
+      const src = __ws.save.drones.find(x => x.id === 'd-geo-test-wild');
+      const wild = __ws.sanitizeIncomingDrone(Object.assign(JSON.parse(JSON.stringify(src)), { caughtLat: 36.154, caughtLon: -95.9928, caughtGeo: 'Tulsa, OK' }));
+      const shop = __ws.sanitizeIncomingDrone(Object.assign(JSON.parse(JSON.stringify(src)), { origin: 'Whoop Casino', caughtPlace: 'Whoop Casino', shopBought: true, caughtLat: 43.6532, caughtLon: -79.3832, caughtGeo: 'Toronto, ON' }));
+      const junk = __ws.sanitizeIncomingDrone(Object.assign(JSON.parse(JSON.stringify(src)), { shopBought: 'yes', caughtLat: 'x', caughtLon: 5, caughtGeo: 42 }));
+      const pick = d => d ? { shop: d.shopBought === true, lat: d.caughtLat == null ? null : d.caughtLat, lon: d.caughtLon == null ? null : d.caughtLon, geo: d.caughtGeo || null } : null;
+      return { wild: pick(wild), shop: pick(shop), junk: pick(junk) };
+    });
+    wrap('sanitizeIncomingDrone keeps wild geotag fields', san.wild && !san.wild.shop && san.wild.lat === 36.154 && san.wild.geo === 'Tulsa, OK', JSON.stringify(san.wild));
+    wrap('sanitizeIncomingDrone keeps shopBought + shop geotag fields', san.shop && san.shop.shop && san.shop.lat === 43.6532 && san.shop.geo === 'Toronto, ON', JSON.stringify(san.shop));
+    wrap('sanitizeIncomingDrone drops junk geotag fields', san.junk && !san.junk.shop && san.junk.lat == null && san.junk.geo == null, JSON.stringify(san.junk));
     await p.close();
     wrap('no page errors', !L.errs.length, JSON.stringify(L.errs.slice(0, 5)));
   } finally { await L.close(); }
