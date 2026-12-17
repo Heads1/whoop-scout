@@ -79,6 +79,8 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   const ids = c0.map(c => c.id);
   check('new "Can Evolve" sort chip appears in the Drone Bag sort tray, right after Evolved',
     ids.includes('canevolve') && ids.indexOf('canevolve') === ids.indexOf('evolved') + 1, JSON.stringify(c0));
+  const ico = await p.evaluate(() => { const c = document.querySelector('#db-sort-tray .db-sort-opt[data-sort="canevolve"]'); const s = c && c.querySelector('svg.db-sort-evo-ico'); return { svg: !!s, rects: s ? s.querySelectorAll('rect').length : 0, paths: s ? s.querySelectorAll('path').length : 0, sparkle: /✨/.test(c ? c.textContent : ''), others: [...document.querySelectorAll('#db-sort-tray .db-sort-opt:not([data-sort="canevolve"])')].map(o => o.textContent.trim()) }; });
+  check('Can Evolve chip shows the small-to-big rounded-squares icon (Option C), not the sparkles', ico.svg && ico.rects === 2 && ico.paths === 2 && !ico.sparkle, JSON.stringify(ico));
   check('all existing sort chips are still there (New, A–Z, Dex #, Rarity, HP, Evolved)',
     ['recent', 'az', 'dex', 'rarity', 'hp', 'evolved'].every(x => ids.includes(x)), JSON.stringify(ids));
 

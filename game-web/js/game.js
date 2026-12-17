@@ -10021,7 +10021,7 @@
     { id: 'rarity', short: 'Rarity', badge: '★', label: 'Rarity (rarest first)' },
     { id: 'hp', short: 'HP', badge: '♥', label: 'Overall HP (highest first)' },
     { id: 'evolved', short: 'Evolved', badge: '⚡', label: 'Evolved only (highest HP first)' },
-    { id: 'canevolve', short: 'Can Evolve', badge: '✨', label: 'Can Evolve only (enough Parts, highest HP first)' }
+    { id: 'canevolve', short: 'Can Evolve', badge: '<svg class="db-sort-evo-ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" style="display:block"><rect x="2.4" y="16.2" width="5.4" height="5.4" rx="1.5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="2"/><rect x="13.2" y="9.6" width="8.4" height="8.4" rx="2.2" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="2"/><path d="M6.2 12.6 C7.6 8.4 9.6 6.2 13.4 5.2" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="2.2"/><path d="M10.4 3.6 L14.2 5 L12.6 8.6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="2.2"/></svg>', label: 'Can Evolve only (enough Parts, highest HP first)' }
   ];
   const RARITY_RANK = { mythic: 5, legendary: 5, epic: 4, rare: 3, uncommon: 2, common: 1 };
   const AZ_COLLATOR = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
