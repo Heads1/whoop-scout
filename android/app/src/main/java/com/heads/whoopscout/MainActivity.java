@@ -93,6 +93,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         MIME.put("vrm", "application/octet-stream");
         MIME.put("jpg", "image/jpeg");
         MIME.put("mp3", "audio/mpeg");
+        MIME.put("mp4", "video/mp4");
         MIME.put("svg", "image/svg+xml");
         MIME.put("txt", "text/plain");
     }

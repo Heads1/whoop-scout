@@ -927,6 +927,9 @@
     if (!['pending', 'done', 'skipped'].includes(s.tutorial)) s.tutorial = '';
     // Cosmic Invasion intro (Gen 2 cutscene): saves from before it default to unseen, so every pilot sees it once.
     s.cosmicIntroSeen = !!s.cosmicIntroSeen;
+    // Spirit news videos: saves from before them default to unseen, so every pilot sees each video once.
+    s.spiritVideo1Seen = !!s.spiritVideo1Seen;
+    s.spiritVideo2Seen = !!s.spiritVideo2Seen;
     // Level-up reward idempotency: existing saves start from their current level (no retroactive flood)
     const curLvl = clamp(Math.floor(Number(s.level) || 1), 1, D.MAX_LEVEL);
     s.lastRewardedLevel = hasLastRewarded ? clamp(Math.floor(Number(obj.lastRewardedLevel)), 1, D.MAX_LEVEL) : curLvl;
@@ -1659,7 +1662,7 @@
     if (st === 'synced' && cloudJson() !== lastSentJson) { scheduleCloud(); }
     setCloudStatus(st, msg);
   };
-  window.onNativePause = () => { try { cosmicPause(); } catch (e) { } flushCloud('pause'); if (window.WhoopRadio) window.WhoopRadio.nativePause(); if (window.WhoopSfx && WhoopSfx.sleep) WhoopSfx.sleep(); };
+  window.onNativePause = () => { try { spiritVideoPause(); } catch (e) { } try { cosmicPause(); } catch (e) { } flushCloud('pause'); if (window.WhoopRadio) window.WhoopRadio.nativePause(); if (window.WhoopSfx && WhoopSfx.sleep) WhoopSfx.sleep(); };
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushCloud('pause');
     else if (account && gameBooted && !cloudReady) scheduleCloudRetry(true);
@@ -2433,7 +2436,7 @@
   window.onNativePermission = ok => { if (ok) { hidePermission(); } else showPermission(true); };
   window.onNativeProvider = on => { if (!on) setBanner('Turn on Location (GPS) to play'); };
   window.onNativeReady = granted => { if (!granted && gameStarted) showPermission(false); };
-  window.onNativeResume = () => { try { cosmicResume(); } catch (e) { } if (map) map.resize(); if (window.WhoopRadio) window.WhoopRadio.nativeResume(); if (window.WhoopSfx && WhoopSfx.wake) WhoopSfx.wake(); };
+  window.onNativeResume = () => { try { spiritVideoResume(); } catch (e) { } try { cosmicResume(); } catch (e) { } if (map) map.resize(); if (window.WhoopRadio) window.WhoopRadio.nativeResume(); if (window.WhoopSfx && WhoopSfx.wake) WhoopSfx.wake(); };
 
   function startBrowserGeo() {
     const mock = params.get('mock');
@@ -13454,8 +13457,11 @@
       if (shouldShowLaunchPatchNotes()) openPatchNotes({ onClose: goWelcome });
       else goWelcome();
     };
-    if (save && save.resetNoticePending) openResetNotice({ onClose: goNotes });
-    else goNotes();
+    const goLaunch = () => {
+      if (save && save.resetNoticePending) openResetNotice({ onClose: goNotes });
+      else goNotes();
+    };
+    if (!maybePlaySpiritVideos(goLaunch)) goLaunch();   // Spirit news videos play first, then the normal launch pop-ups
     $('#hud').classList.remove('hidden');
     checkBeaconExpiry(); checkStickTimeExpiry(); setTimeout(() => checkGiftOrders(), 1500); updateHud(); updateBeaconHud(); updateStickHud(); refreshBagBar(); syncEnv();
     if (pos) onFirstFix(); else startLocation();
@@ -14508,5 +14514,134 @@
     get cloudKnown() { return cloudKnown; }, get cloudStatus() { return cloudStatus; }, get localSaveFailing() { return localSaveFailing; },
     flushCloud, persistLocal, freeStorage, rotateBackup, bakKey, conflictKey, corruptKey, preResetKey, BAK_EVERY_MS
   }));
+
+  // ------------------------------------------------------------------ Spirit news videos (launch story videos)
+  // Video 1 (the mysterious light, the alien reply): once per pilot, on the first launch after updating to this build.
+  // Video 2 (the message translated): once per pilot, on the first launch on or after Dec 20, 2026 (the pilot's local calendar day,
+  // judged with trustedNow() like the other local-day events). If that first launch is already on/after Dec 20, video 1 then video 2.
+  // Before each video: a tap-to-continue screen with the volume-up message. The tap is the user gesture, so the video starts unmuted.
+  // The video's own sound ignores the game's sound/radio settings; the radio is paused meanwhile and resumed after.
+  // No skip (like the Jan 2 Cosmic Invasion intro): the video plays to the end, then the next tap screen or the game.
+  // Flags live in the save (save.spiritVideo1Seen / save.spiritVideo2Seen) and are set when the video starts.
+  // Smokes/screenshot boots (?shot, ?starter, ?fresh, ?seedlegacy, ?autologin) skip it unless ?spiritvideo=1 (test builds only).
+  const SPIRIT_VIDEOS = { 1: 'video/video1_signal.mp4', 2: 'video/video2_translated.mp4' };
+  let spiritEl = null, spiritQueue = [], spiritAfter = null, spiritVideo = null, spiritBlobUrls = {}, spiritPhase = '', spiritBgPaused = false, spiritRadioPaused = false;
+  function spiritVideo2Due() {
+    const d = new Date(trustedNow());
+    return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate() >= 20261220;
+  }
+  function spiritVideosDue() {
+    if (!save) return [];
+    const q = [];
+    if (!save.spiritVideo1Seen) q.push(1);
+    if (!save.spiritVideo2Seen && spiritVideo2Due()) q.push(2);
+    return q;
+  }
+  function spiritRadioPause() {
+    try { const R = window.WhoopRadio; if (R && !spiritRadioPaused) { spiritRadioPaused = true; R.nativePause(); } } catch (e) { /* ignore */ }
+  }
+  function spiritRadioResume() {
+    try { const R = window.WhoopRadio; if (R && spiritRadioPaused) { spiritRadioPaused = false; R.nativeResume(); } } catch (e) { /* ignore */ }
+  }
+  function spiritLoadBlob(n) {
+    if (spiritBlobUrls[n]) return Promise.resolve(spiritBlobUrls[n]);
+    return fetch(SPIRIT_VIDEOS[n]).then(r => { if (!r.ok) throw new Error('video ' + n + ' ' + r.status); return r.blob(); })
+      .then(b => { const u = URL.createObjectURL(new Blob([b], { type: 'video/mp4' })); spiritBlobUrls[n] = u; return u; });
+  }
+  const SPIRIT_SPEAKER = '<svg class="sv-speaker" width="96" height="96" viewBox="0 0 96 96" aria-hidden="true">'
+    + '<path d="M14 36h16L52 18v60L30 60H14z" fill="#F8FAFC" stroke="#F8FAFC" stroke-width="4" stroke-linejoin="round"/>'
+    + '<path d="M62 34c6 7 6 21 0 28" fill="none" stroke="#38BDF8" stroke-width="6" stroke-linecap="round"/>'
+    + '<path d="M72 24c12 13 12 35 0 48" fill="none" stroke="#38BDF8" stroke-width="6" stroke-linecap="round"/></svg>';
+  function maybePlaySpiritVideos(after) {
+    if (!save || spiritEl) return false;
+    const suppressed = params.get('shot') || params.get('starter') || params.get('fresh') || params.get('seedlegacy') || params.get('autologin');
+    if (suppressed && !(params.get('spiritvideo') === '1' && testHooksAllowed())) return false;
+    const q = spiritVideosDue();
+    if (!q.length) return false;
+    spiritQueue = q; spiritAfter = after || null;
+    const el = openLayer('<div class="sv-root" id="spirit-video"></div>', { locked: true });
+    el.classList.add('sv-layer');
+    spiritEl = el;
+    spiritRadioPause();
+    q.forEach(n => spiritLoadBlob(n).catch(() => { /* handled when shown */ }));
+    spiritShowTap();
+    return true;
+  }
+  function spiritShowTap() {
+    if (!spiritEl) return;
+    const n = spiritQueue[0];
+    if (!n) { spiritFinish(); return; }
+    spiritPhase = 'tap';
+    spiritVideo = null;
+    const root = spiritEl.querySelector('.sv-root');
+    root.innerHTML = '<div class="sv-gate" id="spirit-gate" data-video="' + n + '">' + SPIRIT_SPEAKER + '<div class="sv-vol">Turn your volume up</div><div class="sv-tap">Tap to continue</div></div>';
+    spiritLoadBlob(n).catch(() => { /* handled on tap */ });
+    let armed = false, dx = 0, dy = 0, done = false;
+    const gate = root.querySelector('.sv-gate');
+    gate.addEventListener('pointerdown', ev => { armed = true; dx = ev.clientX; dy = ev.clientY; });
+    gate.addEventListener('pointerup', ev => {
+      if (!armed || done) return; armed = false;
+      if (Math.abs(ev.clientX - dx) > 12 || Math.abs(ev.clientY - dy) > 12) return;   // a swipe is not a tap
+      done = true;
+      spiritStartVideo(n);
+    });
+  }
+  function spiritStartVideo(n) {
+    if (!spiritEl) return;
+    const root = spiritEl.querySelector('.sv-root');
+    spiritPhase = 'video';
+    save['spiritVideo' + n + 'Seen'] = true; persist(); persistLocal();
+    const v = document.createElement('video');
+    v.className = 'sv-video'; v.id = 'spirit-video-player'; v.dataset.video = String(n);
+    v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+    v.preload = 'auto'; v.controls = false; v.muted = false; v.volume = 1;
+    root.innerHTML = ''; root.appendChild(v);
+    spiritVideo = v;
+    let advanced = false;
+    const next = () => {
+      if (advanced) return; advanced = true;
+      spiritQueue.shift();
+      try { v.pause(); } catch (e) { /* ignore */ }
+      if (spiritQueue.length) spiritShowTap(); else spiritFinish();
+    };
+    v.addEventListener('ended', next);
+    v.addEventListener('error', next);
+    spiritLoadBlob(n).then(u => {
+      if (spiritVideo !== v) return;
+      v.src = u; v.muted = false; v.volume = 1;
+      const pr = v.play();
+      if (pr && pr.catch) pr.catch(() => { /* the stall watchdog below ends it if it never plays */ });
+      // failsafe: if playback never starts or stalls for good, don't trap the pilot
+      let lastT = -1, stalled = 0;
+      const wd = setInterval(() => {
+        if (spiritVideo !== v || advanced) { clearInterval(wd); return; }
+        if (spiritBgPaused || document.visibilityState === 'hidden') return;
+        if (v.currentTime > lastT + 0.05) { lastT = v.currentTime; stalled = 0; } else stalled += 1;
+        if (stalled >= 20) { clearInterval(wd); next(); }
+      }, 1000);
+    }).catch(() => next());
+  }
+  function spiritFinish() {
+    const el = spiritEl; if (!el) return;
+    spiritEl = null; spiritVideo = null; spiritPhase = '';
+    spiritQueue = [];
+    closeLayerEl(el);
+    spiritRadioResume();
+    Object.keys(spiritBlobUrls).forEach(k => { try { URL.revokeObjectURL(spiritBlobUrls[k]); } catch (e) { /* ignore */ } });
+    spiritBlobUrls = {};
+    const cb = spiritAfter; spiritAfter = null;
+    if (cb) { try { cb(); } catch (e) { console.warn('spirit videos after', e); } }
+  }
+  function spiritVideoPause() {
+    if (!spiritEl || !spiritVideo) return;
+    if (!spiritVideo.paused) { spiritBgPaused = true; try { spiritVideo.pause(); } catch (e) { /* ignore */ } }
+  }
+  function spiritVideoResume() {
+    if (!spiritEl || !spiritVideo || !spiritBgPaused) return;
+    spiritBgPaused = false;
+    try { const pr = spiritVideo.play(); if (pr && pr.catch) pr.catch(() => { }); } catch (e) { /* ignore */ }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') spiritVideoPause(); else spiritVideoResume(); });
+
   boot();
 })();
