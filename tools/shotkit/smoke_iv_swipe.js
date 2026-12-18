@@ -1,6 +1,6 @@
 // Smoke: swipe through drones while Robot Lady's IV checker ("Grade this drone") is open.
-// Open Drone Detail from the Drone Bag, open the IV checker, swipe left -> next drone (checker stays open, readout + detail update),
-// swipe right -> previous drone, close -> detail stays on the swiped-to drone. Also: 1-drone bag, rapid swipes, wrap, vertical drag.
+// Tests BOTH real mobile Touch events (CDP Input.dispatchTouchEvent across top/middle/bottom of screen + pointercancel mid-swipe)
+// and desktop mouse drag, normal Drone Bag and sorted/filtered Drone Bag, wrap-around, rapid swipes, 1-drone bag, and Android Back.
 // Screenshots: SHOTS dir (default /workspace/iv-swipe-shots).
 const http = require('http'), fs = require('fs'), path = require('path'), puppeteer = require('puppeteer-core');
 const ROOT = path.resolve(__dirname, '../../game-web');
@@ -35,6 +35,22 @@ async function drag(p, x0, y0, x1, y1, steps = 10, gap = 12) {
 }
 const swipeLeft = (p, gap) => drag(p, 320, 380, 90, 384, 10, gap);
 const swipeRight = (p, gap) => drag(p, 90, 380, 320, 384, 10, gap);
+
+async function touchTap(cdp, x, y) {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+  await w(20);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+async function touchSwipe(cdp, x0, y0, x1, y1, steps = 10, gap = 12) {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0, id: 1 }] });
+  for (let i = 1; i <= steps; i++) {
+    await w(gap);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (x1 - x0) * i / steps, y: y0 + (y1 - y0) * i / steps, id: 1 }] });
+  }
+  await w(gap);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
 const ivLine = (p, id) => p.evaluate(id => { const d = __ws.save.drones.find(x => x.id === id); const gv = [0, 1, 2].map(i => { const n = Number((d.ivs || [])[i]); return Number.isFinite(n) ? Math.max(0, Math.min(15, Math.round(n))) : 8; }); return 'Judging by my scans, this drone is a ' + __ws.droneGrade(d) + '/100. HP ' + gv[0] + ', DMG ' + gv[1] + ', DEF ' + gv[2]; }, id);
 const nameOf = (p, id) => p.evaluate(id => __ws.save.drones.find(x => x.id === id).name, id);
 
@@ -46,20 +62,20 @@ const nameOf = (p, id) => p.evaluate(id => __ws.save.drones.find(x => x.id === i
   const p = await b.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
-  await p.setViewport({ width: 412, height: 915, deviceScaleFactor: 2 });
+  await p.setViewport({ width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const cdp = await p.target().createCDPSession();
   await p.goto('http://127.0.0.1:' + port + '/index.html?mock=40.7812,-73.9665&nooverpass=1&noweather=1&noradio=1&hour=13&fresh=1&autologin=1&any=1&starter=1&bag=1&lvl=22', { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => window.__ws && __ws.map && __ws.spots && __ws.spots.length > 0, { timeout: 40000 });
   await w(1500);
   const now = Date.now();
   await p.evaluate((name, now) => {
     const s = __ws.save; s.pilotName = name; s.settings = s.settings || {}; s.settings.droneSort = 'recent';
-    const mk = (id, mon, nm, ivs, age) => ({ id, mon, name: nm, species: nm, sex: 'f', shiny: false, evolved: false, rarity: 'uncommon', ivs, base: { hp: 100, dmg: 20, def: 14 }, hp: 100, origin: 'Test', caughtAt: now - age, caughtPlace: 'Hangar' });
-    s.drones = [mk('iv-a', 5, 'Alpha Test', [15, 15, 15], 1000), mk('iv-b', 6, 'Bravo Test', [0, 0, 0], 2000), mk('iv-c', 7, 'Charlie Test', [8, 9, 7], 3000), mk('iv-d', 8, 'Delta Test', [10, 12, 3], 4000)];
+    const mk = (id, mon, nm, ivs, age, evo = false) => ({ id, mon, name: nm, species: nm, sex: 'f', shiny: false, evolved: evo, rarity: 'uncommon', ivs, base: { hp: 100, dmg: 20, def: 14 }, hp: 100, origin: 'Test', caughtAt: now - age, caughtPlace: 'Hangar' });
+    s.drones = [mk('iv-a', 5, 'Alpha Test', [15, 15, 15], 1000, true), mk('iv-b', 6, 'Bravo Test', [0, 0, 0], 2000, false), mk('iv-c', 7, 'Charlie Test', [8, 9, 7], 3000, true), mk('iv-d', 8, 'Delta Test', [10, 12, 3], 4000, false)];
   }, PILOT, now);
   const order = await p.evaluate(() => __ws.sortDrones(__ws.save.drones).map(d => d.id));
   check('Setup: bag order (Recently caught) is A, B, C, D', JSON.stringify(order) === JSON.stringify(['iv-a', 'iv-b', 'iv-c', 'iv-d']), JSON.stringify(order));
   const N = order.length;
-  const idx = id => order.indexOf(id);
   const at = i => order[(i + N) % N];
   const hintFor = i => 'Swipe left or right · ' + (((i % N) + N) % N + 1) + ' / ' + N;
   const L = {}; for (const id of order) L[id] = await ivLine(p, id);
@@ -73,85 +89,124 @@ const nameOf = (p, id) => p.evaluate(id => __ws.save.drones.find(x => x.id === i
   let s = await snap(p);
   check('Drone Detail: opened on Drone 1 (A) from the bag', s.name === NM['iv-a'] && s.hint === hintFor(0) && !s.ov, JSON.stringify(s));
 
-  // ---- open Robot Lady's IV checker
+  // ---- open Robot Lady's IV checker and test REAL TOUCH taps & swipes across top / middle / bottom
   await tapSel(p, '#dd-grade'); await w(800);
   s = await snap(p);
   check('IV checker: line 1 shown', s.ov && s.state === 'line1' && /^Wow /.test(s.line), JSON.stringify(s));
-  await tapScreen(p); await w(250);
+  const gdTouchAction = await p.evaluate(() => getComputedStyle(document.getElementById('gd-ov')).touchAction);
+  check('IV checker: .gd-ov has touch-action: none (no browser pan/pointercancel hijack)', gdTouchAction === 'none', gdTouchAction);
+  await touchTap(cdp, 200, 300); await w(250);
   s = await snap(p);
-  check("IV checker: Drone 1's IVs displayed", s.state === 'line2' && s.line === L['iv-a'], s.line + '  want ' + L['iv-a']);
+  check("Real touch tap: advances to Drone 1's IVs", s.state === 'line2' && s.line === L['iv-a'], s.line + '  want ' + L['iv-a']);
   await p.evaluate(() => { document.getElementById('gd-ov').__mark = 'same-overlay'; });
   await p.screenshot({ path: path.join(SHOTS, '1_iv_drone1.png') });
 
-  // ---- swipe left -> Drone 2
-  await swipeLeft(p); await w(80);
+  // ---- real touch swipe left over TOP of screen (over the drone, y=220) -> Drone 2
+  await touchSwipe(cdp, 320, 220, 90, 232); await w(80);
   await p.screenshot({ path: path.join(SHOTS, '2_iv_drone2_after_swipe.png') });
-  await w(300);
+  await w(250);
   s = await snap(p);
-  check('Swipe left: IV checker still open (same overlay, no close/reopen)', s.ov && s.state === 'line2' && s.inCls && s.mark === 'same-overlay', JSON.stringify(s));
-  check("Swipe left: IV checker updated to Drone 2's IVs", s.line === L['iv-b'], s.line + '  want ' + L['iv-b']);
-  check('Swipe left: Drone Detail behind updated to Drone 2', s.name === NM['iv-b'] && s.hint === hintFor(1), JSON.stringify(s));
+  check('Touch swipe left (top / over drone): IV checker stays open and updates to Drone 2', s.ov && s.state === 'line2' && s.inCls && s.mark === 'same-overlay' && s.line === L['iv-b'] && s.name === NM['iv-b'] && s.hint === hintFor(1), JSON.stringify(s));
 
-  // ---- swipe right -> Drone 1
-  await swipeRight(p); await w(350);
+  // ---- real touch swipe left over MIDDLE of screen (over Robot Lady, y=540) -> Drone 3
+  await touchSwipe(cdp, 330, 540, 80, 550); await w(300);
   s = await snap(p);
-  check('Swipe right: IV checker still open and back to Drone 1 IVs', s.ov && s.state === 'line2' && s.mark === 'same-overlay' && s.line === L['iv-a'], JSON.stringify(s));
-  check('Swipe right: Drone Detail behind back on Drone 1', s.name === NM['iv-a'] && s.hint === hintFor(0), JSON.stringify(s));
+  check('Touch swipe left (middle / over Robot Lady): advances to Drone 3', s.ov && s.state === 'line2' && s.mark === 'same-overlay' && s.line === L['iv-c'] && s.name === NM['iv-c'] && s.hint === hintFor(2), JSON.stringify(s));
 
-  // ---- swipe right on Drone 1 wraps like the detail swipe (to the last drone)
-  await swipeRight(p); await w(350);
+  // ---- real touch swipe right over BOTTOM of screen (over speech card, y=840) -> Drone 2
+  await touchSwipe(cdp, 80, 840, 330, 835); await w(300);
   s = await snap(p);
-  check('Swipe right on the first drone wraps to the last drone (same as Drone Detail)', s.state === 'line2' && s.line === L[at(-1)] && s.name === NM[at(-1)] && s.hint === hintFor(-1), JSON.stringify(s));
-  await swipeLeft(p); await w(350);
+  check('Touch swipe right (bottom / over speech box): returns to Drone 2', s.ov && s.state === 'line2' && s.mark === 'same-overlay' && s.line === L['iv-b'] && s.name === NM['iv-b'] && s.hint === hintFor(1), JSON.stringify(s));
+
+  // ---- real touch swipe right -> Drone 1
+  await touchSwipe(cdp, 90, 380, 320, 384); await w(300);
+  s = await snap(p);
+  check('Touch swipe right: back to Drone 1 with IV checker still open', s.ov && s.state === 'line2' && s.mark === 'same-overlay' && s.line === L['iv-a'] && s.name === NM['iv-a'] && s.hint === hintFor(0), JSON.stringify(s));
+
+  // ---- Android WebView pointercancel mid-touch-swipe resilience: touchstart -> pointercancel -> touchend MUST still swipe!
+  const cancelRes = await p.evaluate(() => {
+    const ov = document.getElementById('gd-ov');
+    const mkTouch = (x, y) => new Touch({ identifier: 7, target: ov, clientX: x, clientY: y, pageX: x, pageY: y });
+    ov.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 7, pointerType: 'touch', clientX: 320, clientY: 380 }));
+    ov.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [mkTouch(320, 380)], targetTouches: [mkTouch(320, 380)], changedTouches: [mkTouch(320, 380)] }));
+    ov.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 7, pointerType: 'touch', clientX: 290, clientY: 382 }));
+    ov.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [], targetTouches: [], changedTouches: [mkTouch(90, 390)] }));
+    return true;
+  });
+  await w(250);
+  s = await snap(p);
+  check('Android pointercancel mid-swipe: touchend still advances to Drone 2 and keeps checker open', cancelRes && s.ov && s.state === 'line2' && s.mark === 'same-overlay' && s.line === L['iv-b'] && s.name === NM['iv-b'], JSON.stringify(s));
+
+  // ---- desktop mouse drag still works (swipe right back to Drone 1)
+  await swipeRight(p); await w(300);
+  s = await snap(p);
+  check('Mouse drag swipe right: back to Drone 1', s.ov && s.state === 'line2' && s.mark === 'same-overlay' && s.line === L['iv-a'] && s.name === NM['iv-a'], JSON.stringify(s));
+
+  // ---- wrap-around
+  await touchSwipe(cdp, 90, 380, 320, 384); await w(300);
+  s = await snap(p);
+  check('Swipe right on the first drone wraps to the last drone', s.state === 'line2' && s.line === L[at(-1)] && s.name === NM[at(-1)] && s.hint === hintFor(-1), JSON.stringify(s));
+  await touchSwipe(cdp, 320, 380, 90, 384); await w(300);
   s = await snap(p);
   check('Swipe left from the last drone wraps back to Drone 1', s.state === 'line2' && s.line === L['iv-a'] && s.hint === hintFor(0), JSON.stringify(s));
 
-  // ---- vertical drag does nothing; small movement is still a tap
-  await drag(p, 200, 250, 204, 520); await w(350);
+  // ---- vertical touch drag does not change drone or close checker
+  await touchSwipe(cdp, 200, 250, 204, 520); await w(300);
   s = await snap(p);
-  check('Vertical drag: does not change the drone', s.name === NM['iv-a'] && s.hint === hintFor(0), JSON.stringify(s));
-  console.log('INFO  vertical drag left the IV checker ' + (s.ov ? 'open' : 'closed (a drag ends in a click, same as a tap)'));
-  if (!s.ov) { await tapSel(p, '#dd-grade'); await w(800); await tapScreen(p); await w(250); await p.evaluate(() => { document.getElementById('gd-ov').__mark = 'same-overlay'; }); }
+  check('Vertical touch drag: does not change drone and keeps checker open', s.ov && s.state === 'line2' && s.line === L['iv-a'] && s.name === NM['iv-a'], JSON.stringify(s));
 
-  // ---- rapid consecutive swipes
-  for (let i = 0; i < 3; i++) { await swipeLeft(p, 4); await w(30); }
-  await w(900);
+  // ---- rapid consecutive touch swipes
+  for (let i = 0; i < 3; i++) { await touchSwipe(cdp, 320, 380, 90, 384, 6, 8); await w(140); }
+  await w(400);
   s = await snap(p);
-  check('Rapid swipes: 3 quick left swipes land on Drone 4 with its IVs, checker still open', s.ov && s.state === 'line2' && s.mark === 'same-overlay' && s.line === L[at(3)] && s.name === NM[at(3)] && s.hint === hintFor(3), JSON.stringify(s));
-  for (let i = 0; i < 2; i++) { await swipeRight(p, 4); await w(30); }
-  await w(900);
+  check('Rapid touch swipes: 3 quick left swipes land on Drone 4 with its IVs', s.ov && s.state === 'line2' && s.mark === 'same-overlay' && s.line === L[at(3)] && s.name === NM[at(3)] && s.hint === hintFor(3), JSON.stringify(s));
+  for (let i = 0; i < 2; i++) { await touchSwipe(cdp, 90, 380, 320, 384, 6, 8); await w(140); }
+  await w(400);
   s = await snap(p);
-  check('Rapid swipes: 2 quick right swipes land back on Drone 2 with its IVs', s.state === 'line2' && s.line === L[at(1)] && s.name === NM[at(1)] && s.hint === hintFor(1), JSON.stringify(s));
+  check('Rapid touch swipes: 2 quick right swipes land back on Drone 2 with its IVs', s.state === 'line2' && s.line === L[at(1)] && s.name === NM[at(1)] && s.hint === hintFor(1), JSON.stringify(s));
 
-  // ---- swipe while still on line 1, then tap -> line 2 shows the swiped-to drone
-  await tapScreen(p); await w(700);
+  // ---- real touch tap closes checker and leaves Drone Detail on swiped-to drone
+  await touchTap(cdp, 200, 300); await w(700);
   s = await snap(p);
-  check('Close: tap on line 2 closes the IV checker', !s.ov, JSON.stringify(s));
+  check('Close: real touch tap on line 2 closes the IV checker', !s.ov, JSON.stringify(s));
   check('Close: Drone Detail stays on the drone swiped to (Drone 2)', s.name === NM[at(1)] && s.hint === hintFor(1), JSON.stringify(s));
+
+  // ---- swipe on line 1, then tap -> line 2 shows the swiped-to drone
   await tapSel(p, '#dd-grade'); await w(800);
-  await swipeLeft(p); await w(350);
+  await touchSwipe(cdp, 320, 380, 90, 384); await w(300);
   s = await snap(p);
   check('Swipe on line 1: checker stays on line 1, detail moves to Drone 3', s.state === 'line1' && /^Wow /.test(s.line) && s.name === NM[at(2)], JSON.stringify(s));
-  await tapScreen(p); await w(250);
+  await touchTap(cdp, 200, 300); await w(250);
   s = await snap(p);
   check("Swipe on line 1 then tap: line 2 shows Drone 3's IVs", s.state === 'line2' && s.line === L[at(2)], s.line + '  want ' + L[at(2)]);
 
-  // ---- Android Back while open: same as before (closes the Drone Detail screen)
+  // ---- Android Back while open: same as before
   const back = await p.evaluate(() => window.onNativeBack());
   await w(700);
   const bagBack = await p.evaluate(() => ({ detail: !!document.getElementById('dd-pad'), ov: !!document.getElementById('gd-ov'), bag: !!document.getElementById('db-grid') }));
   check('Android Back with the IV checker open behaves as before (closes Drone Detail, back to the bag)', back === true && !bagBack.detail && !bagBack.ov && bagBack.bag, JSON.stringify(bagBack));
 
+  // ---- Sorted/filtered Drone Bag (Evolved only -> Alpha Test & Charlie Test)
+  await p.evaluate(() => { __ws.save.settings.droneSort = 'evolved'; __ws.closeAll(); __ws.openDroneBag(); }); await w(1000);
+  const evoTiles = await p.evaluate(() => [...document.querySelectorAll('#db-grid .drone-tile')].map(t => t.dataset.tile));
+  check('Filtered Drone Bag (Evolved): shows only the 2 evolved drones', evoTiles.length === 2 && evoTiles.includes('iv-a') && evoTiles.includes('iv-c'), JSON.stringify(evoTiles));
+  await tapSel(p, '#db-grid .drone-tile[data-tile="' + evoTiles[0] + '"]'); await w(900);
+  await tapSel(p, '#dd-grade'); await w(800);
+  await touchTap(cdp, 200, 300); await w(250);
+  await touchSwipe(cdp, 320, 380, 90, 384); await w(300);
+  s = await snap(p);
+  check('Filtered Drone Bag: swipe in IV checker follows filtered list (2 / 2)', s.ov && s.state === 'line2' && s.name === NM[evoTiles[1]] && s.line === L[evoTiles[1]] && s.hint === 'Swipe left or right · 2 / 2', JSON.stringify(s));
+
   // ---- 1-drone bag
-  await p.evaluate(() => { const s = __ws.save; s.drones = s.drones.filter(d => d.id === 'iv-a'); __ws.closeAll(); __ws.openDroneBag(); }); await w(1000);
+  await p.evaluate(() => { const s = __ws.save; s.settings.droneSort = 'recent'; s.drones = s.drones.filter(d => d.id === 'iv-a'); __ws.closeAll(); __ws.openDroneBag(); }); await w(1000);
   await tapSel(p, '#db-grid .drone-tile[data-tile="iv-a"]'); await w(900);
-  await tapSel(p, '#dd-grade'); await w(800); await tapScreen(p); await w(250);
+  await tapSel(p, '#dd-grade'); await w(800); await touchTap(cdp, 200, 300); await w(250);
   s = await snap(p);
   check("1-drone bag: IV checker shows the drone's IVs", s.state === 'line2' && s.line === L['iv-a'], JSON.stringify(s));
-  await swipeLeft(p); await w(300); await swipeRight(p); await w(300);
+  await touchSwipe(cdp, 320, 380, 90, 384); await w(250); await touchSwipe(cdp, 90, 380, 320, 384); await w(250);
   s = await snap(p);
   check('1-drone bag: swipes do nothing, checker stays open on the same drone and IVs', s.ov && s.state === 'line2' && s.line === L['iv-a'] && s.name === NM['iv-a'], JSON.stringify(s));
-  await tapScreen(p); await w(700);
+  await touchTap(cdp, 200, 300); await w(700);
   s = await snap(p);
   check('1-drone bag: tap still closes the IV checker, detail still open', !s.ov && s.name === NM['iv-a'], JSON.stringify(s));
 

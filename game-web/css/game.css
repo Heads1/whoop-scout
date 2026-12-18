@@ -2719,7 +2719,7 @@ html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
 .dd-grade-btn:active { transform: scale(.94); }
 .dd-grade-clip { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; pointer-events: none; }
 .dd-grade-face { position: absolute; width: 190%; height: 190%; left: -45%; top: -12%; max-width: none; pointer-events: none; }
-.gd-ov { position: absolute; inset: 0; z-index: 40; overflow: hidden; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+.gd-ov { position: absolute; inset: 0; z-index: 40; overflow: hidden; touch-action: none; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
 .gd-dim { position: absolute; inset: 0; background: rgba(20, 10, 50, .5); opacity: 0; transition: opacity .25s; }
 .gd-ov.in .gd-dim { opacity: 1; }
 .gd-stage { position: absolute; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); pointer-events: none; display: flex; flex-direction: column; align-items: flex-end; }

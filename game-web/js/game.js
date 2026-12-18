@@ -2294,12 +2294,12 @@
   }
   function installHorizontalSwipe(targetEl, onPrev, onNext) {
     if (!targetEl) return;
-    let sx = 0, sy = 0, st = 0, active = false, lastFire = 0;
-    const start = (x, y) => { sx = x; sy = y; st = Date.now(); active = true; };
-    const end = (x, y) => {
-      if (!active) return;
-      active = false;
-      const dx = x - sx, dy = y - sy, dt = Date.now() - st;
+    // Keep pointer and touch tracking separate so Android WebView firing pointercancel mid-drag
+    // cannot wipe out the active touch gesture before touchend arrives.
+    let pStart = null, tStart = null, lastFire = 0;
+    const finish = (s, x, y) => {
+      if (!s) return;
+      const dx = x - s.x, dy = y - s.y, dt = Date.now() - s.t;
       if (dt < 800 && Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
         const now = Date.now();
         if (now - lastFire < 120) return;
@@ -2310,18 +2310,32 @@
     };
     targetEl.addEventListener('pointerdown', e => {
       if (e.target.closest('button')) return;
-      start(e.clientX, e.clientY);
+      pStart = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() };
     });
-    targetEl.addEventListener('pointerup', e => end(e.clientX, e.clientY));
-    targetEl.addEventListener('pointercancel', () => { active = false; });
+    targetEl.addEventListener('pointerup', e => {
+      if (!pStart || e.pointerId !== pStart.id) return;
+      const s = pStart; pStart = null;
+      finish(s, e.clientX, e.clientY);
+    });
+    targetEl.addEventListener('pointercancel', e => {
+      if (pStart && e.pointerId === pStart.id) pStart = null;
+    });
     targetEl.addEventListener('touchstart', e => {
       if (e.target.closest('button') || !e.touches || !e.touches[0]) return;
-      start(e.touches[0].clientX, e.touches[0].clientY);
+      const t = e.touches[0];
+      tStart = { id: t.identifier, x: t.clientX, y: t.clientY, t: Date.now() };
     }, { passive: true });
     targetEl.addEventListener('touchend', e => {
-      if (!e.changedTouches || !e.changedTouches[0]) return;
-      end(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+      if (!tStart || !e.changedTouches) return;
+      let t = null;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === tStart.id) { t = e.changedTouches[i]; break; }
+      }
+      if (!t) return;
+      const s = tStart; tStart = null;
+      finish(s, t.clientX, t.clientY);
     }, { passive: true });
+    targetEl.addEventListener('touchcancel', () => { tStart = null; }, { passive: true });
   }
 
   // ------------------------------------------------------------------ location / heading
@@ -9866,12 +9880,23 @@
     // IV swipe: horizontal swipe on the open IV checker steps to the next/previous drone, same direction, order and wrap
     // as the Drone Detail swipe. The checker stays open; the detail behind and her line 2 readout update in place.
     let swipeClick = false;   // set by a swipe, cleared when the next press starts, so only the click right after the swipe is ignored
-    let pressPt = null;
+    let pressPt = null, touchPt = null;
     ov.addEventListener('pointerdown', e => { swipeClick = false; pressPt = { x: e.clientX, y: e.clientY }; }, true);
     ov.addEventListener('pointerup', e => {   // a drag that is not a horizontal swipe (e.g. vertical) is not a tap either
       if (pressPt && Math.hypot(e.clientX - pressPt.x, e.clientY - pressPt.y) > 28) swipeClick = true;
       pressPt = null;
     }, true);
+    ov.addEventListener('pointercancel', () => { pressPt = null; }, true);
+    ov.addEventListener('touchstart', e => {
+      if (!e.touches || !e.touches[0]) return;
+      swipeClick = false;
+      touchPt = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    }, { capture: true, passive: true });
+    ov.addEventListener('touchend', e => {
+      if (touchPt && e.changedTouches && e.changedTouches[0] && Math.hypot(e.changedTouches[0].clientX - touchPt.x, e.changedTouches[0].clientY - touchPt.y) > 28) swipeClick = true;
+      touchPt = null;
+    }, { capture: true, passive: true });
+    ov.addEventListener('touchcancel', () => { touchPt = null; }, { capture: true, passive: true });
     if (detailEl) {
       const step = dir => {
         const st = ov.dataset.state;
