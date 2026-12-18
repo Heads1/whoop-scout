@@ -9843,23 +9843,51 @@
   }
   // "Grade this drone": Robot Lady slides in from the right, line 1, tap, line 2 (the grade), tap, she slides back out.
   const GRADE_IN_MS = 300, GRADE_OUT_MS = 280;
-  function openGradeDrone(host, d) {
-    if (!host || !d || host.querySelector('#gd-ov')) return null;
+  function openGradeDrone(host, d, detailEl = null) {
+    if (!host || !d || host.querySelector('#gd-ov') || (detailEl && detailEl.querySelector('#gd-ov'))) return null;
     const ov = document.createElement('div');
     ov.className = 'gd-ov'; ov.id = 'gd-ov'; ov.dataset.state = 'entering';
     ov.innerHTML = '<div class="gd-dim"></div><div class="gd-stage"><img class="gd-lady" src="img/npc/robot_lady_b.webp" alt="Robot Lady" draggable="false"><div class="tut-card gd-card"><div class="tut-line" id="gd-line"></div></div></div>';
     host.appendChild(ov);
     const line = ov.querySelector('#gd-line');
+    let gradeD = d;   // IV swipe: the drone Robot Lady is grading right now (changes when the player swipes)
+    ov._gradeShow = nd => {   // called after the Drone Detail behind her repaints to another drone
+      if (!nd) return;
+      gradeD = nd;
+      if (ov.dataset.state === 'line2') {
+        const gv = droneIvs(gradeD);
+        line.textContent = 'Judging by my scans, this drone is a ' + droneGrade(gradeD) + '/100. HP ' + gv[0] + ', DMG ' + gv[1] + ', DEF ' + gv[2];
+      }
+    };
     line.textContent = 'Wow ' + pilotDisplayName() + ', that\'s some drone you got there. Let me have a look.';
     void ov.offsetWidth;   // commit the off-screen start so the slide-in runs
     ov.classList.add('in');
     setTimeout(() => { if (ov.dataset.state === 'entering') ov.dataset.state = 'line1'; }, GRADE_IN_MS);
+    // IV swipe: horizontal swipe on the open IV checker steps to the next/previous drone, same direction, order and wrap
+    // as the Drone Detail swipe. The checker stays open; the detail behind and her line 2 readout update in place.
+    let swipeClick = false;   // set by a swipe, cleared when the next press starts, so only the click right after the swipe is ignored
+    let pressPt = null;
+    ov.addEventListener('pointerdown', e => { swipeClick = false; pressPt = { x: e.clientX, y: e.clientY }; }, true);
+    ov.addEventListener('pointerup', e => {   // a drag that is not a horizontal swipe (e.g. vertical) is not a tap either
+      if (pressPt && Math.hypot(e.clientX - pressPt.x, e.clientY - pressPt.y) > 28) swipeClick = true;
+      pressPt = null;
+    }, true);
+    if (detailEl) {
+      const step = dir => {
+        const st = ov.dataset.state;
+        if ((st !== 'line1' && st !== 'line2') || typeof detailEl._ddStep !== 'function') return;
+        swipeClick = true;
+        detailEl._ddStep(dir);
+      };
+      installHorizontalSwipe(ov, () => step(-1), () => step(1));
+    }
     bindTap(ov, () => {
+      if (swipeClick) { swipeClick = false; return; }   // the click that follows a swipe must not advance/close her
       const st = ov.dataset.state;
       if (st === 'line1') {
         ov.dataset.state = 'line2';
-        const gv = droneIvs(d);
-        line.textContent = 'Judging by my scans, this drone is a ' + droneGrade(d) + '/100. HP ' + gv[0] + ', DMG ' + gv[1] + ', DEF ' + gv[2];
+        const gv = droneIvs(gradeD);
+        line.textContent = 'Judging by my scans, this drone is a ' + droneGrade(gradeD) + '/100. HP ' + gv[0] + ', DMG ' + gv[1] + ', DEF ' + gv[2];
       } else if (st === 'line2') {
         ov.dataset.state = 'leaving';
         ov.classList.remove('in'); ov.classList.add('out');
@@ -9906,6 +9934,9 @@
     const gscreen = el.querySelector('.gscreen');
 
     const paintDetail = (curD, dir = 0) => {
+      // IV swipe: keep an open Robot Lady IV checker alive across the repaint (gscreen.innerHTML is replaced below).
+      const gdKeep = el.querySelector('#gd-ov');
+      if (gdKeep) gdKeep.remove();
       const sp = monOf(curD), moves = movesFor(curD), rar = rarityById(curD.rarity);
       const baseList = (Array.isArray(opts.listIds) && opts.listIds.length)
         ? opts.listIds
@@ -9973,7 +10004,8 @@
         <button class="dd-grade-btn" id="dd-grade" type="button" title="Grade this drone" aria-label="Grade this drone"><span class="dd-grade-clip"><img class="dd-grade-face" src="img/npc/robot_lady_b_portrait.webp" alt="" draggable="false" /></span></button>`;
       wireClose(el);
       const gradeBtn = $('#dd-grade', gscreen);
-      if (gradeBtn) bindTap(gradeBtn, () => openGradeDrone(gscreen, curD));
+      if (gradeBtn) bindTap(gradeBtn, () => openGradeDrone(gscreen, curD, el));
+      el._ddStep = stepDrone;
       const renderDynamic = () => {
         const st = droneStats(curD), crashed = st.hp <= 0, active = curD.id === save.activeDroneId;
         const pct = Math.round(100 * st.hp / st.maxHp);
@@ -10128,6 +10160,10 @@
         toast(`${curD.name} is now your active whoop!`, 'good');
         closeTop();
       };
+      if (gdKeep) {   // IV swipe: put her back on top, unchanged, and point her readout at the new drone
+        gscreen.appendChild(gdKeep);
+        if (typeof gdKeep._gradeShow === 'function') gdKeep._gradeShow(curD);
+      }
       const tearBtn = $('#dd-tear', el);
       if (tearBtn) tearBtn.onclick = () => {
         const spLabel = sp ? sp.name : curD.name;
