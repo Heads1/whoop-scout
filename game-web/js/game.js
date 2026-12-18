@@ -10127,8 +10127,6 @@
             }));
             const badge = $('#dd-lvl-badge', el); if (badge) { badge.classList.add('bump'); setTimeout(() => badge.classList.remove('bump'), 600); }
             el.querySelectorAll('.dd-stat').forEach(t => { t.classList.remove('pu-flash'); void t.offsetWidth; t.classList.add('pu-flash'); });
-            const b = res.before, a = res.after;
-            toast('⬆ ' + curD.name + ' → Lv. ' + fmtLvl(res.to) + ' · HP ' + b.maxHp + '→' + a.maxHp + ' · DMG ' + b.dmg + '→' + a.dmg + ' · DEF ' + b.def + '→' + a.def, 'good');
           };
         }
         const evoCard = $('#dd-evo-card', el);

@@ -119,8 +119,12 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
 
   // ---- 3. Power up via the button
   const before = await p.evaluate(() => { const d = __ws.save.drones.find(x => x.id === 'pu-a'); return { lvl: __ws.droneLevel(d), st: __ws.droneStats(d), parts: __ws.save.parts[5], hp: d.hp }; });
+  await p.evaluate(() => { document.querySelectorAll('#toasts .toast').forEach(t => t.remove()); window.__puFlashSeen = false; const mo = new MutationObserver(() => { if (document.querySelector('.dd-stat.pu-flash')) window.__puFlashSeen = true; }); mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] }); window.__puMo = mo; });
   await p.evaluate(() => document.querySelector('#dd-powerup').click());
-  await w(900);
+  await w(350);
+  await p.screenshot({ path: path.join(OUT, 'no_toast_after_powerup_412x915.png') });
+  const toastAfter = await p.evaluate(() => { window.__puMo && window.__puMo.disconnect(); return { toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.textContent), flash: !!window.__puFlashSeen }; });
+  await w(600);
   const after = await p.evaluate(() => { const d = __ws.save.drones.find(x => x.id === 'pu-a'); return { lvl: __ws.droneLevel(d), st: __ws.droneStats(d), parts: __ws.save.parts[5], hp: d.hp }; });
   const u1 = await ui();
   check('power up: +0.5 level (22 -> 22.5)', after.lvl === before.lvl + 0.5, JSON.stringify({ before, after }));
@@ -131,9 +135,10 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   const expDot = await p.evaluate(() => { const f = (22.5 - 1) / 99, a = Math.PI * (1 - f); return { x: 120 + 116 * Math.cos(a), y: 122 - 116 * Math.sin(a) }; });
   check('power up: arc dot sits at the Lv.22.5 position', u1.dot && Math.abs(u1.dot.cx - expDot.x) < 0.1 && Math.abs(u1.dot.cy - expDot.y) < 0.1, JSON.stringify({ dot: u1.dot, expDot }));
   check('power up: badge shows Lv. 22.5 and Parts chip updated', /22\.5/.test(u1.badge) && /×47/.test(u1.parts), JSON.stringify({ badge: u1.badge, parts: u1.parts }));
+  check('power up: no green toast popup appears', toastAfter.toasts.length === 0, JSON.stringify(toastAfter.toasts));
+  check('power up: stat tiles still flash briefly', toastAfter.flash, JSON.stringify(toastAfter));
   await w(1500);
   await p.screenshot({ path: path.join(OUT, '2_detail_after_powerup_412x915.png') });
-  await p.evaluate(() => { document.querySelectorAll('#toasts .toast').forEach(t => t.remove()); }); await w(200);
   await p.screenshot({ path: path.join(OUT, 'top_powerup_after_412x915.png') });
   const v412b = await vis();
   check('412x915 after power up: arc, sprite, Lv badge, stats and Power Up button still all in view', v412b.all && /22\.5/.test(u1.badge), JSON.stringify(v412b.inView));
