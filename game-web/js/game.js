@@ -472,7 +472,7 @@
     } else base = baseFromIvs(iv, rm, k);
     const d = { id: o.id || ('d-' + sp.slug + '-' + Date.now().toString(36)), name: sp.name, species: sp.name, mon: sp.num, sex: o.sex === 'f' ? 'f' : 'm', shiny: !!o.shiny,
       rarity: o.rarity || sp.rarity, base, hp: o.hp == null ? base.hp : o.hp, origin: o.origin || 'Wild', ivs: iv,
-      caughtAt: o.caughtAt || Date.now(), caughtPlace: o.caughtPlace || '' };
+      caughtAt: o.caughtAt || Date.now(), caughtPlace: o.caughtPlace || '', lvl: pilotLvlNow() };   // catch level = Pilot level when obtained
     if (sp.starter) d.starter = true;
     if (o.xmasVariant && isXmasSpecies(sp.num)) d.xmasVariant = true;
     if (o.golden) d.golden = true;   // New Year's Day surprise: cosmetic variant flag, like shiny
@@ -1264,6 +1264,7 @@
       }
       s.evolvedHpLevelFix = true;
     }
+    migrateDroneLevels(s);   // spare-parts power-up: legacy drones get lvl = Pilot level (stats unchanged)
     return s;
   }
 
@@ -1717,15 +1718,88 @@
     return { onTeam: true };
   }
   const statScale = L => 1 + 0.09 * (L - 1);
+  // Spare-parts power-up: a drone with its own saved level keeps its HP on a Pilot level-up (its stats don't follow the Pilot level).
+  const hasOwnLevel = d => { const v = Number(d && d.lvl); return !!(d && d.lvl != null && Number.isFinite(v) && v >= 1); };
   const evoMult = d => (d && d.evolved && evoOf(d.mon) ? ((D.EVOLUTION && D.EVOLUTION.statMult) || 1.3) : 1);
+  // ------------------------------------------------------------------ Spare-parts drone power-up (Pokémon Go style)
+  // Every drone has its own level d.lvl (half-level steps). Its combat stats use statScale(drone level) instead of the Pilot level.
+  // Drones from before this update get lvl = the Pilot level at migration, which is exactly the level their stats used before,
+  // so no existing drone gains or loses stats. New drones start at the Pilot level when they are obtained (catch level).
+  // Power Up spends that species family's Parts (save.parts[d.mon], same pool as evolution) to add +0.5 level per tap.
+  const PU = Object.assign({ step: 0.5, hardCap: 100, softOver: 10, softMax: 100, tailSlope: 0.5,
+    costs: [[10, 1], [20, 2], [30, 3], [40, 4], [50, 5], [60, 6], [70, 8], [80, 10], [90, 12], [100, 15]] }, D.POWER_UP || {});
+  const PU_HARD = Number(PU.hardCap) || 100;
+  const pilotLvlNow = () => { try { return clamp(Math.floor(Number(save && save.level) || 1), 1, D.MAX_LEVEL); } catch (e) { return 1; } };
+  const snapHalf = v => Math.round(v * 2) / 2;
+  function droneLevel(d) {
+    const v = Number(d && d.lvl);
+    if (Number.isFinite(v) && v >= 1) return Math.min(PU_HARD, Math.max(1, snapHalf(v)));
+    return pilotLvlNow();   // not migrated yet: same level its stats use today
+  }
+  // Same curve as before up to Lv.90; above 90 each level adds half as much (diminishing returns at the top end).
+  function droneLevelScale(L) {
+    const x = Math.max(1, Number(L) || 1);
+    if (x <= D.MAX_LEVEL) return statScale(x);
+    return statScale(D.MAX_LEVEL) + 0.09 * (Number(PU.tailSlope) || 0.5) * (x - D.MAX_LEVEL);
+  }
+  // Highest level this drone can be powered to: Pilot level + 10, never above the hard cap, never below its current level.
+  function droneSoftCap(d) {
+    const c = Math.min(PU_HARD, Number(PU.softMax) || 100, pilotLvlNow() + (Number(PU.softOver) || 0));
+    return Math.max(c, Math.min(PU_HARD, droneLevel(d)));
+  }
+  function powerUpCost(level) {
+    for (const t of PU.costs) if (level < t[0]) return t[1];
+    return PU.costs[PU.costs.length - 1][1];
+  }
+  const fmtLvl = L => (Math.round(L * 2) / 2).toFixed(L % 1 ? 1 : 0);
+  // Status for the Power Up button: ok, cost, have, and why it is blocked.
+  function powerUpStatus(d) {
+    const lvl = droneLevel(d), out = { lvl, cost: powerUpCost(lvl), have: d && d.mon ? partsCount(d.mon) : 0, ok: false, code: '', why: '' };
+    if (!d || !d.mon) return Object.assign(out, { code: 'nospecies', why: 'Only species drones can be powered up' });
+    if (lvl >= PU_HARD) return Object.assign(out, { code: 'max', why: 'MAX' });
+    if (isDronePendingTrade(d)) return Object.assign(out, { code: 'trade', why: 'In a pending trade. Cancel it first.' });
+    if (fight && !fight.over) return Object.assign(out, { code: 'fight', why: 'Finish your battle first' });
+    const cap = droneSoftCap(d);
+    if (lvl + PU.step > cap + 1e-9) {
+      const needPilot = Math.max(1, Math.ceil(lvl + PU.step - (Number(PU.softOver) || 0)));
+      return Object.assign(out, { code: 'soft', why: `Pilot Lv.${needPilot} needed to go higher` });
+    }
+    if (out.have < out.cost) return Object.assign(out, { code: 'parts', why: `Need ${out.cost} ${(monByNum(d.mon) || {}).name || ''} Parts` });
+    out.ok = true; return out;
+  }
+  function powerUpDrone(d) {
+    const st0 = powerUpStatus(d);
+    if (!st0.ok) return { ok: false, code: st0.code, why: st0.why };
+    const before = droneStats(d), from = droneLevel(d);
+    save.parts = save.parts || {};
+    save.parts[d.mon] = Math.max(0, partsCount(d.mon) - st0.cost);
+    d.lvl = snapHalf(from + PU.step);
+    const after = droneStats(d);
+    // HP: a living drone gains the Max HP it just got; a crashed drone (0 HP) stays crashed (no free revive).
+    const cur = Math.round(Number(d.hp) || 0);
+    if (before.hp > 0 && cur > 0) d.hp = Math.min(after.maxHp, cur + Math.max(0, after.maxHp - before.maxHp));
+    else if (cur <= 0) d.hp = 0;
+    persist();
+    return { ok: true, from, to: d.lvl, cost: st0.cost, before, after: droneStats(d) };
+  }
+  // Migration: drones without a level get the Pilot level (their stats are unchanged by this).
+  function migrateDroneLevels(s) {
+    if (!s || !Array.isArray(s.drones)) return;
+    const pl = clamp(Math.floor(Number(s.level) || 1), 1, D.MAX_LEVEL);
+    for (const d of s.drones) {
+      if (!d || typeof d !== 'object') continue;
+      const v = Number(d.lvl);
+      d.lvl = (d.lvl != null && Number.isFinite(v) && v >= 1) ? Math.min(PU_HARD, Math.max(1, snapHalf(v))) : pl;
+    }
+  }
   function droneMaxHpAt(d, level) {
     if (!d || !d.base) return 1;
     return Math.max(1, Math.round(d.base.hp * statScale(level) * evoMult(d)));
   }
   function droneStats(d) {
-    const k = statScale(save.level) * evoMult(d);
-    const maxHp = droneMaxHpAt(d, save.level);
-    return { maxHp, hp: clamp(Math.round(d.hp), 0, maxHp), dmg: Math.round(d.base.dmg * k), def: Math.round(d.base.def * k) };
+    const k = droneLevelScale(droneLevel(d)) * evoMult(d);
+    const maxHp = Math.max(1, Math.round(((d && d.base && d.base.hp) || 0) * k)) ;
+    return { maxHp: (d && d.base) ? maxHp : 1, hp: clamp(Math.round(d.hp), 0, (d && d.base) ? maxHp : 1), dmg: Math.round(d.base.dmg * k), def: Math.round(d.base.def * k) };
   }
   const activeDrone = () => save.drones.find(d => d.id === save.activeDroneId) || save.drones[0];
   function setDroneHp(d, hp) { d.hp = clamp(Math.round(hp), 0, droneStats(d).maxHp); }
@@ -1884,7 +1958,7 @@
     // unevolved max, so every evolved drone dropped below full on a level-up.
     if (Array.isArray(save.drones)) {
       for (const d of save.drones) {
-        if (!d || !d.base) continue;
+        if (!d || !d.base || hasOwnLevel(d)) continue;
         const oldMax = oldMaxById.has(d.id) ? oldMaxById.get(d.id) : droneMaxHpAt(d, from);
         const newMax = droneMaxHpAt(d, save.level);
         if (d.hp > 0) {
@@ -9794,6 +9868,37 @@
     });
     return ov;
   }
+  // Level arc (visual style from the feature/level-arc prototype): thin light semicircle over the drone image on the detail page.
+  // 240x122 viewBox, radius 116 around the sprite centre; scaled by CSS (.dd-level-arc). The glowing dot and the fill follow the drone level.
+  const ARC_C = { x: 120, y: 122, r: 116 };
+  function arcPoint(frac) {
+    const a = Math.PI * (1 - Math.max(0, Math.min(1, frac)));
+    return { x: +(ARC_C.x + ARC_C.r * Math.cos(a)).toFixed(2), y: +(ARC_C.y - ARC_C.r * Math.sin(a)).toFixed(2) };
+  }
+  const arcFrac = lvl => Math.max(0, Math.min(1, (lvl - 1) / (PU_HARD - 1)));
+  function levelArcSvg(lvl) {
+    const f = arcFrac(lvl), p = arcPoint(f);
+    const fill = f > 0.002 ? '<path class="dd-level-arc-fill" id="dd-level-arc-fill" d="M 4 122 A 116 116 0 0 1 ' + p.x + ' ' + p.y + '" fill="none"/>' : '<path class="dd-level-arc-fill" id="dd-level-arc-fill" d="" fill="none"/>';
+    return '<svg class="dd-level-arc" id="dd-level-arc" viewBox="0 0 240 122" aria-hidden="true" focusable="false">'
+      + '<path class="dd-level-arc-track" d="M 4 122 A 116 116 0 0 1 236 122" fill="none"/>'
+      + fill
+      + '<circle class="dd-level-arc-halo" id="dd-level-arc-halo" cx="' + p.x + '" cy="' + p.y + '" r="9"/>'
+      + '<circle class="dd-level-arc-dot" id="dd-level-arc-dot" cx="' + p.x + '" cy="' + p.y + '" r="5.5"/></svg>';
+  }
+  function powerUpCardHtml(d) {
+    if (!d || !d.mon) return '';
+    const ps = powerUpStatus(d), sp = monByNum(d.mon), nm = sp ? sp.name : '';
+    let label, note, cls = '';
+    if (ps.code === 'max') { label = 'MAX'; note = 'Max level · Lv.' + fmtLvl(PU_HARD); }
+    else {
+      label = '⬆ Power Up <span class="dd-pu-cost">' + partsIcon(d.mon, 18) + ' ' + ps.cost + '</span>';
+      if (ps.ok) { note = '+0.5 level · ' + esc(nm) + ' Parts ×' + ps.have; cls = ' ready'; }
+      else if (ps.code === 'parts') note = 'Need ' + ps.cost + ' ' + esc(nm) + ' Parts · you have ×' + ps.have;
+      else note = ps.why;
+    }
+    return '<div class="dd-pu-card" id="dd-pu-card"><button type="button" class="btn-primary dd-pu-btn' + cls + '" id="dd-powerup" ' + (ps.ok ? '' : 'disabled') + ' data-code="' + ps.code + '">' + label + '</button>'
+      + '<div class="dd-pu-note ' + (ps.ok ? 'ok' : '') + '" id="dd-pu-note">' + esc(note) + '</div></div>';
+  }
   function openDroneDetail(d, opts = {}) {
     if (d && gen2Hidden(d.mon)) return null;   // GEN2-LOCK
     const hostEl = opts.inPlaceEl || null;
@@ -9861,6 +9966,7 @@
             <button class="btn-danger" id="dd-tear">♻ Teardown</button>
           </div>
           <div class="dd-block-note hidden" id="dd-block-note"></div>
+          <div class="dd-pu-card" id="dd-pu-card"></div>
           <div class="dd-evo-card" id="dd-evo-card"></div>
           <button class="btn-ghost" data-close>← Back to Drone Bag</button>
         </div>
@@ -9885,10 +9991,10 @@
           </div>
           ${(window.NWC && NWC.cornerBadges) ? NWC.cornerBadges(curD) : (curD.shiny ? '<span class="shiny-corner-logo' + (curD.golden ? ' with-golden' : '') + '" title="Shiny">✦</span>' : '') + (curD.golden ? '<span class="golden-corner-logo" title="Golden">★</span>' : '')}
           ${navArrows}
-          ${droneArt(curD, 196, crashed)}
+          <div class="dd-art-wrap">${curD.mon ? levelArcSvg(droneLevel(curD)) : ''}${droneArt(curD, 196, crashed)}</div>
           <div class="dd-namebox">
             <div class="dd-name">${isDroneLocked(curD) ? '<span class="dd-lock-ic" id="dd-name-lock" title="Locked">🔒</span>' : ''}${esc(curD.name)}</div>
-            ${sp ? `<span class="type-chip dd-type-sm t-${sp.type}">${sp.icon} ${sp.type}</span>` : ''}
+            <span class="dd-type-lvl">${sp ? `<span class="type-chip dd-type-sm t-${sp.type}">${sp.icon} ${sp.type}</span>` : ''}${curD.mon ? '<span class="dd-lvl-badge" id="dd-lvl-badge">Lv. ' + fmtLvl(droneLevel(curD)) + '</span>' : ''}</span>
           </div>
           <div style="width:100%;max-width:260px;">
             <div class="row" style="justify-content:space-between;font-size:11px;font-weight:900;color:${crashed ? '#C2410C' : '#15803D'};margin-bottom:3px;">
@@ -9941,6 +10047,33 @@
           noteEl.classList.toggle('hidden', !why);
         }
         const pq = $('#dd-parts-qty', el); if (pq && curD.mon) pq.textContent = `×${partsCount(curD.mon)}`;
+        const puCard = $('#dd-pu-card', el);
+        if (puCard) {
+          puCard.outerHTML = powerUpCardHtml(curD) || '<div class="dd-pu-card" id="dd-pu-card"></div>';
+          { const pc2 = $('#dd-pu-card', el); if (pc2) hydrate(pc2); }
+          const pb = $('#dd-powerup', el);
+          if (pb) pb.onclick = () => {
+            const fromFrac = arcFrac(droneLevel(curD));
+            const res = powerUpDrone(curD);
+            if (!res.ok) { toast(res.why || 'Cannot power up', 'warn'); renderDynamic(); return; }
+            playSfx('buff');
+            refreshDroneViews();
+            renderDynamic();
+            // Slide the arc dot from where it was to the new level.
+            const p0 = arcPoint(fromFrac);
+            for (const id of ['#dd-level-arc-dot', '#dd-level-arc-halo']) { const c = $(id, el); if (c) { c.setAttribute('cx', p0.x); c.setAttribute('cy', p0.y); } }
+            const fl = $('#dd-level-arc-fill', el); if (fl && fromFrac > 0.002) fl.setAttribute('d', 'M 4 122 A 116 116 0 0 1 ' + p0.x + ' ' + p0.y);
+            const p1 = arcPoint(arcFrac(res.to));
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              for (const id of ['#dd-level-arc-dot', '#dd-level-arc-halo']) { const c = $(id, el); if (c) { c.setAttribute('cx', p1.x); c.setAttribute('cy', p1.y); c.classList.add('bump'); setTimeout(() => c.classList.remove('bump'), 500); } }
+              const f2 = $('#dd-level-arc-fill', el); if (f2) f2.setAttribute('d', 'M 4 122 A 116 116 0 0 1 ' + p1.x + ' ' + p1.y);
+            }));
+            const badge = $('#dd-lvl-badge', el); if (badge) { badge.classList.add('bump'); setTimeout(() => badge.classList.remove('bump'), 600); }
+            el.querySelectorAll('.dd-stat').forEach(t => { t.classList.remove('pu-flash'); void t.offsetWidth; t.classList.add('pu-flash'); });
+            const b = res.before, a = res.after;
+            toast('⬆ ' + curD.name + ' → Lv. ' + fmtLvl(res.to) + ' · HP ' + b.maxHp + '→' + a.maxHp + ' · DMG ' + b.dmg + '→' + a.dmg + ' · DEF ' + b.def + '→' + a.def, 'good');
+          };
+        }
         const evoCard = $('#dd-evo-card', el);
         if (evoCard) {
           const ev = evolveStatus(curD);
@@ -11086,6 +11219,7 @@
     if (d.shopBought === true) d.shopBought = true; else delete d.shopBought;
     if (d.origin != null && typeof d.origin !== 'string') d.origin = 'Trade';
     delete d.locked;
+    { const lv = Number(d.lvl); if (d.lvl != null && Number.isFinite(lv) && lv >= 1) d.lvl = Math.min(PU_HARD, Math.max(1, snapHalf(lv))); else d.lvl = pilotLvlNow(); }
     try { droneStats(d); } catch (e) { return null; }
     return d;
   }
@@ -14044,7 +14178,7 @@
   }
 
   // Screenshot scenarios (headless Chromium with mocked GPS)
-  window.__ws = { specialSpotKind, specialSpotFor, injectSpecialSpots, specialSpotDay, openExchange, openExchangeQty, exchangeSell, exchangePrice, applyExchanges, isExchangeId, openCasino, casinoSpin, casinoReveal, casinoAnnounce, casinoClaim, openCasinoBagFull, casinoRollDrone, casinoCanSpin, isCasinoId, applyCasino, get casinoUi() { return casinoUi; }, CASINO_COST, CASINO_PITY, casinoForce: (k) => { casinoForceNext = testHooksAllowed() ? (k || null) : null; return casinoForceNext; }, dcBribe, dcBribeUsed: () => dcBribeUsed(dcState()), droneGrade, dailyEnsure, dailyNote, dailyClaim, weeklyEnsure, weeklyClaim, wcWeekKey, wcNextMonday, wcPick, wcEligible, wcSyncBonus, powerHourNow, get weekly() { return wcState(); }, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, syncGoldenClass, goldenDayDecision, syncGen2Splash, gen2SplashDecision, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
+  window.__ws = { specialSpotKind, specialSpotFor, injectSpecialSpots, specialSpotDay, openExchange, openExchangeQty, exchangeSell, exchangePrice, applyExchanges, isExchangeId, openCasino, casinoSpin, casinoReveal, casinoAnnounce, casinoClaim, openCasinoBagFull, casinoRollDrone, casinoCanSpin, isCasinoId, applyCasino, get casinoUi() { return casinoUi; }, CASINO_COST, CASINO_PITY, casinoForce: (k) => { casinoForceNext = testHooksAllowed() ? (k || null) : null; return casinoForceNext; }, dcBribe, dcBribeUsed: () => dcBribeUsed(dcState()), droneGrade, dailyEnsure, dailyNote, dailyClaim, weeklyEnsure, weeklyClaim, wcWeekKey, wcNextMonday, wcPick, wcEligible, wcSyncBonus, powerHourNow, get weekly() { return wcState(); }, dailyRollEncounter, dailyStartEncounter, openChallenges, openRobotLadyCutscene, dailyRefreshUi, dcDayKey, dcNextMidnight, dcPick, dcPickMany, dcEligible, get daily() { return dcState(); }, testHooksAllowed, testEventPreview, setTestEventPreview, xmasFlipGyms, listedLeaders, allYearLeaders, leaderInSeason, xmasFlipWatch, xmasDayCtx, xmasDayWindow, xmasDayRollDrone, xmasDayTick, xmasDayTap, openXmasGift, maybePromptXmasGift, get xmasDayLightOn() { return !!xdLight; }, get xmasDayBusy() { return xdBusy; }, get markers() { return markers; }, camSky, skyVis, pitchForZoom, setCamZoom, heroZoomK, zoomInBoost, camZoomRange: { min: ZMIN, max: ZMAX, def: Z_DEFAULT }, monSrc, monSrcOf, monArtSrc, isXmasSpecies, xmasSpecies, setXmasRemote, xmasRemoteFlag, syncGoldenClass, goldenDayDecision, syncGen2Splash, gen2SplashDecision, liveLeaders, markDexXmas, dexXmasOf, xmasInWindow: window.wsXmasInWindow, ensureNearbyMerch, giftCardBlockReason, giftOrdersHtml, orderGiftCard, trustedNow, get giftMaxOrders() { return giftMaxOrders(); }, nightModeOn, setNightMode, openScienceWallPick, scienceWallConfirm, scienceWallTearDown, rollParkScienceDrop, get snowmen() { return snowmen; }, forceSnowmanNear() { snowForce = true; renderSnowmen(true); return snowmen.find(x => x.near) || null; }, computeSnowmen, snowmenForTile, snowWindow, snowmanReward, collectSnowman, interactSnowman, renderSnowmen, showSnowmanOrbs, showBuxOrb, xmasOn, xmasEventWeather, openRepairPopup, choosePilot, get save() { return save; }, achBanner, get achOpenPending() { return !!achOpenPending; }, get fightRef() { return fight; }, DEX_LIST, dexNoOf, dexStateOf, markDexEvo, spotVisibleSpawns, wildEvoRoll, wildEvoOdds, computeSpawns, renderSpawns, parkDuelPick, pilotSignature, openLeaders, normalizeSave, rollRobotLady, markLeaderMet: id => markLeaderMet(D.LEADERS.find(l => l.id === id)), leaderMet: id => leaderMet(D.LEADERS.find(l => l.id === id) || {}), get robotLady() { return robotLady; }, forceRobotLady() { robotLadyForce = true; spawnBucket = null; renderSpawns(); return robotLady; }, robotLadyXp, interactRobotLady, powerUpStatus, powerUpDrone, droneLevel, droneSoftCap, powerUpCost, migrateDroneLevels, evolveStatus, evolveDrone, playEvolution, evoMove, speciesLabel, droneStats, winFight, achCheck, achStat, openAchievements, noteEvolution, get achBanners() { return { queue: achQueue.slice(), showing: achShowing, log: achShownLog.slice() }; }, openBando, searchBando, bandoWindow, bandoSearchedNow, bandoLoot, isBandoId, karenFx, decorateSpot, updateHud, formatCooldownPill, gymCooldownLeftMs, storeProfile, generatedTileSpots, resolveTileSpots, storeDayId, isMerchId, applyDailyMerch, closeTop, get spots() { return spots; }, get spawns() { return spawns; }, gainXp, awardItems, openPilot, openRepairHub, openWardrobe, closeAll, pilotDisplayName, sanitizePilotName, get propFling() { return propFling; }, openShop, openPropStop, openBattleGround, openGym, openItemBag, itemUsableState, updateFightUi, openDroneBag, openDroneDetail, openJournal, openSettings, sortDrones, finishSpots, refreshDroneViews, applyRepair, get fight() { return fight; }, get map() { return map; }, xpNeed, parseOverpass, shopInventory, rollPropStopHaul, onLocation, flick, onCmd, chooseMove, doAttack, floatItem, openAfterFight, advanceBossEnemy, get env() { return currentEnvState(); }, getSpawnContext, computeSpawns, spawnWeight, monWorldWeight, monMinLvl, spotTileOf, refreshSpots, syncEnv, refreshWeather, getOverlaySnapshot: () => E && E.getOverlaySnapshot(), setDemoEnv: (t, w) => { urlDemoTime = null; urlDemoWeather = null; if (t) save.settings.demoTime = t; if (w) save.settings.demoWeather = w; persist(); const st = syncEnv(true); renderSpawns(); return st; }, computeSolar: E && E.computeSolar, mapWeatherCode: E && E.mapWeatherCode,
 
 
     // v0.7 hooks

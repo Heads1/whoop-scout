@@ -3392,3 +3392,42 @@ html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-
 
 /* Battle attack FX overlay (transparent canvas over the battle field; draws only while an attack animates) */
 .f2-fx-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6; }
+
+/* Spare-parts drone power-up: level arc (visual style from feature/level-arc 0c27768). Drone image sits 20px lower (hero min-height grows by the same 20px) to make room for the level arc above it. */
+.dd-hero { min-height: calc(46vh + 20px); }
+.dd-art-wrap { position: relative; display: flex; justify-content: center; margin-top: 20px; isolation: isolate; }
+/* Level arc: semicircle centred on the sprite, behind it, never taking taps. Scales down on narrow phones. */
+.dd-level-arc {
+  position: absolute; left: 50%; top: 50%; z-index: -1; overflow: visible; pointer-events: none;
+  width: min(240px, calc(100vw - 130px)); aspect-ratio: 240 / 122; height: auto;
+  transform: translate(-50%, -100%);
+}
+.dd-level-arc-track { stroke: #7DD3FC; stroke-width: 3; stroke-linecap: round; }
+.dd-level-arc-fill { stroke: #38BDF8; stroke-width: 3.5; stroke-linecap: round; transition: d .45s ease-out; }
+.dd-level-arc-halo { fill: rgba(14, 165, 233, .16); transition: cx .45s ease-out, cy .45s ease-out; }
+.dd-level-arc-dot { fill: #FFFFFF; stroke: #7DD3FC; stroke-width: 1.5; transition: cx .45s ease-out, cy .45s ease-out; filter: drop-shadow(0 0 3px rgba(125, 211, 252, .95)); }
+.dd-level-arc-dot.bump { animation: dd-dot-bump .5s ease-out; }
+@keyframes dd-dot-bump { 0% { stroke-width: 1.5; } 40% { stroke-width: 4; } 100% { stroke-width: 1.5; } }
+/* Drone level label, a small pill on the same row as the type chip under the drone name (no extra height) */
+.dd-type-lvl { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.dd-type-lvl:empty { display: none; }
+.dd-lvl-badge {
+  display: inline-block; vertical-align: middle;
+  padding: 1px 9px; border-radius: 999px; background: rgba(255,255,255,.92); border: 1.5px solid #7DD3FC;
+  font-size: 12px; font-weight: 900; color: #0369A1; white-space: nowrap; line-height: 1.35;
+}
+.dd-lvl-badge.bump { animation: dd-lvl-bump .6s ease-out; }
+@keyframes dd-lvl-bump { 0% { transform: scale(1); } 35% { transform: scale(1.18); color: #0284C7; } 100% { transform: scale(1); } }
+/* Power Up card (sits above the Evolve card) */
+.dd-pu-card { display: flex; flex-direction: column; align-items: stretch; gap: 5px; }
+.dd-pu-card:empty { display: none; }
+.dd-pu-btn { display: flex; align-items: center; justify-content: center; gap: 8px; background: linear-gradient(180deg, #38BDF8, #0284C7); color: #FFF; }
+.dd-pu-btn[disabled] { background: #CBD5E1; color: #334155; filter: grayscale(.6); opacity: .9; cursor: not-allowed; }
+.dd-pu-cost { display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px 1px 4px; border-radius: 999px; background: rgba(255,255,255,.28); font-size: 12px; font-weight: 900; }
+.dd-pu-cost canvas, .dd-pu-cost img { width: 18px; height: 18px; }
+.dd-pu-btn[disabled] .dd-pu-cost { background: rgba(15,23,42,.10); }
+.dd-pu-note { text-align: center; font-size: 11px; font-weight: 800; color: #64748B; }
+.dd-pu-note.ok { color: #0369A1; }
+.dd-stat.pu-flash { animation: dd-stat-flash .7s ease-out; }
+@keyframes dd-stat-flash { 0% { background: #F8FAFC; } 30% { background: #BAE6FD; transform: scale(1.06); } 100% { background: #F8FAFC; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .dd-level-arc-dot, .dd-level-arc-halo, .dd-level-arc-fill { transition: none; } }
