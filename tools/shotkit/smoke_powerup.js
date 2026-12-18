@@ -97,12 +97,25 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   await openDetail('pu-a');
   const u0 = await ui();
   check('detail: level arc + Lv badge shown (Lv. 22)', u0.arc && u0.artWrap && /Lv\. 22$/.test(u0.badge.trim()), JSON.stringify(u0));
-  check('detail: Power Up button enabled, shows cost 3 and Parts owned', u0.btn && !u0.btn.disabled && /Power Up/.test(u0.btn.text) && /\b3\b/.test(u0.btn.text) && /×50/.test(u0.note), JSON.stringify(u0.btn) + ' ' + u0.note);
+  check('detail: Power Up button enabled, shows cost 3', u0.btn && !u0.btn.disabled && /Power Up/.test(u0.btn.text) && /\b3\b/.test(u0.btn.text), JSON.stringify(u0.btn));
+  const place = await p.evaluate(() => {
+    const all = document.querySelectorAll('#dd-powerup');
+    const btn = document.querySelector('#dd-powerup'), stats = document.querySelector('#dd-stats-box'), hero = document.querySelector('#dd-hero-box');
+    return { count: all.length, beforeStats: !!(btn && stats && (btn.compareDocumentPosition(stats) & Node.DOCUMENT_POSITION_FOLLOWING)), afterHero: !!(btn && hero && (hero.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING)) };
+  });
+  check('detail: exactly one Power Up button, placed between the hero card and the stat tiles', place.count === 1 && place.beforeStats && place.afterHero, JSON.stringify(place));
+  const vis = () => p.evaluate(() => {
+    const R = s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { t: +r.top.toFixed(1), b: +r.bottom.toFixed(1), l: +r.left.toFixed(1), r: +r.right.toFixed(1) }; };
+    const items = { arc: R('#dd-level-arc'), sprite: R('#dd-hero-box .mon-img, #dd-hero-box .gold-wrap'), lvl: R('#dd-lvl-badge'), stats: R('#dd-stats-box'), btn: R('#dd-powerup') };
+    const sc = document.querySelector('#dd-pad');
+    const inView = Object.fromEntries(Object.entries(items).map(([k, r]) => [k, !!r && r.t >= 0 && r.b <= innerHeight && r.l >= 0 && r.r <= innerWidth]));
+    return { items, inView, all: Object.values(inView).every(Boolean), scrollTop: sc ? sc.scrollTop : null, vh: innerHeight };
+  });
+  const v412 = await vis();
+  check('412x915: level arc, drone sprite, Lv badge, stat tiles and Power Up button all visible without scrolling', v412.all && !v412.scrollTop, JSON.stringify(v412));
+  await p.screenshot({ path: path.join(OUT, 'top_powerup_412x915.png') });
   check('detail: existing buttons still present (Repair, Fly, Teardown, Team, Lock, Grade, Evolve)', ['dd-repair', 'dd-fly', 'dd-tear', 'dd-team', 'dd-lock', 'dd-grade', 'dd-evolve'].every(i => u0.present.includes(i)), JSON.stringify(u0.present));
   await p.screenshot({ path: path.join(OUT, '1_detail_before_powerup_412x915.png') });
-  await p.evaluate(() => document.querySelector('#dd-powerup').scrollIntoView({ block: 'center' })); await w(400);
-  await p.screenshot({ path: path.join(OUT, '1b_detail_before_powerup_button_412x915.png') });
-  await p.evaluate(() => document.querySelector('#dd-hero-box').scrollIntoView({ block: 'start' })); await w(300);
 
   // ---- 3. Power up via the button
   const before = await p.evaluate(() => { const d = __ws.save.drones.find(x => x.id === 'pu-a'); return { lvl: __ws.droneLevel(d), st: __ws.droneStats(d), parts: __ws.save.parts[5], hp: d.hp }; });
@@ -120,8 +133,10 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   check('power up: badge shows Lv. 22.5 and Parts chip updated', /22\.5/.test(u1.badge) && /×47/.test(u1.parts), JSON.stringify({ badge: u1.badge, parts: u1.parts }));
   await w(1500);
   await p.screenshot({ path: path.join(OUT, '2_detail_after_powerup_412x915.png') });
-  await p.evaluate(() => document.querySelector('#dd-powerup').scrollIntoView({ block: 'center' })); await w(400);
-  await p.screenshot({ path: path.join(OUT, '2b_detail_after_powerup_button_412x915.png') });
+  await p.evaluate(() => { document.querySelectorAll('#toasts .toast').forEach(t => t.remove()); }); await w(200);
+  await p.screenshot({ path: path.join(OUT, 'top_powerup_after_412x915.png') });
+  const v412b = await vis();
+  check('412x915 after power up: arc, sprite, Lv badge, stats and Power Up button still all in view', v412b.all && /22\.5/.test(u1.badge), JSON.stringify(v412b.inView));
 
   // damaged drone keeps its missing HP; crashed drone stays crashed
   const dmg = await p.evaluate(() => {
@@ -177,8 +192,6 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   const um = await ui();
   check('detail: MAX drone shows disabled MAX button', um.btn && um.btn.disabled && /MAX/.test(um.btn.text), JSON.stringify(um.btn) + ' ' + um.note);
   await p.screenshot({ path: path.join(OUT, '3_detail_max_level_412x915.png') });
-  await p.evaluate(() => document.querySelector('#dd-powerup').scrollIntoView({ block: 'center' })); await w(400);
-  await p.screenshot({ path: path.join(OUT, '3b_detail_max_level_button_412x915.png') });
   await p.evaluate(() => { const e = document.getElementById('evo-anim'); if (e) e.remove(); });
   await openDetail('pu-evo');
   const ue = await ui();
@@ -187,6 +200,8 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   await p.setViewport({ width: 360, height: 640, deviceScaleFactor: 2 });
   await openDetail('pu-a');
   await p.screenshot({ path: path.join(OUT, '5_detail_small_360x640.png') });
+  const v360 = await vis();
+  check('360x640: level arc, drone sprite, Lv badge, stat tiles and Power Up button all visible without scrolling', v360.all && !v360.scrollTop, JSON.stringify(v360));
   const layout = await p.evaluate(() => {
     const R = s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
     const hit = (a, c) => a && c && !(a.r <= c.l || c.r <= a.l || a.b <= c.t || c.b <= a.t);
@@ -201,7 +216,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   check('insufficient parts: blocked, level unchanged', !poor.s.ok && poor.s.code === 'parts' && !poor.r.ok && poor.lvl === 22, JSON.stringify(poor));
   await openDetail('pu-poor');
   const up = await ui();
-  check('insufficient parts: button disabled with Need N Parts note', up.btn && up.btn.disabled && /Need 3/.test(up.note), JSON.stringify(up.btn) + ' ' + up.note);
+  check('insufficient parts: button disabled (parts state)', up.btn && up.btn.disabled && up.btn.code === 'parts', JSON.stringify(up.btn));
 
   const trade = await p.evaluate(() => {
     const S = __ws.save, d = S.drones.find(x => x.id === 'pu-trade');

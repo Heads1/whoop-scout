@@ -3418,8 +3418,10 @@ html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-
 }
 .dd-lvl-badge.bump { animation: dd-lvl-bump .6s ease-out; }
 @keyframes dd-lvl-bump { 0% { transform: scale(1); } 35% { transform: scale(1.18); color: #0284C7; } 100% { transform: scale(1); } }
-/* Power Up card (sits above the Evolve card) */
-.dd-pu-card { display: flex; flex-direction: column; align-items: stretch; gap: 5px; }
+/* Power Up button (near the top of the detail page, right above the Max HP / DMG / DEF tiles) */
+.dd-pu-card { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.dd-pu-top { margin: -2px 0 -2px; }
+.dd-pu-top .dd-pu-btn { width: auto; min-width: 190px; padding: 8px 18px; font-size: 13px; border-radius: 999px; }
 .dd-pu-card:empty { display: none; }
 .dd-pu-btn { display: flex; align-items: center; justify-content: center; gap: 8px; background: linear-gradient(180deg, #38BDF8, #0284C7); color: #FFF; }
 .dd-pu-btn[disabled] { background: #CBD5E1; color: #334155; filter: grayscale(.6); opacity: .9; cursor: not-allowed; }

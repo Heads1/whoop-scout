@@ -9913,19 +9913,19 @@
       + '<circle class="dd-level-arc-halo" id="dd-level-arc-halo" cx="' + p.x + '" cy="' + p.y + '" r="9"/>'
       + '<circle class="dd-level-arc-dot" id="dd-level-arc-dot" cx="' + p.x + '" cy="' + p.y + '" r="5.5"/></svg>';
   }
+  // Compact Power Up button, shown near the top of the detail page (right above the Max HP / DMG / DEF tiles) so the
+  // level arc, drone, Lv badge and stats stay in view when it is tapped. Only one Power Up button exists.
   function powerUpCardHtml(d) {
     if (!d || !d.mon) return '';
-    const ps = powerUpStatus(d), sp = monByNum(d.mon), nm = sp ? sp.name : '';
-    let label, note, cls = '';
-    if (ps.code === 'max') { label = 'MAX'; note = 'Max level · Lv.' + fmtLvl(PU_HARD); }
+    const ps = powerUpStatus(d);
+    let label, cls = '';
+    if (ps.code === 'max') { label = 'MAX'; }
     else {
-      label = '⬆ Power Up <span class="dd-pu-cost">' + partsIcon(d.mon, 18) + ' ' + ps.cost + '</span>';
-      if (ps.ok) { note = '+0.5 level · ' + esc(nm) + ' Parts ×' + ps.have; cls = ' ready'; }
-      else if (ps.code === 'parts') note = 'Need ' + ps.cost + ' ' + esc(nm) + ' Parts · you have ×' + ps.have;
-      else note = ps.why;
+      label = '↑ Power Up <span class="dd-pu-cost">' + partsIcon(d.mon, 16) + ' ' + ps.cost + '</span>';
+      if (ps.ok) cls = ' ready';
     }
-    return '<div class="dd-pu-card" id="dd-pu-card"><button type="button" class="btn-primary dd-pu-btn' + cls + '" id="dd-powerup" ' + (ps.ok ? '' : 'disabled') + ' data-code="' + ps.code + '">' + label + '</button>'
-      + '<div class="dd-pu-note ' + (ps.ok ? 'ok' : '') + '" id="dd-pu-note">' + esc(note) + '</div></div>';
+    const why = ps.ok || ps.code === 'max' ? '' : ' title="' + esc(ps.why) + '"';
+    return '<div class="dd-pu-card dd-pu-top" id="dd-pu-card"><button type="button" class="btn-primary dd-pu-btn' + cls + '" id="dd-powerup" ' + (ps.ok ? '' : 'disabled') + ' data-code="' + ps.code + '"' + why + '>' + label + '</button></div>';
   }
   function openDroneDetail(d, opts = {}) {
     if (d && gen2Hidden(d.mon)) return null;   // GEN2-LOCK
@@ -9974,6 +9974,7 @@
         <div class="screen-pad ${slideCls}" style="gap:10px;" id="dd-pad">
           <div class="dd-hero" id="dd-hero-box"></div>
           ${liveIds.length > 1 ? `<div class="dd-swipe-hint">Swipe left or right · ${curIdx + 1} / ${liveIds.length}</div>` : ''}
+          <div class="dd-pu-card dd-pu-top" id="dd-pu-card"></div>
           <div class="dd-stats" id="dd-stats-box"></div>
           <div class="dd-specs" id="dd-specs-box"></div>
           <div class="card dd-details" style="font-size:12.5px;line-height:1.6;">
@@ -9997,7 +9998,6 @@
             <button class="btn-danger" id="dd-tear">♻ Teardown</button>
           </div>
           <div class="dd-block-note hidden" id="dd-block-note"></div>
-          <div class="dd-pu-card" id="dd-pu-card"></div>
           <div class="dd-evo-card" id="dd-evo-card"></div>
           <button class="btn-ghost" data-close>← Back to Drone Bag</button>
         </div>
