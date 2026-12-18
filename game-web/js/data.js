@@ -713,6 +713,7 @@ window.WS_DATA = {
   // 1.0.9b: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test1: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test2: in-game patch notes (shown once after updating, and from Settings).
+  // Test build 1.1.1-test3: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
     version: '1.1.1',
     sections: [
