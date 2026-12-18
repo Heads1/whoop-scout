@@ -712,12 +712,15 @@ window.WS_DATA = {
   // 1.0.9: in-game patch notes (shown once after updating, and from Settings). Simplified and fun-only: no hidden/locked features.
   // 1.0.9b: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test1: in-game patch notes (shown once after updating, and from Settings).
+  // Test build 1.1.1-test2: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
     version: '1.1.1',
     sections: [
       { icon: '✨', title: "What's New", bullets: [
         'Can Evolve bag sort: a new sort option in your Drone Bag that shows only drones ready to evolve.',
-        'Battle attack animations: drones now launch flames, lightning, LiPos, rocks, propwash, static, laser beams, flying parts, cosmic bursts, and heavy impact hits in battle.'
+        'Battle attack animations: drones now launch flames, lightning, LiPos, rocks, propwash, static, laser beams, flying parts, cosmic bursts, and heavy impact hits in battle.',
+        'Power up your drones: feed a drone spare parts from its Drone Detail screen to raise its level, with a new level arc above the drone.',
+        'Robot Lady IV checker: swipe left or right to flip through your drones while her IV readout stays on screen.'
       ] }
     ]
   },
