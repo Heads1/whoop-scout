@@ -3,15 +3,15 @@
     <color name="bg">#D6EEFF</color>
     <color name="iconbg">#BAE6FD</color>
     <color name="splash_bg">#0B0614</color>
-    <!-- Manifest / system starting window: a dark fill only. Android paints this
-         before any Java can run, so it cannot follow the Xmas calendar. A dated
-         illustrated splash would flash the wrong art off-season. MainActivity
-         swaps in AppTheme.Classic or AppTheme.Xmas in onCreate. -->
+    <color name="head_games_bg">#FEF9F3</color>
+    <!-- Manifest / system starting window: warm off-white matching the Head Games
+         launch splash so there is zero black flash before MainActivity paints the
+         full-bleed Head Games ImageView and hands off to the WebView. -->
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/splash_bg</item>
-        <item name="android:statusBarColor">@color/splash_bg</item>
-        <item name="android:navigationBarColor">@color/splash_bg</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">@color/head_games_bg</item>
+        <item name="android:statusBarColor">@color/head_games_bg</item>
+        <item name="android:navigationBarColor">@color/head_games_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowAnimationStyle">@null</item>
     </style>
     <style name="AppTheme.Classic" parent="AppTheme">

@@ -14447,7 +14447,7 @@
           <div class="title-fine">Your pilot is saved to your Google account.<br/>${ver === 'web' ? 'web preview' : 'v' + esc(ver)} · Online game · © OpenStreetMap contributors</div>
         </div>
       </div>`;
-    loginEl = openLayer(html, { onClose: () => { loginEl = null; } });
+    loginEl = openLayer(html, { instant: true, onClose: () => { loginEl = null; } });
     hideBootSplash();
     $('#login-btn', loginEl).onclick = () => beginSignIn();
     if (statusText) setLoginStatus(statusText, true);

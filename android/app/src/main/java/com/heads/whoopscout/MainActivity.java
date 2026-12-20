@@ -30,6 +30,9 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.util.Log;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.Toast;
 import android.view.Surface;
 import android.view.View;
@@ -61,6 +64,9 @@ public class MainActivity extends Activity implements SensorEventListener {
     private static final int REQ_LOCATION = 41;
 
     private WebView web;
+    private ImageView nativeSplash;
+    private static final int HEAD_GAMES_BG = 0xFFFEF9F3;
+    private static final int DARK_GAME_BG = 0xFF0B0614;
     private LocationManager locationManager;
     private SensorManager sensorManager;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -168,7 +174,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        setTheme(goldenDayNow() ? R.style.AppTheme_Golden : (inXmasWindow() ? R.style.AppTheme_Xmas : (gen2SplashNow() ? R.style.AppTheme_Gen2 : R.style.AppTheme_Classic)));
+        // Keep AppTheme (#FEF9F3) for the Head Games launch splash; seasonal loading art renders in WebView underneath.
         super.onCreate(savedInstanceState);
         applyLauncherIcon();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -177,7 +183,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
 
         web = new WebView(this);
-        web.setBackgroundColor(0xFF0B0614);
+        web.setBackgroundColor(HEAD_GAMES_BG);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setHapticFeedbackEnabled(true);
         WebSettings s = web.getSettings();
@@ -245,7 +251,17 @@ public class MainActivity extends Activity implements SensorEventListener {
         });
         Log.i("WhoopScout", "WebView: " + webViewVersionString() + " | Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ") | "
                 + Build.MANUFACTURER + " " + Build.MODEL);
-        setContentView(web);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(HEAD_GAMES_BG);
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        nativeSplash = new ImageView(this);
+        nativeSplash.setImageResource(R.drawable.head_games_splash);
+        nativeSplash.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        nativeSplash.setBackgroundColor(HEAD_GAMES_BG);
+        root.addView(nativeSplash, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+        // Safety fallback so native overlay always clears even if WebView fails to paint.
+        main.postDelayed(new Runnable() { @Override public void run() { removeNativeSplash(); } }, 2200);
         web.loadUrl(START_URL);
         main.postDelayed(new Runnable() { @Override public void run() { warnIfWebViewTooOld(); } }, 600);
         // Cold start: check for an update (maybeCheck also runs from onResume; at most once every 15 min).
@@ -307,12 +323,38 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     // ---------------- JS bridge ----------------
+    private void removeNativeSplash() {
+        if (nativeSplash == null) return;
+        ViewGroup parent = (ViewGroup) nativeSplash.getParent();
+        if (parent != null) parent.removeView(nativeSplash);
+        nativeSplash = null;
+    }
+
+    private void applyDarkGameChrome() {
+        removeNativeSplash();
+        if (web != null) web.setBackgroundColor(DARK_GAME_BG);
+        try {
+            getWindow().setStatusBarColor(DARK_GAME_BG);
+            getWindow().setNavigationBarColor(DARK_GAME_BG);
+            if (Build.VERSION.SDK_INT >= 23) {
+                View decor = getWindow().getDecorView();
+                decor.setSystemUiVisibility(decor.getSystemUiVisibility() & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+            }
+        } catch (Throwable ignored) { }
+    }
+
     public class Bridge {
         @JavascriptInterface public String webViewVersion() { return webViewVersionString(); }
         @JavascriptInterface public void openWebViewUpdate() {
             main.post(new Runnable() { @Override public void run() { openWebViewUpdatePage(); } });
         }
         @JavascriptInterface public boolean isNative() { return true; }
+        @JavascriptInterface public void hideNativeSplash() {
+            main.post(new Runnable() { @Override public void run() { removeNativeSplash(); } });
+        }
+        @JavascriptInterface public void onSplashDismissed() {
+            main.post(new Runnable() { @Override public void run() { applyDarkGameChrome(); } });
+        }
         @JavascriptInterface public void setScreensaver(final boolean on) {
             main.post(new Runnable() {
                 @Override public void run() {

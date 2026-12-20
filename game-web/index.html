@@ -187,6 +187,103 @@
 </head>
 <body>
   <div id="app">
+    <div id="head-games-splash" aria-label="Head Games" style="position:fixed;inset:0;z-index:9000;background:#FEF9F3;overflow:hidden;">
+      <img id="head-games-splash-img" src="img/head_games_splash.webp" alt="Head Games" draggable="false" style="width:100%;height:100%;object-fit:cover;object-position:center;display:block;" />
+    </div>
+    <script>
+    (function () {
+      var W = window, D = document;
+      var el = D.getElementById('head-games-splash');
+      if (!el) return;
+      if (/[?&]noheadsplash=1/.test(W.location.search)) {
+        el.classList.add('hidden');
+        try { if (W.Android && W.Android.hideNativeSplash) W.Android.hideNativeSplash(); } catch (e) {}
+        try { if (W.Android && W.Android.onSplashDismissed) W.Android.onSplashDismissed(); } catch (e) {}
+        return;
+      }
+      var t0 = (W.performance && performance.now) ? performance.now() : Date.now();
+      var paintedAt = 0;
+      var MIN_HOLD_MS = 1400;
+      var MIN_AFTER_PAINT_MS = 1100;
+      var MAX_WAIT_MS = 4200;
+      var nativeHidden = false;
+      var dismissed = false;
+      var artReady = false;
+      var img = D.getElementById('head-games-splash-img');
+
+      function notifyNativePainted() {
+        if (nativeHidden) return;
+        nativeHidden = true;
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            if (!paintedAt) paintedAt = nowMs();
+            try { if (W.Android && W.Android.hideNativeSplash) W.Android.hideNativeSplash(); } catch (e) {}
+            tryDismiss();
+          });
+        });
+      }
+      if (img) {
+        if (img.complete && img.naturalWidth > 0) {
+          if (img.decode) img.decode().then(notifyNativePainted, notifyNativePainted);
+          else notifyNativePainted();
+        } else {
+          img.addEventListener('load', function () {
+            if (img.decode) img.decode().then(notifyNativePainted, notifyNativePainted);
+            else notifyNativePainted();
+          }, { once: true });
+          img.addEventListener('error', notifyNativePainted, { once: true });
+        }
+      } else {
+        notifyNativePainted();
+      }
+
+      function nowMs() { return (W.performance && performance.now) ? performance.now() : Date.now(); }
+
+      function doFadeOut() {
+        if (dismissed) return;
+        dismissed = true;
+        notifyNativePainted();
+        try { if (W.Android && W.Android.onSplashDismissed) W.Android.onSplashDismissed(); } catch (e) {}
+        requestAnimationFrame(function () {
+          el.classList.add('hg-fade');
+          setTimeout(function () { el.classList.add('hidden'); }, 480);
+        });
+      }
+
+      var dismissTimer = 0;
+      function tryDismiss() {
+        if (dismissed || !artReady || !paintedAt) return;
+        var now = nowMs();
+        var rem = Math.max(MIN_HOLD_MS - (now - t0), MIN_AFTER_PAINT_MS - (now - paintedAt));
+        if (dismissTimer) { clearTimeout(dismissTimer); dismissTimer = 0; }
+        if (rem <= 0) doFadeOut();
+        else dismissTimer = setTimeout(doFadeOut, rem);
+      }
+
+      function preloadLoadingArt() {
+        var boot = D.getElementById('boot-splash');
+        var bg = '';
+        try { bg = boot ? getComputedStyle(boot).backgroundImage : ''; } catch (e) {}
+        var m = /url\(["']?([^"')]+)["']?\)/.exec(bg || '');
+        if (!m || !m[1]) { artReady = true; tryDismiss(); return; }
+        var loader = new Image();
+        var done = function () { artReady = true; tryDismiss(); };
+        loader.onload = function () {
+          if (loader.decode) loader.decode().then(done, done);
+          else done();
+        };
+        loader.onerror = done;
+        loader.src = m[1];
+      }
+
+      if (D.readyState === 'complete' || D.readyState === 'interactive') {
+        requestAnimationFrame(preloadLoadingArt);
+      } else {
+        D.addEventListener('DOMContentLoaded', function () { requestAnimationFrame(preloadLoadingArt); }, { once: true });
+      }
+      setTimeout(doFadeOut, MAX_WAIT_MS);
+    })();
+    </script>
     <div id="boot-splash" class="title-screen" aria-label="Loading Whoop Scout">
       <div class="title-logo">
         <div class="title-edition">90 PERCENTERS EDITION</div>

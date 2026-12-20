@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ SplashScreen API: match the Head Games warm off-white background
+         so the system starting window hands off seamlessly to MainActivity's full-bleed
+         Head Games launch splash without a dark flash. -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/head_games_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/head_games_bg</item>
+        <item name="android:statusBarColor">@color/head_games_bg</item>
+        <item name="android:navigationBarColor">@color/head_games_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>
