@@ -94,7 +94,7 @@
   function mount(root, api) {
     var host = root.querySelector('.casino-screen');
     host.insertAdjacentHTML('beforeend',
-      '<div class="casino-bg"></div><div class="casino-msg" id="cas-msg"></div>' +
+      '<div class="casino-bg"></div><div class="casino-msg" id="cas-msg"></div><div class="casino-msg-row" id="cas-msg-row"></div>' +
       '<div class="casino-stage" id="cas-stage">' +
         '<canvas class="cas-reels" id="cas-reels"></canvas>' +
         '<img class="cas-abs" src="' + IMG + 'machine_body_multi.webp" style="left:' + BODY.x + 'px;top:' + BODY.y + 'px;width:' + BODY.w + 'px;height:' + BODY.h + 'px" alt="" draggable="false">' +
@@ -109,7 +109,7 @@
         '<div class="cas-lever-hit" id="cas-hit"></div>' +
       '</div>');
     var q = function (id) { return host.querySelector('#' + id); };
-    var stage = q('cas-stage'), cv = q('cas-reels'), ctx = cv.getContext('2d'), msg = q('cas-msg'), hit = q('cas-hit'), lever = q('cas-lever');
+    var stage = q('cas-stage'), cv = q('cas-reels'), ctx = cv.getContext('2d'), msg = q('cas-msg'), msgRow = q('cas-msg-row'), hit = q('cas-hit'), lever = q('cas-lever');
     var buxEl = root.querySelector('#cas-bux');
     var S = 1, dpr = 1, shadeGrad = null, specGrad = null, sharp = null, blurred = null;
     var reels = makeReels(1);
@@ -125,10 +125,31 @@
       var kx = vw / 720, ky = vh / 1280;
       S = (1180 / 1152) * kx;
       var w = STAGE_W * S, h = STAGE_H * S;
-      stage.style.transform = 'scale(' + S + ')';
       stage.style.left = (-82 * kx - BODY.x * S) + 'px';
-      var top = 90 * ky - BODY.y * S; stage.style.top = top + 'px';
-      msg.style.top = Math.max(topPad, top - 58) + 'px';
+      var top = 90 * ky - BODY.y * S;
+      // Lower the machine into the empty space at the bottom so the "Whoop Casino" sign in the background (ends at ~295/1280 of bg.webp,
+      // drawn cover, top-aligned) shows above it. Moved down only as far as the bottom of the machine allows; on short screens, where there
+      // is no room to move, the machine is scaled down just enough to fit below the sign. Never moved up, never clipped at the bottom.
+      var bgS = Math.max(vw / 720, vh / 1280);
+      var wantVis = 295 * bgS + Math.max(10, vh * 0.015);
+      var botLimit = vh - Math.max(6, vh * 0.008);
+      var visTop = top + (BODY.y + 31) * S, visBot = top + (BODY.y + 1111) * S;
+      if (visTop < wantVis) {
+        var shift = Math.min(wantVis - visTop, botLimit - visBot);
+        if (shift > 0) { top += shift; visTop += shift; visBot += shift; }
+        if (visTop < wantVis - 0.5 && botLimit - wantVis > 50) {
+          var k = (botLimit - wantVis) / (visBot - visTop);
+          S = S * k;
+          stage.style.left = (vw / 2 - (432 + BODY.x) * S) + 'px';
+          top = wantVis - (BODY.y + 31) * S;
+        }
+      }
+      stage.style.transform = 'scale(' + S + ')';
+      stage.style.top = top + 'px';
+      // prize announcements: same spot as before relative to the machine, but never over the background "Whoop Casino" sign
+      var msgTop = Math.max(topPad, top - 58, 295 * bgS + 6);
+      msg.style.top = msgTop + 'px';
+      if (msgRow) msgRow.style.top = msgTop + 'px';
       dpr = Math.min(3, window.devicePixelRatio || 1);
       cv.style.left = WIN.x + 'px'; cv.style.top = WIN.y + 'px'; cv.style.width = WIN.w + 'px'; cv.style.height = WIN.h + 'px';
       cv.width = Math.max(2, Math.round(WIN.w * S * dpr)); cv.height = Math.max(2, Math.round(WIN.h * S * dpr));
@@ -440,8 +461,28 @@
       });
       if (allDone) { spinning = false; syncButtons(); reveal(result); }
     }
-    function say(html, big) { msg.innerHTML = html; msg.className = 'casino-msg show' + (big ? ' big' : ''); }
-    function hideMsg() { msg.className = 'casino-msg'; }
+    function say(html, big) { clearRow(); msg.innerHTML = html; msg.className = 'casino-msg show' + (big ? ' big' : ''); }
+    function hideMsg() { msg.className = 'casino-msg'; clearRow(); }
+    // 2x / 3x pulls: every set's prize announcement gets its own bubble, side by side in one row, so all of them stay visible together.
+    var rowOn = false, rowSlots = [];
+    function clearRow() { rowOn = false; rowSlots = []; if (msgRow) { msgRow.innerHTML = ''; msgRow.className = 'casino-msg-row'; msgRow.style.transform = ''; } }
+    function sayRow(row, n, html, big) {
+      if (!msgRow) { say(html, big); return; }
+      if (!rowOn) { msg.className = 'casino-msg'; msgRow.innerHTML = ''; rowSlots = []; for (var i = 0; i < n; i++) { var d = document.createElement('div'); d.className = 'casino-msg'; msgRow.appendChild(d); rowSlots.push(d); } rowOn = true; }
+      msgRow.className = 'casino-msg-row show n' + n;
+      var el = rowSlots[row]; if (!el) return;
+      el.innerHTML = html; el.className = 'casino-msg show' + (big ? ' big' : '');
+      fitRow();
+    }
+    function fitRow() {   // shrink the row a little if the bubbles together are wider than the screen
+      if (!msgRow) return;
+      msgRow.style.transform = '';
+      var vw = host.getBoundingClientRect().width || window.innerWidth, shown = rowSlots.filter(function (e) { return e.classList.contains('show'); }), need = 0;
+      shown.forEach(function (e) { need += e.offsetWidth; });
+      need += 6 * Math.max(0, shown.length - 1);
+      var avail = vw - 12;
+      if (need > avail && need > 0) { msgRow.style.transform = 'scale(' + Math.max(0.6, avail / need).toFixed(3) + ')'; }
+    }
     function reveal(res) {
       api.reveal(res);
       setBux(api.bux());
@@ -457,6 +498,11 @@
       revealSetNow(res, row);
     }
     function revealSetNow(res, row) {
+      var say1 = say, nSets = result && result.multi ? (result.sets || []).length : 1;
+      if (nSets > 1) say = function (h, b) { sayRow(row, nSets, h, b); };
+      try { revealSetBody(res, row); } finally { say = say1; }
+    }
+    function revealSetBody(res, row) {
       if (res.kind === 'h') {
         say('+$H ' + fmt(res.h) + '<small>+' + fmt(res.xpShown) + ' XP</small>');
         var n = Math.max(4, Math.min(14, Math.round(res.h / 85)));

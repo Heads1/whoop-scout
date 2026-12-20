@@ -3455,6 +3455,17 @@ html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-
 .casino-stage { overflow: visible; }
 .casino-stage .cas-sign { left: 154.3px; top: 786.3px; -webkit-transform: scale(1.3313); transform: scale(1.3313); -webkit-transform-origin: 0 0; transform-origin: 0 0; }
 
+/* 2x / 3x casino pulls: one prize announcement bubble per set, side by side in a row (never stacked on top of each other) */
+.casino-msg-row { position: absolute; left: 0; right: 0; z-index: 7; display: -webkit-flex; display: flex; -webkit-justify-content: center; justify-content: center; -webkit-align-items: flex-start; align-items: flex-start; gap: 6px; pointer-events: none; -webkit-transform-origin: 50% 0; transform-origin: 50% 0; }
+.casino-msg-row .casino-msg { position: relative; left: auto; -webkit-flex: 0 0 auto; flex: 0 0 auto; -webkit-transform: scale(.6); transform: scale(.6); -webkit-transform-origin: 50% 50%; transform-origin: 50% 50%; max-width: none; box-sizing: border-box; }
+.casino-msg-row .casino-msg.show { -webkit-transform: scale(1); transform: scale(1); }
+.casino-msg-row.n2 .casino-msg { font-size: 19px; padding: 7px 12px 8px; }
+.casino-msg-row.n2 .casino-msg.big { font-size: 20px; }
+.casino-msg-row.n2 .casino-msg small { font-size: 13px; }
+.casino-msg-row.n3 .casino-msg { font-size: 15px; padding: 6px 7px 7px; border-width: 2.5px; border-radius: 14px; white-space: normal; }
+.casino-msg-row.n3 .casino-msg.big { font-size: 15px; }
+.casino-msg-row.n3 .casino-msg small { font-size: 11px; margin-top: 2px; }
+
 /* compass / weather switch */
 #hud-env { display: none !important; }
 #hud-compass .cw-layer { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; transition: opacity .28s ease, transform .28s ease; pointer-events: none; }
