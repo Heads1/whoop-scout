@@ -717,17 +717,22 @@ window.WS_DATA = {
   // Test build 1.1.1-test2: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test3: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.1.1-test8',
+    version: '1.1.1-test9',
     sections: [
       { icon: '✨', title: "What's New", bullets: [
         'Whoop Casino redo: remade machine with golden -1x and +1x buttons, up to 3 sets of rollers, and the original lever.',
-        'Compass / weather button: the compass shows while you rotate, zoom, or move the map and switches to the weather icon when you stop. Tap it for the weather boost page.',
+        'Compass / weather button: stays on the weather icon while you walk, and switches to the compass only when you rotate or zoom the map yourself, then back to weather when you stop. Tap it for the weather boost page.',
         'Challenge notifications: a slide-out notice at the bottom right when a daily or weekly challenge is complete.',
         'DroneDex discovery: a new scanning scene when you catch a drone that is new to your DroneDex.',
         'New battle sounds: sounds for each attack animation plus launch, hit, hurt, crit, miss, faint, win and lose, timed to the battle animations.',
         'Polish: smoother camera, button presses, sliding menus, queued notifications, rolling $H and XP, preloaded art, idle drone bob, battle hit reactions and softer map style changes.',
         'Fixed screen flashes between the battle and the after-fight screens, and flicker when closing menus and pages.',
         'Casino: the -1x and +1x buttons are part of the machine in the background, and prizes that fall out are drawn in front of them.',
+        'Head Games splash: the app opens on a full-screen Head Games splash screen that smoothly fades into the loading screen, with no startup scroll jump.',
+        'Whoop Casino: the slot machine sits lower so the Whoop Casino sign shows above it, 2x and 3x pulls show every prize announcement side by side at once, and the screen flashes when entering and leaving the casino are fixed.',
+        'Battle start: the startup tones begin right as the fight opens, and the drone motors wait until the last beep. The faint ending squeaks are removed.',
+        'Drone Bag: drones on the detail page now have the subtle idle hover bob. Grounded evolved forms stay still.',
+        'Snowmen no longer play the collect chime when you pick them up.',
       ] }
     ]
   },
