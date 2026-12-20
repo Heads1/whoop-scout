@@ -160,7 +160,199 @@
     return list[list.length - 1];
   }
   const rarityById = id => D.RARITY.find(r => r.id === id) || D.RARITY[0];
-  const playSfx = (name, arg) => { if (window.WhoopSfx) window.WhoopSfx.play(name, arg); };
+  // ------------------------------------------------------------------ New battle sounds (approved set, audio/battle/*.mp3, files unchanged).
+  // Playback uses decoded Web Audio buffers on one AudioContext, so starts are sample-accurate and can be scheduled
+  // ahead or started part-way into a file (buffer offset) to put each sound's impact on the visual impact.
+  // They follow the "Battle & UI SFX" toggle and volume, like the existing battle sounds. While a battle MP3 plays for
+  // an event, the matching old synth sound is skipped so the two don't double up; if the MP3 isn't loaded (or can't be
+  // decoded) the old synth sound plays as before.
+  const BATTLE_SND_FILES = ['attack_beam', 'attack_contact', 'attack_cosmic', 'attack_flames', 'attack_lightning', 'attack_lipo', 'attack_parts', 'attack_rock', 'attack_static', 'attack_wind', 'battle_crit', 'battle_faint', 'battle_hit', 'battle_hurt', 'battle_launch', 'battle_lose', 'battle_miss', 'battle_win'];
+  const BATTLE_SND_FOR = { launch: 'battle_launch', strike: 'battle_hit', hurt: 'battle_hurt', crit: 'battle_crit', miss: 'battle_miss', faint: 'battle_faint', win: 'battle_win', lose: 'battle_lose' };
+  // Per-sound mix (gain) and, where useful, a tiny offset into the file that skips leading silence / encoder padding.
+  const BATTLE_SND_GAIN = { battle_launch: 0.9, battle_hit: 1.0, battle_hurt: 1.0, battle_crit: 1.0, battle_miss: 1.0, battle_faint: 1.0, battle_win: 0.9, battle_lose: 0.9,
+    attack_flames: 0.85, attack_lightning: 0.85, attack_lipo: 0.9, attack_rock: 0.95, attack_wind: 0.9, attack_static: 0.8, attack_beam: 0.85, attack_parts: 0.85, attack_cosmic: 0.85, attack_contact: 0.95 };
+  // Attack sounds: cue = time (ms) inside the file of the sound's impact / climax; hitAt = the animation's impact (onHit).
+  // start = hitAt - cue: negative -> start the file that far in (offset), positive -> start the file that much later.
+  // fadeAt / fadeMs: optional fade-out (ms after the animation starts) so long tails end with the animation.
+  const ATTACK_SND_SYNC = {
+    flames:    { cue: 265,  hitAt: 265, lead: true },  // continuous flame roar: starts with the jet, runs through impact
+    lightning: { cue: 0,    hitAt: 155 },              // the strike crack is at the very start: delay it onto the strike
+    lipo:      { cue: 700,  hitAt: 465 },              // throw swish, battery pop at 0.700 s -> pop on impact
+    rock:      { cue: 400,  hitAt: 410 },              // whoosh, rock smash at 0.400 s -> smash on impact
+    wind:      { cue: 2110, hitAt: 310, fadeAt: 800, fadeMs: 260 },   // turbine spool, blow-off at 2.110 s -> blow-off on impact
+    static:    { cue: 260,  hitAt: 260, lead: true },  // continuous RF static: starts with the blast
+    beam:      { cue: 340,  hitAt: 195 },              // charge whine, beam burst at 0.340 s -> burst on impact
+    parts:     { cue: 480,  hitAt: 340, fadeAt: 820, fadeMs: 300 },   // throw, first crash at 0.480 s -> crash on impact
+    cosmic:    { cue: 350,  hitAt: 350 },              // sweep, supernova burst at 0.350 s -> burst on impact
+    contact:   { cue: 0,    hitAt: 240 }               // thwack at the very start: delay it onto the lunge strike
+  };
+  const LUNGE_HIT_AT = 280;                            // plain lunge(): onHit at half of 560 ms
+  let timingRingOpen = false;
+  let bsCtx = null, bsMaster = null;
+  const bsBuffers = {}, bsState = {}, bsHtml = {};
+  const battleSndLog = [];
+  window.__wsBattleSndLog = battleSndLog;
+  const battleSndOn = () => save.settings.sfx !== false && params.get('nosfx') !== '1';
+  const battleSndVol = () => clamp(Number(save.settings.sfxVol == null ? 0.7 : save.settings.sfxVol), 0, 1);
+  function bsContext() {
+    if (bsCtx) return bsCtx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+      bsCtx = new AC();
+      bsMaster = bsCtx.createGain(); bsMaster.gain.value = 1;
+      // gentle limiter so an attack impact stacked with the hit / crit sound never clips
+      let out = bsMaster;
+      if (bsCtx.createDynamicsCompressor) {
+        const comp = bsCtx.createDynamicsCompressor();
+        comp.threshold.value = -6; comp.knee.value = 4; comp.ratio.value = 8; comp.attack.value = 0.002; comp.release.value = 0.12;
+        bsMaster.connect(comp); out = comp;
+      }
+      out.connect(bsCtx.destination);
+    } catch (e) { bsCtx = null; }
+    return bsCtx;
+  }
+  function bsResume() { try { const c = bsContext(); if (c && c.state === 'suspended') c.resume().catch(() => {}); } catch (e) { } }
+  document.addEventListener('pointerdown', bsResume, { capture: true, passive: true });
+  document.addEventListener('keydown', bsResume, { capture: true, passive: true });
+  document.addEventListener('touchstart', bsResume, { capture: true, passive: true });
+  function bsFetch(url) {
+    if (window.fetch) return fetch(url).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); });
+    return new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest(); x.open('GET', url, true); x.responseType = 'arraybuffer';
+      x.onload = () => (x.status === 200 || x.status === 0) && x.response ? resolve(x.response) : reject(new Error('HTTP ' + x.status));
+      x.onerror = () => reject(new Error('xhr error'));
+      x.send();
+    });
+  }
+  function bsLoad(file) {
+    if (bsState[file]) return;
+    const c = bsContext();
+    if (!c) { bsState[file] = 'failed'; return; }
+    bsState[file] = 'loading';
+    bsFetch('audio/battle/' + file + '.mp3').then(ab => new Promise((resolve, reject) => {
+      const p = c.decodeAudioData(ab, resolve, reject); if (p && p.then) p.then(resolve, reject);
+    })).then(buf => { bsBuffers[file] = buf; bsState[file] = 'ready'; })
+      .catch(() => { bsState[file] = 'failed'; });
+  }
+  function preloadBattleSounds() { try { for (const f of BATTLE_SND_FILES) bsLoad(f); } catch (e) { } }
+  setTimeout(preloadBattleSounds, 1500);   // decode early so the battle-start sound is ready when the first battle opens
+  const battleSndReady = file => bsState[file] === 'ready' && !!bsBuffers[file];
+  // idea 11: duck the radio while battle sounds play, restore smoothly afterwards.
+  let bsDuckUntil = 0, bsDuckT = 0;
+  function battleDuck(untilMs) {
+    if (!(window.WhoopRadio && WhoopRadio.setAttackDuck)) return;
+    bsDuckUntil = Math.max(bsDuckUntil, untilMs);
+    try { WhoopRadio.setAttackDuck(true); } catch (e) { }
+    clearTimeout(bsDuckT);
+    const check = () => {
+      const left = bsDuckUntil - performance.now();
+      if (left > 5) { bsDuckT = setTimeout(check, left + 5); return; }
+      try { WhoopRadio.setAttackDuck(false); } catch (e) { }
+    };
+    bsDuckT = setTimeout(check, Math.max(0, bsDuckUntil - performance.now()) + 5);
+  }
+  // Plays a battle MP3. delayMs: wait before starting (wall clock). offsetMs: where in the file to start.
+  // rate: playback rate (SLOWMO). fadeAtMs / fadeMs: fade out, measured from the moment this call is made.
+  // Returns the scheduled start info, or null if it could not play.
+  function playBattleSound(file, o = {}) {
+    if (!BATTLE_SND_FILES.includes(file)) return null;
+    try {
+      if (!battleSndOn()) return null;
+      const sm = o.rate || 1;
+      const delay = Math.max(0, o.delayMs || 0), offset = Math.max(0, o.offsetMs || 0);
+      const gain = battleSndVol() * (BATTLE_SND_GAIN[file] == null ? 1 : BATTLE_SND_GAIN[file]) * (o.gain == null ? 1 : o.gain);
+      const c = bsContext();
+      if (battleSndReady(file) && c) {
+        if (c.state === 'suspended') c.resume().catch(() => {});
+        const buf = bsBuffers[file];
+        const src = c.createBufferSource(); src.buffer = buf; src.playbackRate.value = 1 / sm;
+        const g = c.createGain(); g.gain.value = gain;
+        src.connect(g); g.connect(bsMaster);
+        // Output latency: the sound is heard a little after it is scheduled. Start that much earlier when possible.
+        const lat = Math.min(0.08, (c.outputLatency || 0) + (c.baseLatency || 0));
+        const now = c.currentTime;
+        let when = now + delay / 1000 - lat, off = offset / 1000;
+        if (when < now) {
+          // Can't start in the past. If a delayed start is merely eaten by output latency, start now; if the sound was
+          // meant to begin part-way in, skip that much further into the file so its impact still lands on time.
+          if (offset > 0 || (o.cueAt != null && o.cueAt >= 300)) off += (now - when) / sm;   // sounds with a lead-in before their impact
+          when = now;
+        }
+        if (off >= buf.duration) return null;
+        if (o.fadeAtMs != null) {
+          const fs = now + Math.max(0, o.fadeAtMs) / 1000, fe = fs + Math.max(0.02, (o.fadeMs || 250) / 1000);
+          g.gain.setValueAtTime(gain, Math.max(now, fs));
+          g.gain.linearRampToValueAtTime(0.0001, fe);
+          src.start(when, off); src.stop(fe + 0.02);
+        } else src.start(when, off);
+        const startAt = performance.now() + (when - now) * 1000 + lat * 1000;   // wall time the sound becomes audible
+        const endAt = startAt + ((buf.duration - off) * 1000) * sm;
+        battleSndLog.push({ file, t: Date.now(), startAt, offsetMs: off * 1000, delayMs: delay, cueAt: o.cueAt == null ? null : o.cueAt, mode: 'webaudio' });
+        if (battleSndLog.length > 80) battleSndLog.shift();
+        battleDuck(o.fadeAtMs != null ? performance.now() + o.fadeAtMs + (o.fadeMs || 250) : endAt);
+        return { startAt };
+      }
+      if (bsState[file] === 'failed' || !c) {
+        // Fallback: plain <audio> element (no sample-accurate offset, but still plays the sound).
+        const go = () => {
+          try {
+            if (!battleSndOn()) return;
+            const a = bsHtml[file] || (bsHtml[file] = new Audio('audio/battle/' + file + '.mp3'));
+            a.volume = clamp(gain, 0, 1); a.playbackRate = 1 / sm;
+            try { a.currentTime = offset / 1000; } catch (e) { }
+            const pr = a.play(); if (pr && pr.catch) pr.catch(() => {});
+            battleSndLog.push({ file, t: Date.now(), startAt: performance.now(), offsetMs: offset, delayMs: delay, mode: 'html' });
+          } catch (e) { }
+        };
+        if (delay > 0) setTimeout(go, delay); else go();
+        return { startAt: performance.now() + delay, fallback: true };
+      }
+      return null;   // still loading: caller falls back to the synth sound
+    } catch (e) { return null; }
+  }
+  let bsLastFaintAt = -1e9;
+  const playSfx = (name, arg) => {
+    let skipSynth = false;
+    try {
+      if (fight && BATTLE_SND_FOR[name]) {
+        if (name === 'miss' && timingRingOpen) { /* the attack-ring timing "miss" keeps its own sound */ }
+        else if (name === 'faint' && performance.now() - bsLastFaintAt < 1500 * SLOWMO) { skipSynth = battleSndReady('battle_faint') && battleSndOn(); }
+        else {
+          const file = BATTLE_SND_FOR[name];
+          let o = {};
+          if (name === 'miss') o = { offsetMs: 30 };                          // skip the silent lead-in of the whoosh
+          if (name === 'strike' || name === 'hurt' || name === 'crit') o = { gain: bsAttackSndRecent() ? 0.8 : 1 };
+          const r = battleSndReady(file) ? playBattleSound(file, o) : null;
+          if (r) {
+            skipSynth = true;
+            if (name === 'launch') { try { window.WhoopSfx && WhoopSfx.play('buzzAction', 1); } catch (e) { } }   // keep the prop buzz the old launch started
+            if (name === 'faint') bsLastFaintAt = performance.now();
+          }
+        }
+      }
+    } catch (e) { skipSynth = false; }
+    if (!skipSynth && window.WhoopSfx) window.WhoopSfx.play(name, arg);
+  };
+  let bsAttackSndAt = -1e9;
+  const bsAttackSndRecent = () => performance.now() - bsAttackSndAt < 1500 * SLOWMO;
+  // Your whoop crashing: the fall starts when it is marked down; the old faint sound only played later with the KO box.
+  function markMineDown() {
+    const el = fq('#f2-mine'); if (el) el.classList.add('down');
+    try { if (battleSndReady('battle_faint') && battleSndOn()) { playBattleSound('battle_faint'); bsLastFaintAt = performance.now(); } } catch (e) { }
+  }
+  function playAttackSound(kind, hitAtOverride) {
+    const s = ATTACK_SND_SYNC[kind];
+    if (!s) return;
+    const hitAt = hitAtOverride == null ? s.hitAt : hitAtOverride;
+    const start = hitAt - s.cue;                  // ms after the animation starts (animation clock)
+    const o = { rate: SLOWMO };
+    if (start >= 0) o.delayMs = start * SLOWMO; else o.offsetMs = -start;
+    if (s.fadeAt != null) { o.fadeAtMs = s.fadeAt * SLOWMO; o.fadeMs = s.fadeMs * SLOWMO; }
+    o.cueAt = hitAt;
+    const r = playBattleSound('attack_' + kind, o);
+    if (r) bsAttackSndAt = performance.now();
+  }
 
   // ------------------------------------------------------------------ v0.7 monsters (25-species roster with real art)
   const MON_ALL = window.WS_MONSTERS || [];
@@ -6810,6 +7002,8 @@
     try { preloadArt([monSrcOf(fight.drone), 'img/npc/robot_lady_b_portrait.webp']); } catch (e) { }
     const el = openLayer(fightHtml(), { fight: true, bags: false, onClose: () => { stopAttackFx(); playSfx('buzzStop'); } });
     setTimeout(() => playSfx('launch'), 120);
+    timingRingOpen = false;
+    preloadBattleSounds();
     const f = fight;
     f.el = el; f.move = rememberedMove();
     $('.gscreen', el).classList.add('f2-host');
@@ -6911,6 +7105,7 @@
   }
   function openAttackTiming(mv, onLock) {
     const f = fight;
+    timingRingOpen = true;
     if (!f || !f.el || f.over) return;
     const prev = fq('#f2-timing');
     if (prev) prev.remove();
@@ -6957,6 +7152,7 @@
       playSfx((res.tier === 'perfect' || res.tier === 'full') ? 'super' : res.tier === 'half' ? 'hit' : 'miss');
       setTimeout(() => {
         ov.remove();
+        timingRingOpen = false;
         onLock(res);
       }, 360 * SLOWMO);
     };
@@ -7348,7 +7544,7 @@
       if (f.lipoTurns > 0) f.lipoTurns--;
       f.turn++; f.busy = false;
       persist(); updateFightUi();
-      if (droneStats(f.drone).hp <= 0) { f.busy = true; updateFightUi(); fq('#f2-mine').classList.add('down'); playSfx('buzzFall'); setTimeout(() => showKoChoice(), 700 * SLOWMO); return; }
+      if (droneStats(f.drone).hp <= 0) { f.busy = true; updateFightUi(); markMineDown(); playSfx('buzzFall'); setTimeout(() => showKoChoice(), 700 * SLOWMO); return; }
       setMode('target');
     }, 980 * SLOWMO);
   }
@@ -7363,9 +7559,10 @@
   }
   function playAttackAnim(who, mv, onHit) {
     const kind = attackFxKind(mv, who === 'mine' ? 'me' : 'foe');
-    if (!kind) { lunge(who, onHit); return; }
+    if (!kind) { playAttackSound('contact', LUNGE_HIT_AT); lunge(who, onHit); return; }
     let fired = false;
     const hit = () => { if (fired) return; fired = true; onHit(); };
+    playAttackSound(kind);
     try { window.WS_ATTACK_FX.play({ who, kind, slowmo: SLOWMO, onHit: hit }); } catch (e) { hit(); }
   }
   function doAttack(timing) {
@@ -7391,7 +7588,7 @@
       setTimeout(() => winFight(), 1100 * SLOWMO);
       return;
     }
-    if (droneStats(f.drone).hp <= 0) { fq('#f2-mine').classList.add('down'); playSfx('buzzFall'); setTimeout(() => showKoChoice(), 900 * SLOWMO); return; }
+    if (droneStats(f.drone).hp <= 0) { markMineDown(); playSfx('buzzFall'); setTimeout(() => showKoChoice(), 900 * SLOWMO); return; }
     setTimeout(() => enemyTurn(), 800 * SLOWMO);
   }
   function enemyTurn() {
@@ -7409,7 +7606,7 @@
         setTimeout(() => winFight(), 1000 * SLOWMO);
         return;
       }
-      if (droneStats(f.drone).hp <= 0) { f.busy = true; updateFightUi(); fq('#f2-mine').classList.add('down'); playSfx('buzzFall'); setTimeout(() => showKoChoice(), 900 * SLOWMO); return; }
+      if (droneStats(f.drone).hp <= 0) { f.busy = true; updateFightUi(); markMineDown(); playSfx('buzzFall'); setTimeout(() => showKoChoice(), 900 * SLOWMO); return; }
       if (f.meStun > 0) {  // your whoop is stunned: it loses this turn
         f.meStun--; f.busy = true; updateFightUi();
         fxText('mine', 'NO SIGNAL', 'stun');

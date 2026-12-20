@@ -52,7 +52,26 @@
     applyVolume();
     return audio;
   }
-  function applyVolume() { if (audio) audio.volume = Math.max(0, Math.min(1, volume * (ducked ? DUCK : 1))); }
+  let attackDucked = false, attackDuckLevel = 1, attackDuckRaf = 0;
+  const ATTACK_DUCK = 0.6;
+  function applyVolume() { if (audio) audio.volume = Math.max(0, Math.min(1, volume * (ducked ? DUCK : 1) * attackDuckLevel)); }
+  // idea 11: while a battle sound plays the radio dips to 60%, then glides back up smoothly when the sound ends.
+  function setAttackDuck(on) {
+    on = !!on;
+    if (on === attackDucked) return;
+    attackDucked = on;
+    const target = on ? ATTACK_DUCK : 1;
+    if (attackDuckRaf) { cancelAnimationFrame(attackDuckRaf); attackDuckRaf = 0; }
+    if (!audio || typeof requestAnimationFrame !== 'function') { attackDuckLevel = target; applyVolume(); return; }
+    const from = attackDuckLevel, t0 = performance.now(), dur = on ? 90 : 380;
+    const step = now => {
+      const k = Math.min(1, (now - t0) / dur);
+      attackDuckLevel = from + (target - from) * k;
+      applyVolume();
+      attackDuckRaf = k < 1 ? requestAnimationFrame(step) : 0;
+    };
+    attackDuckRaf = requestAnimationFrame(step);
+  }
   function refillBag() {
     bag = tracks.map((_, i) => i);
     for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
@@ -153,6 +172,7 @@
     },
     setVolume(v) { volume = Math.max(0, Math.min(1, Number(v))); applyVolume(); emit(); },
     setDuck(on) { ducked = !!on; applyVolume(); },
+    setAttackDuck(on) { setAttackDuck(on); },
     next() { if (enabled) next('skip'); },
     // App lifecycle: Android onPause/onResume (via MainActivity JS hooks) and document visibility.
     nativePause() { nativePaused = true; if (audio && !audio.paused) audio.pause(); },

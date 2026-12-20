@@ -724,6 +724,7 @@ window.WS_DATA = {
         'Compass / weather button: the compass shows while the map moves and switches to the weather icon when it stops. Tap it for the weather boost page.',
         'Challenge notifications: a slide-out notice at the bottom right when a daily or weekly challenge is complete.',
         'DroneDex discovery: a new scanning scene when you catch a drone that is new to your DroneDex.',
+        'New battle sounds: sounds for each attack animation plus launch, hit, hurt, crit, miss, faint, win and lose, timed to the battle animations.',
         'Polish: smoother camera, button presses, sliding menus, queued notifications, rolling $H and XP, preloaded art, idle drone bob, battle hit reactions and softer map style changes.',
         'Fixed screen flashes between the battle and the after-fight screens, and flicker when closing menus and pages.',
         'Casino: the -1x and +1x buttons are part of the machine in the background, and prizes that fall out are drawn in front of them.',
