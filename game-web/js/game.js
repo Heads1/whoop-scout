@@ -4471,7 +4471,6 @@
     if (!opts.force && !reachable(sm.lat, sm.lon)) return null;
     snowBusy = true;
     crumbleSnowmanMarker(id);
-    playSfx('buy');
     const res = collectSnowman(id);
     setTimeout(() => {
       snowBusy = false;
