@@ -326,7 +326,7 @@
           const r = battleSndReady(file) ? playBattleSound(file, o) : null;
           if (r) {
             skipSynth = true;
-            if (name === 'launch') { try { window.WhoopSfx && WhoopSfx.play('buzzAction', 1); } catch (e) { } }   // keep the prop buzz the old launch started
+            if (name === 'launch') scheduleLaunchMotors(r);   // prop buzz starts on the 5th (last) startup beep, not with the first
             if (name === 'faint') bsLastFaintAt = performance.now();
           }
         }
@@ -334,6 +334,27 @@
     } catch (e) { skipSynth = false; }
     if (!skipSynth && window.WhoopSfx) window.WhoopSfx.play(name, arg);
   };
+  // Battle start: the startup tones (battle_launch.mp3) play as the fight screen opens; the drone prop buzz that the
+  // old launch sound started right away now waits for the 5th (last) startup beep, measured at 2200 ms into the file.
+  const LAUNCH_LAST_BEEP_MS = 2200;
+  let launchMotorT = 0, launchMotorFight = null, launchMotorGen = 0;
+  function cancelLaunchMotors() { launchMotorGen++; if (launchMotorT) { clearTimeout(launchMotorT); launchMotorT = 0; } launchMotorFight = null; }
+  function scheduleLaunchMotors(r) {
+    cancelLaunchMotors();
+    const f = fight, el = f && f.el, gen = launchMotorGen;
+    if (!f) return;
+    launchMotorFight = f;
+    // r.startAt: wall-clock time the tones become audible. The file plays at normal speed (no SLOWMO), so add 2200 ms.
+    const wait = Math.max(0, (r && r.startAt != null ? r.startAt : performance.now()) + LAUNCH_LAST_BEEP_MS - performance.now());
+    launchMotorT = setTimeout(() => {
+      if (gen !== launchMotorGen) return;
+      launchMotorT = 0; launchMotorFight = null;
+      // Don't start the motors if the battle was left / ended, another battle started, or SFX was muted meanwhile.
+      if (!fight || fight !== f || fight.over || (el && !el.isConnected) || (f.el && !f.el.isConnected) || !battleSndOn()) return;
+      try { if (window.WhoopSfx && WhoopSfx.state && !WhoopSfx.state().enabled) return; } catch (e) { }
+      try { window.WhoopSfx && WhoopSfx.play('buzzAction', 1); } catch (e) { }
+    }, wait);
+  }
   let bsAttackSndAt = -1e9;
   const bsAttackSndRecent = () => performance.now() - bsAttackSndAt < 1500 * SLOWMO;
   // Your whoop crashing: the fall starts when it is marked down; the old faint sound only played later with the KO box.
@@ -7007,10 +7028,11 @@
   }
   function renderFight() {
     try { preloadArt([monSrcOf(fight.drone), 'img/npc/robot_lady_b_portrait.webp']); } catch (e) { }
-    const el = openLayer(fightHtml(), { fight: true, bags: false, onClose: () => { stopAttackFx(); playSfx('buzzStop'); } });
-    setTimeout(() => playSfx('launch'), 120);
-    timingRingOpen = false;
+    cancelLaunchMotors();
     preloadBattleSounds();
+    const el = openLayer(fightHtml(), { fight: true, bags: false, onClose: () => { stopAttackFx(); cancelLaunchMotors(); playSfx('buzzStop'); } });
+    playSfx('launch');   // startup tones begin right as the fight screen opens
+    timingRingOpen = false;
     const f = fight;
     f.el = el; f.move = rememberedMove();
     $('.gscreen', el).classList.add('f2-host');
@@ -7841,7 +7863,7 @@
   }
   function winFight() {
     const f = fight; if (!f || f.over) return;
-    f.over = true;
+    f.over = true; cancelLaunchMotors();
     if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
     playSfx('buzzStop'); playSfx('win');
     if (f.type === 'friend') { friendBattleOver(f, true); return; }   // friend battle: its own small reward, no streak/journal fight count
@@ -8325,7 +8347,7 @@
 
   function loseFight() {
     const f = fight; if (!f || f.over) return;
-    f.over = true;
+    f.over = true; cancelLaunchMotors();
     if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
     playSfx('defeat'); setTimeout(() => playSfx('lose'), 700);
     if (f.type === 'friend') { friendBattleOver(f, false); return; }
@@ -8357,7 +8379,7 @@
   function endFightFlee(forced) {
     const f = fight;
     if (!f) return;
-    f.over = true;
+    f.over = true; cancelLaunchMotors();
     if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
     if (f.type === 'friend') { friendBattleOver(f, false, true); return; }   // forfeiting a friend battle counts as a loss
     save.journal.flees++;
