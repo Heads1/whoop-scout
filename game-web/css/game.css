@@ -3549,3 +3549,10 @@ html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-
 .whoop-marker:nth-child(2n) .wm-img { animation-delay: -1.1s; }
 
 .whoop-marker .wm-img.grounded, .mon-img.grounded { animation: none; }
+
+/* Drone Bag detail page: same subtle idle bob on the drone (golden drones bob as a whole with their sheen wrapper) */
+.dd-art-wrap > .mon-img, .dd-art-wrap > .gold-wrap, .dd-art-wrap > canvas { animation: pvBob 2.2s ease-in-out infinite; }
+/* crashed drones keep their 14deg tilt while bobbing (pvBob animates transform, which would otherwise replace it) */
+.dd-art-wrap > .mon-img.sad { transform: none; rotate: 14deg; }
+/* grounded evolved forms carry their motors: stay still on the Drone Bag detail page too */
+.dd-art-wrap > .mon-img.grounded, .dd-art-wrap > .gold-wrap:has(> .mon-img.grounded) { animation: none; }
