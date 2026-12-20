@@ -3435,11 +3435,9 @@ html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-
 @media (prefers-reduced-motion: reduce) { .dd-level-arc-dot, .dd-level-arc-halo, .dd-level-arc-fill { transition: none; } }
 
 /* Multi-set casino: -1x / +1x buttons on the remade machine (button art from the approved preview) */
-.casino-stage .cas-mult { position: absolute; width: 90px; height: 90px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; isolation: isolate; }
+.casino-stage .cas-mult { position: absolute; width: 104px; height: 104px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
 .casino-stage .cas-mult img { width: 100%; height: 100%; display: block; -webkit-user-drag: none; pointer-events: none; }
 .casino-stage .cas-mult:disabled { cursor: default; }
-/* grey (disabled) -1x / +1x art is see-through (alpha ~85%), so a prize drone behind it showed through the button; an opaque disc in the grey's own shown colour sits behind the art */
-.casino-stage .cas-mult:disabled::before { content: ''; position: absolute; left: 2%; top: 2%; width: 96%; height: 96%; border-radius: 50%; background: #68626a; z-index: -1; }
 .casino-stage .cas-mult:not(:disabled):active img { -webkit-transform: scale(.94); transform: scale(.94); }
 .casino-stage { overflow: visible; }
 .casino-stage .cas-sign { left: 154.3px; top: 786.3px; -webkit-transform: scale(1.3313); transform: scale(1.3313); -webkit-transform-origin: 0 0; transform-origin: 0 0; }

@@ -100,11 +100,11 @@
         '<img class="cas-abs" src="' + IMG + 'machine_body_multi.webp" style="left:' + BODY.x + 'px;top:' + BODY.y + 'px;width:' + BODY.w + 'px;height:' + BODY.h + 'px" alt="" draggable="false">' +
         '<div class="cas-arch" id="cas-arch">' + [0, 1, 2, 3].map(function (g) { return '<b class="g' + g + '">' + ARCH.map(function (b, i) { return i % 4 === g ? '<i style="left:' + b[0] + 'px;top:' + b[1] + 'px"></i>' : ''; }).join('') + '</b>'; }).join('') + '</div>' +
         '<div class="cas-sign" id="cas-sign"><div class="cas-sign-plate"><i class="cas-bulb l1"></i><i class="cas-bulb l2"></i><span class="cas-sign-lbl">PER PULL</span><i class="cas-sign-sep"></i><span class="cas-sign-price"><img src="' + IMG + 'coin.webp" alt="" draggable="false"><span id="cas-price"></span></span><i class="cas-bulb r1"></i><i class="cas-bulb r2"></i></div></div>' +
+        '<button type="button" class="cas-mult" id="cas-minus" aria-label="-1x"><img src="' + IMG + 'btn_m1x_gold.webp" alt="" draggable="false"></button>' +
+        '<button type="button" class="cas-mult" id="cas-plus" aria-label="+1x"><img src="' + IMG + 'btn_p1x_gold.webp" alt="" draggable="false"></button>' +
         '<div class="cas-chute" id="cas-chute"></div>' +
 
         '<div class="cas-fx" id="cas-fx"></div>' +
-        '<button type="button" class="cas-mult" id="cas-minus" aria-label="-1x"><img src="' + IMG + 'btn_m1x_gold.webp" alt="" draggable="false"></button>' +
-        '<button type="button" class="cas-mult" id="cas-plus" aria-label="+1x"><img src="' + IMG + 'btn_p1x_gold.webp" alt="" draggable="false"></button>' +
         '<div class="cas-lever" id="cas-lever"><canvas class="cas-lever-cv" id="cas-lever-cv"></canvas></div>' +
         '<div class="cas-lever-hit" id="cas-hit"></div>' +
       '</div>');
@@ -135,8 +135,8 @@
       buildShade(); invalidateReels();
       var c = q('cas-chute'); c.style.left = CHUTE.x + 'px'; c.style.top = CHUTE.y + 'px'; c.style.width = CHUTE.w + 'px'; c.style.height = CHUTE.h + 'px';
       var bm = q('cas-minus'), bp = q('cas-plus');
-      if (bm) { bm.style.left = (329 - 104.74 - 45) + 'px'; bm.style.top = (762 - 39.7 - 45 - 2) + 'px'; }
-      if (bp) { bp.style.left = (530 - 104.74 - 45) + 'px'; bp.style.top = (762 - 39.7 - 45 - 2) + 'px'; }
+      if (bm) { bm.style.left = (329 - 104.74 - 52) + 'px'; bm.style.top = (762 - 39.7 - 52 - 2) + 'px'; }
+      if (bp) { bp.style.left = (530 - 104.74 - 52) + 'px'; bp.style.top = (762 - 39.7 - 52 - 2) + 'px'; }
       hit.style.left = (HUB.x - 80) + 'px'; hit.style.top = (HUB.y - L - 80) + 'px'; hit.style.width = '160px'; hit.style.height = (L + 150) + 'px';
       var lc = q('cas-lever-cv'); lc.style.left = LV.x + 'px'; lc.style.top = LV.y + 'px'; lc.style.width = LV.w + 'px'; lc.style.height = LV.h + 'px';
       lc.width = Math.max(2, Math.round(LV.w * S * dpr)); lc.height = Math.max(2, Math.round(LV.h * S * dpr));
