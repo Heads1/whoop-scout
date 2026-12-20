@@ -2287,7 +2287,7 @@
     if (!tapGuarded(e)) return;
     e.stopPropagation(); if (e.cancelable && type === 'click') e.preventDefault();
   }, true));
-  function closeLayerEl(targetEl) {
+  function closeLayerEl(targetEl, closeOpts = {}) {
     const idx = stack.findIndex(x => x.el === targetEl);
     if (idx < 0) return false;
     markScreenChange();
@@ -2297,23 +2297,23 @@
     // Audit fix: screens that subscribe to live data (Friends) hang their unsubscribe on el._onClose; run it so
     // each visit doesn't leave a listener (and its detached screen) behind.
     if (typeof item.el._onClose === 'function') { try { item.el._onClose(); } catch (e) { } item.el._onClose = null; }
-    // idea 3: slide the page out with a fade, then remove it
+    // idea 3: slide the page out with a fade in-place (animating the live node instead of cloning avoids re-triggering entry animations or blanking canvases)
     const closingEl = item.el;
-    if (!item.opts.fight && closingEl.querySelector(':scope > .gscreen, :scope > .sheet')) {
-      try {
-        const ghost = closingEl.cloneNode(true);
-        ghost.removeAttribute('id');
-        ghost.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
-        ghost.querySelectorAll('[data-close]').forEach(n => n.removeAttribute('data-close'));
-        ghost.classList.add('pv-close', 'pv-ghost');
-        ghost.style.pointerEvents = 'none';
-        ghost.removeAttribute('data-close');
-        ghost.setAttribute('aria-hidden', 'true');
-        closingEl.parentNode.insertBefore(ghost, closingEl);
-        setTimeout(() => ghost.remove(), 300);
-      } catch (e) { }
+    if (!item.opts.fight && !closeOpts.instant && closingEl.parentNode && closingEl.querySelector(':scope > .gscreen, :scope > .sheet')) {
+      closingEl.removeAttribute('id');
+      closingEl.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+      closingEl.querySelectorAll('[data-close]').forEach(n => n.removeAttribute('data-close'));
+      closingEl.removeAttribute('data-close');
+      closingEl.style.pointerEvents = 'none';
+      closingEl.setAttribute('aria-hidden', 'true');
+      closingEl.classList.remove('pv-pre');
+      closingEl.classList.add('pv-ghost');
+      void closingEl.offsetWidth;
+      closingEl.classList.add('pv-close');
+      setTimeout(() => { if (closingEl.isConnected) closingEl.remove(); }, 280);
+    } else {
+      closingEl.remove();
     }
-    closingEl.remove();
     refreshBagBar();
     if (typeof syncEnv === 'function') syncEnv();
     if (!stack.length) {
@@ -2339,8 +2339,8 @@
     markScreenChange();
     $('#layer').appendChild(wrap);
     stack.push({ el: wrap, opts, openedAt: performance.now() });
-    // idea 3: slide menus and pages in
-    if (!opts.fight) { wrap.classList.add('pv-pre'); requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.remove('pv-pre'))); }
+    // idea 3: slide menus and pages in (skip slide-in on instant screen-to-screen swaps so the map doesn't flash through)
+    if (!opts.fight && !opts.instant) { wrap.classList.add('pv-pre'); requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.remove('pv-pre'))); }
     if (typeof bumpCoverGen === 'function') bumpCoverGen();
     hydrate(wrap);
     if (opts.onOpen) opts.onOpen(wrap);
@@ -2349,10 +2349,10 @@
     if (typeof syncEnv === 'function') syncEnv();
     return wrap;
   }
-  function closeTop() {
+  function closeTop(closeOpts) {
     const top = stack[stack.length - 1];
     if (!top) return false;
-    return closeLayerEl(top.el);
+    return closeLayerEl(top.el, closeOpts);
   }
   function closeAll() { while (stack.length) closeTop(); }
   window.onNativeBack = function () {
@@ -7715,7 +7715,7 @@
     persist();
     // Fix D: a boss win (badge + gear + big XP) goes to the cloud right away instead of after the 5 s quiet period.
     if (f.type === 'boss') { try { flushCloud('force'); } catch (e) { /* ignore */ } }
-    closeTop();
+    closeTop({ instant: true });
     showWin({ xp, bux, drop, rareDrop, tough, lvlGap, part: partWon });
   }
   const sceneWhoop = e => (e.mon ? { img: monArtSrc(e), grounded: isGrounded(e) } : withTraits(e.colors, e.traits));
@@ -7807,7 +7807,7 @@
             : `<button class="btn-primary" style="width:100%;" id="no-btn">Continue</button>`}
         </div>
       </div>`;
-    const el = openLayer(html, { bags: true, onClose: () => { fight = null; renderSpawns(); renderSpots(); flushTradesAfterFight(); } });
+    const el = openLayer(html, { bags: true, instant: true, onClose: () => { fight = null; renderSpawns(); renderSpots(); flushTradesAfterFight(); } });
     $('#no-btn', el).onclick = () => afterFightContinue();
     const buy = $('#buy-btn', el);
     if (buy) buy.onclick = () => tryBuyDrone(el, price);
@@ -7988,9 +7988,9 @@
     geoTagDrone(save.drones[save.drones.length - 1]);   // city/state looked up in the background; never holds up the catch
     toast(`${e.name} added to Drone Bag (Crashed — repair before flying)`, 'good');
     if (isNewDex) {
-      closeTop();
       try { preloadArt([monSrcOf(e)]); } catch (er) { }
-      openDexUnlockReveal(e, () => openAfterFight());
+      openDexUnlockReveal(e, () => openAfterFight({ instant: true }));
+      closeTop({ instant: true });
     } else {
       afterFightContinue();
     }
@@ -8046,12 +8046,12 @@
     return wrap;
   }
   function afterFightContinue() {
-    closeTop();
-    openAfterFight();
+    closeTop({ instant: true });
+    openAfterFight({ instant: true });
   }
   // After-fight screen: what you won + your whoop's HP + one Repair button (opens the repair-item popup).
   let lastFight = null;
-  function openAfterFight() {
+  function openAfterFight(opts = {}) {
     const r = lastFight || { won: false, xp: 0, bux: 0, items: {} };
     const d = activeDrone();
     const keys = []; for (const [k, q] of Object.entries(r.items || {})) for (let i = 0; i < q; i++) keys.push(k);
@@ -8064,7 +8064,7 @@
       <div class="af-drone" id="af-drone"></div>
       <div class="af-btns"><button class="btn-primary af-repair" id="af-repair">🔧 Repair</button><button class="btn-ghost" id="af-done">Continue</button></div>
     </div>`;
-    const el = openLayer(html, { bags: false, onClose: () => { renderSpawns(); } });
+    const el = openLayer(html, { bags: false, instant: !!opts.instant, onClose: () => { renderSpawns(); } });
     const paint = () => {
       const st = droneStats(d), full = st.hp >= st.maxHp;
       $('#af-drone', el).innerHTML = `${droneArt(d, 120, st.hp <= 0)}
@@ -8132,7 +8132,7 @@
     if (f.type === 'bando') bandoAmbushLost(f);
     if (f.type === 'gauntlet') gauntletLost();
     persist();
-    closeTop();
+    closeTop({ instant: true });
     const who = f.type === 'boss' ? D.LEADERS.find(l => l.id === f.leaderId).name : f.pilot;
     const loseBust = f.type === 'boss'
       ? `<canvas data-draw="leader" data-id="${f.leaderId}" width="88" height="88" class="win-pilot-bust"></canvas>`
@@ -8147,7 +8147,7 @@
           <div style="font-size:16px;font-weight:900;color:#1E293B;">“${esc(D.LOSE_LINES[Math.floor(rand() * D.LOSE_LINES.length)])}”</div></div></div>
         <div class="win-bottom-wrap" style="margin-top:auto;"><button class="btn-primary btn-coral" style="width:100%;" id="cont-btn">Continue</button></div>
       </div>`;
-    const el = openLayer(html, { bags: true, onClose: () => { fight = null; renderSpawns(); flushTradesAfterFight(); } });
+    const el = openLayer(html, { bags: true, instant: true, onClose: () => { fight = null; renderSpawns(); flushTradesAfterFight(); } });
     $('#cont-btn', el).onclick = () => afterFightContinue();
   }
   function endFightFlee(forced) {

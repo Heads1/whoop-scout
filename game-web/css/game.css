@@ -3435,9 +3435,11 @@ html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-
 @media (prefers-reduced-motion: reduce) { .dd-level-arc-dot, .dd-level-arc-halo, .dd-level-arc-fill { transition: none; } }
 
 /* Multi-set casino: -1x / +1x buttons on the remade machine (button art from the approved preview) */
-.casino-stage .cas-mult { position: absolute; width: 104px; height: 104px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+.casino-stage .cas-mult { position: absolute; width: 90px; height: 90px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; isolation: isolate; }
 .casino-stage .cas-mult img { width: 100%; height: 100%; display: block; -webkit-user-drag: none; pointer-events: none; }
 .casino-stage .cas-mult:disabled { cursor: default; }
+/* grey (disabled) -1x / +1x art is see-through (alpha ~85%), so a prize drone behind it showed through the button; an opaque disc in the grey's own shown colour sits behind the art */
+.casino-stage .cas-mult:disabled::before { content: ''; position: absolute; left: 2%; top: 2%; width: 96%; height: 96%; border-radius: 50%; background: #68626a; z-index: -1; }
 .casino-stage .cas-mult:not(:disabled):active img { -webkit-transform: scale(.94); transform: scale(.94); }
 .casino-stage { overflow: visible; }
 .casino-stage .cas-sign { left: 154.3px; top: 786.3px; -webkit-transform: scale(1.3313); transform: scale(1.3313); -webkit-transform-origin: 0 0; transform-origin: 0 0; }
@@ -3518,9 +3520,13 @@ html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-
 .pv-press { transform: scale(.86) !important; filter: brightness(.93); }
 
 /* idea 3: slide menus and pages in and out */
-#layer > .layer-item > .gscreen, #layer > .layer-item > .sheet { transition: transform .34s cubic-bezier(.2,.8,.25,1), opacity .3s ease; }
+#layer > .layer-item > .gscreen, #layer > .layer-item > .sheet { animation: none; transition: transform .34s cubic-bezier(.2,.8,.25,1), opacity .3s ease; }
+#layer > .layer-item > .sheet-backdrop { animation: none; transition: opacity .26s ease; }
 #layer > .layer-item.pv-pre > .gscreen, #layer > .layer-item.pv-pre > .sheet { transform: translateY(100%); transition: none; }
-#layer > .layer-item.pv-close > .gscreen, #layer > .layer-item.pv-close > .sheet { transform: translateY(8%); opacity: 0; transition: transform .26s ease-in, opacity .26s ease-in; }
+#layer > .layer-item.pv-pre > .sheet-backdrop { opacity: 0; transition: none; }
+#layer > .layer-item.pv-close > .gscreen, #layer > .layer-item.pv-close > .sheet { transform: translateY(8%); opacity: 0; transition: transform .26s ease-in, opacity .26s ease-in; animation: none !important; }
+#layer > .layer-item.pv-close > .sheet-backdrop { opacity: 0; transition: opacity .26s ease-in; animation: none !important; }
+#layer > .layer-item.pv-ghost, #layer > .layer-item.pv-ghost * { pointer-events: none !important; }
 #cw-page { transform: translateY(100%); transition: transform .36s cubic-bezier(.2,.8,.25,1), opacity .3s ease; }
 #cw-page.on { transform: none; }
 #cw-page.pre { transform: translateY(100%); transition: none; }
