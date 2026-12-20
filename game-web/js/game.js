@@ -3028,7 +3028,7 @@
         }
         lastTap = null;
       }
-      else { dragInfo = null; dtZoom = null; lastTap = null; if (pts.size === 2 && !cameraBusy) startPinch(); }
+      else { const wasGesturing = (dragInfo && dragInfo.moved >= 6) || (dtZoom && dtZoom.on); dragInfo = null; dtZoom = null; lastTap = null; if (pts.size === 2 && !cameraBusy) startPinch(); else if (wasGesturing) cwStopped(); }
     }, true);
     root.addEventListener('pointermove', e => {
       if (!pts.has(e.pointerId)) return;
@@ -3044,12 +3044,13 @@
         if (!pinch.rot && Math.abs(tw) > 10) { pinch.rot = true; pinch.off = tw; }
         if (pinch.rot) map.setBearing(pinch.b0 - (tw - pinch.off));
         lastDragEnd = Date.now();
+        cwMoving();
         return;
       }
       if (dtZoom && e.pointerId === dtZoom.id) {
         const dy = e.clientY - dtZoom.y0;
         if (!dtZoom.on && Math.abs(dy) > DTZ_START_PX) { dtZoom.on = true; dtZoom.y0 = e.clientY; return; }
-        if (dtZoom.on) { setCamZoom(dtZoom.z0 + dy * DTZ_PER_PX); lastDragEnd = Date.now(); }
+        if (dtZoom.on) { setCamZoom(dtZoom.z0 + dy * DTZ_PER_PX); lastDragEnd = Date.now(); cwMoving(); }
         return;
       }
       if (!dragInfo || e.pointerId !== dragInfo.id) return;
@@ -3062,13 +3063,15 @@
       const vert = (e.clientX < window.innerWidth / 2 ? -1 : 1) * dy;
       const horiz = (e.clientY < heroY ? 1 : -1) * dx;
       map.setBearing(map.getBearing() - (horiz + vert) * 0.32);
+      cwMoving();
     }, true);
     const end = e => {
       if (!pts.has(e.pointerId)) return;
       pts.delete(e.pointerId);
-      if (pinch && pts.size < 2) { pinch = null; lastDragEnd = Date.now(); persistCamZoom(); }
-      if (dtZoom && e.pointerId === dtZoom.id) { if (dtZoom.on) { lastDragEnd = Date.now(); persistCamZoom(); } dtZoom = null; }
+      if (pinch && pts.size < 2) { pinch = null; lastDragEnd = Date.now(); persistCamZoom(); cwStopped(); }
+      if (dtZoom && e.pointerId === dtZoom.id) { if (dtZoom.on) { lastDragEnd = Date.now(); persistCamZoom(); cwStopped(); } dtZoom = null; }
       if (dragInfo && e.pointerId === dragInfo.id) {
+        if (dragInfo.moved >= 6) cwStopped();
         if (dragInfo.moved > 10) lastDragEnd = Date.now();
         // remember a short, still tap so a quick second press can start the double-tap slide zoom
         const still = Math.hypot(e.clientX - dragInfo.x0, e.clientY - dragInfo.y0) < 12 && dragInfo.moved < 12;
@@ -3081,7 +3084,7 @@
     window.addEventListener('pointercancel', end, true);
     root.addEventListener('wheel', e => {
       e.preventDefault();
-      if (!cameraBusy) { setCamZoom(map.getZoom() - e.deltaY * 0.0025); persistCamZoom(); }
+      if (!cameraBusy) { setCamZoom(map.getZoom() - e.deltaY * 0.0025); persistCamZoom(); cwMoving(); cwStopped(); }
     }, { passive: false });
   }
   const justDragged = () => Date.now() - lastDragEnd < 250;
@@ -4701,9 +4704,10 @@
 
 
   // ------------------------------------------------------------------ compass / weather switch (top-left compass button)
-  // While the map moves the button shows the compass; about a second after the map stops it switches to the weather icon.
+  // While the player rotates, zooms, or drags the map the button shows the compass; about a second after they stop it
+  // switches back to the weather icon. Programmatic walking / GPS follow never switches it to the compass.
   // The original separate weather icon (#hud-env) is hidden; its content is reused inside the compass button.
-  let cwStillTimer = 0, cwBuilt = false;
+  let cwStillTimer = 0, cwBuilt = false, cwMapBound = null, cwMapUserActive = false;
   function cwBuild() {
     const c = document.getElementById('hud-compass'), env = document.getElementById('hud-env');
     if (!c || cwBuilt) return;
@@ -4734,10 +4738,14 @@
   function cwInit() {
     cwBuild();
     cwSyncIcon();
-    if (!map) return;
-    map.on('movestart', cwMoving);
-    map.on('move', cwMoving);
-    map.on('moveend', cwStopped);
+    if (!map || cwMapBound === map) return;
+    cwMapBound = map;
+    // Only react to MapLibre events triggered directly by a user input event (originalEvent).
+    // Custom touch/pointer/wheel gestures in installDragRotate() call cwMoving()/cwStopped() directly.
+    // Programmatic walking / GPS follow (jumpTo/easeTo without originalEvent) must never show the compass.
+    map.on('movestart', e => { if (e && e.originalEvent) { cwMapUserActive = true; cwMoving(); } });
+    map.on('move', e => { if (e && e.originalEvent) { cwMapUserActive = true; cwMoving(); } });
+    map.on('moveend', e => { if ((e && e.originalEvent) || cwMapUserActive) { cwMapUserActive = false; cwStopped(); } });
   }
   function weatherBoostPageEl() {
     let pg = document.getElementById('cw-page');
@@ -14714,7 +14722,7 @@
     $('#hud-compass').onclick = () => {
       const c = $('#hud-compass');
       if (c && c.classList.contains('cw-still')) { openWeatherBoostPage(); return; }   // showing the weather icon: open the weather boost page
-      if (map) map.easeTo({ bearing: 0, duration: 400 });
+      if (map) { map.easeTo({ bearing: 0, duration: 400 }); cwMoving(); cwStopped(); }
     };
     if (E) E.attachCanvas($('#weather-canvas'));
     $('#hud-env').onclick = ev => { ev.stopPropagation(); envPopoverOpen = !envPopoverOpen; renderEnvPopover(); };
