@@ -730,7 +730,7 @@ window.WS_DATA = {
         'Casino: the -1x and +1x buttons are part of the machine in the background, and prizes that fall out are drawn in front of them.',
         'Head Games splash: the app opens on a full-screen Head Games splash screen that smoothly fades into the loading screen, with no startup scroll jump.',
         'Whoop Casino: the slot machine sits lower so the Whoop Casino sign shows above it, 2x and 3x pulls show every prize announcement side by side at once, and the screen flashes when entering and leaving the casino are fixed.',
-        'Battle start: the startup tones begin right as the fight opens, and the drone motors wait until the last beep. The faint ending squeaks are removed.',
+        'Startup tones: battles no longer play the startup tones at the start; they now play in the evolution animation when the newly evolved drone is revealed. The faint ending squeaks are removed.',
         'Drone Bag: drones on the detail page now have the subtle idle hover bob. Grounded evolved forms stay still.',
         'Snowmen no longer play the collect chime when you pick them up.',
       ] }

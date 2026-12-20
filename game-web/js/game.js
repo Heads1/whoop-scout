@@ -167,7 +167,7 @@
   // an event, the matching old synth sound is skipped so the two don't double up; if the MP3 isn't loaded (or can't be
   // decoded) the old synth sound plays as before.
   const BATTLE_SND_FILES = ['attack_beam', 'attack_contact', 'attack_cosmic', 'attack_flames', 'attack_lightning', 'attack_lipo', 'attack_parts', 'attack_rock', 'attack_static', 'attack_wind', 'battle_crit', 'battle_faint', 'battle_hit', 'battle_hurt', 'battle_launch', 'battle_lose', 'battle_miss', 'battle_win'];
-  const BATTLE_SND_FOR = { launch: 'battle_launch', strike: 'battle_hit', hurt: 'battle_hurt', crit: 'battle_crit', miss: 'battle_miss', faint: 'battle_faint', win: 'battle_win', lose: 'battle_lose' };
+  const BATTLE_SND_FOR = { strike: 'battle_hit', hurt: 'battle_hurt', crit: 'battle_crit', miss: 'battle_miss', faint: 'battle_faint', win: 'battle_win', lose: 'battle_lose' };
   // Per-sound mix (gain) and, where useful, a tiny offset into the file that skips leading silence / encoder padding.
   const BATTLE_SND_GAIN = { battle_launch: 0.9, battle_hit: 1.0, battle_hurt: 1.0, battle_crit: 1.0, battle_miss: 1.0, battle_faint: 1.0, battle_win: 0.9, battle_lose: 0.9,
     attack_flames: 0.85, attack_lightning: 0.85, attack_lipo: 0.9, attack_rock: 0.95, attack_wind: 0.9, attack_static: 0.8, attack_beam: 0.85, attack_parts: 0.85, attack_cosmic: 0.85, attack_contact: 0.95 };
@@ -326,7 +326,6 @@
           const r = battleSndReady(file) ? playBattleSound(file, o) : null;
           if (r) {
             skipSynth = true;
-            if (name === 'launch') scheduleLaunchMotors(r);   // prop buzz starts on the 5th (last) startup beep, not with the first
             if (name === 'faint') bsLastFaintAt = performance.now();
           }
         }
@@ -334,27 +333,6 @@
     } catch (e) { skipSynth = false; }
     if (!skipSynth && window.WhoopSfx) window.WhoopSfx.play(name, arg);
   };
-  // Battle start: the startup tones (battle_launch.mp3) play as the fight screen opens; the drone prop buzz that the
-  // old launch sound started right away now waits for the 5th (last) startup beep, measured at 2200 ms into the file.
-  const LAUNCH_LAST_BEEP_MS = 2200;
-  let launchMotorT = 0, launchMotorFight = null, launchMotorGen = 0;
-  function cancelLaunchMotors() { launchMotorGen++; if (launchMotorT) { clearTimeout(launchMotorT); launchMotorT = 0; } launchMotorFight = null; }
-  function scheduleLaunchMotors(r) {
-    cancelLaunchMotors();
-    const f = fight, el = f && f.el, gen = launchMotorGen;
-    if (!f) return;
-    launchMotorFight = f;
-    // r.startAt: wall-clock time the tones become audible. The file plays at normal speed (no SLOWMO), so add 2200 ms.
-    const wait = Math.max(0, (r && r.startAt != null ? r.startAt : performance.now()) + LAUNCH_LAST_BEEP_MS - performance.now());
-    launchMotorT = setTimeout(() => {
-      if (gen !== launchMotorGen) return;
-      launchMotorT = 0; launchMotorFight = null;
-      // Don't start the motors if the battle was left / ended, another battle started, or SFX was muted meanwhile.
-      if (!fight || fight !== f || fight.over || (el && !el.isConnected) || (f.el && !f.el.isConnected) || !battleSndOn()) return;
-      try { if (window.WhoopSfx && WhoopSfx.state && !WhoopSfx.state().enabled) return; } catch (e) { }
-      try { window.WhoopSfx && WhoopSfx.play('buzzAction', 1); } catch (e) { }
-    }, wait);
-  }
   let bsAttackSndAt = -1e9;
   const bsAttackSndRecent = () => performance.now() - bsAttackSndAt < 1500 * SLOWMO;
   // Your whoop crashing: the fall starts when it is marked down; the old faint sound only played later with the KO box.
@@ -7045,10 +7023,11 @@
   }
   function renderFight() {
     try { preloadArt([monSrcOf(fight.drone), 'img/npc/robot_lady_b_portrait.webp']); } catch (e) { }
-    cancelLaunchMotors();
     preloadBattleSounds();
-    const el = openLayer(fightHtml(), { fight: true, bags: false, onClose: () => { stopAttackFx(); cancelLaunchMotors(); playSfx('buzzStop'); } });
-    playSfx('launch');   // startup tones begin right as the fight screen opens
+    const el = openLayer(fightHtml(), { fight: true, bags: false, onClose: () => { stopAttackFx(); playSfx('buzzStop'); } });
+    // Fight start: no startup tones any more (battle_launch.mp3 now plays on the evolution reveal). Only the drone motors start,
+    // right away, through the same WhoopSfx path (Battle & UI SFX toggle / volume) the old launch used.
+    try { window.WhoopSfx && WhoopSfx.play('buzzAction', 1); } catch (e) { }
     timingRingOpen = false;
     const f = fight;
     f.el = el; f.move = rememberedMove();
@@ -7880,7 +7859,7 @@
   }
   function winFight() {
     const f = fight; if (!f || f.over) return;
-    f.over = true; cancelLaunchMotors();
+    f.over = true;
     if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
     playSfx('buzzStop'); playSfx('win');
     if (f.type === 'friend') { friendBattleOver(f, true); return; }   // friend battle: its own small reward, no streak/journal fight count
@@ -8364,7 +8343,7 @@
 
   function loseFight() {
     const f = fight; if (!f || f.over) return;
-    f.over = true; cancelLaunchMotors();
+    f.over = true;
     if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
     playSfx('defeat'); setTimeout(() => playSfx('lose'), 700);
     if (f.type === 'friend') { friendBattleOver(f, false); return; }
@@ -8396,7 +8375,7 @@
   function endFightFlee(forced) {
     const f = fight;
     if (!f) return;
-    f.over = true; cancelLaunchMotors();
+    f.over = true;
     if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
     if (f.type === 'friend') { friendBattleOver(f, false, true); return; }   // forfeiting a friend battle counts as a loss
     save.journal.flees++;
@@ -10375,6 +10354,7 @@
     el.innerHTML = `<div class="evo-stage"><div class="evo-glow"></div><img class="evo-img" src="${(() => { const b = monSrc(from.mon, from.sex, from.shiny, false, from.xmasVariant, from); return (to.golden && goldUrlOf(b)) || b; })()}" alt="">
       <div class="evo-ball"></div></div><div class="evo-text">What? ${esc(from.name)} is evolving!</div>`;
     document.body.appendChild(el);
+    try { bsLoad('battle_launch'); } catch (e) { }   // startup tones ready before the reveal
     const img = $('.evo-img', el), txt = $('.evo-text', el);
     const newSrc = monSrc(to.mon, to.sex, to.shiny, true, to.xmasVariant, to);
     const pre = new Image(); pre.src = newSrc;
@@ -10388,7 +10368,11 @@
     step(T.shake, 'light', () => stage('light'));
     step(T.cover, 'swap', () => { img.src = (to.golden && goldUrlOf(newSrc)) || newSrc; img.classList.add('sil'); stage('covered'); });
     step(T.hold, 'sil', () => stage('sil'));
-    step(T.fade, 'reveal', () => { stage('reveal'); img.classList.remove('sil'); });
+    step(T.fade, 'reveal', () => {
+      stage('reveal'); img.classList.remove('sil');
+      // The newly evolved form is revealed here: the startup tones (battle_launch.mp3) play, following Battle & UI SFX toggle / volume.
+      try { playBattleSound('battle_launch'); } catch (e) { }
+    });
     step(T.fill, 'done', () => { stage('done'); playSfx('levelup'); txt.innerHTML = `${esc(from.name)} evolved into <b>${esc(speciesLabel(to))}</b>!`; });
     step(T.end, 'close', () => { el.remove(); if (done) done(); });
     const order = ['shake', 'light', 'sil', 'reveal'];
