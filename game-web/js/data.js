@@ -717,14 +717,13 @@ window.WS_DATA = {
   // Test build 1.1.1-test2: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test3: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.1.1-test4',
+    version: '1.1.1-test5',
     sections: [
       { icon: '✨', title: "What's New", bullets: [
         'Whoop Casino redo: remade machine with golden -1x and +1x buttons, up to 3 sets of rollers, and the original lever.',
         'Compass / weather button: the compass shows while the map moves and switches to the weather icon when it stops. Tap it for the weather boost page.',
         'Challenge notifications: a slide-out notice at the bottom right when a daily or weekly challenge is complete.',
         'DroneDex discovery: a new scanning scene when you catch a drone that is new to your DroneDex.',
-        'New battle sounds: sounds for each attack animation plus launch, hit, hurt, crit, miss, faint, win and lose.',
         'Polish: smoother camera, button presses, sliding menus, queued notifications, rolling $H and XP, preloaded art, idle drone bob, battle hit reactions, synced attack sounds and softer map style changes.'
       ] }
     ]

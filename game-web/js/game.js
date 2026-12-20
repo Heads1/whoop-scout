@@ -160,61 +160,7 @@
     return list[list.length - 1];
   }
   const rarityById = id => D.RARITY.find(r => r.id === id) || D.RARITY[0];
-  const BATTLE_SND_FOR = { launch: 'battle_launch', strike: 'battle_hit', hurt: 'battle_hurt', crit: 'battle_crit', miss: 'battle_miss', faint: 'battle_faint', win: 'battle_win', lose: 'battle_lose' };
-  const playSfx = (name, arg) => {
-    if (window.WhoopSfx) window.WhoopSfx.play(name, arg);
-    try {
-      if (!fight) return;
-      if (name === 'miss' && timingRingOpen) return;   // the attack-ring timing "miss" is not a battle miss
-      const f = BATTLE_SND_FOR[name]; if (f) playBattleSound(f);
-    } catch (e) { }
-  };
-  let timingRingOpen = false;
-  // New battle sounds (audio/battle/*.mp3, unchanged files). They follow the "Battle & UI SFX" toggle and volume,
-  // same as the existing battle sounds, and play alongside them.
-  const BATTLE_SND_FILES = ['attack_beam', 'attack_contact', 'attack_cosmic', 'attack_flames', 'attack_lightning', 'attack_lipo', 'attack_parts', 'attack_rock', 'attack_static', 'attack_wind', 'battle_crit', 'battle_faint', 'battle_hit', 'battle_hurt', 'battle_launch', 'battle_lose', 'battle_miss', 'battle_win'];
-  const battleSndPool = {};
-  const battleSndOn = () => save.settings.sfx !== false && params.get('nosfx') !== '1';
-  const battleSndVol = () => clamp(Number(save.settings.sfxVol == null ? 0.7 : save.settings.sfxVol), 0, 1);
-  function battleSndEl(file) {
-    const pool = battleSndPool[file] || (battleSndPool[file] = []);
-    let a = pool.find(x => x.paused || x.ended);
-    if (!a && pool.length < 3) { a = new Audio('audio/battle/' + file + '.mp3'); a.preload = 'auto'; pool.push(a); }
-    if (!a) a = pool[0];
-    return a;
-  }
-  function preloadBattleSounds() { try { for (const f of BATTLE_SND_FILES) battleSndEl(f); } catch (e) { } }
-  const battleSndLog = [];
-  function playBattleSound(file, delayMs) {
-    if (!BATTLE_SND_FILES.includes(file)) return;
-    const go = () => {
-      try {
-        if (!battleSndOn()) return;
-        const a = battleSndEl(file);
-        a.volume = battleSndVol();
-        try { a.currentTime = 0; } catch (e) { }
-        battleSndLog.push({ file, t: Date.now() }); if (battleSndLog.length > 60) battleSndLog.shift();
-        const pr = a.play(); if (pr && pr.catch) pr.catch(() => {});
-      } catch (e) { /* a missing sound never blocks the battle */ }
-    };
-    if (delayMs > 0) setTimeout(go, delayMs); else go();
-  }
-  window.__wsBattleSndLog = battleSndLog;
-  // Attack sounds are synced so each sound's loudest moment lands on the animation's impact frame (idea 11).
-  const ATTACK_FX_HIT_AT = { flames: 265, lightning: 155, lipo: 465, rock: 410, wind: 310, static: 260, beam: 195, parts: 340, cosmic: 350, contact: 240 };
-  const ATTACK_SND_PEAK_AT = { flames: 240, lightning: 200, lipo: 470, rock: 410, wind: 170, static: 50, beam: 340, parts: 350, cosmic: 350, contact: 240 };
-  let attackDuckT = 0;
-  function playAttackSound(kind) {
-    if (!kind || ATTACK_FX_HIT_AT[kind] == null) return;
-    const delay = Math.max(0, ATTACK_FX_HIT_AT[kind] - ATTACK_SND_PEAK_AT[kind]) * SLOWMO;
-    playBattleSound('attack_' + kind, delay);
-    // idea 11: duck the battle music slightly while the attack sound plays
-    if (window.WhoopRadio && WhoopRadio.setAttackDuck) {
-      WhoopRadio.setAttackDuck(true);
-      clearTimeout(attackDuckT);
-      attackDuckT = setTimeout(() => { try { WhoopRadio.setAttackDuck(false); } catch (e) { } }, delay + 1300);
-    }
-  }
+  const playSfx = (name, arg) => { if (window.WhoopSfx) window.WhoopSfx.play(name, arg); };
 
   // ------------------------------------------------------------------ v0.7 monsters (25-species roster with real art)
   const MON_ALL = window.WS_MONSTERS || [];
@@ -6864,7 +6810,6 @@
     try { preloadArt([monSrcOf(fight.drone), 'img/npc/robot_lady_b_portrait.webp']); } catch (e) { }
     const el = openLayer(fightHtml(), { fight: true, bags: false, onClose: () => { stopAttackFx(); playSfx('buzzStop'); } });
     setTimeout(() => playSfx('launch'), 120);
-    preloadBattleSounds();
     const f = fight;
     f.el = el; f.move = rememberedMove();
     $('.gscreen', el).classList.add('f2-host');
@@ -6966,7 +6911,6 @@
   }
   function openAttackTiming(mv, onLock) {
     const f = fight;
-    timingRingOpen = true;
     if (!f || !f.el || f.over) return;
     const prev = fq('#f2-timing');
     if (prev) prev.remove();
@@ -7013,7 +6957,6 @@
       playSfx((res.tier === 'perfect' || res.tier === 'full') ? 'super' : res.tier === 'half' ? 'hit' : 'miss');
       setTimeout(() => {
         ov.remove();
-        timingRingOpen = false;
         onLock(res);
       }, 360 * SLOWMO);
     };
@@ -7420,10 +7363,9 @@
   }
   function playAttackAnim(who, mv, onHit) {
     const kind = attackFxKind(mv, who === 'mine' ? 'me' : 'foe');
-    if (!kind) { playAttackSound('contact'); lunge(who, onHit); return; }
+    if (!kind) { lunge(who, onHit); return; }
     let fired = false;
     const hit = () => { if (fired) return; fired = true; onHit(); };
-    playAttackSound(kind);
     try { window.WS_ATTACK_FX.play({ who, kind, slowmo: SLOWMO, onHit: hit }); } catch (e) { hit(); }
   }
   function doAttack(timing) {
