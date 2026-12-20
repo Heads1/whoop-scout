@@ -52,7 +52,8 @@
     applyVolume();
     return audio;
   }
-  function applyVolume() { if (audio) audio.volume = Math.max(0, Math.min(1, volume * (ducked ? DUCK : 1))); }
+  let attackDucked = false;
+  function applyVolume() { if (audio) audio.volume = Math.max(0, Math.min(1, volume * (ducked ? DUCK : 1) * (attackDucked ? 0.6 : 1))); }
   function refillBag() {
     bag = tracks.map((_, i) => i);
     for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
@@ -153,6 +154,7 @@
     },
     setVolume(v) { volume = Math.max(0, Math.min(1, Number(v))); applyVolume(); emit(); },
     setDuck(on) { ducked = !!on; applyVolume(); },
+    setAttackDuck(on) { attackDucked = !!on; applyVolume(); },
     next() { if (enabled) next('skip'); },
     // App lifecycle: Android onPause/onResume (via MainActivity JS hooks) and document visibility.
     nativePause() { nativePaused = true; if (audio && !audio.paused) audio.pause(); },

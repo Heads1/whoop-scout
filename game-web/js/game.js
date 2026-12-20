@@ -160,7 +160,61 @@
     return list[list.length - 1];
   }
   const rarityById = id => D.RARITY.find(r => r.id === id) || D.RARITY[0];
-  const playSfx = (name, arg) => { if (window.WhoopSfx) window.WhoopSfx.play(name, arg); };
+  const BATTLE_SND_FOR = { launch: 'battle_launch', strike: 'battle_hit', hurt: 'battle_hurt', crit: 'battle_crit', miss: 'battle_miss', faint: 'battle_faint', win: 'battle_win', lose: 'battle_lose' };
+  const playSfx = (name, arg) => {
+    if (window.WhoopSfx) window.WhoopSfx.play(name, arg);
+    try {
+      if (!fight) return;
+      if (name === 'miss' && timingRingOpen) return;   // the attack-ring timing "miss" is not a battle miss
+      const f = BATTLE_SND_FOR[name]; if (f) playBattleSound(f);
+    } catch (e) { }
+  };
+  let timingRingOpen = false;
+  // New battle sounds (audio/battle/*.mp3, unchanged files). They follow the "Battle & UI SFX" toggle and volume,
+  // same as the existing battle sounds, and play alongside them.
+  const BATTLE_SND_FILES = ['attack_beam', 'attack_contact', 'attack_cosmic', 'attack_flames', 'attack_lightning', 'attack_lipo', 'attack_parts', 'attack_rock', 'attack_static', 'attack_wind', 'battle_crit', 'battle_faint', 'battle_hit', 'battle_hurt', 'battle_launch', 'battle_lose', 'battle_miss', 'battle_win'];
+  const battleSndPool = {};
+  const battleSndOn = () => save.settings.sfx !== false && params.get('nosfx') !== '1';
+  const battleSndVol = () => clamp(Number(save.settings.sfxVol == null ? 0.7 : save.settings.sfxVol), 0, 1);
+  function battleSndEl(file) {
+    const pool = battleSndPool[file] || (battleSndPool[file] = []);
+    let a = pool.find(x => x.paused || x.ended);
+    if (!a && pool.length < 3) { a = new Audio('audio/battle/' + file + '.mp3'); a.preload = 'auto'; pool.push(a); }
+    if (!a) a = pool[0];
+    return a;
+  }
+  function preloadBattleSounds() { try { for (const f of BATTLE_SND_FILES) battleSndEl(f); } catch (e) { } }
+  const battleSndLog = [];
+  function playBattleSound(file, delayMs) {
+    if (!BATTLE_SND_FILES.includes(file)) return;
+    const go = () => {
+      try {
+        if (!battleSndOn()) return;
+        const a = battleSndEl(file);
+        a.volume = battleSndVol();
+        try { a.currentTime = 0; } catch (e) { }
+        battleSndLog.push({ file, t: Date.now() }); if (battleSndLog.length > 60) battleSndLog.shift();
+        const pr = a.play(); if (pr && pr.catch) pr.catch(() => {});
+      } catch (e) { /* a missing sound never blocks the battle */ }
+    };
+    if (delayMs > 0) setTimeout(go, delayMs); else go();
+  }
+  window.__wsBattleSndLog = battleSndLog;
+  // Attack sounds are synced so each sound's loudest moment lands on the animation's impact frame (idea 11).
+  const ATTACK_FX_HIT_AT = { flames: 265, lightning: 155, lipo: 465, rock: 410, wind: 310, static: 260, beam: 195, parts: 340, cosmic: 350, contact: 240 };
+  const ATTACK_SND_PEAK_AT = { flames: 240, lightning: 200, lipo: 470, rock: 410, wind: 170, static: 50, beam: 340, parts: 350, cosmic: 350, contact: 240 };
+  let attackDuckT = 0;
+  function playAttackSound(kind) {
+    if (!kind || ATTACK_FX_HIT_AT[kind] == null) return;
+    const delay = Math.max(0, ATTACK_FX_HIT_AT[kind] - ATTACK_SND_PEAK_AT[kind]) * SLOWMO;
+    playBattleSound('attack_' + kind, delay);
+    // idea 11: duck the battle music slightly while the attack sound plays
+    if (window.WhoopRadio && WhoopRadio.setAttackDuck) {
+      WhoopRadio.setAttackDuck(true);
+      clearTimeout(attackDuckT);
+      attackDuckT = setTimeout(() => { try { WhoopRadio.setAttackDuck(false); } catch (e) { } }, delay + 1300);
+    }
+  }
 
   // ------------------------------------------------------------------ v0.7 monsters (25-species roster with real art)
   const MON_ALL = window.WS_MONSTERS || [];
@@ -1986,9 +2040,68 @@
 
   // ------------------------------------------------------------------ toasts / HUD
   const toastTimers = new WeakMap();
+
+  // ------------------------------------------------------------------ challenge slide-out notifications (bottom right)
+  // Slides out from the right edge just above the Robot Lady challenges button when a daily / weekly challenge completes.
+  // Queued (idea 4) so one finishes sliding out before the next slides in; the existing green challenge toast is kept.
+  const cnQueue = [];
+  let cnBusy = false, cnEl = null;
+  function challengeNotifEl() {
+    if (cnEl && cnEl.isConnected) return cnEl;
+    cnEl = document.createElement('div'); cnEl.id = 'cn-pill';
+    cnEl.innerHTML = '<span class="cn-ic"><img src="img/npc/robot_lady_b_portrait.webp" alt="" draggable="false"></span><span class="cn-tx"></span>';
+    document.body.appendChild(cnEl);
+    return cnEl;
+  }
+  function cnPlace(pill) {
+    const d = document.getElementById('hud-daily');
+    let bottom = 88;
+    if (d && !d.classList.contains('hidden')) { const r = d.getBoundingClientRect(); if (r.height) bottom = window.innerHeight - r.top + 10; }
+    pill.style.bottom = bottom + 'px';
+  }
+  function showChallengeNotif(text) { cnQueue.push(text); cnNext(); }
+  function cnNext() {
+    if (cnBusy || !cnQueue.length) return;
+    if (toastActive || toastQueue.length) { setTimeout(cnNext, 200); return; }
+    cnBusy = true;
+    const text = cnQueue.shift();
+    const pill = challengeNotifEl();
+    cnPlace(pill);
+    pill.querySelector('.cn-tx').textContent = text;
+    pill.classList.remove('in');
+    void pill.offsetWidth;
+    requestAnimationFrame(() => pill.classList.add('in'));
+    setTimeout(() => {
+      pill.classList.remove('in');
+      setTimeout(() => { cnBusy = false; cnNext(); toastQueuePump(); }, 420);
+    }, 380 + 2600);
+  }
+  // idea 4: toasts wait their turn so they never overlap; each finishes before the next shows.
+  const toastQueue = [];
+  let toastActive = null;
+  function toastQueuePump() {
+    if (toastActive || cnBusy || !toastQueue.length) return;
+    const job = toastQueue.shift();
+    toastActive = job;
+    job.run(() => { if (toastActive === job) toastActive = null; setTimeout(() => { toastQueuePump(); cnNext(); }, 120); });
+  }
   function toast(msg, kind = '', key = '') {
     const box = $('#toasts');
     if (!box) return;
+    const text0 = String(msg == null ? '' : msg);
+    const k0 = key || text0;
+    const pinned0 = typeof k0 === 'string' && k0.indexOf('save-') === 0;
+    const existing = [...box.querySelectorAll('.toast')].find(t => t.dataset.toastKey === k0 || t.textContent === text0);
+    if (!pinned0 && !existing && (toastActive || cnBusy || toastQueue.length)) {
+      toastQueue.push({ run: done => toastShowNow(msg, kind, key, done) });
+      return;
+    }
+    if (!pinned0 && !existing && !toastActive) toastActive = { el: null };
+    toastShowNow(msg, kind, key, null);
+  }
+  function toastShowNow(msg, kind = '', key = '', done = null) {
+    const box = $('#toasts');
+    if (!box) { if (done) done(); return; }
     const text = String(msg == null ? '' : msg);
     const k = key || text;
     const pinned = typeof k === 'string' && k.indexOf('save-') === 0;
@@ -2008,7 +2121,8 @@
     el.dataset.toastKey = k;
     el.className = 'toast' + (kind ? ' ' + kind : '');
     el.textContent = text;
-    toastTimers.set(el, setTimeout(() => { el.remove(); toastTimers.delete(el); }, pinned ? 8000 : 2600));
+    toastTimers.set(el, setTimeout(() => { el.remove(); toastTimers.delete(el); if (done) done(); else if (!pinned && toastActive && !toastActive.run) { toastActive = null; toastQueuePump(); cnNext(); } }, pinned ? 8000 : 2600));
+    if (toastActive && !pinned) toastActive.el = el;
   }
   function droneBagSvg(tierCfg) {
     const pCol = (tierCfg && tierCfg.packColor) || '#8B5CF6';
@@ -2061,11 +2175,49 @@
     while (fs > 9 && el.scrollWidth > maxW) { fs -= 0.5; el.style.fontSize = fs + 'px'; } // ellipsis (CSS) is the last resort
     el.dataset.fs = String(fs);
   }
+  // ideas 5 & 6: count the $H balance and ease the XP bar when they change; pulse the level pill on a level-up.
+  let hudBuxShown = null, hudBuxRaf = 0, hudXpShown = null, hudXpLevel = null, hudXpRaf = 0;
+  const hudEase = u => 1 - Math.pow(1 - u, 3);
+  function rollHudBux(to) {
+    const el = $('#hud-bux'); if (!el) return;
+    to = Number(to) || 0;
+    if (hudBuxShown == null || hudBuxShown === to) { hudBuxShown = to; el.textContent = '$H ' + fmt(to); return; }
+    const from = hudBuxShown, t0 = performance.now(), dur = 1400;
+    if (hudBuxRaf) cancelAnimationFrame(hudBuxRaf);
+    const f = now => {
+      const u = Math.min(1, (now - t0) / dur);
+      hudBuxShown = from + (to - from) * hudEase(u);
+      el.textContent = '$H ' + fmt(Math.round(hudBuxShown));
+      if (u < 1) hudBuxRaf = requestAnimationFrame(f); else { hudBuxRaf = 0; hudBuxShown = to; el.textContent = '$H ' + fmt(to); }
+    };
+    hudBuxRaf = requestAnimationFrame(f);
+  }
+  function rollHudXp(to, level) {
+    const el = $('#hud-xp'); if (!el) return;
+    const leveled = hudXpLevel != null && level > hudXpLevel;
+    hudXpLevel = level;
+    if (leveled) { const pill = document.getElementById('hud-level') || $('#hud-lvl-text'); if (pill) { pill.classList.remove('pv-pulse'); void pill.offsetWidth; pill.classList.add('pv-pulse'); } }
+    if (hudXpShown == null || (hudXpShown === to && !leveled)) { hudXpShown = to; el.style.width = to + '%'; return; }
+    const from = leveled ? 100 : hudXpShown, start = leveled ? 0 : hudXpShown;
+    const t0 = performance.now(), dur = 900;
+    if (hudXpRaf) cancelAnimationFrame(hudXpRaf);
+    const f = now => {
+      const u = Math.min(1, (now - t0) / dur);
+      let v;
+      if (leveled && u < 0.35) v = from + (100 - from) * hudEase(u / 0.35);
+      else if (leveled) v = start + (to - start) * hudEase((u - 0.35) / 0.65);
+      else v = from + (to - from) * hudEase(u);
+      hudXpShown = v;
+      el.style.width = v + '%';
+      if (u < 1) hudXpRaf = requestAnimationFrame(f); else { hudXpRaf = 0; hudXpShown = to; el.style.width = to + '%'; }
+    };
+    hudXpRaf = requestAnimationFrame(f);
+  }
   function updateHud() {
     $('#hud-lvl-text').textContent = `LV. ${save.level}`;
     fitHudPilotName();
-    $('#hud-bux').textContent = `$H ${fmt(save.bux)}`;
-    $('#hud-xp').style.width = (save.level >= D.MAX_LEVEL ? 100 : Math.round(100 * save.xp / xpNeed(save.level))) + '%';
+    rollHudBux(save.bux);
+    rollHudXp(save.level >= D.MAX_LEVEL ? 100 : Math.round(100 * save.xp / xpNeed(save.level)), save.level);
     $('#btn-dronebag').classList.toggle('hidden', !save.droneBag.owned);
     $('#dronebag-count').textContent = `${bagCount()}/${save.droneBag.cap || D.BAG_LADDER[0].cap}`;
     updateDroneBagAppearance();
@@ -2199,7 +2351,23 @@
     // Audit fix: screens that subscribe to live data (Friends) hang their unsubscribe on el._onClose; run it so
     // each visit doesn't leave a listener (and its detached screen) behind.
     if (typeof item.el._onClose === 'function') { try { item.el._onClose(); } catch (e) { } item.el._onClose = null; }
-    item.el.remove();
+    // idea 3: slide the page out with a fade, then remove it
+    const closingEl = item.el;
+    if (!item.opts.fight && closingEl.querySelector(':scope > .gscreen, :scope > .sheet')) {
+      try {
+        const ghost = closingEl.cloneNode(true);
+        ghost.removeAttribute('id');
+        ghost.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+        ghost.querySelectorAll('[data-close]').forEach(n => n.removeAttribute('data-close'));
+        ghost.classList.add('pv-close', 'pv-ghost');
+        ghost.style.pointerEvents = 'none';
+        ghost.removeAttribute('data-close');
+        ghost.setAttribute('aria-hidden', 'true');
+        closingEl.parentNode.insertBefore(ghost, closingEl);
+        setTimeout(() => ghost.remove(), 300);
+      } catch (e) { }
+    }
+    closingEl.remove();
     refreshBagBar();
     if (typeof syncEnv === 'function') syncEnv();
     if (!stack.length) {
@@ -2209,6 +2377,7 @@
     return true;
   }
   function openLayer(html, opts = {}) {
+    document.querySelectorAll('.pv-ghost').forEach(g => g.remove());
     const wrap = document.createElement('div');
     wrap.className = 'layer-item';
     if (opts.sheet) {
@@ -2224,6 +2393,8 @@
     markScreenChange();
     $('#layer').appendChild(wrap);
     stack.push({ el: wrap, opts, openedAt: performance.now() });
+    // idea 3: slide menus and pages in
+    if (!opts.fight) { wrap.classList.add('pv-pre'); requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.remove('pv-pre'))); }
     if (typeof bumpCoverGen === 'function') bumpCoverGen();
     hydrate(wrap);
     if (opts.onOpen) opts.onOpen(wrap);
@@ -2594,7 +2765,7 @@
         // CA-55: no world copies. With them on, MapLibre's marker smart-wrap parks far/off-screen markers at a stuck
         // screen spot (often up in the sky) instead of where project() says; markers must sit exactly on the ground.
         renderWorldCopies: false,
-        doubleClickZoom: false, boxZoom: false, minZoom: ZMIN, maxZoom: ZMAX, fadeDuration: 0, preserveDrawingBuffer: params.has('shot'),
+        doubleClickZoom: false, boxZoom: false, minZoom: ZMIN, maxZoom: ZMAX, fadeDuration: 0, preserveDrawingBuffer: true,   // idea 12: lets the map-style crossfade snapshot the previous look
         // t489: the map draws at most 2x pixels (min(devicePixelRatio, 2)) to save GPU/battery on 3x phones.
         // ?mapdpr=N overrides the cap for tests (e.g. ?mapdpr=3 for native sharpness on a 3x phone).
         pixelRatio: Math.min(window.devicePixelRatio || 1, Number(params.get('mapdpr')) > 0 ? Number(params.get('mapdpr')) : 2)
@@ -2624,6 +2795,7 @@
       renderSpots(); renderSpawns();
       map.on('zoom', updateMapPerspective);
       map.on('move', updateMapPerspective);
+      cwInit();
       map.on('pitch', updateMapPerspective);
       map.on('moveend', spotVisibleSpawns);
       map.on('zoomend', spotVisibleSpawns);
@@ -2652,7 +2824,7 @@
   }
 
   // camera + hero animation loop
-  let shownBearing = 0, heroFrame = 0, lastFrameAt = 0, cameraBusy = false;
+  let shownBearing = 0, heroFrame = 0, lastFrameAt = 0, cameraBusy = false, camEaseLast = 0;
   // Map gestures, all handled here (MapLibre's own touch zoom/rotate is off):
   //  - one finger drag  -> rotate around the hero (Pokemon GO style); taps still reach markers
   //  - two fingers      -> pinch zooms, twist rotates (tilt follows zoom)
@@ -2898,7 +3070,13 @@
       if (!cameraBusy) {
         const c = map.getCenter();
         if (Math.abs(c.lat - displayPos.lat) > RECENTRE_EPS_DEG || Math.abs(c.lng - displayPos.lon) > RECENTRE_EPS_DEG) {
-          map.jumpTo({ center: [displayPos.lon, displayPos.lat] });
+          // idea 1: ease the follow camera toward the pilot (tau 0.55 s) so it starts and stops smoothly
+          const nowE = performance.now();
+          const dtE = camEaseLast ? Math.min(0.1, (nowE - camEaseLast) / 1000) : 0.016; camEaseLast = nowE;
+          const kE = 1 - Math.exp(-dtE / 0.55);
+          let la = c.lat + (displayPos.lat - c.lat) * kE, lo = c.lng + (displayPos.lon - c.lng) * kE;
+          if (Math.abs(displayPos.lat - la) < RECENTRE_EPS_DEG && Math.abs(displayPos.lon - lo) < RECENTRE_EPS_DEG) { la = displayPos.lat; lo = displayPos.lon; }
+          map.jumpTo({ center: [lo, la] });
         }
       }
       const pt = map.project([displayPos.lon, displayPos.lat]);
@@ -4322,11 +4500,42 @@
     if (!frameEnvCache || now - frameEnvAt > 1000) { frameEnvCache = currentEnvState(); frameEnvAt = now; }
     return frameEnvCache;
   }
+  // idea 12: soft transitions between day, night and weather map styles: snapshot the old look and fade it out over the new one.
+  let envFadeSig = null, envFadeOv = null, envFadeSnap = false, envFadeT = 0;
+  function envSigOf(st) { const w = st.weights; return w.day.toFixed(2) + ',' + w.dawn.toFixed(2) + ',' + w.dusk.toFixed(2) + ',' + w.night.toFixed(2) + '|' + st.weather + '|' + (st.windy ? 1 : 0); }
+  function envFadeBefore(st, forceMap) {
+    envFadeSnap = false;
+    try {
+      if (!map || !mapReady || !st || !st.weights) return;
+      const sig = envSigOf(st);
+      const changed = envFadeSig != null && sig !== envFadeSig;
+      envFadeSig = sig;
+      if (!changed || stack.length) return;
+      const mc = map.getCanvas();
+      if (!envFadeOv) { envFadeOv = document.createElement('canvas'); envFadeOv.id = 'pv-envfade'; envFadeOv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:9;opacity:0;'; document.getElementById('app').appendChild(envFadeOv); }
+      const W = window.innerWidth, H = window.innerHeight, d = window.devicePixelRatio || 1;
+      envFadeOv.width = W * d; envFadeOv.height = H * d;
+      const g = envFadeOv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H);
+      g.drawImage(mc, 0, 0, W, H);
+      const hero = document.getElementById('hero'); if (hero) { const hr = hero.getBoundingClientRect(); try { g.drawImage(hero, hr.left, hr.top, hr.width, hr.height); } catch (e) { } }
+      const wc = document.getElementById('weather-canvas'); if (wc) { try { g.drawImage(wc, 0, 0, W, H); } catch (e) { } }
+      envFadeOv.style.transition = 'none'; envFadeOv.style.opacity = '1';
+      envFadeSnap = true;
+    } catch (e) { envFadeSnap = false; }
+  }
+  function envFadeAfter() {
+    if (!envFadeSnap || !envFadeOv) return;
+    envFadeSnap = false;
+    const ov = envFadeOv;
+    requestAnimationFrame(() => requestAnimationFrame(() => { ov.style.transition = 'opacity 1100ms ease-in-out'; ov.style.opacity = '0'; }));
+  }
   function syncEnv(forceMap) {
     if (!E) return null;
     const st = currentEnvState();
     frameEnvCache = st; frameEnvAt = Date.now();
+    envFadeBefore(st, forceMap);
     E.applyMapTheme(mapReady ? map : null, st, forceMap);
+    envFadeAfter();
     if (E.updateDistanceFog) {
       const ref = displayPos || pos;
       let heroPt = null, ptch = 62;
@@ -4341,6 +4550,7 @@
     E.configureOverlay(st, { hidden: document.visibilityState === 'hidden', paused: stack.length > 0 });
     const btn = document.getElementById('hud-env');
     if (btn) btn.innerHTML = E.renderEnvIcon(st);
+    cwSyncIcon(st);
     if (envPopoverOpen) renderEnvPopover(st);
     return st;
   }
@@ -4351,6 +4561,82 @@
     syncEnv();
     if (mapReady) renderSpawns();
   }
+
+
+  // ------------------------------------------------------------------ compass / weather switch (top-left compass button)
+  // While the map moves the button shows the compass; about a second after the map stops it switches to the weather icon.
+  // The original separate weather icon (#hud-env) is hidden; its content is reused inside the compass button.
+  let cwStillTimer = 0, cwBuilt = false;
+  function cwBuild() {
+    const c = document.getElementById('hud-compass'), env = document.getElementById('hud-env');
+    if (!c || cwBuilt) return;
+    cwBuilt = true;
+    const svg = c.querySelector('svg');
+    if (svg) { const cp = document.createElement('span'); cp.className = 'cw-layer cw-cp'; svg.remove(); cp.appendChild(svg); c.appendChild(cp); }
+    const wx = document.createElement('span'); wx.className = 'cw-layer cw-wx'; wx.id = 'cw-wx';
+    if (env) wx.innerHTML = env.innerHTML;
+    c.appendChild(wx);
+    c.classList.add('cw-still');
+  }
+  function cwSyncIcon(st) {
+    cwBuild();
+    const wx = document.getElementById('cw-wx');
+    if (wx && E) { wx.innerHTML = E.renderEnvIcon(st || currentEnvState()); const sv = wx.querySelector('svg'); if (sv) { sv.setAttribute('width', '30'); sv.setAttribute('height', '30'); } }
+    const pg = document.getElementById('cw-page');
+    if (pg && pg.classList.contains('on')) renderWeatherBoostPage();
+  }
+  function cwMoving() {
+    const c = document.getElementById('hud-compass'); if (!c) return;
+    if (cwStillTimer) { clearTimeout(cwStillTimer); cwStillTimer = 0; }
+    c.classList.remove('cw-still');
+  }
+  function cwStopped() {
+    if (cwStillTimer) clearTimeout(cwStillTimer);
+    cwStillTimer = setTimeout(() => { cwStillTimer = 0; const c = document.getElementById('hud-compass'); if (c) c.classList.add('cw-still'); }, 1000);
+  }
+  function cwInit() {
+    cwBuild();
+    cwSyncIcon();
+    if (!map) return;
+    map.on('movestart', cwMoving);
+    map.on('move', cwMoving);
+    map.on('moveend', cwStopped);
+  }
+  function weatherBoostPageEl() {
+    let pg = document.getElementById('cw-page');
+    if (pg) return pg;
+    pg = document.createElement('div'); pg.id = 'cw-page';
+    document.body.appendChild(pg);
+    pg.addEventListener('click', ev => { if (ev.target.closest('.cw-x') || ev.target === pg) closeWeatherBoostPage(); });
+    return pg;
+  }
+  function renderWeatherBoostPage() {
+    const pg = weatherBoostPageEl();
+    const s = currentEnvState();
+    const sol = s.solar || {};
+    const fmtT = d => d ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+    const sunLine = sol.polar === 'day' ? '24h Daylight' : sol.polar === 'night' ? '24h Night' : 'Sunrise ' + fmtT(sol.sunrise) + ' · Sunset ' + fmtT(sol.sunset);
+    const wxBits = [];
+    if (s.tempC != null) wxBits.push(fmtTempC(s.tempC));
+    if (s.gustsKmh != null) wxBits.push('Gusts ' + fmtSpeedKmh(s.gustsKmh));
+    else if (s.windKmh != null) wxBits.push('Wind ' + fmtSpeedKmh(s.windKmh));
+    if (!wxBits.length && s.weatherSource === 'fallback') wxBits.push('Local clock');
+    const ctx = getSpawnContext(s);
+    const boosted = MON.filter(m => m.spawn && spawnWeight(m.spawn, ctx) > (m.spawn.w == null ? 1 : m.spawn.w));
+    const names = activeBoostedNames(ctx);
+    const shown = boosted.slice(0, 3);
+    const icon = E ? E.renderEnvIcon(s) : '';
+    pg.innerHTML = '<button class="cw-x" aria-label="Close">&#10005;</button>' +
+      '<div class="cw-top">' + icon + '</div>' +
+      '<h1>' + esc(E ? E.formatConditionTitle(s) : '') + '</h1>' +
+      '<div class="cw-sub">' + esc(wxBits.join(' · ') || 'Active') + '</div>' +
+      '<div class="cw-sun">' + esc(sunLine) + '</div>' +
+      (names.length ? '<div class="cw-card"><div class="cw-h">' + esc('Boosted: ' + names.slice(0, 3).join(', ')) + '</div>' +
+        '<div class="cw-row">' + shown.map(m => '<div class="cw-it"><img src="' + monSrc(m.num) + '" alt="" draggable="false"><div class="cw-nm">' + esc(m.name) + '</div><div class="cw-ty">' + esc(m.type || '') + '</div></div>').join('') + '</div></div>' : '') +
+      (s.demoOverride ? '<span class="cw-demo">Demo override</span>' : '');
+  }
+  function openWeatherBoostPage() { const pg = weatherBoostPageEl(); renderWeatherBoostPage(); pg.classList.remove('close'); pg.classList.add('pre'); pg.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => pg.classList.remove('pre'))); }
+  function closeWeatherBoostPage() { const pg = document.getElementById('cw-page'); if (!pg || !pg.classList.contains('on')) return; pg.classList.add('close'); pg.classList.remove('on'); setTimeout(() => pg.classList.remove('close'), 300); }
 
   // ------------------------------------------------------------------ wild spawns (deterministic per window)
   const CELL_LAT = 0.0012, CELL_LON = 0.0016;
@@ -5877,7 +6163,7 @@
       const wlist = wcActive();
       const list = dcToday(dcState()).filter(e => e && !e.done).concat(wlist);
       if (!list.length) return;
-      let changed = false, walkSave = false, completed = false, bonusDone = false;
+      let changed = false, walkSave = false, completed = false, bonusDone = false, doneDaily = false, doneWeekly = false;
       for (const cur of list) {
       const def = dcDefOf(cur); if (!def) continue;
       const before = cur.n;
@@ -5907,12 +6193,15 @@
       if (cur.n >= cur.goal) {
         cur.n = cur.goal; cur.done = trustedNow();
         completed = true;
+        if (wlist.includes(cur)) doneWeekly = true; else doneDaily = true;
       } else if (def.kind !== 'walk' || Math.floor(cur.n / 250) !== Math.floor(before / 250)) walkSave = true;
       }
       if (wlist.length) { const bd = wcSyncBonus(); if (bd) { bonusDone = true; completed = true; } }
       if (completed) {
         persist();
         toast(bonusDone ? `🤖 All 3 weekly challenges done! Claim your mystery drone from Robot Lady` : `🤖 Challenge complete! Tap the Challenges button to claim from Robot Lady`, 'good', 'daily-done');
+        if (doneDaily) showChallengeNotif('Daily Challenge Complete');
+        if (doneWeekly || bonusDone) showChallengeNotif('Weekly Challenge Complete');
         try { playSfx('super'); } catch (e) { /* ignore */ }
       } else if (walkSave) persist();
       if (changed) dailyRefreshUi();
@@ -6572,8 +6861,10 @@
     </div>`;
   }
   function renderFight() {
+    try { preloadArt([monSrcOf(fight.drone), 'img/npc/robot_lady_b_portrait.webp']); } catch (e) { }
     const el = openLayer(fightHtml(), { fight: true, bags: false, onClose: () => { stopAttackFx(); playSfx('buzzStop'); } });
     setTimeout(() => playSfx('launch'), 120);
+    preloadBattleSounds();
     const f = fight;
     f.el = el; f.move = rememberedMove();
     $('.gscreen', el).classList.add('f2-host');
@@ -6675,6 +6966,7 @@
   }
   function openAttackTiming(mv, onLock) {
     const f = fight;
+    timingRingOpen = true;
     if (!f || !f.el || f.over) return;
     const prev = fq('#f2-timing');
     if (prev) prev.remove();
@@ -6721,6 +7013,7 @@
       playSfx((res.tier === 'perfect' || res.tier === 'full') ? 'super' : res.tier === 'half' ? 'hit' : 'miss');
       setTimeout(() => {
         ov.remove();
+        timingRingOpen = false;
         onLock(res);
       }, 360 * SLOWMO);
     };
@@ -6871,7 +7164,16 @@
     n.style.animationDuration = 1100 * SLOWMO + 'ms';
     host.appendChild(n); setTimeout(() => n.remove(), 1150 * SLOWMO);
   }
-  function hitFx(which, crit) {
+  function hitFx(which, crit, dmg) {
+    // idea 10: screen shake scaled to damage, on every hit
+    if (dmg != null) {
+      const f2 = fq('#f2');
+      if (f2) {
+        const k = Math.min(1, Math.max(0, dmg) / 70), amp = 3 + 13 * k, kf = [], N = 8;
+        for (let i = 0; i <= N; i++) { const d = 1 - i / N; kf.push({ transform: i === N ? 'none' : 'translate(' + ((i % 2 ? 1 : -1) * amp * d) + 'px, ' + ((i % 3 ? 1 : -1) * amp * 0.5 * d) + 'px)' }); }
+        f2.animate(kf, { duration: (260 + 220 * k) * SLOWMO, easing: 'ease-out' });
+      }
+    }
     const el = fq(which === 'enemy' ? '#f2-enemy .f2-bob' : '#f2-mine .f2-bob');
     if (!el) return;
     el.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(3) saturate(0)' }, { filter: 'brightness(1)' }, { filter: 'brightness(2.4) saturate(0)' }, { filter: 'brightness(1)' }], { duration: 360 * SLOWMO });
@@ -6956,7 +7258,7 @@
         }
         if (tMult !== 1) total = Math.max(1, Math.round(total * tMult));
         addHp(tgt, -total);
-        hitFx(tEl, anyCrit || tMult === 1.5);
+        hitFx(tEl, anyCrit || tMult === 1.5, total);
         playSfx(anyCrit ? 'crit' : (tgt === 'me' ? 'hurt' : 'strike'));
         const hitTag = tMult === 1.5 ? 'PERFECT ' : tMult === 0.5 ? 'HALF ' : '';
         fxText(tEl, (anyCrit ? 'CRIT ' : hitTag) + `−${total}` + (hits > 1 ? ` ×${hits}` : ''), (tgt === 'me' ? 'hurt ' : '') + (anyCrit || tMult === 1.5 ? 'crit' : ''));
@@ -7118,9 +7420,10 @@
   }
   function playAttackAnim(who, mv, onHit) {
     const kind = attackFxKind(mv, who === 'mine' ? 'me' : 'foe');
-    if (!kind) { lunge(who, onHit); return; }
+    if (!kind) { playAttackSound('contact'); lunge(who, onHit); return; }
     let fired = false;
     const hit = () => { if (fired) return; fired = true; onHit(); };
+    playAttackSound(kind);
     try { window.WS_ATTACK_FX.play({ who, kind, slowmo: SLOWMO, onHit: hit }); } catch (e) { hit(); }
   }
   function doAttack(timing) {
@@ -7744,6 +8047,7 @@
     toast(`${e.name} added to Drone Bag (Crashed — repair before flying)`, 'good');
     if (isNewDex) {
       closeTop();
+      try { preloadArt([monSrcOf(e)]); } catch (er) { }
       openDexUnlockReveal(e, () => openAfterFight());
     } else {
       afterFightContinue();
@@ -7754,36 +8058,46 @@
     if (prev) prev.remove();
     const sp = monByNum(e.mon);
     const rar = rarityById(e.rarity);
+    const isEvo = !!(e.evolved && evoOf(e.mon));
     const wrap = document.createElement('div');
-    wrap.className = 'dex-reveal-wrap';
+    wrap.className = 'dex-reveal-wrap dd';
     wrap.id = 'dex-reveal';
     wrap.setAttribute('data-close', '1');
-    wrap.innerHTML = `
-      <div class="dex-reveal-sun"></div>
-      <div class="dex-reveal-stage">
-        <div class="dex-reveal-mon silhouette" id="dr-mon">${monImg({ mon: e.mon, sex: e.sex, shiny: e.shiny, golden: e.golden, evolved: e.evolved, name: e.name }, 190)}</div>
-      </div>
-      <div class="dex-reveal-banner" id="dr-banner">
-        <div class="dex-reveal-title">${esc(e.name)} added to DroneDex</div>
-        <div class="dex-reveal-sub">#${dexNoStr(e.mon, e.evolved)} · ${esc(rar.label)}${sp ? ` · ${esc(sp.icon + ' ' + sp.type)}` : ''}</div>
-      </div>
-      <div class="dex-reveal-tap" id="dr-tap">Tap anywhere to continue</div>`;
+    const list = visibleDexList();
+    const key = dexKey(e.mon, isEvo);
+    let idx = list.findIndex(x => x.key === key);
+    if (idx < 0) idx = 0;
+    const start = Math.max(0, Math.min(idx - 3, list.length - 8));
+    const around = list.slice(start, start + 8);
+    const art = monImg({ mon: e.mon, sex: e.sex, shiny: e.shiny, golden: e.golden, evolved: e.evolved, name: e.name }, 210);
+    const tileArt = monImg({ mon: e.mon, sex: e.sex, shiny: e.shiny, golden: e.golden, evolved: e.evolved, name: e.name }, 80);
+    const grid = around.map(x => {
+      const me = x.key === key;
+      return '<div class="dd-tile' + (me ? ' hl' : '') + '"><span>' + pad3(x.dexNo) + '</span>' + (me ? tileArt : '') + '</div>';
+    }).join('');
+    wrap.innerHTML =
+      '<div class="dd-bg"></div><div class="dd-ring dd-r3"></div><div class="dd-ring dd-r2"></div><div class="dd-ring dd-r1"></div><div class="dd-scan"></div>' +
+      '<div class="dd-mon silhouette" id="dr-mon">' + art + '</div><div class="dd-flash"></div>' +
+      '<div class="dd-title">REGISTERED TO DRONEDEX</div>' +
+      '<div class="dd-name" id="dr-banner"><b>' + esc(String(e.name || '').toUpperCase()) + '</b><small>#' + dexNoStr(e.mon, isEvo) + ' &middot; ' + esc(rar.label) + (sp ? ' &middot; ' + esc(sp.type) : '') + '</small><span class="dd-added">' + esc(e.name) + ' added to DroneDex</span></div>' +
+      '<div class="dd-grid">' + grid + '</div>' +
+      '<div class="dd-tap" id="dr-tap"><i>Tap anywhere to continue</i></div>';
     document.body.appendChild(wrap);
+    // idea 8: short hold on the silhouette before the flash, then the drone settles into its tile with a small bounce.
     const revealNow = () => {
-      const m = wrap.querySelector('#dr-mon'), bn = wrap.querySelector('#dr-banner'), tp = wrap.querySelector('#dr-tap');
-      if (m && m.classList.contains('silhouette')) {
-        m.classList.remove('silhouette'); m.classList.add('revealed');
-        if (bn) bn.classList.add('on');
-        if (tp) tp.classList.add('on');
-        playSfx('super');
-      }
+      if (!wrap.isConnected || wrap.classList.contains('revealed')) return;
+      wrap.classList.add('flash'); wrap.classList.add('revealed');
+      { const dm = wrap.querySelector('#dr-mon'); if (dm) { dm.classList.remove('silhouette'); dm.classList.add('revealed'); } }
+      playSfx('super');
     };
-    const timer = setTimeout(revealNow, 560 * SLOWMO);
+    const placeNow = () => { if (wrap.isConnected) wrap.classList.add('placed'); };
+    const timer = setTimeout(revealNow, 2200 * SLOWMO);
+    const timer2 = setTimeout(placeNow, 3800 * SLOWMO);
     let closed = false;
     wrap.onclick = () => {
       if (closed) return;
       closed = true;
-      clearTimeout(timer);
+      clearTimeout(timer); clearTimeout(timer2);
       wrap.remove();
       if (onDone) onDone();
     };
@@ -9054,6 +9368,10 @@
   // is an Epic, then the count resets (save.casino.sinceEpic). The prize is saved the moment the lever drops; the XP is
   // granted when the reels stop (or when the screen is closed mid-spin). UI/animation: js/casino.js.
   const CASINO_COST = 2500, CASINO_PITY = 40;
+  // Multi-set casino: 1 set of 3 rollers $H 2,500 (default), 2 sets / 6 rollers $H 4,500, 3 sets / 9 rollers $H 6,500.
+  const CASINO_SET_COST = { 1: 2500, 2: 4500, 3: 6500 };
+  const casinoSetsOf = m => (m === 2 || m === 3) ? m : 1;
+  const casinoCostOf = m => CASINO_SET_COST[casinoSetsOf(m)];
   const CASINO_ODDS = { drone: 1 / 8, card: 1 / 60 };
   const CASINO_BOOST = 3;
   const CASINO_SHINY = 1 / 100;   // flat shiny chance per casino drone; streak and NWC multipliers do not apply
@@ -9066,8 +9384,8 @@
     if (!save.casino || typeof save.casino !== 'object') save.casino = { spins: 0, sinceEpic: 0, spent: 0 };
     return save.casino;
   }
-  function casinoCanSpin() {
-    if ((Number(save.bux) || 0) < CASINO_COST) return 'bux';
+  function casinoCanSpin(mult) {
+    if ((Number(save.bux) || 0) < casinoCostOf(mult)) return 'bux';
     if (fight && !fight.over) return 'Finish the fight first';
     if (!save.droneBag || !save.droneBag.owned) return 'You must own a Drone Bag';
     if (bagCount() >= save.droneBag.cap && !casinoFullBagPull()) return 'Your Drone Bag is full (' + bagCount() + '/' + save.droneBag.cap + ')';
@@ -9092,15 +9410,16 @@
     const ivs = [randInt(10, 15, rng), randInt(10, 15, rng), randInt(10, 15, rng)];
     return { mon: m.num, rarity: m.rarity, shiny, sex, ivs };
   }
-  function casinoSpin(force) {
-    const why = casinoCanSpin();
-    if (why) return { blocked: why === 'bux' ? 'Not enough $H (need $H ' + fmt(CASINO_COST) + ')' : why };
+  function casinoSpin(force, opt) {
+    const cost = opt && opt.cost != null ? opt.cost : CASINO_COST;
+    const why = opt && opt.skipCheck ? '' : casinoCanSpin();
+    if (why) return { blocked: why === 'bux' ? 'Not enough $H (need $H ' + fmt(cost) + ')' : why };
     if (force == null && casinoForceNext && testHooksAllowed()) { force = casinoForceNext; casinoForceNext = null; }
     if (force && !testHooksAllowed()) force = null;
     const st = casinoState();
-    save.bux -= CASINO_COST;
+    save.bux -= cost;
     st.spins++; st.sinceEpic++;
-    st.spent = (Math.floor(Number(st.spent)) > 0 ? Math.floor(Number(st.spent)) : 0) + CASINO_COST;   // pt831u: lifetime $H spent at the casino
+    st.spent = (Math.floor(Number(st.spent)) > 0 ? Math.floor(Number(st.spent)) : 0) + cost;   // pt831u: lifetime $H spent at the casino
     let kind;
     if (force === 'drone' || force === 'epic' || force === 'card' || force === 'h') kind = force === 'epic' ? 'drone' : force;
     else if (st.sinceEpic >= CASINO_PITY) kind = 'drone';
@@ -9190,10 +9509,43 @@
       return { blocked: 'Something went wrong. Try again.' };
     }
   }
+  // One pull at multiplier mult (1-3 sets of 3 rollers). The pull costs CASINO_SET_COST[mult]; every set of 3 rollers is its own
+  // roll with the same odds, pity and prizes as a single pull, and pays out its own prize.
+  function casinoSpinMulti(mult) {
+    mult = casinoSetsOf(mult);
+    const cost = casinoCostOf(mult);
+    const why = casinoCanSpin(mult);
+    if (why) return { blocked: why === 'bux' ? 'Not enough $H (need $H ' + fmt(cost) + ')' : why };
+    const sets = [];
+    for (let i = 0; i < mult; i++) {
+      const r = casinoSpin(null, i === 0 ? { cost } : { cost: 0, skipCheck: true });
+      if (r && r.blocked) { if (!sets.length) return r; break; }
+      sets.push(r);
+    }
+    return { multi: true, mult, sets, h: sets.reduce((a, r) => a + (r.h || 0), 0) };
+  }
+  function casinoSpinMultiSafe(mult) {
+    // Same refund as the old single-pull casinoSpinSafe: if the pull throws before paying anything, give the $H and counters back.
+    const bux0 = save.bux, nd0 = Array.isArray(save.drones) ? save.drones.length : 0, items0 = JSON.stringify(save.items || {});
+    const c0 = save.casino && typeof save.casino === 'object' ? { spins: save.casino.spins, sinceEpic: save.casino.sinceEpic, spent: save.casino.spent } : null;
+    const cost = casinoCostOf(casinoSetsOf(mult));
+    try { return casinoSpinMulti(mult); } catch (e) {
+      console.warn('casino multi spin', e);
+      try {
+        if (save.bux === bux0 - cost && save.drones.length === nd0 && JSON.stringify(save.items || {}) === items0) {
+          save.bux = bux0;
+          if (c0 && save.casino) { save.casino.spins = c0.spins; save.casino.sinceEpic = c0.sinceEpic; save.casino.spent = c0.spent; }
+          persist();
+        }
+      } catch (e2) { }
+      return { blocked: 'Something went wrong. Try again.' };
+    }
+  }
   // Reels stopped (or the screen closed mid-spin): grant the XP through the normal path and announce the prize.
   function casinoReveal(res, quiet) {
     if (!res || res.revealed) return;
     res.revealed = true;
+    if (res.multi) { (res.sets || []).forEach(r => casinoReveal(r, quiet)); return; }
     if (res.xp) { res.xpShown = boostXp(res.xp); gainXp(res.xp); }
     updateHud();
     if (quiet) {
@@ -9256,8 +9608,18 @@
   // Clear Bag: the game's own Drone Bag screen (tap to inspect, hold a tile for batch teardown) opened over the casino. Nothing is deleted
   // here; the player chooses what to release. When that screen closes, the casino is told so it can claim the waiting drone.
   function casinoOpenBag(res, afterClose) { openDroneBag(null, { afterClose: () => { try { if (afterClose) afterClose(); } catch (e) { console.warn('casino bag close', e); } } }); }
+  // idea 7: preload art for the next screen so the first frame does not flash or pop in.
+  const preloadedArt = {};
+  function preloadArt(list) {
+    for (const src of list) {
+      if (preloadedArt[src]) continue;
+      const im = new Image(); im.src = src; preloadedArt[src] = im;
+      if (im.decode) im.decode().catch(() => {});
+    }
+  }
   function openCasino(s) {
     if (!window.WSCasino) return null;
+    preloadArt(['img/casino/bg.webp', 'img/casino/machine_body_multi.webp', 'img/casino/btn_m1x_gold.webp', 'img/casino/btn_m1x_grey.webp', 'img/casino/btn_p1x_gold.webp', 'img/casino/btn_p1x_grey.webp', 'img/casino/reel_strip.webp', 'img/casino/lever_shaft.webp', 'img/casino/lever_ball.webp']);
     const html = '<div class="casino-screen" id="casino-screen"><div class="casino-top">' + closeBtn + '<span class="soft-chip bux casino-bux" id="cas-bux">$H ' + fmt(save.bux) + '</span></div></div>';
     let ui = null;
     const layerEl = $('#layer');
@@ -9265,7 +9627,7 @@
     el.classList.add('casino-layer');
     if (layerEl) layerEl.classList.add('casino-open');   // night mode: the casino is art, so #layer is not inverted while it is open
     wireClose(el);
-    ui = window.WSCasino.mount(el, { cost: CASINO_COST, bux: () => Number(save.bux) || 0, canSpin: casinoCanSpin, spin: () => casinoSpinSafe(), reveal: (r, quiet) => { try { casinoReveal(r, quiet); } catch (e) { console.warn('casino reveal', e); } }, announce: casinoAnnounce, claim: casinoClaim, bagFull: openCasinoBagFull, openBag: casinoOpenBag, hasRoom: () => bagCount() < (Number(save.droneBag && save.droneBag.cap) || 0), art: d => monArtSrc(d), toast: m => toast(m, 'warn') });
+    ui = window.WSCasino.mount(el, { cost: CASINO_COST, bux: () => Number(save.bux) || 0, canSpin: m => casinoCanSpin(m), spin: m => casinoSpinMultiSafe(m), costOf: m => casinoCostOf(m), reveal: (r, quiet) => { try { casinoReveal(r, quiet); } catch (e) { console.warn('casino reveal', e); } }, announce: casinoAnnounce, claim: casinoClaim, bagFull: openCasinoBagFull, openBag: casinoOpenBag, hasRoom: () => bagCount() < (Number(save.droneBag && save.droneBag.cap) || 0), art: d => monArtSrc(d), toast: m => toast(m, 'warn') });
     casinoUi = ui;
     return el;
   }
@@ -10126,6 +10488,10 @@
               const f2 = $('#dd-level-arc-fill', el); if (f2) f2.setAttribute('d', 'M 4 122 A 116 116 0 0 1 ' + p1.x + ' ' + p1.y);
             }));
             const badge = $('#dd-lvl-badge', el); if (badge) { badge.classList.add('bump'); setTimeout(() => badge.classList.remove('bump'), 600); }
+            if (Math.floor(res.to) > Math.floor(res.from)) {   // idea 6: small pulse when a level is reached
+              const a = $('#dd-level-arc', el); if (a) { a.classList.remove('pv-pulse'); void a.getBoundingClientRect(); a.classList.add('pv-pulse'); }
+              for (const id of ['#dd-level-arc-dot', '#dd-level-arc-halo']) { const c = $(id, el); if (c) { c.classList.remove('pv-dp'); void c.getBoundingClientRect(); c.classList.add('pv-dp'); } }
+            }
             el.querySelectorAll('.dd-stat').forEach(t => { t.classList.remove('pu-flash'); void t.offsetWidth; t.classList.add('pu-flash'); });
           };
         }
@@ -14207,10 +14573,28 @@
       ssOv.addEventListener('dblclick', () => setScreensaver(false));
     }
     $('#btn-settings').onclick = () => openSettings();
-    $('#hud-compass').onclick = () => { if (map) map.easeTo({ bearing: 0, duration: 400 }); };
+    $('#hud-compass').onclick = () => {
+      const c = $('#hud-compass');
+      if (c && c.classList.contains('cw-still')) { openWeatherBoostPage(); return; }   // showing the weather icon: open the weather boost page
+      if (map) map.easeTo({ bearing: 0, duration: 400 });
+    };
     if (E) E.attachCanvas($('#weather-canvas'));
     $('#hud-env').onclick = ev => { ev.stopPropagation(); envPopoverOpen = !envPopoverOpen; renderEnvPopover(); };
     document.addEventListener('click', ev => { if (envPopoverOpen && !ev.target.closest('#env-popover') && !ev.target.closest('#hud-env')) closeEnvPopover(); });
+    cwInit();
+    // idea 2: short press-down scale and a light click on HUD buttons
+    (() => {
+      const sel = '#hud-compass,#btn-itembag,#btn-dronebag,#btn-settings,#btn-pilot';
+      const clear = () => document.querySelectorAll('.pv-press').forEach(e => e.classList.remove('pv-press'));
+      document.addEventListener('pointerdown', ev => {
+        const el = ev.target && ev.target.closest && ev.target.closest(sel);
+        if (!el) return;
+        el.classList.add('pv-press');
+        playSfx('casinoTick');
+      }, { capture: true, passive: true });
+      document.addEventListener('pointerup', clear, { capture: true, passive: true });
+      document.addEventListener('pointercancel', clear, { capture: true, passive: true });
+    })();
     $('#btn-pilot').onclick = () => openPilot();
     const hdBtn = $('#hud-daily');
     if (hdBtn) hdBtn.onclick = ev => { if (ev) ev.stopPropagation(); if (!stack.length) openChallenges(); };

@@ -6,19 +6,20 @@
 (function () {
   'use strict';
   var IMG = 'img/casino/';
-  var WIN = { x: 126, y: 419, w: 389, h: 231 };       // reel window in machine_body.webp pixels
+  var WIN = { x: 128.26, y: 412.3, w: 392, h: 249 };  // reel window of the remade machine art, in stage px
+  var BODY = { x: -104.74, y: -39.7, w: 864, h: 1152 };   // remade machine art placement in stage px (live lever unchanged)
   var HUB = { x: 626, y: 548 }, L = 318, TH_MAX = 2.5;   // front-view lever: its pivot sits on the chrome axle housing on the right side of the cabinet
   var BALL = 96, SHAFT_W = 31, SLEEVE_W = 41, PERSP = 1250;   // red ball diameter, shaft width, gold clamp width (stage px), perspective distance
   var LV = { x: 520, y: 140, w: 192, h: 800 };                // lever canvas box (stage px)
-  var CHUTE = { x: 132, y: 805, w: 318, h: 190 };     // payout chute opening + tray (clip box)
-  var FLOOR = 948 - CHUTE.y;
+  var CHUTE = { x: 140, y: 838, w: 372, h: 200 };     // payout chute opening + tray (clip box)
+  var FLOOR = 985 - CHUTE.y;
   var STAGE_W = 712, STAGE_H = 1060;
   // The 21 bulbs painted on the arch of machine_body.webp (stage px, in order round the arch, left foot to right foot). Each gets a small
   // dark "bulb off" disc laid over the painted one; CSS opacity animations fade the discs (compositor only, no canvas work, no JS per frame).
-  var ARCH = [[88,329],[75,287],[59,242],[53,194],[63,147],[88,105],[126,72],[170,49],[218,33],[270,24],[322,21],[374,24],[425,33],[473,48],[517,72],[555,105],[580,147],[590,194],[584,242],[566,286],[555,328]];
+  var ARCH = [[90,322],[77,280],[62,232],[59,184],[72,139],[92,93],[136,61],[174,39],[221,26],[272,16],[321,16],[373,12],[426,20],[474,36],[517,58],[554,96],[577,135],[587,192],[585,231],[567,277],[555,328]];
   var ORDER = ['drone', 'coin', 'xp', 'cherry', 'shiny', 'coin', 'rare', 'xp', 'coinstack', 'epic', 'cherry', 'giftcard'];
   var CELL = 200, STRIP = CELL * ORDER.length, PHI = 1.15;
-  var VMAX = 2600, D_STOP = 520, OV = 30;
+  var VMAX = 2600, D_STOP = 520, OV = 75;   // idea 13: reel overshoot on each stop
 
   var WRAP_PAD = 320;   // rows of the strip repeated under it so a source rect that runs past the end still reads the strip's top (same pixels as the old double-height copy)
   var stripCache = null;
@@ -96,12 +97,14 @@
       '<div class="casino-bg"></div><div class="casino-msg" id="cas-msg"></div>' +
       '<div class="casino-stage" id="cas-stage">' +
         '<canvas class="cas-reels" id="cas-reels"></canvas>' +
-        '<img class="cas-abs" src="' + IMG + 'machine_body.webp" style="left:0;top:0;width:649px;height:1059px" alt="" draggable="false">' +
+        '<img class="cas-abs" src="' + IMG + 'machine_body_multi.webp" style="left:' + BODY.x + 'px;top:' + BODY.y + 'px;width:' + BODY.w + 'px;height:' + BODY.h + 'px" alt="" draggable="false">' +
         '<div class="cas-arch" id="cas-arch">' + [0, 1, 2, 3].map(function (g) { return '<b class="g' + g + '">' + ARCH.map(function (b, i) { return i % 4 === g ? '<i style="left:' + b[0] + 'px;top:' + b[1] + 'px"></i>' : ''; }).join('') + '</b>'; }).join('') + '</div>' +
         '<div class="cas-sign" id="cas-sign"><div class="cas-sign-plate"><i class="cas-bulb l1"></i><i class="cas-bulb l2"></i><span class="cas-sign-lbl">PER PULL</span><i class="cas-sign-sep"></i><span class="cas-sign-price"><img src="' + IMG + 'coin.webp" alt="" draggable="false"><span id="cas-price"></span></span><i class="cas-bulb r1"></i><i class="cas-bulb r2"></i></div></div>' +
         '<div class="cas-chute" id="cas-chute"></div>' +
-        '<img class="cas-abs" src="' + IMG + 'tray_lip.webp" style="left:95px;top:944px;width:385px;height:46px" alt="" draggable="false">' +
+
         '<div class="cas-fx" id="cas-fx"></div>' +
+        '<button type="button" class="cas-mult" id="cas-minus" aria-label="-1x"><img src="' + IMG + 'btn_m1x_gold.webp" alt="" draggable="false"></button>' +
+        '<button type="button" class="cas-mult" id="cas-plus" aria-label="+1x"><img src="' + IMG + 'btn_p1x_gold.webp" alt="" draggable="false"></button>' +
         '<div class="cas-lever" id="cas-lever"><canvas class="cas-lever-cv" id="cas-lever-cv"></canvas></div>' +
         '<div class="cas-lever-hit" id="cas-hit"></div>' +
       '</div>');
@@ -109,7 +112,7 @@
     var stage = q('cas-stage'), cv = q('cas-reels'), ctx = cv.getContext('2d'), msg = q('cas-msg'), hit = q('cas-hit'), lever = q('cas-lever');
     var buxEl = root.querySelector('#cas-bux');
     var S = 1, dpr = 1, shadeGrad = null, specGrad = null, sharp = null, blurred = null;
-    var reels = [0, 4, 9].map(function (i) { return { off: i * CELL + CELL / 2, v: 0, mode: 'idle', win: false }; });
+    var reels = makeReels(1);
     var spinning = false, spinT = 0, result = null, flash = 0, flashT = 0, shownBux = api.bux();
     var th = 0, thv = 0, leverMode = 'rest', dragging = false, grabDy = 0, armed = false, downAt = 0, autoT = 0;
     var items = [], alive = true, raf = 0, last = 0, msgT = 0;
@@ -118,21 +121,26 @@
     function layout() {
       var r = host.getBoundingClientRect(); var vw = r.width || window.innerWidth, vh = r.height || window.innerHeight;
       var topPad = 64;
-      S = Math.min(vw / STAGE_W, (vh - topPad - 8) / (STAGE_H + 5));
+      // remade machine: same framing as the approved preview (720x1280 screen: art scale 1180/1152, art top at 90, art left at -82)
+      var kx = vw / 720, ky = vh / 1280;
+      S = (1180 / 1152) * kx;
       var w = STAGE_W * S, h = STAGE_H * S;
       stage.style.transform = 'scale(' + S + ')';
-      stage.style.left = ((vw - w) / 2 + 4 * S) + 'px';
-      var top = vh - h - 6; stage.style.top = top + 'px';
+      stage.style.left = (-82 * kx - BODY.x * S) + 'px';
+      var top = 90 * ky - BODY.y * S; stage.style.top = top + 'px';
       msg.style.top = Math.max(topPad, top - 58) + 'px';
       dpr = Math.min(3, window.devicePixelRatio || 1);
       cv.style.left = WIN.x + 'px'; cv.style.top = WIN.y + 'px'; cv.style.width = WIN.w + 'px'; cv.style.height = WIN.h + 'px';
       cv.width = Math.max(2, Math.round(WIN.w * S * dpr)); cv.height = Math.max(2, Math.round(WIN.h * S * dpr));
       buildShade(); invalidateReels();
       var c = q('cas-chute'); c.style.left = CHUTE.x + 'px'; c.style.top = CHUTE.y + 'px'; c.style.width = CHUTE.w + 'px'; c.style.height = CHUTE.h + 'px';
+      var bm = q('cas-minus'), bp = q('cas-plus');
+      if (bm) { bm.style.left = (329 - 104.74 - 52) + 'px'; bm.style.top = (762 - 39.7 - 52 - 2) + 'px'; }
+      if (bp) { bp.style.left = (530 - 104.74 - 52) + 'px'; bp.style.top = (762 - 39.7 - 52 - 2) + 'px'; }
       hit.style.left = (HUB.x - 80) + 'px'; hit.style.top = (HUB.y - L - 80) + 'px'; hit.style.width = '160px'; hit.style.height = (L + 150) + 'px';
       var lc = q('cas-lever-cv'); lc.style.left = LV.x + 'px'; lc.style.top = LV.y + 'px'; lc.style.width = LV.w + 'px'; lc.style.height = LV.h + 'px';
       lc.width = Math.max(2, Math.round(LV.w * S * dpr)); lc.height = Math.max(2, Math.round(LV.h * S * dpr));
-      var pr = q('cas-price'); if (pr) pr.textContent = '$H ' + fmt(api.cost);
+      var pr = q('cas-price'); if (pr) pr.textContent = '$H ' + fmt(costNow());
       drawLever();
     }
     function buildShade() {
@@ -193,74 +201,186 @@
       }
       gradKey = key; gradCache = { edge: edge }; return gradCache;
     }
+    // ---- multi-set reels (1-3 sets of 3 rollers) ----
+    // Geometry is in reel-canvas px. The canvas covers the window (WIN) of the remade machine art; the art is placed at
+    // (BODY.x, BODY.y) in stage px, 1 art px = 1 stage px, so the live lever (unchanged) sits on its right-side housing.
+    var mult = 1;
+    var bgStrip = null;
+    function geom() {
+      var W = cv.width, H = cv.height, rows = mult;
+      var gs = mult === 3 ? 0.5 : 1;
+      var gap = W * 0.025 * gs, rgap = (rows > 1 ? H * 0.03 : 0) * gs;
+      var rh = (H - rgap * (rows - 1)) / rows, rw = (W - 4 * gap) / 3;
+      return { W: W, H: H, rows: rows, gap: gap, rgap: rgap, rh: rh, rw: rw };
+    }
+    function makeReels(rows) {
+      var out = [], init = [[0, 4, 9], [2, 1, 7], [5, 6, 3]];
+      for (var r = 0; r < rows; r++) for (var c = 0; c < 3; c++) out.push({ row: r, col: c, off: init[r][c] * CELL + CELL / 2, v: 0, mode: 'idle', win: false });
+      return out;
+    }
+    // 3x: the symbol pictures are shrunk to 85% (uniform) on the drum's own cream background, so they fit with spacing.
+    function buildBgStrip() {
+      if (bgStrip || !sharp) return;
+      try {
+        var w = sharp.width, h = sharp.height;
+        var t = document.createElement('canvas'); t.width = w; t.height = h;
+        var g = t.getContext('2d'); g.drawImage(sharp, 0, 0);
+        var d = g.getImageData(0, 0, w, h), px = d.data;
+        var L0 = 11, L1 = 189, rows = [], y, x, i;
+        for (y = 0; y < h; y++) {
+          var rs = [], gs2 = [], bs = [];
+          for (x = L0; x < L1; x++) {
+            i = (y * w + x) * 4;
+            var R = px[i], G = px[i + 1], B = px[i + 2];
+            if (B > 200 && R > 215 && R < 245) { rs.push(R); gs2.push(G); bs.push(B); }
+          }
+          if (rs.length > 20) { rs.sort(function (a, b) { return a - b; }); gs2.sort(function (a, b) { return a - b; }); bs.sort(function (a, b) { return a - b; }); var m = rs.length >> 1; rows.push([rs[m], gs2[m], bs[m]]); }
+          else rows.push(null);
+        }
+        var first = -1; for (y = 0; y < h; y++) if (rows[y]) { first = y; break; }
+        if (first < 0) return;
+        for (y = 0; y < h; y++) if (!rows[y]) {   // fill gaps from the nearest known rows
+          var a = y, b = y; while (a >= 0 && !rows[a]) a--; while (b < h && !rows[b]) b++;
+          rows[y] = a >= 0 && rows[a] ? rows[a] : rows[b];
+        }
+        for (y = 0; y < h; y++) for (x = L0; x < L1; x++) { i = (y * w + x) * 4; px[i] = rows[y][0]; px[i + 1] = rows[y][1]; px[i + 2] = rows[y][2]; px[i + 3] = 255; }
+        g.putImageData(d, 0, 0);
+        var big = document.createElement('canvas'); big.width = w; big.height = h + CELL;
+        var bg2 = big.getContext('2d'); bg2.drawImage(t, 0, 0); bg2.drawImage(t, 0, 0, w, CELL, 0, h, w, CELL);
+        bgStrip = big;
+      } catch (e) { bgStrip = null; }
+    }
     function paintBase(g2, noShade) {
-      var W = cv.width, H = cv.height;
+      var G = geom(), W = G.W, H = G.H;
       g2.globalAlpha = 1; g2.fillStyle = '#160822'; g2.fillRect(0, 0, W, H);
       if (!sharp) return false;
-      var g = W * 0.035, rw = (W - 4 * g) / 3, k = CELL / rw, R = H / (2 * Math.sin(PHI)), Rs = R * k;
-      var step = Math.max(1, Math.round(dpr * 0.75)), merged = rowMode === 'merged' || (rowMode === 'auto' && (reels[0].mode !== 'idle' || reels[1].mode !== 'idle' || reels[2].mode !== 'idle')), segs = merged ? rowSegs(H, R, Rs, step) : null, gr = grads(W, H, g, rw);
-      for (var i = 0; i < 3; i++) {
-        var r = reels[i], x = g + i * (rw + g);
+      if (mult === 3) buildBgStrip();
+      var step = Math.max(1, Math.round(dpr * 0.75));
+      var moving = reels.some(function (r) { return r.mode !== 'idle'; });
+      for (var i = 0; i < reels.length; i++) {
+        var r = reels[i];
+        var x = G.gap + r.col * (G.rw + G.gap), y0 = r.row * (G.rh + G.rgap);
+        var rw = G.rw, rh = G.rh;
+        var k = CELL / rw, R = rh / (2 * Math.sin(PHI)), Rs = R * k;
         var blurA = Math.min(1, Math.max(0, (Math.abs(r.v) - 500) / 1700));
         var srcs = blurA > 0.97 ? [[blurred, 1]] : blurA < 0.03 ? [[sharp, 1]] : [[sharp, 1], [blurred, blurA]];
         var base = ((r.off % STRIP) + STRIP) % STRIP;
+        var segs = moving ? rowSegs(Math.round(rh), R, Rs, step) : null;
+        var small = mult === 3 && !!bgStrip;
+        var cx0 = Math.floor(x), cy0 = Math.floor(y0); g2.save(); g2.beginPath(); g2.rect(cx0, cy0, Math.ceil(x + rw) - cx0, Math.ceil(y0 + rh) - cy0); g2.clip();
+        if (small) drawDrum(g2, bgStrip, base, x, y0, rw, rh, R, Rs, step, segs, 1, 0, rw);
         for (var s = 0; s < srcs.length; s++) {
           g2.globalAlpha = srcs[s][1];
-          if (segs) {
-            for (var j = 0; j < segs.length; j += 4) {
-              var ya = segs[j], yb = segs[j + 1], sp0 = segs[j + 2], hs = Math.max(0.5, segs[j + 3] - sp0);
-              var vv = base + sp0; vv = ((vv % STRIP) + STRIP) % STRIP;
-              stripRect(g2, srcs[s][0], vv, hs, x, ya, rw, (yb - ya) + 0.5);
-            }
-          } else for (var y = 0; y < H; y += step) {   // one draw per row: reels at rest
-            var p0 = Math.asin(Math.max(-1, Math.min(1, (y - H / 2) / R))), p1 = Math.asin(Math.max(-1, Math.min(1, (y + step - H / 2) / R)));
-            var v = base + Rs * p0; v = ((v % STRIP) + STRIP) % STRIP;
-            stripRect(g2, srcs[s][0], v, Math.max(0.5, Rs * (p1 - p0)), x, y, rw, step + 0.5);
+          if (small) {
+            var bl = Math.round(11 * rw / CELL), f = 0.85;
+            var sw = (rw - 2 * bl) * f, sh = rh * f;
+            var dx = x + (rw - sw) / 2, dy = y0 + (rh - sh) / 2;
+            g2.save(); g2.beginPath(); g2.rect(dx, dy, sw, sh); g2.clip();
+            drawDrum(g2, srcs[s][0], base, x, y0, rw, rh, R, Rs, step, null, f, bl, rw - 2 * bl);
+            g2.restore();
+          } else {
+            drawDrum(g2, srcs[s][0], base, x, y0, rw, rh, R, Rs, step, segs, 1, 0, rw);
           }
         }
         g2.globalAlpha = 1;
-        if (noShade) continue;
-        g2.fillStyle = shadeGrad; g2.fillRect(x, 0, rw, H);
-        g2.fillStyle = specGrad; g2.fillRect(x, 0, rw, H);
-        g2.fillStyle = gr.edge[i]; g2.fillRect(x, 0, rw, H);
+        if (!noShade) drawCellShade(g2, x, y0, rw, rh);
+        g2.restore();
       }
       return true;
     }
+    // Draw one curved drum into cell (x, y0, rw, rh). f < 1 draws source columns [sx, sx+sw) scaled uniformly by f and centred.
+    function drawDrum(g2, src, base, x, y0, rw, rh, R, Rs, step, segs, f, sx, sw) {
+      if (f === 1) {
+        if (segs) {
+          for (var j = 0; j < segs.length; j += 4) {
+            var ya = segs[j], yb = segs[j + 1], sp0 = segs[j + 2], hs = Math.max(0.5, segs[j + 3] - sp0);
+            var vv = base + sp0; vv = ((vv % STRIP) + STRIP) % STRIP;
+            stripRect(g2, src, vv, hs, x, y0 + ya, rw, (yb - ya) + 0.5);
+          }
+        } else for (var y = 0; y < rh; y += step) {
+          var p0 = Math.asin(Math.max(-1, Math.min(1, (y - rh / 2) / R))), p1 = Math.asin(Math.max(-1, Math.min(1, (Math.min(rh, y + step) - rh / 2) / R)));
+          var v = base + Rs * p0; v = ((v % STRIP) + STRIP) % STRIP;
+          stripRect(g2, src, v, Math.max(0.5, Rs * (p1 - p0)), x, y0 + y, rw, Math.min(step, rh - y) + 0.5);
+        }
+        return;
+      }
+      var dw = sw * f, dh = rh * f, dx = x + (rw - dw) / 2, dy = y0 + (rh - dh) / 2;
+      var kx = CELL / rw;   // source px per unscaled cell px
+      for (var yy = 0; yy < dh; yy += step) {
+        var hgt = Math.min(step, dh - yy);
+        var uy0 = yy / f, uy1 = (yy + hgt) / f;
+        var q0 = Math.asin(Math.max(-1, Math.min(1, (uy0 - rh / 2) / R))), q1 = Math.asin(Math.max(-1, Math.min(1, (uy1 - rh / 2) / R)));
+        var v2 = base + Rs * q0; v2 = ((v2 % STRIP) + STRIP) % STRIP;
+        stripRectX(g2, src, sx * kx, sw * kx, v2, Math.max(0.5, Rs * (q1 - q0)), dx, dy + yy, dw, hgt + 0.5);
+      }
+    }
+    function stripRectX(g2, src, sx, sw, v, hs, dx, dy, dw, dh) {
+      var lim = src.height;
+      if (v + hs <= lim) { g2.drawImage(src, sx, v, sw, hs, dx, dy, dw, dh); return; }
+      var h1 = Math.max(0, STRIP - v), f = h1 / hs;
+      if (h1 > 0) g2.drawImage(src, sx, v, sw, h1, dx, dy, dw, dh * f);
+      g2.drawImage(src, sx, 0, sw, hs - h1, dx, dy + dh * f, dw, dh * (1 - f));
+    }
+    // preview shading: top and bottom 28% of each cell darkened
+    function drawCellShade(g2, x, y0, rw, rh) {
+      var sg = g2.createLinearGradient(0, y0, 0, y0 + rh);
+      var steps = [0, 0.2, 0.4, 0.6, 0.8, 1];
+      for (var i = 0; i < steps.length; i++) {
+        var t = steps[i], al = (150 * Math.pow(1 - t, 1.5) / 255).toFixed(3);
+        sg.addColorStop(0.28 * t, 'rgba(10,0,20,' + al + ')');
+        sg.addColorStop(1 - 0.28 * t, 'rgba(10,0,20,' + al + ')');
+      }
+      g2.fillStyle = sg;
+      g2.fillRect(x, y0, rw, rh);
+    }
+    // Idea 13: short glow on a winning line (rounded gold outline + halo + light tint), as in the approved preview.
     function paintFlash(g2) {
       if (!(flash > 0)) return;
-      var W = cv.width, H = cv.height, g = W * 0.035, rw = (W - 4 * g) / 3, sc = S * dpr * 2;
-      for (var i = 0; i < 3; i++) {
-        if (!reels[i].win) continue;
-        var x = g + i * (rw + g), a = 0.35 + 0.35 * Math.sin(flashT * 14);
-        g2.strokeStyle = 'rgba(255,214,74,' + (a * flash).toFixed(3) + ')'; g2.lineWidth = 4 * sc;
-        g2.strokeRect(x + 3 * dpr, H / 2 - rw * 0.55, rw - 6 * dpr, rw * 1.1);
+      var G = geom(), sc = S * dpr;
+      var a = Math.min(1, flashT / 0.12) * (0.7 + 0.3 * Math.cos(flashT * 9));
+      for (var i = 0; i < reels.length; i++) {
+        var r = reels[i]; if (!r.win) continue;
+        var x = G.gap + r.col * (G.rw + G.gap), y0 = r.row * (G.rh + G.rgap);
+        g2.save();
+        g2.shadowColor = 'rgba(255,214,74,' + (0.9 * a).toFixed(3) + ')'; g2.shadowBlur = 18 * sc;
+        g2.strokeStyle = 'rgba(255,214,74,' + (0.92 * a).toFixed(3) + ')'; g2.lineWidth = 7 * sc;
+        var rr = 10 * sc, x1 = x + 3 * sc, y1 = y0 + 3 * sc, x2 = x + G.rw - 3 * sc, y2 = y0 + G.rh - 3 * sc;
+        for (var pass = 0; pass < 2; pass++) {
+          g2.beginPath();
+          g2.moveTo(x1 + rr, y1); g2.lineTo(x2 - rr, y1); g2.quadraticCurveTo(x2, y1, x2, y1 + rr); g2.lineTo(x2, y2 - rr); g2.quadraticCurveTo(x2, y2, x2 - rr, y2);
+          g2.lineTo(x1 + rr, y2); g2.quadraticCurveTo(x1, y2, x1, y2 - rr); g2.lineTo(x1, y1 + rr); g2.quadraticCurveTo(x1, y1, x1 + rr, y1); g2.closePath(); g2.stroke();
+        }
+        g2.restore();
+        g2.fillStyle = 'rgba(255,220,110,' + (0.216 * a).toFixed(3) + ')'; g2.fillRect(x, y0, G.rw, G.rh);
       }
     }
     function paintTop(g2) {
-      var W = cv.width, H = cv.height, g = W * 0.035, rw = (W - 4 * g) / 3, sc = S * dpr * 2;
-      for (var j = 0; j < 4; j++) {
-        var dx = j * (rw + g), cg = g2.createLinearGradient(dx, 0, dx + g, 0);
-        cg.addColorStop(0, '#3a2a40'); cg.addColorStop(0.35, '#d9d4e6'); cg.addColorStop(0.6, '#8b7f99'); cg.addColorStop(1, '#2a1a30');
-        g2.fillStyle = cg; g2.fillRect(dx, 0, g, H);
+      var G = geom(), W = G.W, H = G.H, sc = S * dpr * 2;
+      for (var r = 0; r < G.rows - 1; r++) {
+        var yy = r * (G.rh + G.rgap) + G.rh;
+        g2.fillStyle = 'rgb(150,140,165)'; g2.fillRect(0, yy, W, G.rgap);
       }
-      var gl = g2.createLinearGradient(0, 0, W, H * 0.9);
-      gl.addColorStop(0, 'rgba(255,255,255,.10)'); gl.addColorStop(0.30, 'rgba(255,255,255,.02)'); gl.addColorStop(0.36, 'rgba(255,255,255,.16)'); gl.addColorStop(0.40, 'rgba(255,255,255,.02)'); gl.addColorStop(0.47, 'rgba(255,255,255,.08)'); gl.addColorStop(0.49, 'rgba(255,255,255,0)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
-      g2.fillStyle = gl; g2.fillRect(0, 0, W, H);
-      var ins = 12 * sc;
-      var q1 = g2.createLinearGradient(0, 0, 0, ins); q1.addColorStop(0, 'rgba(0,0,0,.6)'); q1.addColorStop(1, 'rgba(0,0,0,0)'); g2.fillStyle = q1; g2.fillRect(0, 0, W, ins);
-      var q2 = g2.createLinearGradient(0, H, 0, H - ins); q2.addColorStop(0, 'rgba(0,0,0,.6)'); q2.addColorStop(1, 'rgba(0,0,0,0)'); g2.fillStyle = q2; g2.fillRect(0, H - ins, W, ins);
-      g2.fillStyle = '#ffcf3a';
-      [0, W].forEach(function (sx) { var d = sx ? -1 : 1; g2.beginPath(); g2.moveTo(sx, H / 2 - 9 * sc); g2.lineTo(sx + d * 11 * sc, H / 2); g2.lineTo(sx, H / 2 + 9 * sc); g2.fill(); });
+      for (var j = 0; j < 4; j++) {
+        var dx = j * (G.rw + G.gap);
+        g2.fillStyle = 'rgb(120,112,135)'; g2.fillRect(dx, 0, G.gap, H);
+        g2.fillStyle = 'rgb(220,215,230)';
+        var lw = (mult === 3 ? 1 : 2) * sc * 0.5;
+        g2.fillRect(dx + G.gap * 0.4 - lw / 2, 0, lw, H);
+      }
+      var gl = g2.createLinearGradient(0, 0, W * 0.35, H);
+      gl.addColorStop(0, 'rgba(255,255,255,.10)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
+      g2.fillStyle = 'rgba(255,255,255,.10)';
+      g2.beginPath(); g2.moveTo(0, 0); g2.lineTo(W * 0.35, 0); g2.lineTo(W * 0.12, H); g2.lineTo(0, H); g2.closePath(); g2.fill();
     }
     // While the reels move: the drum shading, edge shadows, chrome dividers, glass glare and arrows (16 full-size gradient fills, the
     // biggest GPU cost of a spinning frame) never change, so they are painted once into an overlay and laid on with one drawImage.
     var ovCv = null, ovKey = '';
     function overlay() {
-      var W = cv.width, H = cv.height, key = W + 'x' + H + '|' + S + '|' + dpr;
+      var W = cv.width, H = cv.height, key = W + 'x' + H + '|' + S + '|' + dpr + '|' + mult;
       if (ovCv && ovKey === key) return ovCv;
       ovCv = document.createElement('canvas'); ovCv.width = W; ovCv.height = H; ovKey = key;
-      var o = ovCv.getContext('2d'), g = W * 0.035, rw = (W - 4 * g) / 3, gr = grads(W, H, g, rw);
-      for (var i = 0; i < 3; i++) { var x = g + i * (rw + g); o.fillStyle = shadeGrad; o.fillRect(x, 0, rw, H); o.fillStyle = specGrad; o.fillRect(x, 0, rw, H); o.fillStyle = gr.edge[i]; o.fillRect(x, 0, rw, H); }
+      var o = ovCv.getContext('2d'), G = geom();
+      for (var i = 0; i < reels.length; i++) { var r = reels[i]; drawCellShade(o, G.gap + r.col * (G.rw + G.gap), r.row * (G.rh + G.rgap), G.rw, G.rh); }
       paintTop(o);
       return ovCv;
     }
@@ -276,7 +396,7 @@
       ctx.globalAlpha = 1; ctx.drawImage(baseCv, 0, 0); paintFlash(ctx); paintTop(ctx); return true;
     }
     function drawReels() {
-      var moving = false; for (var i = 0; i < 3; i++) if (reels[i].mode !== 'idle') moving = true;
+      var moving = false; for (var i = 0; i < reels.length; i++) if (reels[i].mode !== 'idle') moving = true;
       if (moving) { staticDrawn = false; baseOk = false; drawReelsMoving(); return; }
       if (flash > 0) { staticDrawn = false; drawReelsCached(); return; }
       if (staticDrawn) return;   // nothing moved since the last paint: the canvas already shows it
@@ -285,8 +405,9 @@
     function invalidateReels() { staticDrawn = false; baseOk = false; }
     function idxOf(sym) { var c = []; ORDER.forEach(function (s, i) { if (s === sym) c.push(i); }); return c.length ? c[(Math.random() * c.length) | 0] : 0; }
     function startSpin(res) {
-      spinning = true; spinT = 0; result = res; spinWall = performance.now(); reelFails = 0;
-      reels.forEach(function (r, i) { r.mode = 'wind'; r.t = 0; r.v = -300; r.sym = res.syms[i]; r.win = false; r.stopAt = 0.95 + i * 0.5; r.lastCell = Math.floor(r.off / CELL); });
+      spinning = true; spinT = 0; result = res; spinWall = performance.now(); reelFails = 0; syncButtons();
+      var sets = res.multi ? res.sets : [res];
+      reels.forEach(function (r) { var sy = sets[r.row] && sets[r.row].syms ? sets[r.row].syms[r.col] : null; r.mode = 'wind'; r.t = 0; r.v = -300; r.sym = sy; r.win = false; r.stopAt = 0.95 + r.col * 0.5 + r.row * 0.15; r.lastCell = Math.floor(r.off / CELL); });
     }
     function tickReels(dt) {
       if (!spinning) return;
@@ -310,27 +431,39 @@
           r.off = r.decelFrom + (D_STOP + OV) * e; r.v = VMAX * Math.pow(1 - u, 2);
           if (u >= 1) { r.mode = 'settle'; r.t = 0; r.v = 0; sfx('casinoThunk'); }
         } else if (r.mode === 'settle') {
-          var u2 = Math.min(1, r.t / 0.32);
-          r.off = r.target + OV * Math.pow(1 - u2, 2) * Math.cos(u2 * Math.PI * 2.5);
+          var u2 = Math.min(1, r.t / 0.42);
+          r.off = r.target + OV * Math.pow(1 - u2, 1.6) * Math.cos(u2 * Math.PI * 1.5);
           if (u2 >= 1) { r.off = r.target; r.mode = 'idle'; }
         }
         if (r.mode !== 'idle') allDone = false;
         var c = Math.floor(r.off / CELL); if (c !== r.lastCell) { r.lastCell = c; if (r.v > 200 && i === 0) sfx('casinoTick'); }
       });
-      if (allDone) { spinning = false; reveal(result); }
+      if (allDone) { spinning = false; syncButtons(); reveal(result); }
     }
     function say(html, big) { msg.innerHTML = html; msg.className = 'casino-msg show' + (big ? ' big' : ''); }
     function hideMsg() { msg.className = 'casino-msg'; }
     function reveal(res) {
       api.reveal(res);
       setBux(api.bux());
+      if (res.multi) {
+        var sets = res.sets || [];
+        for (var k = 0; k < sets.length; k++) revealSet(sets[k], k, k > 0 ? 700 * k : 0);
+        return;
+      }
+      revealSet(res, 0, 0);
+    }
+    function revealSet(res, row, delay) {
+      if (delay) { later(function () { revealSetNow(res, row); }, delay); return; }
+      revealSetNow(res, row);
+    }
+    function revealSetNow(res, row) {
       if (res.kind === 'h') {
         say('+$H ' + fmt(res.h) + '<small>+' + fmt(res.xpShown) + ' XP</small>');
         var n = Math.max(4, Math.min(14, Math.round(res.h / 85)));
         for (var i = 0; i < n; i++) later(function () { drop('coin'); }, 120 + i * 85);
         sfx('casinoWin');
       } else if (res.kind === 'xp3' || res.kind === 'stack3' || res.kind === 'coin3' || res.kind === 'cherry3') {   // pt845u triples
-        reels.forEach(function (r) { r.win = true; }); flash = 1; flashT = 0;
+        reels.forEach(function (r) { if (r.row === row) r.win = true; }); flash = 1; flashT = 0;
         say(res.title, true);
         sfx('casinoBig');
         frenzy(4200);
@@ -339,7 +472,7 @@
         else if (res.kind === 'stack3') dropPile('bcoin', 22);
         else if (res.kind === 'coin3') dropPile('bcoin', 36);
       } else {
-        reels.forEach(function (r) { r.win = true; }); flash = 1; flashT = 0;
+        reels.forEach(function (r) { if (r.row === row) r.win = true; }); flash = 1; flashT = 0;
         if (res.kind === 'card') say(res.title, true);
         else { capRes.push(res); say('Drone win!<small>Tap the capsule!</small>', true); }   // the drone stays hidden in the capsule until it is tapped
         sfx('casinoBig');
@@ -515,13 +648,14 @@
       }
       var bh = bd * (238 / 244); g.drawImage(leverImgs.ball, HUB.x - bd / 2, tipY - bh / 2, bd, bh);   // red ball, the outermost thing
     }
-    function poor() { return api.bux() < api.cost; }
+    function costNow() { return api.costOf ? api.costOf(mult) : api.cost; }
+    function poor() { return api.bux() < costNow(); }
     function syncPoor() { lever.classList.toggle('poor', !spinning && poor()); if (!spinning && api.bux() !== shownBux) setBux(api.bux()); }
     function toStage(e) { var r = stage.getBoundingClientRect(); return { x: (e.clientX - r.left) / S, y: (e.clientY - r.top) / S }; }
     function canStart() {
       if (spinning) return false;
-      var why = api.canSpin();
-      if (why === 'bux') { say('Need $H ' + fmt(api.cost)); later(hideMsg, 1600); sfx('casinoNope'); return false; }
+      var why = api.canSpin(mult);
+      if (why === 'bux') { say('Need $H ' + fmt(costNow())); later(hideMsg, 1600); sfx('casinoNope'); return false; }
       if (why) { api.toast(why); sfx('casinoNope'); return false; }
       return true;
     }
@@ -566,7 +700,7 @@
     function fire() {
       if (!canStart()) return;
       var res = null;
-      try { res = api.spin(); } catch (e) { if (window.console) console.warn('casino spin', e); spinning = false; try { api.toast('Something went wrong. Try again.'); } catch (e2) { } sfx('casinoNope'); return; }
+      try { res = api.spin(mult); } catch (e) { if (window.console) console.warn('casino spin', e); spinning = false; syncButtons(); try { api.toast('Something went wrong. Try again.'); } catch (e2) { } sfx('casinoNope'); return; }
       if (!res || res.blocked) { if (res && res.blocked) api.toast(res.blocked); sfx('casinoNope'); return; }
       try {
         setBux(api.bux() - (res.h || 0));
@@ -575,7 +709,7 @@
         startSpin(res);
       } catch (e) {   // the prize is already saved: show nothing fancy, but grant the XP / announce it and unlock the machine
         if (window.console) console.warn('casino start', e);
-        spinning = false; reels.forEach(function (r) { r.mode = 'idle'; r.v = 0; });
+        spinning = false; syncButtons(); reels.forEach(function (r) { r.mode = 'idle'; r.v = 0; });
         guard('reveal', function () { api.reveal(res, true); setBux(api.bux()); });
       }
     }
@@ -586,7 +720,7 @@
     function forceFinish() {
       if (!spinning) return;
       reels.forEach(function (r) { if (r.target != null) r.off = r.target; r.mode = 'idle'; r.v = 0; });
-      spinning = false;
+      spinning = false; syncButtons();
       guard('reveal', function () { reveal(result); });
     }
     function frame(now) {
@@ -599,7 +733,7 @@
         else if (!guard('reels', function () { tickReels(dt); }) && spinning && ++reelFails >= 3) forceFinish();
         guard('lever', function () { tickLever(dt); });
         guard('items', function () { items.forEach(function (it) { stepItem(it, dt); }); });
-        if (flash > 0) flashT += dt;
+        if (flash > 0) { flashT += dt; if (flashT >= 1.3) { flash = 0; flashT = 0; invalidateReels(); } }   // idea 13: short glow
         guard('poor', syncPoor);
         guard('draw', drawReels);
       } finally {
@@ -617,6 +751,24 @@
       try { announceAll(); } catch (e) { }   // closed before (or without) tapping the capsule: still tell the player what they won
     }
     window.addEventListener('resize', onResize);
+    // -1x / +1x: choose 1, 2 or 3 sets of 3 rollers. At 1x -1x is greyed out and unclickable; at 3x +1x is.
+    function setMult(m) {
+      m = Math.max(1, Math.min(3, m | 0));
+      if (m === mult || spinning) return;
+      mult = m; reels = makeReels(mult);
+      invalidateReels(); layout(); syncButtons(); syncPoor();
+    }
+    function syncButtons() {
+      var bm = q('cas-minus'), bp = q('cas-plus');
+      if (!bm || !bp) return;
+      bm.querySelector('img').src = IMG + (mult === 1 ? 'btn_m1x_grey.webp' : 'btn_m1x_gold.webp');
+      bp.querySelector('img').src = IMG + (mult === 3 ? 'btn_p1x_grey.webp' : 'btn_p1x_gold.webp');
+      bm.disabled = mult === 1 || spinning; bp.disabled = mult === 3 || spinning;
+      bm.setAttribute('aria-disabled', bm.disabled ? 'true' : 'false'); bp.setAttribute('aria-disabled', bp.disabled ? 'true' : 'false');
+    }
+    q('cas-minus').addEventListener('click', function (e) { e.stopPropagation(); if (mult > 1 && !spinning) { sfx('casinoTick'); setMult(mult - 1); } });
+    q('cas-plus').addEventListener('click', function (e) { e.stopPropagation(); if (mult < 3 && !spinning) { sfx('casinoTick'); setMult(mult + 1); } });
+    syncButtons();
     layout(); setBux(api.bux()); syncPoor();
     loadStrips(function (s) { sharp = s.reel_strip; blurred = s.reel_strip_blur; invalidateReels(); });
     loadLeverImgs(function () { if (alive) drawLever(); });
