@@ -717,7 +717,7 @@ window.WS_DATA = {
   // Test build 1.1.1-test2: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test3: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.1.1-test7',
+    version: '1.1.1-test8',
     sections: [
       { icon: '✨', title: "What's New", bullets: [
         'Whoop Casino redo: remade machine with golden -1x and +1x buttons, up to 3 sets of rollers, and the original lever.',
