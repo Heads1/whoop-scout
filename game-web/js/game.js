@@ -2500,6 +2500,10 @@
     if (!tapGuarded(e)) return;
     e.stopPropagation(); if (e.cancelable && type === 'click') e.preventDefault();
   }, true));
+  function syncCasinoLayerClass() {
+    const layerEl = $('#layer');
+    if (layerEl) layerEl.classList.toggle('casino-open', !!layerEl.querySelector('.casino-layer'));
+  }
   function closeLayerEl(targetEl, closeOpts = {}) {
     const idx = stack.findIndex(x => x.el === targetEl);
     if (idx < 0) return false;
@@ -2523,9 +2527,10 @@
       closingEl.classList.add('pv-ghost');
       void closingEl.offsetWidth;
       closingEl.classList.add('pv-close');
-      setTimeout(() => { if (closingEl.isConnected) closingEl.remove(); }, 280);
+      setTimeout(() => { if (closingEl.isConnected) { closingEl.remove(); syncCasinoLayerClass(); } }, 280);
     } else {
       closingEl.remove();
+      syncCasinoLayerClass();
     }
     refreshBagBar();
     if (typeof syncEnv === 'function') syncEnv();
@@ -2537,8 +2542,9 @@
   }
   function openLayer(html, opts = {}) {
     document.querySelectorAll('.pv-ghost').forEach(g => g.remove());
+    syncCasinoLayerClass();
     const wrap = document.createElement('div');
-    wrap.className = 'layer-item';
+    wrap.className = opts.layerClass ? ('layer-item ' + opts.layerClass) : 'layer-item';
     if (opts.sheet) {
       wrap.innerHTML = `<div class="sheet-backdrop"></div><div class="sheet"><div class="sheet-handle"></div>${html}</div>`;
       bindTap(wrap.querySelector('.sheet-backdrop'), () => closeLayerEl(wrap));
@@ -2550,7 +2556,10 @@
       wrap.innerHTML = `<div class="gscreen${overScreen ? ' stacked' : ''}">${html}</div>`;
     }
     markScreenChange();
-    $('#layer').appendChild(wrap);
+    const layerHost = $('#layer');
+    if (wrap.classList.contains('casino-layer') && layerHost) layerHost.classList.add('casino-open');
+    layerHost.appendChild(wrap);
+    syncCasinoLayerClass();
     stack.push({ el: wrap, opts, openedAt: performance.now() });
     // idea 3: slide menus and pages in (skip slide-in on instant screen-to-screen swaps so the map doesn't flash through)
     if (!opts.fight && !opts.instant) { wrap.classList.add('pv-pre'); requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.remove('pv-pre'))); }
@@ -3110,15 +3119,17 @@
   }
   const justDragged = () => Date.now() - lastDragEnd < 250;
 
-  // Encounter entry: quick zoom into the tapped target, white-out, then the place/fight screen.
-  let entering = false;
-  function enterTarget(lat, lon, open) {
+  // Encounter entry: quick zoom into the tapped target, fade veil, then the place/fight screen.
+  let entering = false, whiteoutResetTimer = null;
+  function enterTarget(lat, lon, open, opts = {}) {
     if (entering) return;
     if (!map || !mapReady) { open(); return; }
     entering = true; cameraBusy = true;
+    if (whiteoutResetTimer) { clearTimeout(whiteoutResetTimer); whiteoutResetTimer = null; }
     const k = SLOWMO, zoom0 = map.getZoom();
     map.easeTo({ center: [lon, lat], zoom: Math.min(ZMAX, zoom0 + 1.8), duration: 560 * k, easing: t => t * t * (3 - 2 * t) });
     const wf = $('#whiteout');
+    wf.style.background = opts.color || '';
     wf.style.transition = `opacity ${300 * k}ms ease-in ${280 * k}ms`;
     wf.classList.add('on');
     setTimeout(() => {
@@ -3130,6 +3141,7 @@
       wf.style.transition = `opacity ${280 * k}ms ease-out`;
       wf.classList.remove('on');
       entering = false;
+      if (opts.color) whiteoutResetTimer = setTimeout(() => { if (!entering) wf.style.background = ''; whiteoutResetTimer = null; }, Math.round(320 * k));
     }, 620 * k);
   }
 
@@ -5990,7 +6002,12 @@
       return;
     }
     if (!reachable(s.lat, s.lon)) return;
-    enterTarget(s.lat, s.lon, () => ((s.kind === 'shop' || s.kind === 'merch') ? openShop(s) : s.kind === 'casino' ? openCasino(s) : s.kind === 'exchange' ? openExchange(s) : s.kind === 'propstop' ? openPropStop(s) : s.kind === 'gym' ? openGym(s) : s.kind === 'bando' ? openBando(s) : openBattleGround(s)));
+    if (s.kind === 'casino') {
+      preloadArt(CASINO_PRELOAD_ART);
+      enterTarget(s.lat, s.lon, () => openCasino(s), { color: '#12061f' });
+      return;
+    }
+    enterTarget(s.lat, s.lon, () => ((s.kind === 'shop' || s.kind === 'merch') ? openShop(s) : s.kind === 'exchange' ? openExchange(s) : s.kind === 'propstop' ? openPropStop(s) : s.kind === 'gym' ? openGym(s) : s.kind === 'bando' ? openBando(s) : openBattleGround(s)));
   }
   const pilotSignature = name => (D.PILOT_SIGNATURES && name && D.PILOT_SIGNATURES[name]) || null;
   function choosePilot(sp) {
@@ -9785,15 +9802,15 @@
       if (im.decode) im.decode().catch(() => {});
     }
   }
+  const CASINO_PRELOAD_ART = ['img/casino/bg.webp', 'img/casino/machine_body_multi.webp', 'img/casino/btn_m1x_gold.webp', 'img/casino/btn_m1x_grey.webp', 'img/casino/btn_p1x_gold.webp', 'img/casino/btn_p1x_grey.webp', 'img/casino/reel_strip.webp', 'img/casino/lever_shaft.webp', 'img/casino/lever_ball.webp'];
   function openCasino(s) {
     if (!window.WSCasino) return null;
-    preloadArt(['img/casino/bg.webp', 'img/casino/machine_body_multi.webp', 'img/casino/btn_m1x_gold.webp', 'img/casino/btn_m1x_grey.webp', 'img/casino/btn_p1x_gold.webp', 'img/casino/btn_p1x_grey.webp', 'img/casino/reel_strip.webp', 'img/casino/lever_shaft.webp', 'img/casino/lever_ball.webp']);
+    preloadArt(CASINO_PRELOAD_ART);
     const html = '<div class="casino-screen" id="casino-screen"><div class="casino-top">' + closeBtn + '<span class="soft-chip bux casino-bux" id="cas-bux">$H ' + fmt(save.bux) + '</span></div></div>';
     let ui = null;
-    const layerEl = $('#layer');
-    const el = openLayer(html, { onClose: () => { if (ui) ui.destroy(); if (casinoUi === ui) casinoUi = null; if (layerEl) layerEl.classList.remove('casino-open'); } });
-    el.classList.add('casino-layer');
-    if (layerEl) layerEl.classList.add('casino-open');   // night mode: the casino is art, so #layer is not inverted while it is open
+    // instant: true avoids the .pv-pre translateY(100%) slide-up tearing against the fading entry veil;
+    // layerClass: 'casino-layer' keeps #layer.casino-open on from first paint until the close ghost is removed.
+    const el = openLayer(html, { instant: true, layerClass: 'casino-layer', onClose: () => { if (ui) ui.destroy(); if (casinoUi === ui) casinoUi = null; } });
     wireClose(el);
     ui = window.WSCasino.mount(el, { cost: CASINO_COST, bux: () => Number(save.bux) || 0, canSpin: m => casinoCanSpin(m), spin: m => casinoSpinMultiSafe(m), costOf: m => casinoCostOf(m), reveal: (r, quiet) => { try { casinoReveal(r, quiet); } catch (e) { console.warn('casino reveal', e); } }, announce: casinoAnnounce, claim: casinoClaim, bagFull: openCasinoBagFull, openBag: casinoOpenBag, hasRoom: () => bagCount() < (Number(save.droneBag && save.droneBag.cap) || 0), art: d => monArtSrc(d), toast: m => toast(m, 'warn') });
     casinoUi = ui;
