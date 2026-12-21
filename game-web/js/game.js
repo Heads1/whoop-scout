@@ -7237,6 +7237,7 @@
   function fightHtml() {
     const f = fight, e = f.enemy, d = f.drone;
     const isBoss = f.type === 'boss';
+    const isRaid = f.type === 'raid' && !!e.raidArt;
     const hasSwap = canSwapInBattle();
     const leader = isBoss ? D.LEADERS.find(l => l.id === f.leaderId) : null;
     const partner = isBoss ? duoPartnerOf(leader) : null;
@@ -7246,7 +7247,9 @@
       S.pilotImage(leader.bust); S.pilotImage(leader.full);
       if (partner) { S.pilotImage(partner.bust); S.pilotImage(partner.full); }
     } else if (pilotObj && S.pilotImage) { S.pilotImage(pilotObj.bust); S.pilotImage(pilotObj.full); }
-    const portrait = (isBoss && partner)
+    const portrait = isRaid
+      ? `<img class="f2-portrait raid" src="${esc(e.raidArt)}" alt="" draggable="false"/>`
+      : (isBoss && partner)
       ? `<span class="f2-duo-portraits"><canvas data-draw="leader" data-id="${leader.id}" width="84" height="84" class="f2-portrait boss"></canvas><canvas data-draw="leader" data-id="${partner.id}" width="84" height="84" class="f2-portrait boss"></canvas></span>`
       : isBoss
         ? `<canvas data-draw="leader" data-id="${f.leaderId}" width="104" height="104" class="f2-portrait boss"></canvas>`
@@ -7255,19 +7258,20 @@
           : `<canvas data-draw="pilot" data-name="${esc(f.pilot)}" width="104" height="104" class="f2-portrait"></canvas>`;
     const fullSrc = isBoss ? (leader && leader.full) : (pilotObj && pilotObj.full);
     const fullAlt = isBoss ? (leader && leader.name) : (pilotObj && pilotObj.name);
-    const rivalFull = (isBoss && partner)
+    const rivalFull = isRaid ? '' : (isBoss && partner)
       ? `<img class="f2-rival-full duo-a" src="${esc(leader.full)}" alt="${esc(leader.name)}"/><img class="f2-rival-full duo-b" src="${esc(partner.full)}" alt="${esc(partner.name)}"/>`
       : (fullSrc ? `<img class="f2-rival-full" src="${esc(fullSrc)}" alt="${esc(fullAlt || '')}"/>` : '');
-    const bossTitle = (isBoss && partner) ? (leader.duoName || `${leader.name} & ${partner.name}`) : (isBoss ? leader.name : f.pilot);
+    const bossTitle = isRaid ? e.name : (isBoss && partner) ? (leader.duoName || `${leader.name} & ${partner.name}`) : (isBoss ? leader.name : f.pilot);
     const rar = rarityById(e.rarity);
     const sky = (f.type === 'boss' || f.type === 'raid') ? 'boss' : (f.type === 'park' || f.type === 'gauntlet' || isFriendB) ? 'park' : 'wild';
     const pipsHtml = (f.enemyTeam && f.enemyTeam.length > 1)
       ? `<span class="f2-epips" id="f2-epips">${f.enemyTeam.map((tm, idx) => `<span class="f2-epip ${idx < (f.enemyIdx || 0) ? 'ko' : idx === (f.enemyIdx || 0) ? 'cur' : ''}"></span>`).join('')}</span>`
       : '';
     const theme = (isBoss && leader && leader.theme) ? ' ' + leader.theme : '';
-    return `<div class="f2 ${sky}${theme}" id="f2">
+    return `<div class="f2 ${sky}${theme}${isRaid ? ' raid-boss' : ''}" id="f2"${isRaid && e.raidAura ? ` style="--raid-aura:${esc(e.raidAura)}"` : ''}>
       <div class="f2-field" id="f2-field">
         <div class="f2-hills"></div>
+        ${isRaid ? '<div class="raid-boss-shadow"></div><div class="raid-boss-aura"></div>' : ''}
         ${rivalFull}
         <div class="f2-enemy-card" id="enemy-card">
           ${portrait}
@@ -7280,8 +7284,9 @@
         </div>
         ${isBoss ? `<div class="f2-quote">“${esc(leader.line)}”</div>` : ''}
         <div class="f2-pad enemy"></div>
-        <div class="f2-enemy" id="f2-enemy"><div class="f2-ring"></div><div class="f2-bob${groundCls(e)}">${e.mon ? monImg(e, 128) : whoopCanvas(e.colors, 118, false, e.traits, true)}</div><div class="f2-stun hidden" id="f2-stun">⚡</div></div>
+        <div class="f2-enemy" id="f2-enemy"><div class="f2-ring"></div><div class="f2-bob${groundCls(e)}">${isRaid ? `<img class="mon-img raid-boss-img" src="${esc(e.raidArt)}" alt="${esc(e.name)}" draggable="false">` : e.mon ? monImg(e, 128) : whoopCanvas(e.colors, 118, false, e.traits, true)}</div><div class="f2-stun hidden" id="f2-stun">⚡</div></div>
         <div class="f2-pad mine"></div>
+        ${isRaid ? '<canvas class="raid-my-pilot" data-draw="herobattle" width="300" height="400" aria-hidden="true"></canvas>' : ''}
         <div class="f2-mine" id="f2-mine"><div class="f2-bob slow${groundCls(d)}">${d.mon ? monImg(d, 230, { back: true }) : `<canvas data-draw="whoopback" data-spin="1" data-c='${JSON.stringify(d.colors)}' ${d.traits ? `data-t='${JSON.stringify(d.traits)}'` : ''} width="540" height="480" style="width:270px;height:240px"></canvas>`}</div></div>
         <canvas class="f2-fx-canvas" id="f2-fx-canvas" aria-hidden="true"></canvas>
         <div class="f2-hint hidden" id="f2-hint"></div>
@@ -16342,14 +16347,42 @@
     { id: 'rare_catch',    perPilot: 30,  qualifyMin: 15, unit: 'catches', titleOf: g => `Catch ${fmt(g)} Rare/Evolved Drones`,    art: 'img/mon/100-m.webp' },
     { id: 'gym_field_win', perPilot: 25,  qualifyMin: 10, unit: 'wins',    titleOf: g => `Win ${fmt(g)} Gym or Field Battles`,     art: 'img/mon/030-m.webp' }
   ];
+  // Giant mutant monster drones: raid-only bosses (never collectible, never in DRONES / DroneDex, no species number).
+  const raidMv = (name, short, pow, text, fx, icon) => ({ name, short, pow, text, fx, icon, acc: fx.acc == null ? 0.95 : fx.acc });
   const CREW_RAID_BOSSES = [
-    { mon: 100, name: 'Invertix',  rarity: 'mythic', hpPerPilot: 25000, art: 'img/mon/100-m.webp', subKind: 'Rogue Mythic' },
-    { mon: 30,  name: 'Voltigris', rarity: 'epic',   hpPerPilot: 25000, art: 'img/evo/030-m.webp', subKind: 'Rogue Apex', evolved: true },
-    { mon: 33,  name: 'Cyberhawk', rarity: 'rare',   hpPerPilot: 25000, art: 'img/mon/033-m.webp', subKind: 'Rogue Striker' }
+    { id: 'volt_kraken', name: 'Volt Kraken', rarity: 'mythic', hpPerPilot: 75000, art: 'img/raid/raid_boss_1.webp', subKind: 'Mutant Monster Drone', type: 'LiPo', aura: '#22D3EE',
+      moves: [
+        raidMv('Plasma Lash', 'Lash', 85, 'Crackling plasma tendrils', { acc: 0.95 }, '⚡'),
+        raidMv('Megawatt Surge', 'Surge', 115, 'A massive electric discharge', { acc: 0.8, crit: 0.1 }, '🌩️'),
+        raidMv('Pincer Crush', 'Crush', 95, 'Jagged carbon pincers snap shut', { acc: 0.9, down: { def: 0.2 }, downT: 2 }, '🦀'),
+        raidMv('Static Storm', 'Storm', 70, 'Blinding static arcs', { acc: 0.9, stun: 0.25, stunT: 1 }, '💫')
+      ] },
+    { id: 'bando_behemoth', name: 'Bando Behemoth', rarity: 'mythic', hpPerPilot: 75000, art: 'img/raid/raid_boss_2.webp', subKind: 'Mutant Monster Drone', type: 'Carbon', aura: '#F59E0B',
+      moves: [
+        raidMv('Rebar Slam', 'Slam', 100, 'Rusted rebar comes crashing down', { acc: 0.85 }, '🏗️'),
+        raidMv('Concrete Crusher', 'Crusher', 120, 'A crushing blow of concrete and steel', { acc: 0.75 }, '🧱'),
+        raidMv('Floodlight Flare', 'Flare', 65, 'Blinding amber floodlights', { acc: 0.95, down: { acc: 0.25 }, downT: 2 }, '🔦'),
+        raidMv('Ironclad Plating', 'Plating', 0, 'Raises its armor', { up: { def: 0.35 }, upT: 3 }, '🛡️')
+      ] },
+    { id: 'venom_moth', name: 'Venom Moth', rarity: 'mythic', hpPerPilot: 75000, art: 'img/raid/raid_boss_3.webp', subKind: 'Mutant Monster Drone', type: 'Analog', aura: '#84CC16',
+      moves: [
+        raidMv('Acid Wingbeat', 'Wingbeat', 90, 'Gusts of toxic wing dust', { acc: 0.9 }, '🦋'),
+        raidMv('LiPo Venom', 'Venom', 80, 'Corrosive acid spray', { acc: 0.95, burn: 0.05, burnT: 3 }, '☣️'),
+        raidMv('Mandible Bite', 'Bite', 105, 'Carbon mandibles chomp down', { acc: 0.85, drain: 0.3 }, '🦷'),
+        raidMv('Toxic Haze', 'Haze', 60, 'A choking cloud of venom', { acc: 0.9, down: { dmg: 0.2 }, downT: 2 }, '☠️')
+      ] },
+    { id: 'void_hydra', name: 'Void Hydra', rarity: 'mythic', hpPerPilot: 75000, art: 'img/raid/raid_boss_4.webp', subKind: 'Mutant Monster Drone', type: 'Digital', aura: '#EF4444',
+      moves: [
+        raidMv('Triple Fang Strike', 'Triple Fang', 100, 'Three heads strike at once', { acc: 0.85, hits: [2, 3] }, '🐲'),
+        raidMv('Reactor Meltdown', 'Meltdown', 125, 'Overloads its cracked reactor core', { acc: 0.75 }, '☢️'),
+        raidMv('Molten Exhaust', 'Exhaust', 85, 'Blasts of molten exhaust', { acc: 0.9, burn: 0.06, burnT: 3 }, '🔥'),
+        raidMv('Singularity Roar', 'Roar', 70, 'A roar that rattles your signal', { acc: 0.95, down: { dmg: 0.25 }, downT: 2 }, '📣')
+      ] }
   ];
   const CREW_SCALE_MIN_PILOTS = 4;
-  const CREW_RAID_HP_PER_PILOT = 25000;
+  const CREW_RAID_HP_PER_PILOT = 75000;
   const CREW_RAID_DAILY_RUNS = 2;
+  const CREW_RAID_BOSS_DMG_MULT = 1.6;   // mutant raid bosses hit hard
 
   function crewWeekId(nowMs = trustedNow()) {
     return typeof wcWeekKey === 'function' ? wcWeekKey(nowMs) : '2026-W51';
@@ -16587,22 +16620,24 @@
     c.raidRunsUsed = (c.raidRunsUsed || 0) + 1;
     persist();
     const b = agg.boss;
-    const sp = monByNum(b.mon) || MON_ALL[0];
+    const lvl = Math.max(25, (save.level || 1) + 5);
     const enemy = {
-      mon: b.mon,
+      mon: 0,                       // raid-only mutant: no species, so it never touches DroneDex
+      raidArt: b.art,
+      raidAura: b.aura,
       name: b.name,
-      speciesName: sp.name,
+      speciesName: b.name,
       rarity: b.rarity,
-      type: sp.type || 'LiPo',
+      type: b.type || 'LiPo',
       sex: 'm',
       shiny: false,
-      evolved: !!b.evolved,
-      lvl: Math.max(25, (save.level || 1) + 5),
+      evolved: false,
+      lvl,
       hp: agg.remHp,
       maxHp: b.hp,
-      dmg: Math.round(18 + (save.level || 1) * 1.1),
+      dmg: Math.round((18 + (save.level || 1) * 1.1) * CREW_RAID_BOSS_DMG_MULT),
       def: Math.round(12 + (save.level || 1) * 0.7),
-      moves: movesFor({ mon: b.mon, evolved: !!b.evolved })
+      moves: (b.moves || []).map((m, i) => Object.assign({}, m, { idx: i }))
     };
     beginFight({
       type: 'raid',
@@ -16610,7 +16645,8 @@
       title: `Crew Raid · ${b.name}`,
       subtitle: 'Deal max damage in 6 turns!',
       enemy,
-      raidBoss: b
+      raidBoss: b,
+      bossAi: true
     });
     return true;
   }
