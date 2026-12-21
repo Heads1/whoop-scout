@@ -7722,7 +7722,7 @@
           if (absorbed > 0) setTimeout(() => fxText('mine', `🛡️ −${absorbed}`, 'boost'), 160 * SLOWMO);
         }
         if (tgt === 'foe' && f.type === 'raid') {
-          const raidHit = Math.max(120, Math.round(finalDmg * 18));
+          const raidHit = Math.max(40, Math.round(finalDmg * 4));
           f.raidDmgDealt = (f.raidDmgDealt || 0) + raidHit;
           addHp(tgt, -raidHit);
         } else {
