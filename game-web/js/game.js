@@ -1085,7 +1085,8 @@
         raidHits: Array.isArray(c0.raidHits) ? c0.raidHits.filter(h => h && Number(h.dmg) > 0).slice(0, 12) : [],
         raidRunsDay: typeof c0.raidRunsDay === 'string' ? c0.raidRunsDay : '',
         raidRunsUsed: Math.max(0, Math.floor(Number(c0.raidRunsUsed) || 0)),
-        raidClaimedWeek: typeof c0.raidClaimedWeek === 'string' ? c0.raidClaimedWeek : ''
+        raidClaimedWeek: typeof c0.raidClaimedWeek === 'string' ? c0.raidClaimedWeek : '',
+        ...(Number.isFinite(Number(c0.friendsN)) && c0.friendsN != null ? { friendsN: Math.max(0, Math.floor(Number(c0.friendsN))) } : {})
       };
       const pp0 = (s.passport && typeof s.passport === 'object' && !Array.isArray(s.passport)) ? s.passport : {};
       s.passport = {
@@ -6378,6 +6379,8 @@
     // pt721u: 3 challenges a day live in st.curs; st.cur mirrors the first one (older builds / older saves).
     if (st.curs !== undefined && !Array.isArray(st.curs)) delete st.curs;
     if (Array.isArray(st.curs)) st.curs = st.curs.filter(e => e && typeof e === 'object' && dcDef(e.id));
+    if (st.cur) dcSyncGoal(st.cur);
+    if (Array.isArray(st.curs)) st.curs.forEach(dcSyncGoal);
     return st;
   }
   function dcFriendsN() {
@@ -6467,17 +6470,24 @@
     persist();
     return st.cur;
   }
+  function dcSyncGoal(entry) {
+    if (!entry || entry.done || entry.claimed) return;
+    const def = dcDefOf(entry);
+    if (def && def.kind !== 'bonus' && Number(def.goal) > 0 && Number(entry.goal) !== Number(def.goal)) entry.goal = Number(def.goal);
+  }
   function dcText(entry) {
     const def = dcDefOf(entry); if (!def) return '';
     let t = def.text.replace('{type}', entry.type || '');
-    if (entry.w) { if (def.kind === 'walk' && isMetricUnits()) t = `Walk ${(def.goal / 1000).toFixed(1)} km (${Math.round(def.goal / 1609.344)} miles)`; return t; }
-    if (def.kind === 'walk' && isMetricUnits()) t = 'Walk 3.2 km (2 miles)';
+    // A finished card keeps the goal it was finished with: show that number, not the rebalanced one.
+    if (def.kind !== 'walk' && Number(entry.goal) > 0 && Number(entry.goal) !== Number(def.goal)) t = t.replace(/\d[\d,]*/, fmt(entry.goal));
+    const wg = Number(entry.goal) > 0 ? Number(entry.goal) : Number(def.goal);
+    if (entry.w) { if (def.kind === 'walk' && isMetricUnits()) t = `Walk ${(wg / 1000).toFixed(1)} km (${Math.round(wg / 1609.344)} miles)`; return t; }
+    if (def.kind === 'walk' && isMetricUnits()) t = `Walk ${(wg / 1000).toFixed(1)} km (${Math.round(wg / 1609.344)} miles)`;
     return t;
   }
   function dcProgressText(entry) {
     const def = dcDefOf(entry) || {};
-    if (entry.w && def.kind === 'walk') return `${fmtDist(Math.min(entry.n, entry.goal), { preferMiles: true, miDec: 2, smallMiDec: 2, kmDec: 2 })} / ${isMetricUnits() ? (def.goal / 1000).toFixed(1) + ' km' : Math.round(def.goal / 1609.344) + ' mi'}`;
-    if (def.kind === 'walk') return `${fmtDist(Math.min(entry.n, entry.goal), { preferMiles: true, miDec: 2, smallMiDec: 2, kmDec: 2 })} / ${isMetricUnits() ? '3.2 km' : '2 mi'}`;
+    if (def.kind === 'walk') return `${fmtDist(Math.min(entry.n, entry.goal), { preferMiles: true, miDec: 2, smallMiDec: 2, kmDec: 2 })} / ${isMetricUnits() ? (entry.goal / 1000).toFixed(1) + ' km' : Math.round(entry.goal / 1609.344) + ' mi'}`;
     return `${fmt(Math.min(entry.n, entry.goal))}/${fmt(entry.goal)}`;
   }
   const dcClaimable = () => { const st = dcState(); return dcToday(st).filter(e => e && e.done && !e.claimed).length + st.backlog.filter(e => e && e.done && !e.claimed).length + wcClaimable(); };
@@ -6509,6 +6519,7 @@
     st.backlog = Array.isArray(st.backlog) ? st.backlog.filter(ok) : [];
     if (!st.bonus || !ok(st.bonus)) st.bonus = null;
     if (!Array.isArray(st.prevIds)) st.prevIds = [];
+    st.cards.forEach(dcSyncGoal);
     return st;
   }
   const wcAll = () => { const st = wcState(); return st.cards.concat(st.bonus ? [st.bonus] : [], st.backlog); };
@@ -16325,17 +16336,19 @@
   }
 
   // ---- 1 & 2. WEEKLY CREW CHALLENGE & ASYNC CREW RAID BOSS ----
+  // Goals scale with crew size (you + friends), never below a 4-pilot crew.
   const CREW_CHALLENGES = [
-    { id: 'wild_win',      title: 'Win 150 Wild Battles',         goal: 150, unit: 'wins',    art: 'img/mon/015-m.webp' },
-    { id: 'rare_catch',    title: 'Catch 40 Rare/Evolved Drones', goal: 40,  unit: 'catches', art: 'img/mon/100-m.webp' },
-    { id: 'gym_field_win', title: 'Win 25 Gym or Field Battles',  goal: 25,  unit: 'wins',    art: 'img/mon/030-m.webp' }
+    { id: 'wild_win',      perPilot: 150, qualifyMin: 40, unit: 'wins',    titleOf: g => `Win ${fmt(g)} Wild Battles`,            art: 'img/mon/015-m.webp' },
+    { id: 'rare_catch',    perPilot: 30,  qualifyMin: 15, unit: 'catches', titleOf: g => `Catch ${fmt(g)} Rare/Evolved Drones`,    art: 'img/mon/100-m.webp' },
+    { id: 'gym_field_win', perPilot: 25,  qualifyMin: 10, unit: 'wins',    titleOf: g => `Win ${fmt(g)} Gym or Field Battles`,     art: 'img/mon/030-m.webp' }
   ];
   const CREW_RAID_BOSSES = [
-    { mon: 100, name: 'Invertix',  rarity: 'mythic', hp: 40000, art: 'img/mon/100-m.webp', sub: 'Rogue Mythic · Your crew vs. 40,000 HP' },
-    { mon: 30,  name: 'Voltigris', rarity: 'epic',   hp: 40000, art: 'img/evo/030-m.webp', sub: 'Rogue Apex · Your crew vs. 40,000 HP', evolved: true },
-    { mon: 33,  name: 'Cyberhawk', rarity: 'rare',   hp: 40000, art: 'img/mon/033-m.webp', sub: 'Rogue Striker · Your crew vs. 40,000 HP' }
+    { mon: 100, name: 'Invertix',  rarity: 'mythic', hpPerPilot: 25000, art: 'img/mon/100-m.webp', subKind: 'Rogue Mythic' },
+    { mon: 30,  name: 'Voltigris', rarity: 'epic',   hpPerPilot: 25000, art: 'img/evo/030-m.webp', subKind: 'Rogue Apex', evolved: true },
+    { mon: 33,  name: 'Cyberhawk', rarity: 'rare',   hpPerPilot: 25000, art: 'img/mon/033-m.webp', subKind: 'Rogue Striker' }
   ];
-  const CREW_QUALIFY_MIN = 5;
+  const CREW_SCALE_MIN_PILOTS = 4;
+  const CREW_RAID_HP_PER_PILOT = 25000;
   const CREW_RAID_DAILY_RUNS = 2;
 
   function crewWeekId(nowMs = trustedNow()) {
@@ -16367,15 +16380,38 @@
     }
     return save.crew;
   }
+  // Crew size = you + your friends. While the friends list is still loading, use the last known count
+  // (save.crew.friendsN, falling back to the daily challenges' cached save.daily.friendsN) so the goal
+  // doesn't briefly drop; once loaded, the live count is used and remembered.
+  function crewFriendsCount() {
+    const live = !!(friendsSnap && friendsSnap.status === 'ready' && friendsSnap.friendsLoaded !== false && friendsSnap.listsLoaded !== false);
+    if (live) {
+      const n = (friendsSnap.friends || []).length;
+      if (save) {
+        const c = ensureCrewState();
+        if (c.friendsN !== n) { c.friendsN = n; persistLocal(); }
+      }
+      return n;
+    }
+    const cached = save && save.crew && Number(save.crew.friendsN);
+    if (Number.isFinite(cached) && cached >= 0 && save.crew.friendsN != null) return Math.floor(cached);
+    const dn = save && save.daily && Number(save.daily.friendsN);
+    if (Number.isFinite(dn) && dn > 0) return Math.floor(dn);
+    return (friendsSnap && Array.isArray(friendsSnap.friends)) ? friendsSnap.friends.length : 0;
+  }
+  function crewPilotCount() { return 1 + crewFriendsCount(); }
+  function crewScale() { return Math.max(CREW_SCALE_MIN_PILOTS, crewPilotCount()); }
   function currentCrewChallenge(nowMs = trustedNow()) {
     const wk = crewWeekId(nowMs);
     const def = CREW_CHALLENGES[crewWeekHash(wk) % CREW_CHALLENGES.length];
-    return Object.assign({ weekId: wk }, def);
+    const goal = def.perPilot * crewScale();
+    return Object.assign({}, def, { weekId: wk, goal, title: def.titleOf(goal) });
   }
   function currentCrewRaidBoss(nowMs = trustedNow()) {
     const wk = crewWeekId(nowMs);
     const def = CREW_RAID_BOSSES[crewWeekHash(wk + ':raid') % CREW_RAID_BOSSES.length];
-    return Object.assign({ weekId: wk }, def);
+    const hp = (def.hpPerPilot || CREW_RAID_HP_PER_PILOT) * crewScale();
+    return Object.assign({}, def, { weekId: wk, hp, sub: `${def.subKind} · Your crew vs. ${fmt(hp)} HP` });
   }
   function crewSyncPayload() {
     if (!save) return null;
@@ -16392,7 +16428,7 @@
     const ch = currentCrewChallenge();
     if (ch.id !== kind) return;
     const c = ensureCrewState();
-    c.contrib = Math.min(9999, (c.contrib || 0) + amount);
+    c.contrib = Math.min(999999, (c.contrib || 0) + amount);
     persistLocal();
     maybeSyncFriendsProfile();
   }
@@ -16428,7 +16464,7 @@
     }
     rows.sort((a, b) => b.contrib - a.contrib || (a.isMe ? -1 : 1));
     const total = rows.reduce((s, r) => s + r.contrib, 0);
-    const qualified = (c.contrib || 0) >= CREW_QUALIFY_MIN;
+    const qualified = (c.contrib || 0) >= ch.qualifyMin;
     const completed = total >= ch.goal;
     const claimed = c.claimedWeek === ch.weekId;
     return { ch, rows, total, qualified, completed, claimed, myContrib: c.contrib || 0 };
@@ -16529,7 +16565,7 @@
   function claimCrewChallengeCrate() {
     const agg = crewAggregateChallenge();
     if (!agg.completed) { toast('Crew goal not finished yet!', 'warn'); return false; }
-    if (!agg.qualified) { toast(`Contribute at least ${CREW_QUALIFY_MIN} to qualify for the Crew Crate.`, 'warn'); return false; }
+    if (!agg.qualified) { toast(`Contribute at least ${agg.ch.qualifyMin} to qualify for the Crew Crate.`, 'warn'); return false; }
     if (agg.claimed) { toast('Crew Crate already claimed this week!', 'warn'); return false; }
     const c = ensureCrewState();
     c.claimedWeek = agg.ch.weekId;
@@ -16683,7 +16719,7 @@
     const crateFoot = g.completed && g.qualified && !g.claimed
       ? `<button type="button" class="btn-primary" id="crew-claim-crate" style="width:100%;margin-top:9px;">🎁 Claim Crew Crate</button>`
       : `<div class="crew-qual ${g.qualified ? '' : 'pending'}">
-          <span>Contribute ${CREW_QUALIFY_MIN}+ to qualify (${g.myContrib}/${CREW_QUALIFY_MIN})</span>
+          <span>Contribute ${g.ch.qualifyMin}+ to qualify (${g.myContrib}/${g.ch.qualifyMin})</span>
           <span class="ok">${g.claimed ? 'Claimed ✓' : g.qualified ? 'Qualified ✓' : 'Keep going'}</span>
         </div>`;
     return `${subNav}
@@ -17069,7 +17105,7 @@
 
   window.__ws.features = {
     ensureDroneMastery, droneMasteryInfo, droneHasTune,
-    currentCrewChallenge, crewAggregateChallenge, recordCrewContrib, claimCrewChallengeCrate,
+    currentCrewChallenge, crewAggregateChallenge, recordCrewContrib, claimCrewChallengeCrate, crewPilotCount, crewScale,
     currentCrewRaidBoss, crewAggregateRaid, launchCrewRaidRun, finishCrewRaidRun, claimCrewRaidReward,
     ensurePassport, stampFlySpot, claimPassportPage, openFlySpotPassport,
     ensureBeeperState, spawnBeeperNear, syncBeeperUi, triggerBeeperRescue,

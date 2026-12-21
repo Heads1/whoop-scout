@@ -325,6 +325,66 @@ fs.mkdirSync(OUT, { recursive: true });
       await p3.close();
     }
 
+    // ---- CA-212: harder challenges — crew-size scaling (4-pilot floor and an 18-pilot crew) + rebalanced daily/weekly goals
+    {
+      const EXP = { wild_win: [150, 40, g => `Win ${g.toLocaleString('en-US')} Wild Battles`], rare_catch: [30, 15, g => `Catch ${g.toLocaleString('en-US')} Rare/Evolved Drones`], gym_field_win: [25, 10, g => `Win ${g.toLocaleString('en-US')} Gym or Field Battles`] };
+      const crewCheck = async (q, pilots, scale) => q.evaluate((pilots, scale) => {
+        const F = __ws.features;
+        const ch = F.currentCrewChallenge(), boss = F.currentCrewRaidBoss();
+        __ws.save.crew.contrib = 0; __ws.save.crew.claimedWeek = '';
+        __ws.closeAll(); __ws.openFriendsScreen({ tab: 'crew', crewSub: 'challenge' });
+        const crewTxt = document.body.innerText;
+        __ws.closeAll(); __ws.openFriendsScreen({ tab: 'crew', crewSub: 'raid' });
+        const raidTxt = document.body.innerText;
+        __ws.closeAll();
+        // qualify: just under qualifyMin is not qualified, at qualifyMin is
+        const c = __ws.save.crew;
+        c.contrib = ch.qualifyMin - 1; const qBelow = F.crewAggregateChallenge().qualified;
+        c.contrib = ch.qualifyMin; const qAt = F.crewAggregateChallenge().qualified;
+        c.contrib = 0;
+        const agg = F.crewAggregateRaid();
+        return { pilots: F.crewPilotCount(), scale: F.crewScale(), id: ch.id, perPilot: ch.perPilot, goal: ch.goal, title: ch.title, qualifyMin: ch.qualifyMin, qBelow, qAt,
+          bossHp: boss.hp, sub: boss.sub, remHp: agg.remHp, uiGoal: crewTxt.includes('/ ' + ch.goal.toLocaleString('en-US') + ' '), uiQual: crewTxt.includes(`Contribute ${ch.qualifyMin}+ to qualify`),
+          uiTitle: crewTxt.includes(ch.title), uiHp: raidTxt.includes('/ ' + boss.hp.toLocaleString('en-US') + ' HP'), uiSub: raidTxt.includes(boss.sub) };
+      }, pilots, scale);
+      const okCrew = (r, scale) => {
+        const e = EXP[r.id]; const goal = e[0] * scale, hp = 25000 * scale;
+        return r.scale === scale && r.goal === goal && r.title === e[2](goal) && r.qualifyMin === e[1] && !r.qBelow && r.qAt && r.bossHp === hp && r.sub.endsWith(`Your crew vs. ${hp.toLocaleString('en-US')} HP`) && r.uiGoal && r.uiQual && r.uiTitle && r.uiHp && r.uiSub;
+      };
+      const small = await crewCheck(p, 2, 4);
+      wrap('Crew scaling: small crew (you + 1 friend) uses the 4-pilot floor -> goal 4x per-pilot, Raid Boss 100,000 HP, UI shows scaled goal/qualify/HP', small.pilots === 2 && okCrew(small, 4), JSON.stringify(small));
+      const ps = await L.open('&lvl=35&mockfriends=1&nodemo=0&slowfriends=600000');
+      ps.on('pageerror', e => pageErrors.push(String(e)));
+      await w(1200);
+      await ps.evaluate(() => { __ws.save.crew.friendsN = 17; });
+      const big = await crewCheck(ps, 18, 18);
+      wrap('Crew scaling: 18-pilot crew (you + 17 friends, list still loading -> last known count) -> goal 18x per-pilot, Raid Boss 450,000 HP, UI shows scaled goal/qualify/HP', big.pilots === 18 && okCrew(big, 18), JSON.stringify(big));
+      await ps.close();
+
+      const dg = await p.evaluate(() => {
+        const D = WS_DATA.DAILY_CHALLENGES.pool, W = WS_DATA.WEEKLY_CHALLENGES.pool;
+        const pick = (arr, m) => Object.fromEntries(Object.keys(m).map(id => { const c = arr.find(x => x.id === id); return [id, c ? [c.goal, c.text] : null]; }));
+        const daily = { perfect5: [10, 'Land 10 PERFECT hits in a row'], streak10: [20, 'Win 20 wild battles in a row'], gymwin: [2, 'Beat 2 Gym Bosses'], gymbattle: [2, 'Battle at a Community Gym 2 times (win or lose)'], field3: [8, 'Win 8 Community Field battles'], walk2: [4828, 'Walk 3 miles'], evolve: [1], gift: [1], trade: [1], catchtype: [8, 'Catch 8 {type} drones (buy them from wild pilots)'], wins15: [45, 'Win 45 wild battles'], spin8: [20, 'Spin 20 Prop-Stops'], beattype: [18, 'Beat 18 {type} drones in the wild'], beatrare: [8, 'Beat 8 Rare-or-better wild drones'], bando2: [6, 'Search 6 Bandos'], catchwild3: [12, 'Catch 12 wild drones'], perfect10: [35, 'Land 35 PERFECT hits in wild battles'], teardown3: [12, 'Tear down 12 drones for Parts'], repair2: [8, 'Repair a drone 8 times'], item3: [10, 'Use 10 items in battle'] };
+        const weekly = { w_walk10: [24140, 'Walk 15 miles'], w_wins75: [300, 'Win 300 battles'], w_boss3: [10, 'Beat 10 Gym Bosses'], w_bando10: [30, 'Search 30 Bandos'], w_perfect30: [150, 'Land 150 PERFECT hits in the battle ring'], w_powerhour: [12, 'Catch 12 wild drones during Power Hour'], w_catch15: [60, 'Catch 60 wild drones'], w_spin25: [100, 'Spin 100 Prop-Stops'], w_field10: [40, 'Win 40 Community Field battles'], w_teardown15: [60, 'Tear down 60 drones for Parts'], w_beatrare5: [25, 'Beat 25 Rare-or-better wild drones'], w_items10: [35, 'Use 35 items in battle'], w_repair10: [35, 'Repair drones 35 times'] };
+        const cmp = (got, exp) => Object.keys(exp).every(id => got[id] && got[id][0] === exp[id][0] && (exp[id][1] === undefined || got[id][1] === exp[id][1]));
+        const gd = pick(D, daily), gw = pick(W, weekly);
+        // in-progress save from before the rebalance: unfinished card picks up the new goal; finished card keeps its old goal
+        const st = __ws.daily; const day = st.day;
+        st.curs = [{ id: 'wins15', day, goal: 15, n: 7, done: 0, claimed: 0, look: 'a' }, { id: 'walk2', day, goal: 3219, n: 1000, done: 0, claimed: 0, look: 'b' }, { id: 'spin8', day, goal: 8, n: 8, done: Date.now(), claimed: 0, look: 'c' }];
+        st.cur = st.curs[0];
+        __ws.dailyEnsure();
+        const after = st.curs.map(e => [e.id, e.goal, e.n]);
+        __ws.closeAll(); __ws.openChallenges();
+        const cards = [...document.querySelectorAll('.dc-card')].map(c => c.innerText.replace(/\s+/g, ' '));
+        __ws.closeAll();
+        return { dailyOk: cmp(gd, daily) && D.length === 20, weeklyOk: cmp(gw, weekly) && W.length === 13, gd, gw, after, cards };
+      });
+      const migOk = JSON.stringify(dg.after) === JSON.stringify([['wins15', 45, 7], ['walk2', 4828, 1000], ['spin8', 8, 8]]);
+      const txtOk = dg.cards.some(t => t.includes('Win 45 wild battles')) && dg.cards.some(t => t.includes('Walk 3 miles') && t.includes('/ 3 mi')) && dg.cards.some(t => t.includes('Spin 8 Prop-Stops') && t.includes('8/8'));
+      wrap('Daily + Weekly challenge pools rebalanced (goals + text, ids unchanged)', dg.dailyOk && dg.weeklyOk, JSON.stringify({ gd: dg.gd, gw: dg.gw }));
+      wrap('Old in-progress cards pick up the new goals (progress kept); finished cards keep the goal they finished with, text matches', migOk && txtOk, JSON.stringify({ after: dg.after, cards: dg.cards }));
+    }
+
     wrap('zero uncaught page errors', pageErrors.length === 0, JSON.stringify(pageErrors));
   } finally {
     await L.close();

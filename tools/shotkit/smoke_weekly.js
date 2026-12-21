@@ -20,7 +20,7 @@ const WED = (h, m = 0, s = 0) => new Date(2026, 11, 16, h, m, s).getTime();   //
         goals: Object.fromEntries(W.pool.map(c => [c.id, c.goal])), items: Object.fromEntries(W.pool.map(c => [c.id, Object.keys(c.reward.items)[0]])) };
     });
     wrap('pool has 13 unique weekly cards, 5,000 XP each, one rare item each, ids do not clash with dailies', a.n === 13 && a.uniq === 13 && a.xp === 5000 && a.oneRare && a.noClash, JSON.stringify({ n: a.n, xp: a.xp, oneRare: a.oneRare }));
-    wrap('the examples have the asked goals (10 mi, 75 wins, 3 bosses, 10 bandos, 30 perfects)', a.goals.w_walk10 === 16093 && a.goals.w_wins75 === 75 && a.goals.w_boss3 === 3 && a.goals.w_bando10 === 10 && a.goals.w_perfect30 === 30, JSON.stringify(a.goals));
+    wrap('the examples have the rebalanced goals (15 mi, 300 wins, 10 bosses, 30 bandos, 150 perfects)', a.goals.w_walk10 === 24140 && a.goals.w_wins75 === 300 && a.goals.w_boss3 === 10 && a.goals.w_bando10 === 30 && a.goals.w_perfect30 === 150, JSON.stringify(a.goals));
     wrap('bonus card = Robot Lady mystery drone encounter, no XP', a.bonusEnc && a.bonusXp === 0);
 
     // ---- 2. seeding
@@ -90,17 +90,17 @@ const WED = (h, m = 0, s = 0) => new Date(2026, 11, 16, h, m, s).getTime();   //
       const rep = (n, k, i) => { for (let j = 0; j < n; j++) N(k, i); };
       let c;
       // pin the dailies to a bando challenge to show both trackers move together
-      const dst = __ws.daily; dst.curs = [{ id: 'bando2', day: dst.day, goal: 2, n: 0, done: 0, claimed: 0, look: 'a' }]; dst.cur = dst.curs[0];
-      c = set('w_bando10')[0]; rep(9, 'bando'); const b9 = c.n; const dailyN = dst.cur.n; N('bando'); out.bando = b9 === 9 && !!c.done && c.n === 10 && dailyN === 2; out.dailyKept = dst.cur.id === 'bando2' && dst.cur.n === 2 && !!dst.cur.done;
-      c = set('w_walk10')[0]; __ws.awardWalkDistance(8000); __ws.awardWalkDistance(8000); const wk = c.n; __ws.awardWalkDistance(500); out.walk = wk === 16000 && !!c.done && c.n === 16093;
-      c = set('w_wins75')[0]; rep(70, 'battle', { win: true, type: 'wild' }); N('battle', { win: false, type: 'wild' }); N('flee', { type: 'wild' }); rep(2, 'battle', { win: true, type: 'boss' }); rep(2, 'battle', { win: true, type: 'park' });
-      const w74 = c.n; N('battle', { win: true, type: 'wild' }); out.wins75 = w74 === 74 && !!c.done && c.n === 75;
-      c = set('w_boss3')[0]; N('battle', { win: true, type: 'wild' }); N('battle', { win: false, type: 'boss' }); N('battle', { win: true, type: 'park' }); rep(2, 'battle', { win: true, type: 'boss' }); const bs2 = c.n; N('battle', { win: true, type: 'boss' }); out.boss3 = bs2 === 2 && !!c.done;
-      c = set('w_perfect30')[0]; rep(10, 'hit', { tier: 'perfect', type: 'wild' }); rep(10, 'hit', { tier: 'perfect', type: 'boss' }); rep(5, 'hit', { tier: 'perfect', type: 'park' }); N('hit', { tier: 'full', type: 'wild' }); N('hit', { tier: 'miss', type: 'wild' }); const p25 = c.n; rep(5, 'hit', { tier: 'perfect', type: 'boss' }); out.perfect30 = p25 === 25 && !!c.done && c.n === 30;
-      const table = [['w_catch15', 'catch', { wild: true }, 15], ['w_spin25', 'spin', {}, 25], ['w_field10', 'battle', { win: true, type: 'park' }, 10], ['w_teardown15', 'teardown', {}, 15],
-        ['w_beatrare5', 'battle', { win: true, type: 'wild', rarity: 'rare' }, 5], ['w_items10', 'item', {}, 10], ['w_repair10', 'repair', {}, 10]];
+      const dst = __ws.daily; dst.curs = [{ id: 'bando2', day: dst.day, goal: WS_DATA.DAILY_CHALLENGES.pool.find(c => c.id === 'bando2').goal, n: 0, done: 0, claimed: 0, look: 'a' }]; dst.cur = dst.curs[0];
+      c = set('w_bando10')[0]; rep(c.goal - 1, 'bando'); const b9 = c.n; const dailyN = dst.cur.n; N('bando'); out.bando = c.goal === 30 && b9 === 29 && !!c.done && c.n === 30 && dailyN === 6; out.dailyKept = dst.cur.id === 'bando2' && dst.cur.n === 6 && !!dst.cur.done;
+      c = set('w_walk10')[0]; __ws.awardWalkDistance(8000); __ws.awardWalkDistance(8000); const wk = c.n; __ws.awardWalkDistance(500); const wk2 = !!c.done; __ws.awardWalkDistance(9000); out.walk = c.goal === 24140 && wk === 16000 && !wk2 && !!c.done && c.n === 24140;
+      c = set('w_wins75')[0]; rep(c.goal - 5, 'battle', { win: true, type: 'wild' }); N('battle', { win: false, type: 'wild' }); N('flee', { type: 'wild' }); rep(2, 'battle', { win: true, type: 'boss' }); rep(2, 'battle', { win: true, type: 'park' });
+      const w74 = c.n; N('battle', { win: true, type: 'wild' }); out.wins75 = c.goal === 300 && w74 === 299 && !!c.done && c.n === 300;
+      c = set('w_boss3')[0]; N('battle', { win: true, type: 'wild' }); N('battle', { win: false, type: 'boss' }); N('battle', { win: true, type: 'park' }); rep(2, 'battle', { win: true, type: 'boss' }); const bs2 = c.n; for (let i = 0; i < c.goal - 2; i++) N('battle', { win: true, type: 'boss' }); out.boss3 = c.goal === 10 && bs2 === 2 && !!c.done;
+      c = set('w_perfect30')[0]; rep(10, 'hit', { tier: 'perfect', type: 'wild' }); rep(10, 'hit', { tier: 'perfect', type: 'boss' }); rep(5, 'hit', { tier: 'perfect', type: 'park' }); N('hit', { tier: 'full', type: 'wild' }); N('hit', { tier: 'miss', type: 'wild' }); const p25 = c.n; rep(c.goal - 25, 'hit', { tier: 'perfect', type: 'boss' }); out.perfect30 = c.goal === 150 && p25 === 25 && !!c.done && c.n === 150;
+      const table = [['w_catch15', 'catch', { wild: true }, 60], ['w_spin25', 'spin', {}, 100], ['w_field10', 'battle', { win: true, type: 'park' }, 40], ['w_teardown15', 'teardown', {}, 60],
+        ['w_beatrare5', 'battle', { win: true, type: 'wild', rarity: 'rare' }, 25], ['w_items10', 'item', {}, 35], ['w_repair10', 'repair', {}, 35]];
       out.table = {};
-      for (const [id, k, i, goal] of table) { c = set(id)[0]; rep(goal - 1, k, i); const m = c.n; N(k, i); N(k, i); out.table[id] = m === goal - 1 && !!c.done && c.n === goal; }
+      for (const [id, k, i, goal] of table) { c = set(id)[0]; rep(goal - 1, k, i); const m = c.n; N(k, i); N(k, i); out.table[id] = c.goal === goal && m === goal - 1 && !!c.done && c.n === goal; }
       // a wild common win does not count for beat-rare, a wild catch does not count for gift etc
       c = set('w_beatrare5')[0]; rep(5, 'battle', { win: true, type: 'wild', rarity: 'common' }); out.rareNo = c.n === 0;
       return out;
@@ -115,16 +115,16 @@ const WED = (h, m = 0, s = 0) => new Date(2026, 11, 16, h, m, s).getTime();   //
         const W = __ws, def = WS_DATA.WEEKLY_CHALLENGES.pool.find(c => c.id === 'w_powerhour');
         const st = W.weeklyEnsure(); st.cards = [{ w: 1, id: 'w_powerhour', day: st.week, goal: def.goal, n: 0, done: 0, claimed: 0, look: 'a' }]; st.bonus.n = 0; st.bonus.done = 0;
         const c = st.cards[0], live = !!W.powerHourLive(), phNow = W.powerHourNow();
-        W.dailyNote('catch', { wild: false }); W.dailyNote('catch', { wild: true }); W.dailyNote('catch', { wild: true });
+        W.dailyNote('catch', { wild: false }); for (let i = 0; i < def.goal - 1; i++) W.dailyNote('catch', { wild: true });
         const n2 = c.n; W.dailyNote('catch', { wild: true });
-        return { live, phNow, n2, n3: c.n, done: !!c.done, elig: W.wcEligible(def) };
+        return { live, phNow, goal: def.goal, n2, n3: c.n, done: !!c.done, elig: W.wcEligible(def) };
       });
       await q.close();
       return o;
     };
     const phLive = await phCase(WED(18, 30), 'live'), phLead = await phCase(WED(17, 30), 'lead'), phAfter = await phCase(WED(19, 0, 1), 'after'), phTue = await phCase(new Date(2026, 11, 15, 18, 30).getTime(), 'tue');
-    wrap('Power Hour catch card: Wed 6:30 PM (frozen trusted clock) counts wild catches only (not non-wild), 3 = done', phLive.live && phLive.phNow && phLive.n2 === 2 && phLive.n3 === 3 && phLive.done && phLive.elig, JSON.stringify(phLive));
-    wrap('Power Hour catch card: lead-in hour (5:30 PM), just after 7 PM and Tuesday 6:30 PM do not count', [phLead, phAfter, phTue].every(o => !o.live && !o.phNow && o.n3 === 0 && !o.done), JSON.stringify([phLead, phAfter, phTue]));
+    wrap('Power Hour catch card: Wed 6:30 PM (frozen trusted clock) counts wild catches only (not non-wild), 3 = done', phLive.live && phLive.phNow && phLive.goal === 12 && phLive.n2 === 11 && phLive.n3 === 12 && phLive.done && phLive.elig, JSON.stringify(phLive));
+    wrap('Power Hour catch card: lead-in hour (5:30 PM), just after 7 PM and Tuesday 6:30 PM do not count', [phLead, phAfter, phTue].every(o => !o.live && !o.phNow && o.n2 === 0 && o.n3 === 0 && !o.done), JSON.stringify([phLead, phAfter, phTue]));
 
     // ---- 5 + 6. rewards and bonus
     const rw = await p.evaluate(() => {
@@ -145,10 +145,10 @@ const WED = (h, m = 0, s = 0) => new Date(2026, 11, 16, h, m, s).getTime();   //
       // all 3 done -> bonus unlocks; 2 of 3 does not
       const st = __ws.weeklyEnsure(); st.cards = ['w_walk10', 'w_bando10', 'w_wins75'].map(id => ({ w: 1, id, day: st.week, goal: W.pool.find(c => c.id === id).goal, n: 0, done: 0, claimed: 0, look: 'a' }));
       st.bonus = { w: 1, id: 'w_bonus', day: st.week, goal: 3, n: 0, done: 0, claimed: 0, look: 'c' }; st.backlog = []; dst.enc = [];
-      for (let i = 0; i < 10; i++) __ws.dailyNote('bando'); __ws.awardWalkDistance(17000);
+      for (let i = 0; i < 30; i++) __ws.dailyNote('bando'); __ws.awardWalkDistance(25000);
       out.two = st.cards.filter(e => e.done).length === 2 && st.bonus.n === 2 && !st.bonus.done;
       out.bonusBlocked = __ws.weeklyClaim(st.bonus) === null;
-      for (let i = 0; i < 75; i++) __ws.dailyNote('battle', { win: true, type: 'wild' });
+      for (let i = 0; i < 300; i++) __ws.dailyNote('battle', { win: true, type: 'wild' });
       out.three = st.cards.every(e => e.done) && st.bonus.n === 3 && !!st.bonus.done && !st.bonus.claimed;
       out.dot = (() => { __ws.dailyRefreshUi(); return !document.getElementById('hud-daily-dot').hidden; })();
       const x0 = total(), i0 = JSON.stringify(S.items);
