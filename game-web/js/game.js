@@ -14034,11 +14034,9 @@
           ${btn('pl-leaders', ICON_ARM_CURL, 'Gym Leaders', `${Object.keys(save.badges).length}/${listedLeaders().length} badges`)}
           ${achOn() ? btn('pl-ach', ICON_TROPHY, 'Achievements', `${achUnlockedCount()}/${D.ACHIEVEMENTS.length} unlocked`) : (save.droneBag.owned ? btn('pl-bag', '\u{1F6F8}', 'Drone Bag', `${bagCount()}/${save.droneBag.cap}`) : '')}
         </div>
-        <button type="button" class="btn-primary" id="j-open-passport" style="background:linear-gradient(135deg,#F59E0B,#EA580C);">✈ Open Fly Spot Passport</button>
         <button class="btn-ghost" data-close>Back to Map</button>
       </div>`;
     const el = openLayer(html);
-    const jpp = $('#j-open-passport', el); if (jpp) jpp.onclick = () => openFlySpotPassport();
     wireClose(el);
     const paintWalk = () => {
       const wt = $('#pilot-walk-txt', el);
