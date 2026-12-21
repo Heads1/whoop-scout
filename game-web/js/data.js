@@ -186,7 +186,7 @@ window.WS_DATA = {
       { id: 'w_boss3',    icon: '🏆', kind: 'gymWin',     goal: 10,     title: 'Boss Rush',          text: 'Beat 10 Gym Bosses',                                  reward: { items: { props: 1 } }, need: 'gym' },
       { id: 'w_bando10',  icon: '🏚️', kind: 'bando',      goal: 30,    title: 'Bando Baron',        text: 'Search 30 Bandos',                                   reward: { items: { iron: 1 } } },
       { id: 'w_perfect30', icon: '🎯', kind: 'perfectAny', goal: 150,    title: 'Dead Center',        text: 'Land 150 PERFECT hits in the battle ring',            reward: { items: { vtx: 1 } } },
-      { id: 'w_powerhour', icon: '⚡', kind: 'catchPH',    goal: 12,     title: 'Power Hour Haul',    text: 'Catch 12 wild drones during Power Hour',              reward: { items: { stick: 1 } }, need: 'powerhour' },
+      { id: 'w_powerhour', icon: '⚡', kind: 'catchPH',    goal: 12,     title: 'Power Hour Haul',    text: 'Catch 12 wild drones during Power Hour (Wed 6–7 PM)',              reward: { items: { stick: 1 } }, need: 'powerhour' },
       { id: 'w_catch15',  icon: '🛍️', kind: 'catchWild',  goal: 60,    title: 'Drone Hoarder',      text: 'Catch 60 wild drones',                               reward: { items: { beacon: 1 } } },
       { id: 'w_spin25',   icon: '🌀', kind: 'spin',       goal: 100,    title: 'Spin Cycle',         text: 'Spin 100 Prop-Stops',                                 reward: { items: { props: 1 } } },
       { id: 'w_field10',  icon: '🌳', kind: 'fieldWin',   goal: 40,    title: 'Field Marshal',      text: 'Win 40 Community Field battles',                     reward: { items: { iron: 1 } } },

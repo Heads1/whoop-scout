@@ -6859,7 +6859,8 @@
         { id: 'weekly', title: 'Weekly', sub: `New challenges in <b id="wc-left">${wcLeftText(now)}</b>`,
           body: (() => { const w = wcState(); if (!w.cards.length) return ''; return w.cards.map(e => dcCard(e, { noBribe: true })).join('') + (w.bonus ? dcCard(w.bonus, { noBribe: true, kicker: 'Weekly bonus' }) : '')
             + w.backlog.filter(e => e && e.done && !e.claimed).map(e => dcCard(e, { kicker: 'Still to claim', noBribe: true })).join(''); })() },
-        { id: 'event', title: 'Event', body: '' }      // future: event challenges
+        { id: 'event', title: 'Weekly Event', sub: powerHourNow() ? '<b>Live now!</b>' : 'Local time',
+          body: powerHourOffered() ? `<div class="dc-card" style="cursor:default;"><div class="dc-ico">⚡</div><div class="grow"><div class="dc-title">${esc(D.POWER_HOUR.name || 'Hump Day PowerHour')}</div><div class="dc-text">Every Wednesday, 6:00–7:00 PM · +30% wild spawns, featured drone &amp; 2× Parts</div></div></div>` : '' }
       ];
       $('#dc-pad', el).innerHTML = sections.filter(s => s.body).map(s => `<div class="dc-section" data-section="${s.id}">
           <div class="dc-sec-head"><span class="dc-sec-title">${esc(s.title)}</span>${s.sub ? `<span class="dc-sec-sub">${s.sub}</span>` : ''}</div>${s.body}</div>`).join('')
