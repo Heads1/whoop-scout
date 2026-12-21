@@ -716,12 +716,17 @@ window.WS_DATA = {
   // Test build 1.1.1-test1: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test2: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test3: in-game patch notes (shown once after updating, and from Settings).
-  // Test build 1.1.3-test3: in-game patch notes (shown once after updating, and from Settings).
+  // Test build 1.1.3-test4: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.1.3-test3',
+    version: '1.1.3-test4',
     sections: [
+      { icon: '🦖', title: 'Giant Mutant Crew Raid Bosses', bullets: [
+        'Giant Mutant Monster Drones: The Crew Raid Boss is now a massive mutant monster drone — Volt Kraken, Bando Behemoth, Venom Moth, or Void Hydra — rotating each week. Each has its own 4-move kit and glow aura, has no pilot, and can never be collected.',
+        'New Raid Arena: Battle the raid boss in a brand-new storm-lit abandoned industrial pit. The monster towers over your pilot and little drone in the foreground, kaiju-style.',
+        'Tougher Raid Bosses: Raid boss HP is now 75,000 per crew pilot (300,000 minimum), the mutant bosses hit 1.6× harder, and your raid hits deal 4× battle damage instead of 18×, so taking one down takes your whole crew working together.'
+      ] },
       { icon: '💪', title: 'Harder Challenges', bullets: [
-        'Harder Challenges & Crew Scaling: Daily and Weekly challenges are cranked up for a real grind, and Weekly Crew Challenges and the Async Crew Raid Boss HP now scale with your crew size (you + friends).'
+        'Harder Challenges & Crew Scaling: Daily and Weekly challenges are cranked up for a real grind, and Weekly Crew Challenges and the Async Crew Raid Boss HP scale with your crew size (you + friends).'
       ] },
       { icon: '✨', title: 'Passport, DroneDex & Beeper Hunt', bullets: [
         'Fly Spot Passport: Regular spots now stamp silently into your journal — you\'ll only see a popup when you finish a 6-spot page milestone.',
