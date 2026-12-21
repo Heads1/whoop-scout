@@ -5378,7 +5378,7 @@
     if (geoLLOk(o.buyLat, o.buyLon)) { d.caughtLat = Number(o.buyLat); d.caughtLon = Number(o.buyLon); const g = geoCacheGet(d.caughtLat, d.caughtLon); if (g) d.caughtGeo = g; }
     save.drones.push(d);
     geoTagDrone(d);   // city looked up in the background
-    const isNew = dexStateOf(dexKey(d.mon, false)) < 2;
+    const isNew = dexDroneIsNew(d);
     markDex(d.mon, true, d.shiny);
     if (d.xmasVariant) markDexXmas(d.mon, true, false);
     save.journal.giftDrones = (save.journal.giftDrones || 0) + 1;
@@ -5404,6 +5404,7 @@
     if (levelUpShowing || stack.length || document.getElementById('dex-reveal') || document.getElementById('shiny-intro')) return null;
     const res = deliverGiftOrder(due[0], now);
     openGiftArrival(res.drone, res.isNew);
+    if (res.isNew) queueDexReveal(res.drone);
     return res;
   }
   // Debug only (reached through __ws by the smoke tests; there is no player-facing way to skip the wait).
@@ -8525,6 +8526,38 @@
       afterFightContinue();
     }
   }
+  // "Registered to DroneDex" scene for any drone that enters the Drone Bag whose Dex entry (base or evolved form) was not owned yet.
+  // Check dexDroneIsNew(d) BEFORE marking the Dex. The scene waits until reward / delivery / trade dialogs are gone, then plays.
+  function dexDroneIsNew(d) {
+    if (!d || !d.mon) return false;
+    return dexStateOf(dexKey(d.mon, !!(d.evolved && evoOf(d.mon)))) < 2;
+  }
+  const dexRevealQueue = [];
+  let dexRevealTimer = null;
+  function dexRevealBusy() {
+    if (!gameStarted || stack.length) return true;
+    if (fight && !fight.over) return true;
+    if (typeof levelUpShowing !== 'undefined' && levelUpShowing) return true;
+    return ['dex-reveal', 'gb-arrival', 'trade-complete-modal', 'evo-anim', 'shiny-intro', 'levelup-rewards']
+      .some(id => document.getElementById(id));
+  }
+  function scheduleDexRevealCheck(ms = 300) {
+    if (dexRevealTimer || !dexRevealQueue.length) return;
+    dexRevealTimer = setTimeout(() => { dexRevealTimer = null; pumpDexRevealQueue(); }, ms);
+  }
+  function pumpDexRevealQueue() {
+    if (!dexRevealQueue.length) return;
+    if (dexRevealBusy()) { scheduleDexRevealCheck(); return; }
+    const d = dexRevealQueue.shift();
+    try { preloadArt([monSrcOf(d)]); } catch (er) { }
+    openDexUnlockReveal(d, () => scheduleDexRevealCheck(150));
+  }
+  function queueDexReveal(d) {
+    if (!d || !d.mon) return;
+    dexRevealQueue.push(d);
+    scheduleDexRevealCheck(350);
+  }
+
   function openDexUnlockReveal(e, onDone) {
     const prev = document.getElementById('dex-reveal');
     if (prev) prev.remove();
@@ -9929,6 +9962,7 @@
         // count and pity below are settled right here, exactly as for any other win (one pull = one roll, never re-rolled).
         res.bagFull = true; res.pending = true;
       } else {
+        d.dexNewOnAdd = dexDroneIsNew(d);   // in-memory only: play the Dex scene once the capsule is opened
         save.drones.push(d);
         geoTagDrone(d);   // city looked up in the background
         markDex(d.mon, true, d.shiny);
@@ -10050,6 +10084,7 @@
     res.announced = true;
     if (res.bagFull && res.pending) { res.pending = false; res.lost = true; toast(res.drone.name + ' was lost: your Drone Bag was full', 'warn'); return; }   // spun again / left the casino without making room
     toast(res.drone.name + ' added to Drone Bag', 'good');
+    if (res.drone.dexNewOnAdd) { delete res.drone.dexNewOnAdd; queueDexReveal(res.drone); }
   }
   // Claim a drone that was won with a full bag (res.bagFull + res.pending). Only once, only while it is still pending, only with room.
   function casinoClaim(res) {
@@ -10057,6 +10092,7 @@
     if (!save.droneBag || !save.droneBag.owned || bagCount() >= (Number(save.droneBag.cap) || 0)) return { ok: false, why: 'full' };
     res.pending = false; res.claimed = true; res.announced = true;
     if (!save.drones.some(x => x && x.id === res.drone.id)) {
+      res.drone.dexNewOnAdd = dexDroneIsNew(res.drone);
       save.drones.push(res.drone);
       geoTagDrone(res.drone);
       markDex(res.drone.mon, true, res.drone.shiny);
@@ -10066,6 +10102,7 @@
     updateHud();
     refreshDroneViews();
     toast(res.drone.name + ' added to Drone Bag', 'good');
+    if (res.drone.dexNewOnAdd) { delete res.drone.dexNewOnAdd; queueDexReveal(res.drone); }
     return { ok: true };
   }
   // "Drone Bag is full" pop-up for a casino drone win. Clear Bag -> onClear, Cancel / tap outside / Android Back -> onCancel.
@@ -10650,6 +10687,7 @@
   function evolveDrone(d, after) {
     const ev = evolveStatus(d); if (!ev.ok) return false;
     const sp = monOf(d), before = Object.assign({}, d);
+    const evoIsNewDex = !!evoOf(d.mon) && dexStateOf(dexKey(d.mon, true)) < 2;   // before the evolved Dex entry is marked
     const oldMax = droneStats(d).maxHp;
     save.parts[d.mon] = Math.max(0, partsCount(d.mon) - ev.parts);
     // WeBleed variants: the default name is "WeBleed <species>", so it follows to "WeBleed <evolved form>"; nicknames stay.
@@ -10667,7 +10705,7 @@
     if (d.xmasVariant) markDexXmas(d.mon, true, true);
     noteEvolution(); achSchedule();
     persist(); refreshDroneViews();
-    playEvolution(before, d, () => { if (after) after(); });
+    playEvolution(before, d, () => { if (after) after(); if (evoIsNewDex) queueDexReveal(d); });
     return true;
   }
   // Universal evolution animation: shake (intensifying) -> white light covers -> art swaps under the light ->
@@ -12184,6 +12222,7 @@
       if (save.activeDroneId === givenId) save.activeDroneId = (save.drones[0] && save.drones[0].id) || (incoming && incoming.id) || null;
       if (Array.isArray(save.battleTeam)) save.battleTeam = save.battleTeam.filter(id => id !== givenId);
     }
+    let incomingIsNewDex = false;
     if (incoming) {
       delete incoming.locked;
       if ((save.drones || []).some(d => d && d.id === incoming.id)) {
@@ -12191,6 +12230,7 @@
       }
       if (!Array.isArray(save.drones)) save.drones = [];
       save.drones.push(incoming);
+      incomingIsNewDex = dexDroneIsNew(incoming);   // before the Dex is marked
       if (!save.activeDroneId && incoming.id) save.activeDroneId = incoming.id;
       if (incoming.mon) {
         markDex(incoming.mon, true, incoming.shiny);
@@ -12211,6 +12251,7 @@
     persist();
     try { refreshDroneViews(); } catch (e) { /* ignore */ }
     try { updateHud(); } catch (e) { /* ignore */ }
+    if (incoming && incomingIsNewDex) queueDexReveal(incoming);   // plays after the Trade complete screen is dismissed
     return {
       ok: true,
       received: incoming || null,
@@ -15838,7 +15879,7 @@
     setDroneHp(d, droneStats(d).maxHp);
     if (save.drones.some(x => x.id === d.id)) d.id += '-' + Date.now().toString(36);
     save.drones.push(d);
-    const isNew = dexStateOf(dexKey(d.mon, false)) < 2;
+    const isNew = dexDroneIsNew(d);
     markDex(d.mon, true, true);
     markDexXmas(d.mon, true, false);
     refreshDroneViews();
@@ -15947,6 +15988,7 @@
         const res = deliverXmasSpirit(xmasDayRollDrone(), cx);
         persist();
         openGiftArrival(res.drone, res.isNew, { spirit: true });
+        if (res.isNew) queueDexReveal(res.drone);
       } finally { xdBusy = false; setTimeout(() => flash.remove(), 400); }
     }, 650 * SLOWMO);
     return true;
@@ -16050,6 +16092,7 @@
         if (cv && S.drawMapPin) S.drawMapPin(cv, cv.getAttribute('data-kind'), { cooling: el.dataset.cooling === '1' });
       }
       if (mapReady) { renderSnowmen(true); renderSpawns(); }
+      try { syncBeeperUi(); } catch (e) { }   // Lost Model Beeper Hunt takes over when the snowmen go off (and hides when they come back)
       syncEnv();
       xmasFlipGyms();
     } catch (e) { }
@@ -16470,6 +16513,7 @@
     const el = openLayer(html);
     wireClose(el);
     $('#rew-drone-add', el).onclick = () => {
+      const isNewDex = dexDroneIsNew(d);   // before the Dex is marked
       save.drones.push(d);
       if (d.evolved && evoOf(d.mon)) markDexEvo(d.mon, true, d.shiny);
       else markDex(d.mon, true, d.shiny);
@@ -16479,6 +16523,7 @@
       playSfx('buy');
       toast(`${d.name} joined your Drone Bag!`, 'good');
       closeTop();
+      if (isNewDex) queueDexReveal(d);
     };
   }
   function claimCrewChallengeCrate() {
@@ -16709,7 +16754,12 @@
         rot: PASSPORT_ROTS[idx % PASSPORT_ROTS.length]
       };
       persist();
-      toast(`✈ Fly Spot Passport stamped: ${rawName}!`, 'good');
+      // Silent stamp: regular spots just go into the Passport journal. Only a completed 6-spot page shows a popup.
+      const stamped = Object.keys(pp.spots).length;
+      if (stamped % PASSPORT_PAGE_SIZE === 0) {
+        const pageNum = stamped / PASSPORT_PAGE_SIZE;
+        toast(`✈ Fly Spot Passport: Page ${pageNum} complete! Claim your Page Reward in the Passport.`, 'good');
+      }
     } else {
       if (kind === 'spin') pp.spots[key].spins = (pp.spots[key].spins || 0) + 1;
       else pp.spots[key].battles = (pp.spots[key].battles || 0) + 1;
@@ -16830,6 +16880,24 @@
   let beeperMarker = null;
   let beeperAudioTimer = null;
 
+  // Saved for after Christmas: the Lost Model Beeper Hunt stays hidden while the Xmas snowmen are on the map (same xmasOn()
+  // gate as the snowmen) and turns on by itself as soon as the snowmen are turned off / the Xmas event ends.
+  // ?beeper=1 / ?beeper=0 force it on/off for browser tests only (never inside the Android app or on live).
+  function beeperHuntOn() {
+    const q = params.get('beeper');
+    if ((q === '1' || q === '0') && devMockAllowed() && !(window.WS_CHANNEL === 'live')) return q === '1';
+    return !(typeof xmasOn === 'function' && xmasOn());
+  }
+  function hideBeeperUi() {
+    const pill = $('#hud-beeper-pill');
+    const sheet = $('#beeper-sheet');
+    if (pill) pill.classList.add('hidden');
+    if (sheet) sheet.classList.add('hidden');
+    if (beeperMarker) { try { beeperMarker.remove(); } catch (e) {} beeperMarker = null; }
+    if (beeperAudioTimer) { clearInterval(beeperAudioTimer); beeperAudioTimer = null; }
+    beeperSheetOpen = false;
+  }
+
   function ensureBeeperState(nowMs = trustedNow()) {
     if (!save.beeper || typeof save.beeper !== 'object') save.beeper = { dayKey: '', rescuesUsed: 0, active: null };
     const dk = typeof dcDayKey === 'function' ? dcDayKey(nowMs) : new Date(nowMs).toISOString().slice(0, 10);
@@ -16841,6 +16909,7 @@
     return save.beeper;
   }
   function spawnBeeperNear(originPos, nowMs = trustedNow()) {
+    if (!beeperHuntOn()) return null;
     if (!save || !originPos || locGuardStatus(nowMs).blocked) return null;
     const bp = ensureBeeperState(nowMs);
     if (bp.rescuesUsed >= BEEPER_DAILY_MAX) { bp.active = null; return null; }
@@ -16864,6 +16933,7 @@
   }
   function playBeeperChirp() {
     try {
+      if (!beeperHuntOn()) return;
       if (!save || !save.settings || !save.settings.sfx) return;
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -16888,6 +16958,7 @@
     return { label: 'WEAK', bars: 1, rateMs: 2600 };
   }
   function triggerBeeperRescue() {
+    if (!beeperHuntOn()) return false;
     if (!save || locGuardStatus().blocked) { toast('Location protection active — rescue paused.', 'warn'); return false; }
     const bp = ensureBeeperState();
     if (!bp.active || bp.rescuesUsed >= BEEPER_DAILY_MAX) { toast('No active Lost Model signal.', 'warn'); return false; }
@@ -16911,6 +16982,7 @@
   function syncBeeperUi() {
     const pill = $('#hud-beeper-pill');
     const sheet = $('#beeper-sheet');
+    if (!beeperHuntOn()) { hideBeeperUi(); return; }
     if (!save || !gameStarted || locGuardStatus().blocked) {
       if (pill) pill.classList.add('hidden');
       if (sheet) sheet.classList.add('hidden');
@@ -17001,7 +17073,8 @@
     currentCrewRaidBoss, crewAggregateRaid, launchCrewRaidRun, finishCrewRaidRun, claimCrewRaidReward,
     ensurePassport, stampFlySpot, claimPassportPage, openFlySpotPassport,
     ensureBeeperState, spawnBeeperNear, syncBeeperUi, triggerBeeperRescue,
-    setBeeperSheetOpen: (v) => { beeperSheetOpen = !!v; syncBeeperUi(); }
+    setBeeperSheetOpen: (v) => { beeperSheetOpen = !!v && beeperHuntOn(); syncBeeperUi(); },
+    beeperHuntOn
   };
 
   window.__ws.antiSpoof = {

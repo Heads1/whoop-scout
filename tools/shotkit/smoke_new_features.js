@@ -13,7 +13,8 @@ fs.mkdirSync(OUT, { recursive: true });
   const wrap = (name, ok, detail) => { check(name, ok, detail); if (!ok) fails++; };
 
   try {
-    const p = await L.open('&lvl=35&mockfriends=1&nodemo=0');
+    // ?beeper=1: browser-test override so the Beeper Hunt can be exercised while the Xmas snowmen are on
+    const p = await L.open('&lvl=35&mockfriends=1&nodemo=0&beeper=1');
     p.on('pageerror', e => pageErrors.push(String(e)));
     await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
     await w(400);
@@ -28,6 +29,8 @@ fs.mkdirSync(OUT, { recursive: true });
       const claimed = F.claimCrewChallengeCrate();
       const b1 = __ws.save.bux;
       const agg2 = F.crewAggregateChallenge();
+      __ws.closeAll();
+      { const rb = document.getElementById('rew-drone-add'); if (rb) rb.click(); }   // take the crate drone
       __ws.closeAll();
       // Reset to nice in-progress state for screenshot
       __ws.save.crew.contrib = Math.min(ch.goal - 12, 42);
@@ -78,8 +81,18 @@ fs.mkdirSync(OUT, { recursive: true });
     });
     wrap('Drone Mastery: Bronze->Silver->Gold->Ace progression & Signature Tunes', rMastery.goldTier === 'gold' && rMastery.hasWider && rMastery.hasShield && rMastery.aceTier === 'ace', JSON.stringify(rMastery));
 
+    await w(1500);
+    await p.evaluate(() => { const r = document.getElementById('dex-reveal'); if (r) r.click(); __ws.closeAll(); });
+
     // ---- 4. Functional: Fly Spot Passport + Anti-Spoof Gate
-    const rPassport = await p.evaluate(() => {
+    await p.evaluate(() => {
+      window.__toastLog = [];
+      new MutationObserver(muts => {
+        for (const m of muts) for (const n of m.addedNodes) if (n.nodeType === 1 && n.classList.contains('toast')) window.__toastLog.push(n.textContent);
+      }).observe(document.getElementById('toasts'), { childList: true });
+    });
+    const rPassport = await p.evaluate(async () => {
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
       const F = __ws.features;
       const A = __ws.antiSpoof;
       A.resetForTest();
@@ -91,8 +104,17 @@ fs.mkdirSync(OUT, { recursive: true });
       // Legit stamps (6 spots to test Page 1 claim)
       const names = ['Riverside Park', 'Cedar Creek Trail', 'Millbrook Field', 'Pine Hill Park', 'Oakridge Meadow', 'Sunset Ridge'];
       const kinds = ['propstop', 'propstop', 'battle', 'gym', 'propstop', 'battle'];
+      __ws.save.passport = { spots: {}, claimedPages: {}, patches: [] };
+      { const tb = document.getElementById('toasts'); if (tb) tb.innerHTML = ''; }
+      window.__toastLog = [];
       let okAll = true;
-      for (let i = 0; i < names.length; i++) okAll = okAll && F.stampFlySpot({ name: names[i], kind: kinds[i] }, i % 2 ? 'battle' : 'spin');
+      const perStamp = [];
+      for (let i = 0; i < names.length; i++) {
+        const before = window.__toastLog.length;
+        okAll = okAll && F.stampFlySpot({ name: names[i], kind: kinds[i] }, i % 2 ? 'battle' : 'spin');
+        await sleep(3200);   // let any toast (including queued ones) show
+        perStamp.push(window.__toastLog.slice(before).filter(t => /Passport/i.test(t)));
+      }
       const b0 = __ws.save.bux;
       const pageClaimed = F.claimPassportPage(1);
       const b1 = __ws.save.bux;
@@ -100,13 +122,95 @@ fs.mkdirSync(OUT, { recursive: true });
       delete __ws.save.passport.spots['oakridge meadow'];
       delete __ws.save.passport.spots['sunset ridge'];
       delete __ws.save.passport.claimedPages[1];
-      return { blockedStamp, okAll, pageClaimed, buxGain: b1 - b0 };
+      return { blockedStamp, okAll, pageClaimed, buxGain: b1 - b0, perStamp };
     });
     wrap('Fly Spot Passport: anti-spoof gate blocks spoofed stamps, legit stamps & Page 1 reward (+$H 250)', !rPassport.blockedStamp && rPassport.okAll && rPassport.pageClaimed && rPassport.buxGain === 250, JSON.stringify(rPassport));
+    {
+      const ps = rPassport.perStamp || [];
+      const silent = ps.length === 6 && [0, 1, 2, 3, 4].every(i => ps[i].length === 0);
+      const milestone = ps.length === 6 && ps[5].length === 1 && /Page 1 complete/.test(ps[5][0]);
+      wrap('Fly Spot Passport: spots #1-#5 stamped silently (no popup)', silent, JSON.stringify(ps));
+      wrap('Fly Spot Passport: 6th spot completes Page 1 -> milestone popup shown', milestone, JSON.stringify(ps[5]));
+    }
+
+    // ---- 5b. Registered to DroneDex scene for brand-new drones (incl. unowned evolved forms) from reward paths
+    const rDex = await p.evaluate(async () => {
+      const F = __ws.features;
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      const EVO = window.WS_EVOLUTIONS || {};
+      const evoNames = new Set(Object.values(EVO).map(e => e.name));
+      const waitReveal = async (ms = 6000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const r = document.getElementById('dex-reveal'); if (r) return r; await sleep(150); } return null; };
+      const clearReveal = () => { const r = document.getElementById('dex-reveal'); if (r) r.click(); };
+      const shownName = () => { const nm = document.querySelector('.screen-pad .card div[style*="font-size:21px"]'); return nm ? nm.textContent.replace(' ✦', '').trim() : ''; };
+      __ws.save.droneBag.owned = true; __ws.save.droneBag.cap = 90;
+      __ws.save.settings.anyDistance = true;
+      const out = {};
+      // Roll rewards until an evolved form appears on the reward dialog, then add it and see if the Dex scene plays.
+      const runUntilEvolved = async (open, wantOwned) => {
+        for (let t = 0; t < 120; t++) {
+          __ws.closeAll(); clearReveal();
+          open();
+          if (!document.getElementById('rew-drone-add')) continue;
+          const nm = shownName();
+          if (!evoNames.has(nm)) { __ws.closeAll(); continue; }
+          const num = Number(Object.keys(EVO).find(k => EVO[k].name === nm));
+          const owned = Number((__ws.save.dexEvo || {})[num] || 0) >= 2;
+          if (owned !== wantOwned) { __ws.closeAll(); continue; }
+          const before = __ws.save.drones.length;
+          document.getElementById('rew-drone-add').click();
+          const r = await waitReveal(wantOwned ? 2500 : 6000);
+          const result = { shown: nm, added: __ws.save.drones.length === before + 1, reveal: !!r, title: r ? (r.querySelector('.dd-title') || {}).textContent : null, name: r ? (r.querySelector('.dd-name b') || {}).textContent : null };
+          clearReveal();
+          return result;
+        }
+        return { err: 'no matching evolved reward' };
+      };
+      const beeperOpen = () => {
+        __ws.save.beeper.rescuesUsed = 0;
+        __ws.save.beeper.active = { id: 'bp-dex', lat: 40.7128, lon: -74.0060, spawnedAt: Date.now(), mon: 1, rarity: 'rare' };
+        F.triggerBeeperRescue();
+      };
+      out.beeperNewEvo = await runUntilEvolved(beeperOpen, false);
+      { // mark every evolved form owned in the Dex, then rescue an evolved drone: no scene should play
+        const savedEvo = JSON.parse(JSON.stringify(__ws.save.dexEvo || {}));
+        __ws.save.dexEvo = __ws.save.dexEvo || {};
+        for (const k of Object.keys(EVO)) __ws.save.dexEvo[k] = 2;
+        out.beeperOwnedEvo = await runUntilEvolved(beeperOpen, true);
+        __ws.save.dexEvo = savedEvo;
+      }
+      out.crewNewEvo = await runUntilEvolved(() => {
+        const ch = F.currentCrewChallenge();
+        __ws.save.crew.claimedWeek = '';
+        F.recordCrewContrib(ch.id, ch.goal);
+        F.claimCrewChallengeCrate();
+      }, false);
+      out.raidNewEvo = await runUntilEvolved(() => {
+        let agg = F.crewAggregateRaid();
+        __ws.save.crew.raidClaimedWeek = '';
+        if (!agg.contributed) {
+          __ws.save.crew.raidRunsUsed = 0;
+          F.launchCrewRaidRun();
+          if (__ws.fight) { __ws.fight.raidDmgDealt = 5000; F.finishCrewRaidRun(__ws.fight, false); }
+          __ws.closeAll();
+        }
+        __ws.save.crew.raidDmg = F.crewAggregateRaid().boss.hp;
+        F.claimCrewRaidReward();
+      }, false);
+      __ws.closeAll(); clearReveal();
+      return out;
+    });
+    {
+      const okNew = x => x && !x.err && x.added && x.reveal && x.title === 'REGISTERED TO DRONEDEX';
+      wrap('Dex scene: Lost Model rescue of an unowned evolved drone plays Registered to DroneDex', okNew(rDex.beeperNewEvo), JSON.stringify(rDex.beeperNewEvo));
+      wrap('Dex scene: Crew Crate drone that is an unowned evolved form plays Registered to DroneDex', okNew(rDex.crewNewEvo), JSON.stringify(rDex.crewNewEvo));
+      wrap('Dex scene: Raid Victory reward drone that is an unowned evolved form plays Registered to DroneDex', okNew(rDex.raidNewEvo), JSON.stringify(rDex.raidNewEvo));
+      wrap('Dex scene: reward drone whose evolved form is already owned plays no scene', rDex.beeperOwnedEvo && !rDex.beeperOwnedEvo.err && rDex.beeperOwnedEvo.added && !rDex.beeperOwnedEvo.reveal, JSON.stringify(rDex.beeperOwnedEvo));
+    }
 
     // ---- 5. Functional: Lost Model Beeper Hunt + Anti-Spoof Gate
     const rBeeper = await p.evaluate(() => {
       const F = __ws.features;
+      if (__ws.save.beeper) { __ws.save.beeper.rescuesUsed = 0; __ws.save.beeper.active = null; }   // reset daily counter used by the Dex-scene checks above
       const A = __ws.antiSpoof;
       A.resetForTest();
       __ws.save.settings.anyDistance = true;
@@ -171,6 +275,55 @@ fs.mkdirSync(OUT, { recursive: true });
     await p.evaluate(() => { __ws.closeAll(); __ws.features.openFlySpotPassport(0); });
     await w(400);
     await p.screenshot({ path: path.join(OUT, '07_fly_spot_passport.png') });
+
+    // ---- 6. Beeper Hunt <-> Xmas snowmen handoff
+    {
+      const p2 = await L.open('&lvl=35&mockfriends=1&nodemo=0');
+      p2.on('pageerror', e => pageErrors.push(String(e)));
+      await w(800);
+      const rHidden = await p2.evaluate(() => {
+        const F = __ws.features;
+        __ws.save.settings.anyDistance = true;
+        const sp = F.spawnBeeperNear({ lat: 40.7128, lon: -74.0060 });
+        F.syncBeeperUi();
+        F.setBeeperSheetOpen(true);
+        const pill = document.getElementById('hud-beeper-pill');
+        const sheet = document.getElementById('beeper-sheet');
+        return {
+          xmasOn: __ws.xmasOn(), snowmen: (__ws.snowmen || []).length, huntOn: F.beeperHuntOn(), spawned: !!sp,
+          pillHidden: !pill || pill.classList.contains('hidden'),
+          sheetHidden: !sheet || sheet.classList.contains('hidden'),
+          marker: !!document.querySelector('.beeper-marker'),
+          rescue: F.triggerBeeperRescue()
+        };
+      });
+      wrap('Beeper Hunt hidden while Xmas snowmen are active (no spawn, pill, marker, signal card or rescue)', rHidden.xmasOn && !rHidden.huntOn && !rHidden.spawned && rHidden.pillHidden && rHidden.sheetHidden && !rHidden.marker && rHidden.rescue === false, JSON.stringify(rHidden));
+      const rHandoff = await p2.evaluate(async () => {
+        const F = __ws.features;
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
+        F.setBeeperSheetOpen(false);
+        __ws.setXmasRemote('0');   // snowmen turned off while the game is open
+        for (let i = 0; i < 20 && !F.beeperHuntOn(); i++) await sleep(250);
+        await sleep(1500);
+        F.syncBeeperUi();
+        const pill = document.getElementById('hud-beeper-pill');
+        return { xmasOn: __ws.xmasOn(), huntOn: F.beeperHuntOn(), snowmen: (__ws.computeSnowmen() || []).length, pillVisible: !!pill && !pill.classList.contains('hidden'), marker: !!document.querySelector('.beeper-marker') };
+      });
+      wrap('Beeper Hunt turns on by itself when the snowmen are turned off (live handoff)', !rHandoff.xmasOn && rHandoff.huntOn && rHandoff.snowmen === 0 && rHandoff.pillVisible && rHandoff.marker, JSON.stringify(rHandoff));
+      await p2.close();
+
+      const p3 = await L.open('&lvl=35&mockfriends=1&nodemo=0&xmas=0');
+      p3.on('pageerror', e => pageErrors.push(String(e)));
+      await w(800);
+      const rOff = await p3.evaluate(() => {
+        const F = __ws.features;
+        F.syncBeeperUi();
+        const pill = document.getElementById('hud-beeper-pill');
+        return { xmasOn: __ws.xmasOn(), huntOn: F.beeperHuntOn(), pillVisible: !!pill && !pill.classList.contains('hidden'), marker: !!document.querySelector('.beeper-marker') };
+      });
+      wrap('Beeper Hunt active on launch once snowmen are off (?xmas=0)', !rOff.xmasOn && rOff.huntOn && rOff.pillVisible && rOff.marker, JSON.stringify(rOff));
+      await p3.close();
+    }
 
     wrap('zero uncaught page errors', pageErrors.length === 0, JSON.stringify(pageErrors));
   } finally {
