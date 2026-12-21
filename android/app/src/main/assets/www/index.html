@@ -1,6 +1,102 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <!-- Pick the Xmas or original loading art before first paint. CSS defaults to the
+       original splash; html.ws-xmas swaps in splash_xmas.webp. data.js used to add
+       that class only after several large scripts loaded, which flashed the original
+       art for about a second. This runs first and follows ?xmas=0/1, then a same-day
+       cache, then the December 1–31 window (same as XMAS_EVENT in data.js). -->
+  <script>
+  (function () {
+    try {
+      var q = /[?&]xmas=([01])/.exec(location.search);
+      var on;
+      if (q) on = q[1] === '1';
+      else {
+        var remote = '';
+        try {
+          if (window.Android && typeof Android.xmasEventFlag === 'function') {
+            remote = String(Android.xmasEventFlag() || '');
+          }
+        } catch (e) {}
+        if (remote !== '1' && remote !== '0') {
+          try {
+            var rec = JSON.parse(localStorage.getItem('ws-xmas-boot') || 'null');
+            var d = new Date();
+            var day = d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
+            if (rec && rec.day === day && (rec.on === 1 || rec.on === 0)) on = rec.on === 1;
+          } catch (e) {}
+        }
+        if (typeof on !== 'boolean') {
+          if (remote === '1') on = true;
+          else if (remote === '0') on = false;
+          else {
+            var now = new Date();
+            var start = new Date(now.getFullYear(), 11, 1).getTime();
+            var end = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999).getTime();
+            on = now.getTime() >= start && now.getTime() <= end;
+          }
+        }
+      }
+      document.documentElement.classList.toggle('ws-xmas', !!on);
+    } catch (e) {}
+  })();
+  </script>
+  <!-- Golden Day (Jan 1) loading art: picked before first paint like the Xmas art above, and it wins over Xmas in the CSS.
+       Order: ?forcegolden=1 or the test-build 'Preview New Year's Day' switch (both are re-checked and cleared by game.js on the
+       live channel), then the same-day answer game.js saved after its trusted-time check (ws-golden-boot), then the phone's
+       date (Jan 1). game.js syncGoldenClass() corrects it (server time, EVENTS.newyear.on) as soon as it can. -->
+  <script>
+  (function () {
+    try {
+      var on;
+      var q = /[?&]forcegolden=([01])/.exec(location.search);
+      if (q) on = q[1] === '1';
+      else {
+        var ev = ''; try { ev = localStorage.getItem('whoopscout.testEvent') || ''; } catch (e) {}
+        var d = new Date();
+        var day = d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
+        if (ev === 'golden') on = true;
+        else {
+          try {
+            var rec = JSON.parse(localStorage.getItem('ws-golden-boot') || 'null');
+            if (rec && rec.day === day && (rec.on === 1 || rec.on === 0)) on = rec.on === 1;
+          } catch (e) {}
+          if (typeof on !== 'boolean') on = d.getMonth() === 0 && d.getDate() === 1;
+        }
+      }
+      document.documentElement.classList.toggle('ws-golden', !!on);
+    } catch (e) {}
+  })();
+  </script>
+  <!-- Gen 2 loading art (Red Giant): picked before first paint like the art above. It is the default once Gen 2 is live
+       (D.GEN2_RELEASE, 2027-01-02T05:00:00Z); the CSS order keeps Golden Day art in front of it, and it replaces the Xmas art.
+       Order: ?forcegen2=0/1 (re-checked and cleared by game.js on the live channel), then the Gen 2 latch (ws-gen2-live, set by
+       game.js once this phone has seen Gen 2 live on server time), then the answer game.js saved after its trusted-time check
+       (ws-gen2-boot: an 'on' answer sticks, an 'off' answer only counts on the same day), then the phone's clock. game.js syncGen2Splash() corrects it as soon as it can. -->
+  <script>
+  (function () {
+    try {
+      var on;
+      var q = /[?&]forcegen2=([01])/.exec(location.search);
+      if (q) on = q[1] === '1';
+      else {
+        try { if (localStorage.getItem('ws-gen2-live') === '1') on = true; } catch (e) {}
+        if (typeof on !== 'boolean') {
+          try {
+            var rec = JSON.parse(localStorage.getItem('ws-gen2-boot') || 'null');
+            var d = new Date();
+            var day = d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
+            if (rec && rec.on === 1) on = true;
+            else if (rec && rec.on === 0 && rec.day === day) on = false;
+          } catch (e) {}
+        }
+        if (typeof on !== 'boolean') on = Date.now() >= Date.parse('2027-01-02T05:00:00Z');
+      }
+      document.documentElement.classList.toggle('ws-gen2', !!on);
+    } catch (e) {}
+  })();
+  </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Whoop Scout — 90 Percenters Demo</title>
@@ -91,6 +187,103 @@
 </head>
 <body>
   <div id="app">
+    <div id="head-games-splash" aria-label="Head Games" style="position:fixed;inset:0;z-index:9000;background:#FEF9F3;overflow:hidden;">
+      <img id="head-games-splash-img" src="img/head_games_splash.webp" alt="Head Games" draggable="false" style="width:100%;height:100%;object-fit:cover;object-position:center;display:block;" />
+    </div>
+    <script>
+    (function () {
+      var W = window, D = document;
+      var el = D.getElementById('head-games-splash');
+      if (!el) return;
+      if (/[?&]noheadsplash=1/.test(W.location.search)) {
+        el.classList.add('hidden');
+        try { if (W.Android && W.Android.hideNativeSplash) W.Android.hideNativeSplash(); } catch (e) {}
+        try { if (W.Android && W.Android.onSplashDismissed) W.Android.onSplashDismissed(); } catch (e) {}
+        return;
+      }
+      var t0 = (W.performance && performance.now) ? performance.now() : Date.now();
+      var paintedAt = 0;
+      var MIN_HOLD_MS = 1400;
+      var MIN_AFTER_PAINT_MS = 1100;
+      var MAX_WAIT_MS = 4200;
+      var nativeHidden = false;
+      var dismissed = false;
+      var artReady = false;
+      var img = D.getElementById('head-games-splash-img');
+
+      function notifyNativePainted() {
+        if (nativeHidden) return;
+        nativeHidden = true;
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            if (!paintedAt) paintedAt = nowMs();
+            try { if (W.Android && W.Android.hideNativeSplash) W.Android.hideNativeSplash(); } catch (e) {}
+            tryDismiss();
+          });
+        });
+      }
+      if (img) {
+        if (img.complete && img.naturalWidth > 0) {
+          if (img.decode) img.decode().then(notifyNativePainted, notifyNativePainted);
+          else notifyNativePainted();
+        } else {
+          img.addEventListener('load', function () {
+            if (img.decode) img.decode().then(notifyNativePainted, notifyNativePainted);
+            else notifyNativePainted();
+          }, { once: true });
+          img.addEventListener('error', notifyNativePainted, { once: true });
+        }
+      } else {
+        notifyNativePainted();
+      }
+
+      function nowMs() { return (W.performance && performance.now) ? performance.now() : Date.now(); }
+
+      function doFadeOut() {
+        if (dismissed) return;
+        dismissed = true;
+        notifyNativePainted();
+        try { if (W.Android && W.Android.onSplashDismissed) W.Android.onSplashDismissed(); } catch (e) {}
+        requestAnimationFrame(function () {
+          el.classList.add('hg-fade');
+          setTimeout(function () { el.classList.add('hidden'); }, 480);
+        });
+      }
+
+      var dismissTimer = 0;
+      function tryDismiss() {
+        if (dismissed || !artReady || !paintedAt) return;
+        var now = nowMs();
+        var rem = Math.max(MIN_HOLD_MS - (now - t0), MIN_AFTER_PAINT_MS - (now - paintedAt));
+        if (dismissTimer) { clearTimeout(dismissTimer); dismissTimer = 0; }
+        if (rem <= 0) doFadeOut();
+        else dismissTimer = setTimeout(doFadeOut, rem);
+      }
+
+      function preloadLoadingArt() {
+        var boot = D.getElementById('boot-splash');
+        var bg = '';
+        try { bg = boot ? getComputedStyle(boot).backgroundImage : ''; } catch (e) {}
+        var m = /url\(["']?([^"')]+)["']?\)/.exec(bg || '');
+        if (!m || !m[1]) { artReady = true; tryDismiss(); return; }
+        var loader = new Image();
+        var done = function () { artReady = true; tryDismiss(); };
+        loader.onload = function () {
+          if (loader.decode) loader.decode().then(done, done);
+          else done();
+        };
+        loader.onerror = done;
+        loader.src = m[1];
+      }
+
+      if (D.readyState === 'complete' || D.readyState === 'interactive') {
+        requestAnimationFrame(preloadLoadingArt);
+      } else {
+        D.addEventListener('DOMContentLoaded', function () { requestAnimationFrame(preloadLoadingArt); }, { once: true });
+      }
+      setTimeout(doFadeOut, MAX_WAIT_MS);
+    })();
+    </script>
     <div id="boot-splash" class="title-screen" aria-label="Loading Whoop Scout">
       <div class="title-logo">
         <div class="title-edition">90 PERCENTERS EDITION</div>
@@ -129,6 +322,10 @@
         <img class="hud-beacon-ic" src="img/items/beacon.webp" alt="Beacon" draggable="false" />
         <span id="hud-beacon-time">30:00</span>
       </button>
+      <button id="hud-stick" class="hud-beacon hud-stick hidden" type="button" title="Stick Time: 2x XP">
+        <img class="hud-beacon-ic" src="img/items/stick_time.webp" alt="Stick Time" draggable="false" />
+        <span id="hud-stick-time">30:00</span>
+      </button>
       <div class="hud-level-pill" id="hud-level">
         <div class="hud-name-row"><span id="hud-pilot-name">Pilot</span></div>
         <div class="hud-lvl-row"><span id="hud-lvl-text">LV. 1</span><span class="hud-bux-tag" id="hud-bux">$H 0</span></div>
@@ -138,6 +335,13 @@
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
       </button>
       <div id="status-banner" class="status-banner hidden"></div>
+      <div id="spoof-banner" class="spoof-banner hidden" role="status" aria-live="polite"></div>
+      <div id="ph-banner" class="ph-banner hidden"></div>
+      <!-- Daily Challenges (Robot Lady): bottom-right floating button + alert dot -->
+      <button class="hud-daily-btn hidden" id="hud-daily" type="button" title="Challenges" aria-label="Challenges">
+        <span class="hud-daily-clip"><img class="hud-daily-face" src="img/npc/robot_lady_b_portrait.webp" alt="" draggable="false" /></span>
+        <span class="hud-daily-dot" id="hud-daily-dot" hidden></span>
+      </button>
     </div>
 
     <!-- Floating bag circles (shown on map, in fights and after fights) -->
@@ -174,6 +378,13 @@
   <script src="js/sfx.js"></script>
   <script src="js/env.js"></script>
   <script src="js/friends.js"></script>
+  <script src="js/region-data.js"></script>
+  <script src="js/region.js"></script>
+  <!-- NWC-EVENT (REMOVE: nwc.js script tag, only after the KEEP-SLIM readers moved into game.js) -->
+  <script src="js/nwc.js"></script>
+  <script src="js/cutscene_cosmic.js"></script>
+  <script src="js/casino.js"></script>
+  <script src="js/attack_fx.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>

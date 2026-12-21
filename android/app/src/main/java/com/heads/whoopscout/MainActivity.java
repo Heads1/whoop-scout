@@ -71,6 +71,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private SensorManager sensorManager;
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean locationRunning = false;
+    private final LocationGuard locationGuard = new LocationGuard();
     private boolean pageReady = false;
     private AuthCloud cloud;
     private FriendsCloud friends;
@@ -246,6 +247,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             public void onPageFinished(WebView view, String url) {
                 pageReady = true;
                 js("window.onNativeReady && window.onNativeReady(" + hasLocationPermission() + ")");
+                js("window.onNativeLocationGuard && window.onNativeLocationGuard(" + locationGuard.toJson() + ")");
                 if (hasLocationPermission()) startLocation();
             }
         });
@@ -570,6 +572,9 @@ public class MainActivity extends Activity implements SensorEventListener {
                 }
             });
         }
+        @JavascriptInterface public String getLocationGuardState() {
+            return locationGuard.toJson();
+        }
         @JavascriptInterface public boolean isGpsEnabled() {
             try { return locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER); }
             catch (Exception e) { return false; }
@@ -606,7 +611,13 @@ public class MainActivity extends Activity implements SensorEventListener {
             for (String p : new String[]{ LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER }) {
                 if (!locationManager.getAllProviders().contains(p)) continue;
                 Location l = locationManager.getLastKnownLocation(p);
-                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+                if (l != null) {
+                    if (LocationGuard.isLocationMock(l)) {
+                        pushLocation(l);
+                    } else if (best == null || l.getTime() > best.getTime()) {
+                        best = l;
+                    }
+                }
                 locationManager.requestLocationUpdates(p, 1000L, 1f, locationListener, Looper.getMainLooper());
             }
             locationRunning = true;
@@ -625,6 +636,12 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private void pushLocation(Location l) {
+        if (l == null) return;
+        LocationGuard.Result guard = locationGuard.inspect(l, android.os.SystemClock.elapsedRealtime());
+        if (guard.stateChanged || !guard.forwardToGame) {
+            js("window.onNativeLocationGuard && window.onNativeLocationGuard(" + guard.stateJson + ")");
+        }
+        if (!guard.forwardToGame) return;
         try {
             GeomagneticField g = new GeomagneticField((float) l.getLatitude(), (float) l.getLongitude(),
                 (float) l.getAltitude(), System.currentTimeMillis());

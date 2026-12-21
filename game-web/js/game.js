@@ -9,6 +9,13 @@
   const SLOWMO = Number(params.get('slowmo') || 1);   // screenshot hook: slow transitions down
   const PSLOW = SLOWMO !== 1;
   const NATIVE = typeof window.Android !== 'undefined' && window.Android.isNative && window.Android.isNative();
+  // Anti-spoof Layer 4: ?mock=, ?mirrormock= and ?srvoffset= are strictly browser dev/test hooks, never active in the real Android APK.
+  function devMockAllowed() {
+    if (NATIVE) return false;
+    const h = (typeof location !== 'undefined' && location.hostname) ? String(location.hostname) : '';
+    if (h === 'appassets.whoopscout.local') return false;
+    return h === 'localhost' || h === '127.0.0.1' || h === '' || (typeof location !== 'undefined' && location.protocol === 'file:');
+  }
   // Xmas update C: Night mode (Settings). Saved on this phone only (not in the cloud save), off by default.
   // ?night=1 / ?night=0 override for tests.
   const NIGHT_KEY = 'whoopscout.nightMode';
@@ -1008,7 +1015,8 @@
       gear: { hatColor: '#0EA5E9', goggleColor: '#38BDF8', hoodieColor: '#FF7A45', packColor: '#14B8A6', packAccent: '#FACC15', bagTier: 0, worn: {} },
       pilotName: '',
       avatar: null,
-      avatarSet: false
+      avatarSet: false,
+      locGuard: { anchor: null, lastRealPos: null, cooldownUntil: 0, cooldownDistKm: 0, cooldownReason: '', strikes: 0 }
     };
   }
   // Journal counters behind the newer achievements (all default to 0). Counted from the update on; achievements whose stat already
@@ -1049,6 +1057,19 @@
     s.beaconGiftClaimed = !!s.beaconGiftClaimed;
     // hidden Xmas Day surprise claims: { "2026": { gift: true, spirit: true } } (never reset)
     if (!s.xmasDay || typeof s.xmasDay !== 'object' || Array.isArray(s.xmasDay)) s.xmasDay = {};
+    {
+      const lg0 = (s.locGuard && typeof s.locGuard === 'object' && !Array.isArray(s.locGuard)) ? s.locGuard : {};
+      const cleanPt = pt => (pt && typeof pt === 'object' && Number.isFinite(Number(pt.lat)) && Number.isFinite(Number(pt.lon)) && Number.isFinite(Number(pt.ts)))
+        ? { lat: Number(pt.lat), lon: Number(pt.lon), ts: Number(pt.ts) } : null;
+      s.locGuard = {
+        anchor: cleanPt(lg0.anchor),
+        lastRealPos: cleanPt(lg0.lastRealPos),
+        cooldownUntil: Number.isFinite(Number(lg0.cooldownUntil)) && Number(lg0.cooldownUntil) > 0 ? Math.floor(Number(lg0.cooldownUntil)) : 0,
+        cooldownDistKm: Number.isFinite(Number(lg0.cooldownDistKm)) && Number(lg0.cooldownDistKm) > 0 ? Math.round(Number(lg0.cooldownDistKm)) : 0,
+        cooldownReason: typeof lg0.cooldownReason === 'string' ? lg0.cooldownReason : '',
+        strikes: Number.isFinite(Number(lg0.strikes)) && Number(lg0.strikes) > 0 ? Math.floor(Number(lg0.strikes)) : 0
+      };
+    }
     for (const yk of Object.keys(s.xmasDay)) { const e = s.xmasDay[yk]; s.xmasDay[yk] = (e && typeof e === 'object') ? { gift: !!e.gift, spirit: !!e.spirit } : { gift: false, spirit: false }; }
     s.journal = Object.assign(defaultSave().journal, s.journal || {});
     // Streak Heat (pt704u): a save from before Streak Heat keeps its current streak, and milestones that streak already
@@ -1609,7 +1630,7 @@
   // Fix D (boss-win save loss): a second phone copy outside the WebView. Android's WebView writes localStorage to disk
   // lazily (about 5 s later) and the cloud save waits 5 s too, so closing the app right after a big win (a Big Gym Boss)
   // could lose both. The app keeps this copy in SharedPreferences, which Android finishes writing before the app stops.
-  const MIRROR_MOCK = params.get('mirrormock') === '1';
+  const MIRROR_MOCK = devMockAllowed() && params.get('mirrormock') === '1';
   function mirrorPut(uid, json) {
     try {
       if (NATIVE && typeof window.Android.saveMirrorPut === 'function') { window.Android.saveMirrorPut(String(uid), json); return; }
@@ -2004,7 +2025,7 @@
   const perfNow = () => (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   let clkLastWall = Date.now(), clkLastMono = perfNow(), clkBack = 0;
   function serverClockOffset() {
-    if (params.get('srvoffset') != null) return Number(params.get('srvoffset')) || 0;
+    if (devMockAllowed() && params.get('srvoffset') != null) return Number(params.get('srvoffset')) || 0;
     try {
       if (NATIVE && typeof window.Android.serverTimeOffsetMs === 'function') {
         const v = String(window.Android.serverTimeOffsetMs() || '');
@@ -2695,6 +2716,7 @@
   let gameStarted = false;
   const WALK_MILESTONE_M = 500, WALK_MILESTONE_XP = 12, WALK_PART_MILE_M = 1609;
   function awardWalkDistance(d) {
+    if (!(d > 0) || locGuardStatus().blocked) return;
     save.journal.km = Math.round((save.journal.km + d / 1000) * 1000) / 1000;
     dailyNote('walk', { m: d });
     save.walkXpM = (save.walkXpM || 0) + d;
@@ -2730,19 +2752,225 @@
     }
   }
 
-  function onLocation(lat, lon, acc, speed, bearing, time) {
+
+  // ------------------------------------------------------------------ anti-spoofing (Layers 1-3)
+  const LOC_GUARD_LOCAL_KEY = 'whoopscout.locGuard';
+  let nativeGuardState = { blocked: false, reason: '', mock: false, mismatch: false, mismatchKm: 0, synthetic: false };
+  let lastGuardBlocked = false;
+
+  function readLocalLocGuard() {
+    try {
+      const raw = localStorage.getItem(LOC_GUARD_LOCAL_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      return (obj && typeof obj === 'object') ? obj : null;
+    } catch (e) { return null; }
+  }
+  function writeLocalLocGuard(lg) {
+    try {
+      if (lg && typeof lg === 'object') localStorage.setItem(LOC_GUARD_LOCAL_KEY, JSON.stringify(lg));
+    } catch (e) { /* ignore */ }
+  }
+  function ensureLocGuard() {
+    if (!save) return { anchor: null, lastRealPos: null, cooldownUntil: 0, cooldownDistKm: 0, cooldownReason: '', strikes: 0 };
+    if (!save.locGuard || typeof save.locGuard !== 'object') {
+      save.locGuard = { anchor: null, lastRealPos: null, cooldownUntil: 0, cooldownDistKm: 0, cooldownReason: '', strikes: 0 };
+    }
+    const local = readLocalLocGuard();
+    if (local) {
+      const localCd = Number(local.cooldownUntil) || 0;
+      if (localCd > (Number(save.locGuard.cooldownUntil) || 0)) {
+        save.locGuard.cooldownUntil = localCd;
+        if (local.cooldownDistKm) save.locGuard.cooldownDistKm = Number(local.cooldownDistKm) || 0;
+        if (local.cooldownReason) save.locGuard.cooldownReason = String(local.cooldownReason);
+      }
+      if (!save.locGuard.anchor && local.anchor && Number.isFinite(local.anchor.lat) && Number.isFinite(local.anchor.lon)) {
+        save.locGuard.anchor = { lat: Number(local.anchor.lat), lon: Number(local.anchor.lon), ts: Number(local.anchor.ts) || 0 };
+      }
+      if (!save.locGuard.lastRealPos && local.lastRealPos && Number.isFinite(local.lastRealPos.lat) && Number.isFinite(local.lastRealPos.lon)) {
+        save.locGuard.lastRealPos = { lat: Number(local.lastRealPos.lat), lon: Number(local.lastRealPos.lon), ts: Number(local.lastRealPos.ts) || 0 };
+      }
+    }
+    return save.locGuard;
+  }
+
+  // Fair Pokémon GO-style travel cooldown table (generous for real driving & flights, strict on impossible teleports).
+  function requiredTravelSec(distKm) {
+    if (!(distKm >= 2)) return 0;
+    if (distKm <= 10) return distKm * 18;                         // ~200 km/h max (10 km -> 3 min)
+    if (distKm <= 100) return Math.min(35 * 60, distKm * 20);     // ~180 km/h, capped at 35 min
+    if (distKm <= 1000) return Math.min(120 * 60, distKm * 7.2);  // ~500 km/h, capped at 2 hours
+    return 120 * 60;                                              // >1000 km capped at 2 hours (real flights never punished)
+  }
+
+  function formatSpoofCooldown(ms) {
+    const sec = Math.max(1, Math.ceil(ms / 1000));
+    if (sec < 60) return sec + 's';
+    const min = Math.ceil(sec / 60);
+    if (min < 60) return min + 'm';
+    const h = Math.floor(min / 60), m = min % 60;
+    return m ? (h + 'h ' + m + 'm') : (h + 'h');
+  }
+
+  function locGuardStatus(nowMs = trustedNow()) {
+    if (nativeGuardState.mock) {
+      return {
+        blocked: true,
+        reason: 'mock_provider',
+        remainingMs: 0,
+        bannerText: 'Mock GPS detected — disable Fake GPS / mock location apps to play',
+        toastText: 'Mock GPS detected — disable Fake GPS / mock location apps to play'
+      };
+    }
+    if (nativeGuardState.mismatch) {
+      return {
+        blocked: true,
+        reason: 'gps_network_mismatch',
+        remainingMs: 0,
+        bannerText: 'GPS mismatch detected — disable location spoofing to play',
+        toastText: 'GPS vs network mismatch detected — disable location spoofing to play'
+      };
+    }
+    const lg = save ? ensureLocGuard() : readLocalLocGuard();
+    const until = Number(lg && lg.cooldownUntil) || 0;
+    if (until > nowMs) {
+      const rem = until - nowMs;
+      const lbl = formatSpoofCooldown(rem);
+      return {
+        blocked: true,
+        reason: 'travel_cooldown',
+        remainingMs: rem,
+        bannerText: 'GPS Cooldown · ' + lbl + ' remaining',
+        toastText: 'Travel cooldown active (' + lbl + ' remaining) — actions paused after a fast GPS jump'
+      };
+    }
+    return { blocked: false, reason: '', remainingMs: 0, bannerText: '', toastText: '' };
+  }
+
+  function syncSpoofBanner(nowMs = trustedNow()) {
+    const st = locGuardStatus(nowMs);
+    const el = $('#spoof-banner');
+    if (el) {
+      el.textContent = st.blocked ? st.bannerText : '';
+      el.classList.toggle('hidden', !st.blocked);
+      el.classList.toggle('cooldown', st.reason === 'travel_cooldown');
+    }
+    if (st.blocked !== lastGuardBlocked) {
+      lastGuardBlocked = st.blocked;
+      if (st.blocked) {
+        walkAnchor = null;
+      }
+      if (mapReady) {
+        spawnBucket = null;
+        try { renderSpawns(); } catch (e) { /* ignore */ }
+      }
+    }
+    return st;
+  }
+
+  function guardLocationAction() {
+    const st = syncSpoofBanner();
+    if (!st.blocked) return true;
+    toast(st.toastText, 'warn');
+    return false;
+  }
+
+  function recordLegitAnchor(pt = pos, nowMs = trustedNow()) {
+    if (!save || !pt || !Number.isFinite(pt.lat) || !Number.isFinite(pt.lon)) return;
+    if (locGuardStatus(nowMs).blocked) return;
+    const lg = ensureLocGuard();
+    const rec = { lat: pt.lat, lon: pt.lon, ts: nowMs };
+    lg.anchor = rec;
+    lg.lastRealPos = rec;
+    writeLocalLocGuard(lg);
+  }
+
+  function checkTravelCooldown(lat, lon, effAcc, nowMs = trustedNow()) {
+    if (!save || !Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+    // Ignore very coarse cell-tower glitches (> 500 m accuracy) so they never false-positive.
+    if (Number.isFinite(effAcc) && effAcc > 500) return false;
+    const lg = ensureLocGuard();
+    const ref = lg.anchor || lg.lastRealPos;
+    if (!ref || !Number.isFinite(ref.lat) || !Number.isFinite(ref.lon) || !Number.isFinite(ref.ts)) {
+      const initPt = { lat, lon, ts: nowMs };
+      lg.anchor = initPt;
+      lg.lastRealPos = initPt;
+      writeLocalLocGuard(lg);
+      return false;
+    }
+    const distKm = distM(ref, { lat, lon }) / 1000;
+    const dtSec = Math.max(0, (nowMs - ref.ts) / 1000);
+    const reqSec = requiredTravelSec(distKm);
+    if (distKm > 5 && dtSec < reqSec) {
+      const waitSec = Math.max(120, Math.min(120 * 60, Math.ceil(reqSec - dtSec)));
+      const newUntil = nowMs + waitSec * 1000;
+      lg.cooldownUntil = Math.max(Number(lg.cooldownUntil) || 0, newUntil);
+      lg.cooldownDistKm = Math.round(distKm);
+      lg.cooldownReason = 'jump_' + Math.round(distKm) + 'km';
+      lg.strikes = (Number(lg.strikes) || 0) + 1;
+      lg.lastRealPos = { lat, lon, ts: nowMs };
+      writeLocalLocGuard(lg);
+      persist();
+      syncSpoofBanner(nowMs);
+      return true;
+    }
+    // Legitimate movement (or cooldown expired and real travel time has elapsed): advance anchor.
+    if (!locGuardStatus(nowMs).blocked) {
+      lg.lastRealPos = { lat, lon, ts: nowMs };
+      if (distKm >= 0.05 || !lg.anchor) {
+        lg.anchor = { lat, lon, ts: nowMs };
+      }
+      writeLocalLocGuard(lg);
+      persistLocal();
+    }
+    return false;
+  }
+
+  function applyNativeLocationGuard(payload) {
+    try {
+      const st = (typeof payload === 'string') ? JSON.parse(payload) : payload;
+      if (!st || typeof st !== 'object') return;
+      nativeGuardState = {
+        blocked: !!(st.blocked || st.mock || st.mismatch),
+        reason: String(st.reason || (st.mock ? 'mock_provider' : st.mismatch ? 'gps_network_mismatch' : '')),
+        mock: !!st.mock,
+        mismatch: !!st.mismatch,
+        mismatchKm: Number(st.mismatchKm) || 0,
+        synthetic: !!st.synthetic
+      };
+      syncSpoofBanner();
+    } catch (e) { /* ignore */ }
+  }
+  window.onNativeLocationGuard = applyNativeLocationGuard;
+  function pollNativeLocationGuard() {
+    try {
+      if (NATIVE && typeof window.Android.getLocationGuardState === 'function') {
+        applyNativeLocationGuard(window.Android.getLocationGuardState());
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function onLocation(lat, lon, acc, speed, bearing, time, opts) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
-    if (window.WSRegion) WSRegion.update(lat, lon, acc);   // which country (USA / Canada) the region drones may spawn in
+    if (nativeGuardState.mock) { syncSpoofBanner(); return; }
     const now = Date.now();
     const effAcc = acc == null ? 25 : acc;
+    const isDevMock = !!(opts && opts.devMock && devMockAllowed());
+    if (!isDevMock) {
+      checkTravelCooldown(lat, lon, effAcc, trustedNow());
+    }
+    const guardNow = syncSpoofBanner();
+    if (!guardNow.blocked && window.WSRegion) WSRegion.update(lat, lon, acc);   // which country (USA / Canada) the region drones may spawn in
     const p = { lat, lon, acc: effAcc };
     const first = !pos;
     const hasSpeed = speed != null && Number.isFinite(speed) && speed >= 0;
     const hasBearing = bearing != null && Number.isFinite(bearing);
 
-    // Real-fix distance / XP / parts stay strictly on raw GPS fixes
-    const goodAcc = effAcc <= 35;
-    if (!walkAnchor) {
+    // Real-fix distance / XP / parts stay strictly on raw GPS fixes (paused while anti-spoof blocked)
+    const goodAcc = effAcc <= 35 && !guardNow.blocked;
+    if (guardNow.blocked) {
+      walkAnchor = null;
+    } else if (!walkAnchor) {
       if (goodAcc) walkAnchor = Object.assign({ t: now, mt: perfNow() }, p);
     } else if (goodAcc) {
       const wd = distM(walkAnchor, p);
@@ -2844,13 +3072,13 @@
   window.onNativePermission = ok => { if (ok) { hidePermission(); } else showPermission(true); };
   window.onNativeProvider = on => { if (!on) setBanner('Turn on Location (GPS) to play'); };
   window.onNativeReady = granted => { if (!granted && gameStarted) showPermission(false); };
-  window.onNativeResume = () => { try { spiritVideoResume(); } catch (e) { } try { cosmicResume(); } catch (e) { } if (map) map.resize(); if (window.WhoopRadio) window.WhoopRadio.nativeResume(); if (window.WhoopSfx && WhoopSfx.wake) WhoopSfx.wake(); };
+  window.onNativeResume = () => { pollNativeLocationGuard(); syncSpoofBanner(); try { spiritVideoResume(); } catch (e) { } try { cosmicResume(); } catch (e) { } if (map) map.resize(); if (window.WhoopRadio) window.WhoopRadio.nativeResume(); if (window.WhoopSfx && WhoopSfx.wake) WhoopSfx.wake(); };
 
   function startBrowserGeo() {
-    const mock = params.get('mock');
+    const mock = devMockAllowed() ? params.get('mock') : null;
     if (mock) {
       const [la, lo] = mock.split(',').map(Number);
-      setTimeout(() => onLocation(la, lo, 8, params.get('speed') ? Number(params.get('speed')) : 0, null, Date.now()), 50);
+      setTimeout(() => onLocation(la, lo, 8, params.get('speed') ? Number(params.get('speed')) : 0, null, Date.now(), { devMock: true }), 50);
       const mSpd = params.get('speed') ? Number(params.get('speed')) : 0;
       if (params.get('walk') === '1') { moving = true; smoothedSpeed = Math.max(mSpd, 1.3); lastMoveAt = Date.now() + 1e9; }
       else if (mSpd >= 0.45) { moving = true; smoothedSpeed = mSpd; lastMoveAt = Date.now() + 1e9; }
@@ -2863,6 +3091,8 @@
     window.addEventListener('deviceorientationabsolute', e => { if (e.alpha != null) heading = (360 - e.alpha) % 360; });
   }
   function startLocation() {
+    pollNativeLocationGuard();
+    syncSpoofBanner();
     if (NATIVE) {
       if (window.Android.hasLocationPermission()) { window.Android.startLocation(); }
       else showPermission(false);
@@ -4480,6 +4710,7 @@
   }
   function interactSnowman(id, opts = {}) {
     if (snowBusy || (!opts.force && (justDragged() || stack.length))) return null;
+    if (!opts.force && !guardLocationAction()) return null;
     const sm = snowmen.find(x => x.id === id);
     if (!sm || (save.snowmen && save.snowmen[id])) return null;
     if (!opts.force && !reachable(sm.lat, sm.lon)) return null;
@@ -5628,6 +5859,7 @@
     // regular rare species, and only while this position is inside that country (offline outlines, 2 km border tolerance).
     // No fix, or any other country: nothing here changes. A region drone that ended up in a stored batch (Beacon) and no longer
     // matches this country is turned back into a regular rare.
+    if (locGuardStatus().blocked) return [];
     {
       const rc = window.WSRegion ? WSRegion.countryAt(center.lat, center.lon).country : null;
       for (const sp of out) {
@@ -5957,6 +6189,7 @@
     if (gameStarted && save && Number(save.stickTimeUntil) > 0) checkStickTimeExpiry();
     if (gameStarted && save && save.giftOrders && save.giftOrders.length) checkGiftOrders();
     if (gameStarted && mapReady && xmasOn() && (Date.now() / 1000 | 0) % 20 === 0) renderSnowmen();
+    if (gameStarted) syncSpoofBanner();
   }, 1000);
 
   // ------------------------------------------------------------------ interaction gate
@@ -5972,8 +6205,10 @@
   function interactSpot(id) {
     const s = spots.find(x => x.id === id);
     if (!s || justDragged() || stack.length) return;
+    const isGuardedSpot = (window.NWC && NWC.isEventGym(s)) || s.kind === 'propstop' || s.kind === 'bando' || s.kind === 'gym' || (s.kind !== 'shop' && s.kind !== 'merch' && s.kind !== 'exchange' && s.kind !== 'casino');
+    if (isGuardedSpot && !guardLocationAction()) return;
     // NWC-EVENT (REMOVE-CLAUSE: tapping the event gym and the event shop pin, 2 branches)
-    if (window.NWC && NWC.isEventGym(s)) { NWC.openGym(s); return; }
+    if (window.NWC && NWC.isEventGym(s)) { recordLegitAnchor(); NWC.openGym(s); return; }
     if (window.NWC && NWC.isEventShop(s)) {
       if (!reachable(s.lat, s.lon)) return;
       enterTarget(s.lat, s.lon, () => openShop(s));
@@ -6049,6 +6284,7 @@
   function interactRobotLady() {
     const rl = robotLady;
     if (!rl || save.cleared[rl.key] || justDragged() || stack.length || !reachable(rl.lat, rl.lon)) return;
+    if (!guardLocationAction()) return;
     openRobotLady(rl);
   }
   function openRobotLady(rl) {
@@ -6647,6 +6883,7 @@
   function interactSpawn(key) {
     const sp = spawns.find(x => x.key === key);
     if (!sp || justDragged() || stack.length || !reachable(sp.lat, sp.lon)) return;
+    if (!guardLocationAction()) return;
     if (!canFight()) return;
     enterTarget(sp.lat, sp.lon, () => startWildFight(sp));
   }
@@ -6704,7 +6941,9 @@
     return en;
   }
   function startWildFight(sp) {
+    if (sp && !sp.dcEnc && !guardLocationAction()) return;
     if (!canFight()) return;
+    if (sp && !sp.dcEnc) recordLegitAnchor();
     const pilot = choosePilot(sp);
     const lvl = clamp(save.level + sp.lvlOff, 1, D.MAX_LEVEL);
     const rm = rarityById(sp.rarity).m;
@@ -8480,6 +8719,8 @@
   }
   // What the Bando screen calls: normal search, or (on an ambush roll) a search whose loot is held for the fight.
   function startBandoSearch(s, now = trustedNow()) {
+    if (!guardLocationAction()) return null;
+    recordLegitAnchor(pos, now);
     const roll = bandoAmbushRoll(s, now);
     if (!roll.ambush) return searchBando(s, now);
     const res = searchBando(s, now, { hold: true });
@@ -8645,6 +8886,7 @@
     return el;
   }
   function openBando(s) {
+    if (!guardLocationAction()) return null;
     let tick = null;
     const html = `<div class="bando-screen" id="bando-screen">
         <div class="bando-bg"></div>
@@ -8799,6 +9041,8 @@
     return true;
   }
   function startGauntlet(s) {
+    if (!guardLocationAction()) return false;
+    recordLegitAnchor();
     const st = gauntletState(), cost = Number(GT().entryCost) || 1, k = GT().entryItem || 'props';
     if (st.run) { gauntletResume(); return false; }
     if (gauntletRunsLeft() <= 0) { toast('No Field Gauntlet runs left today. Come back tomorrow!', 'warn'); return false; }
@@ -9008,6 +9252,8 @@
     return el;
   }
   function openBattleGround(s) {
+    if (!guardLocationAction()) return null;
+    recordLegitAnchor();
     const cooling = spotCooling(s);
     const html = `<div class="row" style="justify-content:space-between;"><div><div class="big-title">${esc(s.label)}</div>
         <div class="muted">Battle Ground · Tier ${s.tier} · ${esc(spotSubLabel(s, 'Local Park'))}${esc(spotDistSuffix(s))}</div></div>${closeBtn}</div>
@@ -9087,6 +9333,8 @@
     let gymScreenSpot = null;
   const GYM_BOSS_PROP_COST = 3;   // big gym battle (Gym Boss) entry cost: 3 Spare Props (Prop Sets)
   function openGym(s, opts = {}) {
+    if (!guardLocationAction()) return null;
+    recordLegitAnchor();
     const leader = (opts && opts.leaderId && D.LEADERS.find(l => l.id === opts.leaderId)) || gymLeaderFor(s);
     const partner = duoPartnerOf(leader);
     s.leader = leader.id;
@@ -9228,6 +9476,7 @@
   // ------------------------------------------------------------------ prop-stop
   let propFling = null;
   function openPropStop(s) {
+    if (!guardLocationAction()) return null;
     const cooling = () => (save.spinCooldowns[s.id] || 0) > Date.now();
     const leftMin = () => Math.ceil(Math.max(0, (save.spinCooldowns[s.id] || 0) - Date.now()) / 60000);
     const html = `<div class="row" style="justify-content:space-between;"><div><div class="big-title">${esc(s.label)}</div><div class="muted">Prop-Stop · ${esc(spotSubLabel(s, 'Public Spot'))}${esc(spotDistSuffix(s))}</div></div>${closeBtn}</div>
@@ -9397,6 +9646,7 @@
       save.spinCooldowns[s.id] = Date.now() + D.SPIN_COOLDOWN_MS;
       save.journal.spins++;
       dailyNote('spin');
+      recordLegitAnchor();
       persist(); renderSpots();
       return { keys, got, bux };
     }
@@ -15780,6 +16030,30 @@
   Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({ xmasRule, isGen2Live, syncGen2, isGen2Num, gen2Hidden, persist, gen2ItemLocked, gen2LiveAtMs, gen2HeldCount, gen2SweepDrones, visibleDexList, friendsPending, checkGiftOrders, pumpTradeCompleteQueue, friendLookOf, dcEncList, storeCarried, cosmicBlocked, GEN2_LATCH_KEY, get gen2Live() { return gen2LiveState; }, get tradeCompleteQueueRef() { return tradeCompleteQueue; }, gen2ReqHidden, openIncomingOffer, endFightFlee }));
   Object.assign(window.__ws, { gauntletState, gauntletRunsLeft, gauntletFoe, gauntletChampion, gauntletBaseLvl, startGauntlet, openGauntlet, openGauntletPick, openGauntletCash, gauntletPick, gauntletCashOut, gauntletContinue, gauntletGrantOutfit, gauntletResume });   // Field Gauntlet (pt898u)
   Object.assign(window.__ws, { startBandoSearch, bandoAmbushRoll, bandoAmbushFoe, loseFight, setBandoAmbush: m => { bandoAmbushMode = m || null; } });
+  window.__ws.antiSpoof = {
+    status: (t) => locGuardStatus(t),
+    checkTravelCooldown,
+    recordLegitAnchor,
+    requiredTravelSec,
+    devMockAllowed,
+    syncSpoofBanner,
+    onLocation: (la, lo, acc, spd, brg, t, opts) => onLocation(la, lo, acc, spd, brg, t, opts),
+    awardWalkDistance,
+    interactSpot,
+    interactSpawn,
+    openPropStop,
+    openBando,
+    openGym,
+    openBattleGround,
+    getSaveGuard: () => ensureLocGuard(),
+    resetForTest: () => {
+      if (!devMockAllowed()) return;
+      nativeGuardState = { blocked: false, reason: '', mock: false, mismatch: false, mismatchKm: 0, synthetic: false };
+      if (save) save.locGuard = { anchor: null, lastRealPos: null, cooldownUntil: 0, cooldownDistKm: 0, cooldownReason: '', strikes: 0 };
+      try { localStorage.removeItem(LOC_GUARD_LOCAL_KEY); } catch (e) { /* ignore */ }
+      syncSpoofBanner();
+    }
+  };
 
   Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({
     progressScore, readBackups: () => readBackups(account ? account.uid : 'mock-uid-123'), isPlausibleSave, decideSave,
