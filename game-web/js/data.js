@@ -716,23 +716,15 @@ window.WS_DATA = {
   // Test build 1.1.1-test1: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test2: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test3: in-game patch notes (shown once after updating, and from Settings).
+  // Test build 1.1.3-test1: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.1.2',
+    version: '1.1.3-test1',
     sections: [
       { icon: '✨', title: "What's New", bullets: [
-        'Whoop Casino redo: remade machine with golden -1x and +1x buttons, up to 3 sets of rollers, and the original lever.',
-        'Casino: the -1x and +1x buttons are part of the machine in the background, and prizes that fall out are drawn in front of them.',
-        'Whoop Casino: the slot machine sits lower so the Whoop Casino sign shows above it, 2x and 3x pulls show every prize announcement side by side at once, and the screen flashes when entering and leaving the casino are fixed.',
-        'Compass / weather button: stays on the weather icon while you walk, and switches to the compass only when you rotate or zoom the map yourself, then back to weather when you stop. Tap it for the weather boost page.',
-        'Challenge notifications: a slide-out notice at the bottom right when a daily or weekly challenge is complete.',
-        'DroneDex discovery: a new scanning scene when you catch a drone that is new to your DroneDex.',
-        'New battle sounds: sounds for each attack animation plus hit, hurt, crit, miss, faint, win and lose, timed to the battle animations. The faint ending squeaks are removed.',
-        'Evolution: the startup tones now play in the evolution animation when the newly evolved drone is revealed.',
-        'Head Games splash: the app opens on a full-screen Head Games splash screen that smoothly fades into the loading screen, with no startup scroll jump.',
-        'Drone Bag: drones on the detail page now have the subtle idle hover bob. Grounded evolved forms stay still.',
-        'Polish: smoother camera, button presses, sliding menus, queued notifications, rolling $H and XP, preloaded art, idle drone bob, battle hit reactions and softer map style changes.',
-        'Fixed screen flashes between the battle and the after-fight screens, and flicker when closing menus and pages.',
-        'Snowmen no longer play the collect chime when you pick them up.'
+        'Location protection: Whoop Scout now detects Fake GPS / mock location apps and pauses catches, spins, Prop-Stops, Bandos, Gyms and walking credit until real GPS is back.',
+        'Location protection: GPS that disagrees with your phone\'s cell and Wi-Fi location is flagged as possible location spoofing.',
+        'Travel cooldown: after an impossibly fast GPS jump, location actions pause until realistic travel time has passed. Normal drives and flights are not affected.',
+        'Location protection: browser test location settings can no longer be used inside the Android app.'
       ] }
     ]
   },
