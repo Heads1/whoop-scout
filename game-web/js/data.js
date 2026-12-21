@@ -716,15 +716,20 @@ window.WS_DATA = {
   // Test build 1.1.1-test1: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test2: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test3: in-game patch notes (shown once after updating, and from Settings).
-  // Test build 1.1.3-test1: in-game patch notes (shown once after updating, and from Settings).
+  // Test build 1.1.3-test2: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.1.3-test1',
+    version: '1.1.3-test2',
     sections: [
       { icon: '✨', title: "What's New", bullets: [
-        'Location protection: Whoop Scout now detects Fake GPS / mock location apps and pauses catches, spins, Prop-Stops, Bandos, Gyms and walking credit until real GPS is back.',
-        'Location protection: GPS that disagrees with your phone\'s cell and Wi-Fi location is flagged as possible location spoofing.',
-        'Travel cooldown: after an impossibly fast GPS jump, location actions pause until realistic travel time has passed. Normal drives and flights are not affected.',
-        'Location protection: browser test location settings can no longer be used inside the Android app.'
+        'Weekly Crew Challenge: team up with your friends list in the new Crew tab under Friends to hit a shared weekly goal and claim a Crew Crate.',
+        'Async Crew Raid Boss: take on a weekly 40,000 HP Rogue Boss with your crew (2 runs per day) to unlock a high-IV rare drone catch.',
+        'Drone Mastery: every drone now levels up from Bronze to Silver, Gold, and Ace through battles, PERFECT hits, Boss KOs, and buddy miles — unlocking titles, Silver buddy bonuses, a Gold Signature Tune perk, and the Ace Ribbon.',
+        'Fly Spot Passport: stamp real-world parks, trails, and fields the first time you spin or battle there to fill pages and claim Explorer rewards (protected against GPS spoofing).',
+        'Lost Model Beeper Hunt: track up to 2 downed-whoop beeper signals per day to rescue a high-IV rare drone with boosted shiny odds.'
+      ] },
+      { icon: '🛡️', title: 'Anti-Spoofing & Fixes', bullets: [
+        'Fixed the CSS layout regression from b133.',
+        'Multi-layer location protection: native Mock GPS detection, GPS vs. cell/Wi-Fi mismatch check, and ServerClock travel cooldown for impossible jumps (normal drives and flights unaffected).'
       ] }
     ]
   },

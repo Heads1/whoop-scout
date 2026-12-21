@@ -1016,7 +1016,10 @@
       pilotName: '',
       avatar: null,
       avatarSet: false,
-      locGuard: { anchor: null, lastRealPos: null, cooldownUntil: 0, cooldownDistKm: 0, cooldownReason: '', strikes: 0 }
+      locGuard: { anchor: null, lastRealPos: null, cooldownUntil: 0, cooldownDistKm: 0, cooldownReason: '', strikes: 0 },
+      crew: { weekId: '', contrib: 0, claimedWeek: '', raidWeekId: '', raidDmg: 0, raidHits: [], raidRunsDay: '', raidRunsUsed: 0, raidClaimedWeek: '' },
+      passport: { spots: {}, claimedPages: {}, patches: [] },
+      beeper: { dayKey: '', rescuesUsed: 0, active: null }
     };
   }
   // Journal counters behind the newer achievements (all default to 0). Counted from the update on; achievements whose stat already
@@ -1071,6 +1074,32 @@
       };
     }
     for (const yk of Object.keys(s.xmasDay)) { const e = s.xmasDay[yk]; s.xmasDay[yk] = (e && typeof e === 'object') ? { gift: !!e.gift, spirit: !!e.spirit } : { gift: false, spirit: false }; }
+    {
+      const c0 = (s.crew && typeof s.crew === 'object' && !Array.isArray(s.crew)) ? s.crew : {};
+      s.crew = {
+        weekId: typeof c0.weekId === 'string' ? c0.weekId : '',
+        contrib: Math.max(0, Math.floor(Number(c0.contrib) || 0)),
+        claimedWeek: typeof c0.claimedWeek === 'string' ? c0.claimedWeek : '',
+        raidWeekId: typeof c0.raidWeekId === 'string' ? c0.raidWeekId : '',
+        raidDmg: Math.max(0, Math.floor(Number(c0.raidDmg) || 0)),
+        raidHits: Array.isArray(c0.raidHits) ? c0.raidHits.filter(h => h && Number(h.dmg) > 0).slice(0, 12) : [],
+        raidRunsDay: typeof c0.raidRunsDay === 'string' ? c0.raidRunsDay : '',
+        raidRunsUsed: Math.max(0, Math.floor(Number(c0.raidRunsUsed) || 0)),
+        raidClaimedWeek: typeof c0.raidClaimedWeek === 'string' ? c0.raidClaimedWeek : ''
+      };
+      const pp0 = (s.passport && typeof s.passport === 'object' && !Array.isArray(s.passport)) ? s.passport : {};
+      s.passport = {
+        spots: (pp0.spots && typeof pp0.spots === 'object' && !Array.isArray(pp0.spots)) ? pp0.spots : {},
+        claimedPages: (pp0.claimedPages && typeof pp0.claimedPages === 'object' && !Array.isArray(pp0.claimedPages)) ? pp0.claimedPages : {},
+        patches: Array.isArray(pp0.patches) ? pp0.patches.filter(x => typeof x === 'string') : []
+      };
+      const bp0 = (s.beeper && typeof s.beeper === 'object' && !Array.isArray(s.beeper)) ? s.beeper : {};
+      s.beeper = {
+        dayKey: typeof bp0.dayKey === 'string' ? bp0.dayKey : '',
+        rescuesUsed: Math.max(0, Math.floor(Number(bp0.rescuesUsed) || 0)),
+        active: (bp0.active && typeof bp0.active === 'object' && Number.isFinite(Number(bp0.active.lat)) && Number.isFinite(Number(bp0.active.lon))) ? bp0.active : null
+      };
+    }
     s.journal = Object.assign(defaultSave().journal, s.journal || {});
     // Streak Heat (pt704u): a save from before Streak Heat keeps its current streak, and milestones that streak already
     // passed count as paid, so the update never pays retroactively.
@@ -2722,8 +2751,15 @@
     save.walkXpM = (save.walkXpM || 0) + d;
     let steps = 0;
     while (save.walkXpM >= WALK_MILESTONE_M) { save.walkXpM -= WALK_MILESTONE_M; steps++; }
+    const adForWalk = activeDrone();
+    const hasSilverBuddy = !!(adForWalk && typeof droneMasteryInfo === 'function' && droneMasteryInfo(adForWalk).tierIdx >= 2);
+    if (adForWalk) {
+      const mObj = ensureDroneMastery(adForWalk);
+      mObj.buddyMiles = Math.round((mObj.buddyMiles + d / 1609.344) * 1000) / 1000;
+    }
     if (steps > 0) {
-      const bonus = boostXp(steps * WALK_MILESTONE_XP);
+      const silverMult = hasSilverBuddy ? 1.15 : 1;
+      const bonus = boostXp(Math.round(steps * WALK_MILESTONE_XP * silverMult));
       gainXp(bonus, { raw: true });
       updateHud();
       const distLabel = isMetricUnits() ? (steps >= 2 ? `${(steps * 0.5).toFixed(1)} km` : `${steps * WALK_MILESTONE_M} m`) : fmtDist(steps * WALK_MILESTONE_M, { preferMiles: true, smallMiDec: 2 });
@@ -2732,7 +2768,7 @@
     }
     const ad = activeDrone();
     if (ad && ad.mon) {
-      save.walkPartM = (save.walkPartM || 0) + d;
+      save.walkPartM = (save.walkPartM || 0) + d * (hasSilverBuddy ? 1.15 : 1);
       let earnedParts = 0;
       while (save.walkPartM >= WALK_PART_MILE_M) { save.walkPartM -= WALK_PART_MILE_M; earnedParts++; }
       if (earnedParts > 0) {
@@ -2863,6 +2899,7 @@
       if (mapReady) {
         spawnBucket = null;
         try { renderSpawns(); } catch (e) { /* ignore */ }
+        try { syncBeeperUi(); } catch (e) { /* ignore */ }
       }
     }
     return st;
@@ -5961,6 +5998,7 @@
     }
     for (const [id, m] of markers) if (id.startsWith('w:') && !keep.has(id)) { m.remove(); markers.delete(id); }
     renderRobotLady();
+    try { syncBeeperUi(); } catch (e) { /* ignore */ }
 
     if (!initialSpawnDone) {
       initialSpawnDone = true;
@@ -7134,11 +7172,12 @@
       || team[0]
       || activeDrone();
     if (d && d.id && save.activeDroneId !== d.id) save.activeDroneId = d.id;
-    fight = Object.assign({ turn: 1, lipoTurns: 0, stunTurns: 0, meStun: 0, vtxUsed: false, karenUsed: false, over: false, log: 'Your move!', drone: d, sides: { me: {}, foe: {} }, lastMoves: {} }, f);
+    const initShield = (d && droneHasTune(d, 'opening_shield')) ? Math.max(12, Math.round(droneStats(d).maxHp * 0.12)) : 0;
+    fight = Object.assign({ turn: 1, lipoTurns: 0, stunTurns: 0, meStun: 0, vtxUsed: false, karenUsed: false, over: false, log: 'Your move!', drone: d, meShield: initShield, raidDmgDealt: 0, raidMaxTurns: 6, sides: { me: {}, foe: {} }, lastMoves: {} }, f);
     noteEnemySeen(fight.enemy);
     fight.fullHpStart = team.length > 0 && team.every(x => { const st = droneStats(x); return st.hp >= st.maxHp; });   // Blackbox Says Otherwise
     if (window.WhoopRadio) window.WhoopRadio.setDuck(true);
-    if (f.type !== 'friend') save.recentPilots = [f.pilot].concat(save.recentPilots.filter(n => n !== f.pilot)).slice(0, 3);   // a friend's name is not an NPC pilot
+    if (f.type !== 'friend' && f.type !== 'raid') save.recentPilots = [f.pilot].concat(save.recentPilots.filter(n => n !== f.pilot)).slice(0, 3);
     if (f.type === 'wild') save.journal.pilotsMet[f.pilot] = (save.journal.pilotsMet[f.pilot] || 0) + 1;
     persist();
     renderFight();
@@ -7209,7 +7248,7 @@
       : (fullSrc ? `<img class="f2-rival-full" src="${esc(fullSrc)}" alt="${esc(fullAlt || '')}"/>` : '');
     const bossTitle = (isBoss && partner) ? (leader.duoName || `${leader.name} & ${partner.name}`) : (isBoss ? leader.name : f.pilot);
     const rar = rarityById(e.rarity);
-    const sky = f.type === 'boss' ? 'boss' : (f.type === 'park' || f.type === 'gauntlet' || isFriendB) ? 'park' : 'wild';
+    const sky = (f.type === 'boss' || f.type === 'raid') ? 'boss' : (f.type === 'park' || f.type === 'gauntlet' || isFriendB) ? 'park' : 'wild';
     const pipsHtml = (f.enemyTeam && f.enemyTeam.length > 1)
       ? `<span class="f2-epips" id="f2-epips">${f.enemyTeam.map((tm, idx) => `<span class="f2-epip ${idx < (f.enemyIdx || 0) ? 'ko' : idx === (f.enemyIdx || 0) ? 'cur' : ''}"></span>`).join('')}</span>`
       : '';
@@ -7238,7 +7277,7 @@
       </div>
       <div class="f2-panel${hasSwap ? ' has-swap' : ''}">
         <div class="row" style="justify-content:space-between;gap:6px;">
-          <span class="f2-myname" id="f2-myname"><span class="f2-mypilot">${esc(pilotDisplayName())} · </span>${esc(d.name)}${sexGlyph(d)} <span class="status-chip hidden" id="f2-lipo"></span></span>
+          <span class="f2-myname" id="f2-myname"><span class="f2-mypilot">${esc(pilotDisplayName())} · </span>${esc(d.name)}${sexGlyph(d)}${(() => { const mi = droneMasteryInfo(d); return mi.tierIdx >= 1 ? `<span class="f2-mastery-tag">${esc(mi.title)}</span>` : ""; })()} <span class="status-chip hidden" id="f2-lipo"></span></span>
           <span class="f2-hp-txt" id="f2-php-txt"></span>
         </div>
         <div class="hp-track f2-hpbar"><div class="hp-fill-player" id="f2-php"></div></div>
@@ -7320,7 +7359,9 @@
   }
   function timingZoneScale(mv, meSide, foeSide) {
     const acc = mv ? (mv.acc != null ? mv.acc : (mv.fx && mv.fx.acc != null ? mv.fx.acc : 0.95)) : 0.95;
-    return Math.max(ACC_RING.minScale, accZoneScale(acc) * (1 - timingDebuffShrink(meSide, foeSide)));
+    const base = Math.max(ACC_RING.minScale, accZoneScale(acc) * (1 - timingDebuffShrink(meSide, foeSide)));
+    const tuneBoost = (fight && fight.drone && droneHasTune(fight.drone, 'wider_ring')) ? 1.18 : 1;
+    return base * tuneBoost;
   }
   function overlapRatio(dist, rT, rM) {
     const targetArea = Math.PI * rT * rT;
@@ -7335,7 +7376,7 @@
   // zoneScale (default 1 = old behaviour): Perfect + Full are judged at dist / zoneScale, so both zones shrink by that factor; Half = any real touch.
   function evalTimingOverlap(dist, rT = TIMING_CFG.rT, rM = TIMING_CFG.rM, zoneScale = 1) {
     const real = overlapRatio(dist, rT, rM);
-    const zs = zoneScale > 0 && zoneScale < 1 ? zoneScale : 1;
+    const zs = zoneScale > 0 ? zoneScale : 1;
     const ratio = zs === 1 ? real : overlapRatio(dist / zs, rT, rM);
     if (ratio >= 0.9995) return { tier: 'perfect', mult: 1.5, label: 'PERFECT!', overlap: ratio };
     if (ratio > 0.5) return { tier: 'full', mult: 1, label: 'FULL HIT!', overlap: ratio };
@@ -7505,7 +7546,7 @@
       mine.innerHTML = `<div class="f2-bob slow${groundCls(newDrone)}">${newDrone.mon ? monImg(newDrone, 230, { back: true }) : `<canvas data-draw="whoopback" data-spin="1" data-c='${JSON.stringify(newDrone.colors)}' ${newDrone.traits ? `data-t='${JSON.stringify(newDrone.traits)}'` : ''} width="540" height="480" style="width:270px;height:240px"></canvas>`}</div>`;
       hydrate(mine);
     }
-    const nm = fq('#f2-myname'); if (nm) nm.innerHTML = `<span class="f2-mypilot">${esc(pilotDisplayName())} · </span>${esc(newDrone.name)}${sexGlyph(newDrone)} <span class="status-chip hidden" id="f2-lipo"></span>`;
+    const nm = fq('#f2-myname'); if (nm) { const mi = droneMasteryInfo(newDrone); nm.innerHTML = `<span class="f2-mypilot">${esc(pilotDisplayName())} · </span>${esc(newDrone.name)}${sexGlyph(newDrone)}${mi.tierIdx >= 1 ? `<span class="f2-mastery-tag">${esc(mi.title)}</span>` : ""} <span class="status-chip hidden" id="f2-lipo"></span>`; }
     const menu = fq('#f2-menu');
     if (menu) {
       menu.innerHTML = moveMenuHtml(newDrone);
@@ -7656,11 +7697,25 @@
         const hits = fx.hits ? randInt(fx.hits[0], fx.hits[1]) : 1;
         let total = 0, anyCrit = false;
         for (let h = 0; h < hits; h++) {
-          const r = dmgCalc(atk, powMult(mv.pow) * tm / (hits > 1 ? hits * 0.8 : 1), def, 0.08 + (fx.crit || 0));
+          const masteryCrit = (who === 'me' && f.drone && droneHasTune(f.drone, 'crit_boost')) ? 0.05 : 0;
+          const r = dmgCalc(atk, powMult(mv.pow) * tm / (hits > 1 ? hits * 0.8 : 1), def, 0.08 + (fx.crit || 0) + masteryCrit);
           total += r.dmg; anyCrit = anyCrit || r.crit;
         }
         if (tMult !== 1) total = Math.max(1, Math.round(total * tMult));
-        addHp(tgt, -total);
+        let finalDmg = total;
+        if (tgt === 'me' && f.meShield > 0) {
+          const absorbed = Math.min(f.meShield, finalDmg);
+          f.meShield -= absorbed;
+          finalDmg -= absorbed;
+          if (absorbed > 0) setTimeout(() => fxText('mine', `🛡️ −${absorbed}`, 'boost'), 160 * SLOWMO);
+        }
+        if (tgt === 'foe' && f.type === 'raid') {
+          const raidHit = Math.max(120, Math.round(finalDmg * 18));
+          f.raidDmgDealt = (f.raidDmgDealt || 0) + raidHit;
+          addHp(tgt, -raidHit);
+        } else {
+          addHp(tgt, -finalDmg);
+        }
         hitFx(tEl, anyCrit || tMult === 1.5, total);
         playSfx(anyCrit ? 'crit' : (tgt === 'me' ? 'hurt' : 'strike'));
         const hitTag = tMult === 1.5 ? 'PERFECT ' : tMult === 0.5 ? 'HALF ' : '';
@@ -7835,6 +7890,7 @@
     const mv = f.move || rememberedMove();
     f.move = mv;
     f.busy = true; setMode('idle'); updateFightUi();
+    if (timing && timing.tier === 'perfect' && f.drone) { const mObj = ensureDroneMastery(f.drone); mObj.perfects++; }
     if (timing && timing.mult === 0) {
       applyMove('me', mv, timing); updateFightUi(); afterPlayerAction();
       return;
@@ -7871,6 +7927,7 @@
         return;
       }
       if (droneStats(f.drone).hp <= 0) { f.busy = true; updateFightUi(); markMineDown(); playSfx('buzzFall'); setTimeout(() => showKoChoice(), 900 * SLOWMO); return; }
+      if (f.type === 'raid' && f.turn > (f.raidMaxTurns || 6)) { finishCrewRaidRun(f, false); return; }
       if (f.meStun > 0) {  // your whoop is stunned: it loses this turn
         f.meStun--; f.busy = true; updateFightUi();
         fxText('mine', 'NO SIGNAL', 'stun');
@@ -8101,8 +8158,19 @@
     f.over = true;
     if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
     playSfx('buzzStop'); playSfx('win');
-    if (f.type === 'friend') { friendBattleOver(f, true); return; }   // friend battle: its own small reward, no streak/journal fight count
+    if (f.type === 'friend') { friendBattleOver(f, true); return; }
+    if (f.type === 'raid') { finishCrewRaidRun(f, true); return; }
     recordResult(true);
+    if (f.drone) {
+      const mObj = ensureDroneMastery(f.drone);
+      mObj.wins++;
+      if (f.type === 'boss') mObj.bossKos++;
+    }
+    if (f.type === 'wild') recordCrewContrib('wild_win', 1);
+    if (f.type === 'park' || f.type === 'boss') {
+      recordCrewContrib('gym_field_win', 1);
+      if (f.spot) stampFlySpot(f.spot, 'battle');
+    }
     if (f.type === 'bando') { bandoAmbushWon(f); return; }   // Bando Ambush: loot goes to the bag, no XP or $H
     if (f.type === 'gauntlet') { gauntletRoundWon(f); return; }   // Field Gauntlet: the pot grows, no per-fight XP or $H
     let xp, bux = 0, drop = null, rareDrop = null, tough = false, lvlGap = 0, partWon = null;
@@ -8438,6 +8506,7 @@
     const cLL = f.spawn && geoLLOk(f.spawn.lat, f.spawn.lon) ? f.spawn : (pos && geoLLOk(pos.lat, pos.lon) ? pos : null);   // wild catch geotag
     const isNewDex = !!(e.mon && dexStateOf(dexKey(e.mon, e.evolved)) < 2);
     save.journal.catches = (save.journal.catches || 0) + 1;
+    if (e.evolved || ['rare', 'epic', 'mythic'].includes(e.rarity)) recordCrewContrib('rare_catch', 1);
     noteWildCatchWeather();
     dailyNote('catch', { etype: (monByNum(e.mon) || {}).type, wild: !!f && f.type === 'wild' });   // pt720u
     // NWC-EVENT (REMOVE-CLAUSE: nwcVariant/red/preview carried onto the caught drone; earned drones keep the saved flags)
@@ -8586,6 +8655,7 @@
     if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
     playSfx('defeat'); setTimeout(() => playSfx('lose'), 700);
     if (f.type === 'friend') { friendBattleOver(f, false); return; }
+    if (f.type === 'raid') { finishCrewRaidRun(f, false); return; }
     lastFight = { won: false, xp: 0, bux: 0, items: {} };
     recordResult(false);
     if (f.fullHpStart) save.journal.fullHpLosses = (save.journal.fullHpLosses || 0) + 1;   // Blackbox Says Otherwise
@@ -8616,7 +8686,8 @@
     if (!f) return;
     f.over = true;
     if (window.WhoopRadio) window.WhoopRadio.setDuck(false);
-    if (f.type === 'friend') { friendBattleOver(f, false, true); return; }   // forfeiting a friend battle counts as a loss
+    if (f.type === 'friend') { friendBattleOver(f, false, true); return; }
+    if (f.type === 'raid') { finishCrewRaidRun(f, false); return; }
     save.journal.flees++;
     save.journal.streak = 0;
     save.journal.streakHeatPaid = 0;
@@ -8748,6 +8819,7 @@
   }
   // Win: hand over the held loot, plus the bonus find if one was rolled.
   function bandoAmbushWon(f) {
+    if (f && f.spot) stampFlySpot(f.spot, 'battle');
     const b = f.bando, h = b.held;
     save.journal.ambushWins = (save.journal.ambushWins || 0) + 1;   // Ambush Survivor
     const c = bandoCollect(h.s, h.keys, h.r);
@@ -9431,6 +9503,7 @@
       save.spinCooldowns[spinKey] = Date.now() + D.SPIN_COOLDOWN_MS;
       save.journal.spins++;
       dailyNote('spin');
+      stampFlySpot(s, 'spin');
       if (bux) save.bux += bux;
       awardItems(got);
       gainXp(20);
@@ -9646,6 +9719,7 @@
       save.spinCooldowns[s.id] = Date.now() + D.SPIN_COOLDOWN_MS;
       save.journal.spins++;
       dailyNote('spin');
+      stampFlySpot(s, 'spin');
       recordLegitAnchor();
       persist(); renderSpots();
       return { keys, got, bux };
@@ -10783,6 +10857,7 @@
           <div class="dd-pu-card dd-pu-top" id="dd-pu-card"></div>
           <div class="dd-stats" id="dd-stats-box"></div>
           <div class="dd-specs" id="dd-specs-box"></div>
+          <div id="dd-mastery-box"></div>
           <div class="card dd-details" style="font-size:12.5px;line-height:1.6;">
             <div class="card-title">DETAILS</div>
             <div id="dd-sex-row">${sexSymbol} ${sexWord}</div>
@@ -10852,6 +10927,7 @@
           <div class="dd-spec"><b>${fmtSizeMm(phys.propMm)}</b><span>Props</span></div>
           <div class="dd-spec"><b>${fmtWeightG(phys.weightG)}</b><span>Weight</span></div>
           <div class="dd-spec"><b>${fmtSpeedKmh(phys.topSpeedKmh)}</b><span>Top Spd</span></div>`;
+        renderDroneMasterySection(curD, el, renderDynamic);
         const walkRow = $('#dd-walk-row', el);
         if (walkRow) walkRow.innerHTML = curD.mon
           ? `<b>Buddy Walk:</b> ${fmtDist(save.walkPartM || 0, { preferMiles: true, smallMiDec: 2 })} / ${isMetricUnits() ? '1.6 km' : '1.0 mi'} (next Part)`
@@ -11237,11 +11313,13 @@
           return `<div class="db-team-slot" data-team-slot="${idx}"><span class="db-team-slot-num">#${idx + 1}</span><span class="db-team-empty">＋ Empty</span></div>`;
         }
         const crashed = droneStats(d).hp <= 0;
-        return `<div class="db-team-slot filled ${crashed ? 'crashed' : ''}" data-team-slot="${idx}" data-team-id="${d.id}">
+        const mInfoT = droneMasteryInfo(d);
+        const mClsT = mInfoT.tierId !== 'none' ? 'mastery-' + mInfoT.tierId : '';
+        return `<div class="db-team-slot filled ${crashed ? 'crashed' : ''} ${mClsT}" data-team-slot="${idx}" data-team-id="${d.id}">
           <span class="db-team-slot-num">#${idx + 1}</span>
           <button type="button" class="db-team-slot-x" data-team-rm="${d.id}" aria-label="Remove ${esc(d.name)}">×</button>
           <div>${droneArt(d, 34, crashed)}</div>
-          <div class="db-team-slot-name">${esc(d.name)}</div>
+          <div class="db-team-slot-name">${esc(d.name)}${mInfoT.tierId === 'ace' ? '<span class="ace-mini-ribbon" title="Ace Mastery">A</span>' : ''}</div>
         </div>`;
       }).join('');
       bar.innerHTML = `<div class="db-team-head">
@@ -11310,7 +11388,9 @@
           : (/Battle Team/.test(blockWhy) ? 'On Team' : /Locked/.test(blockWhy) ? 'Locked' : 'Active');
         const corner = d.shiny || d.golden || selectMode || (onT && !bSwap);   // t505: corner badge present -> keep the name clear of it
         // NWC-EVENT (KEEP-SLIM: drone tile uses NWC.cornerBadges, same as the detail screen)
-        return `<button type="button" class="drone-tile ${corner ? 'has-corner' : ''} ${active ? 'active' : ''} ${onT ? 'on-team' : ''} ${crashed ? 'crashed' : ''} ${isSel ? 'selected' : ''} ${unSelCls}" data-tile="${d.id}" ${swapAttr} ${fixAttr}${tp && tpBlock ? ' disabled aria-disabled="true"' : ''}${blockWhy ? ` title="${esc(blockWhy)}"` : ''}>
+        const mInfoB = droneMasteryInfo(d);
+        const mClsB = mInfoB.tierId !== 'none' ? 'mastery-' + mInfoB.tierId : '';
+        return `<button type="button" class="drone-tile ${corner ? 'has-corner' : ''} ${active ? 'active' : ''} ${onT ? 'on-team' : ''} ${crashed ? 'crashed' : ''} ${isSel ? 'selected' : ''} ${unSelCls} ${mClsB}" data-tile="${d.id}" ${swapAttr} ${fixAttr}${tp && tpBlock ? ' disabled aria-disabled="true"' : ''}${blockWhy ? ` title="${esc(blockWhy)}"` : ''}>
           ${selectMode ? `<span class="dt-check">${isSel ? '✓' : (eligible ? '' : '🔒')}</span>` : (onT && !bSwap ? `<span class="dt-team-badge">T${teamIdx}</span>` : '')}
           ${(window.NWC && NWC.cornerBadges) ? NWC.cornerBadges(d) : (d.shiny ? '<span class="shiny-corner-logo' + (d.golden ? ' with-golden' : '') + '" title="Shiny">✦</span>' : '') + (d.golden ? '<span class="golden-corner-logo" title="Golden">★</span>' : '')}
           <div class="dt-name">${isDroneLocked(d) ? '<span class="dt-lock" title="Locked">🔒</span>' : ''}<span class="dt-name-tx">${esc(d.name || 'Whoop')}</span></div>
@@ -12625,6 +12705,7 @@
     } catch (e) { buddy = null; }
     const look = { v: 1, avatar: Object.assign({}, save.avatar || {}), gear, badges: Object.keys(save.badges || {}).length };
     if (buddy) look.buddy = buddy;
+    try { const cr = crewSyncPayload(); if (cr) look.crew = cr; } catch (e) { /* ignore */ }
     return look;
   }
   let friendsSyncTimer = null;
@@ -13107,6 +13188,7 @@
       if (d.evolved) o.evolved = true;
       if (d.golden) o.golden = true;
       if (d.xmasVariant) o.xmasVariant = true;
+      const mi = droneMasteryInfo(d); if (mi.tierId !== 'none') { o.masteryTier = mi.tierId; o.masteryTitle = mi.title; }
       return o;
     });
     return { v: 1, level: Math.max(1, Math.floor(Number(save.level) || 1)), team };
@@ -13194,7 +13276,7 @@
     const usable = d => d && droneStats(d).hp > 0 && !isDronePendingTrade(d);
     let picks = (Array.isArray(save.battleTeam) ? save.battleTeam : []).map(id => (save.drones || []).find(d => d && d.id === id)).filter(usable).map(d => d.id).slice(0, 3);
     let starting = false;
-    const card = (d, lvl, extra = '') => `<div class="fb-card r-${esc(d.rarity || 'common')}">${droneArt(d, 56)}<b>${esc(d.name)}${sexGlyph(d)}</b><small>${esc(rarityById(d.rarity).label)} · Lv.${lvl}</small>${variantPills(d)}${extra}</div>`;
+    const card = (d, lvl, extra = '') => { const isAce = (d.masteryTier === 'ace') || (d.mastery && droneMasteryInfo(d).tierId === 'ace'); return `<div class="fb-card r-${esc(d.rarity || 'common')}${isAce ? ' mastery-ace' : ''}">${droneArt(d, 56)}<b>${esc(d.name)}${sexGlyph(d)}${isAce ? '<span class="ace-mini-ribbon" title="Ace">A</span>' : ''}</b><small>${esc(rarityById(d.rarity).label)} · Lv.${lvl}</small>${variantPills(d)}${extra}</div>`; };
     const paint = () => {
       const left = battleCooldownLeftMs(uid);
       const rewarded = left <= 0;
@@ -13582,6 +13664,8 @@
     sweepFriendsOnce(true);
     refreshFriendLooks();
     let pendingOpen = opts.openRequest || (opts.openRequestId ? { id: opts.openRequestId } : null);
+    let activeTab = opts.tab === 'crew' ? 'crew' : 'friends';
+    let crewSub = opts.crewSub === 'raid' ? 'raid' : 'challenge';
     const myCode = () => (friendsSnap.profile && friendsSnap.profile.code) || (save.friends && save.friends.code) || '';
     const myHandle = () => (save.friends && save.friends.handle) || (friendsSnap.profile && friendsSnap.profile.handle) || '';
     const claimed = () => !!(save.friends && save.friends.handleClaimed && myHandle());
@@ -13604,7 +13688,16 @@
         const reqs = friendsPending();
         const ready = friendsSnap.status === 'ready' && loaded;
         meName = claimed() ? myHandle() : pilotDisplayName();
-        let body = '';
+        let body = `<div class="ws-tabs" id="fr-tabs">
+          <button type="button" data-fr-tab="friends" class="${activeTab === 'friends' ? 'on' : ''}">Friends</button>
+          <button type="button" data-fr-tab="crew" class="${activeTab === 'crew' ? 'on' : ''}">Crew</button>
+          <button type="button" data-fr-tab="board">Pilot Board</button>
+        </div>`;
+        if (activeTab === 'crew') {
+          body += renderCrewTabHtml(crewSub);
+          body += `<button type="button" class="btn-ghost" data-close>Back</button>`;
+          same = morphFriendsPad(pad, body);
+        } else {
         body += `<div class="friends-me">
         <div class="friends-me-row"><div class="grow"><div class="friends-me-label">Your name</div><div class="friends-me-val">${esc(meName || '—')}</div></div>
           <button type="button" class="btn-ghost friends-copy" id="fr-copy-name">Copy</button></div>
@@ -13667,6 +13760,7 @@
         }
         body += `<button type="button" class="btn-ghost" data-close>Back</button>`;
         same = morphFriendsPad(pad, body);
+        }
       } catch (e) {
         console.warn('friends paint', e);
         pad._lastHtml = null;
@@ -13685,6 +13779,12 @@
         if (copyCode) copyCode.onclick = async () => { if (await copyText(myCode())) toast('Friend code copied', 'good', 'fr-copy'); };
         const boardBtn = $('#fr-board', pad);
         if (boardBtn) boardBtn.onclick = () => openPilotBoard();
+        pad.querySelectorAll('[data-fr-tab]').forEach(b => b.onclick = () => {
+          const t = b.dataset.frTab;
+          if (t === 'board') { openPilotBoard(); return; }
+          if (t !== activeTab) { activeTab = t; pad._lastHtml = null; paint(); }
+        });
+        if (activeTab === 'crew') wireCrewTab(pad, (nextSub) => { if (nextSub) crewSub = nextSub; pad._lastHtml = null; paint(); });
         const claim = $('#fr-claim', pad);
         if (claim) claim.onclick = async () => {
           const v = window.WhoopFriends.isValidHandle(pilotDisplayName(), sanitizePilotName);
@@ -13873,12 +13973,15 @@
           ${btn('pl-outfit', '👕', 'Customize', 'Look & Wardrobe')}
           ${btn('pl-friends', ICON_FRIENDS, 'Friends', friendsBtnSub(), `<span class="friends-dot" id="pl-friends-dot"${friendsDotOn() ? '' : ' hidden'}></span>`)}
           ${btn('pl-journal', '📖', 'Journal', `${save.journal.fights} fights`)}
+          ${btn('pl-passport', '✈', 'Passport', `${Object.keys((save.passport && save.passport.spots) || {}).length} spots`)}
           ${btn('pl-leaders', ICON_ARM_CURL, 'Gym Leaders', `${Object.keys(save.badges).length}/${listedLeaders().length} badges`)}
           ${achOn() ? btn('pl-ach', ICON_TROPHY, 'Achievements', `${achUnlockedCount()}/${D.ACHIEVEMENTS.length} unlocked`) : (save.droneBag.owned ? btn('pl-bag', '\u{1F6F8}', 'Drone Bag', `${bagCount()}/${save.droneBag.cap}`) : '')}
         </div>
+        <button type="button" class="btn-primary" id="j-open-passport" style="background:linear-gradient(135deg,#F59E0B,#EA580C);">✈ Open Fly Spot Passport</button>
         <button class="btn-ghost" data-close>Back to Map</button>
       </div>`;
     const el = openLayer(html);
+    const jpp = $('#j-open-passport', el); if (jpp) jpp.onclick = () => openFlySpotPassport();
     wireClose(el);
     const paintWalk = () => {
       const wt = $('#pilot-walk-txt', el);
@@ -13909,6 +14012,7 @@
     $('#pl-outfit', el).onclick = () => openCustomizer();
     const frb = $('#pl-friends', el); if (frb) frb.onclick = () => openFriends();
     $('#pl-journal', el).onclick = () => openJournal();
+    const ppBtn = $('#pl-passport', el); if (ppBtn) ppBtn.onclick = () => openFlySpotPassport();
     $('#pl-leaders', el).onclick = () => openLeaders();
     const achb = $('#pl-ach', el); if (achb) achb.onclick = () => openAchievements();
     const bagb = $('#pl-bag', el); if (bagb) bagb.onclick = () => openDroneBag();
@@ -16030,6 +16134,876 @@
   Object.defineProperties(window.__ws, Object.getOwnPropertyDescriptors({ xmasRule, isGen2Live, syncGen2, isGen2Num, gen2Hidden, persist, gen2ItemLocked, gen2LiveAtMs, gen2HeldCount, gen2SweepDrones, visibleDexList, friendsPending, checkGiftOrders, pumpTradeCompleteQueue, friendLookOf, dcEncList, storeCarried, cosmicBlocked, GEN2_LATCH_KEY, get gen2Live() { return gen2LiveState; }, get tradeCompleteQueueRef() { return tradeCompleteQueue; }, gen2ReqHidden, openIncomingOffer, endFightFlee }));
   Object.assign(window.__ws, { gauntletState, gauntletRunsLeft, gauntletFoe, gauntletChampion, gauntletBaseLvl, startGauntlet, openGauntlet, openGauntletPick, openGauntletCash, gauntletPick, gauntletCashOut, gauntletContinue, gauntletGrantOutfit, gauntletResume });   // Field Gauntlet (pt898u)
   Object.assign(window.__ws, { startBandoSearch, bandoAmbushRoll, bandoAmbushFoe, loseFight, setBandoAmbush: m => { bandoAmbushMode = m || null; } });
+
+  // ==================================================================
+  // NEW FEATURES ENGINE (v1.1.3-test2):
+  //   1. Weekly Crew Challenge
+  //   2. Async Crew Raid Boss
+  //   3. Drone Mastery (Bronze -> Silver -> Gold -> Ace + Signature Tunes)
+  //   4. Fly Spot Passport (anti-spoof gated)
+  //   5. Lost Model Beeper Hunt (anti-spoof gated)
+  // ==================================================================
+
+  // ---- 3. DRONE MASTERY ----
+  const MASTERY_TIERS = [
+    { id: 'none',   label: 'Unranked', min: 0 },
+    { id: 'bronze', label: 'Bronze',   min: 50 },
+    { id: 'silver', label: 'Silver',   min: 180 },
+    { id: 'gold',   label: 'Gold',     min: 400 },
+    { id: 'ace',    label: 'Ace',      min: 750 }
+  ];
+  const MASTERY_TITLES = ['Bando Veteran', 'Field Ace', 'Trail Hound', 'Rip Master', 'Sky Legend', 'Whoop Whisperer'];
+  const MASTERY_TUNES = [
+    { id: 'wider_ring',     icon: '🎯', name: 'Wider PERFECT Ring', desc: 'PERFECT timing window is a bit wider (+18%)' },
+    { id: 'crit_boost',     icon: '⚡', name: '+5% Crit Chance',    desc: 'More critical hits in battle (+5%)' },
+    { id: 'opening_shield', icon: '🛡️', name: 'Opening Shield',     desc: 'Small shield (12% Max HP) at the start of each battle' }
+  ];
+
+  function ensureDroneMastery(d) {
+    if (!d || typeof d !== 'object') return { wins: 0, buddyMiles: 0, perfects: 0, bossKos: 0, tune: '' };
+    if (!d.mastery || typeof d.mastery !== 'object') {
+      d.mastery = { wins: 0, buddyMiles: 0, perfects: 0, bossKos: 0, tune: '' };
+    }
+    const m = d.mastery;
+    m.wins = Math.max(0, Math.floor(Number(m.wins) || 0));
+    m.buddyMiles = Math.max(0, Number(m.buddyMiles) || 0);
+    m.perfects = Math.max(0, Math.floor(Number(m.perfects) || 0));
+    m.bossKos = Math.max(0, Math.floor(Number(m.bossKos) || 0));
+    if (!['', 'wider_ring', 'crit_boost', 'opening_shield'].includes(m.tune)) m.tune = '';
+    return m;
+  }
+
+  function droneMasteryInfo(d) {
+    const m = ensureDroneMastery(d);
+    const score = m.wins * 10 + Math.round(m.buddyMiles * 8) + m.perfects * 3 + m.bossKos * 25;
+    let tierIdx = 0;
+    for (let i = MASTERY_TIERS.length - 1; i >= 0; i--) {
+      if (score >= MASTERY_TIERS[i].min) { tierIdx = i; break; }
+    }
+    const cur = MASTERY_TIERS[tierIdx];
+    const next = MASTERY_TIERS[Math.min(MASTERY_TIERS.length - 1, tierIdx + 1)];
+    const pct = tierIdx >= MASTERY_TIERS.length - 1
+      ? 100
+      : clamp(Math.round(100 * (score - cur.min) / Math.max(1, next.min - cur.min)), 0, 100);
+    const remainingPts = tierIdx >= MASTERY_TIERS.length - 1 ? 0 : Math.max(0, next.min - score);
+    const winsNeeded = Math.max(1, Math.ceil(remainingPts / 10));
+    const seedNum = (Number(d && d.mon) || 1) + String((d && d.id) || '').length;
+    const title = MASTERY_TITLES[seedNum % MASTERY_TITLES.length];
+    return { m, score, tierIdx, tierId: cur.id, tierLabel: cur.label, nextLabel: next.label, pct, winsNeeded, title };
+  }
+
+  function droneHasTune(d, tuneId) {
+    if (!d) return false;
+    const info = droneMasteryInfo(d);
+    return info.tierIdx >= 3 && info.m.tune === tuneId;
+  }
+
+  function renderDroneMasterySection(curD, hostEl, onRepaint) {
+    const box = $('#dd-mastery-box', hostEl);
+    if (!box) return;
+    const info = droneMasteryInfo(curD);
+    const m = info.m;
+    const goldUnlocked = info.tierIdx >= 3;
+    const aceUnlocked = info.tierIdx >= 4;
+    const linePct = info.tierIdx === 0 ? Math.round(info.pct * 0.25)
+      : info.tierIdx === 1 ? Math.round(25 + info.pct * 0.25)
+      : info.tierIdx === 2 ? Math.round(50 + info.pct * 0.25)
+      : info.tierIdx === 3 ? Math.round(75 + info.pct * 0.25) : 100;
+
+    const nodes = [
+      { id: 'bronze', label: 'Bronze', sym: info.tierIdx >= 1 ? '✓' : 'B', done: info.tierIdx >= 1, cur: info.tierIdx === 0 },
+      { id: 'silver', label: 'Silver', sym: info.tierIdx >= 2 ? '✓' : 'S', done: info.tierIdx >= 2, cur: info.tierIdx === 1 },
+      { id: 'gold',   label: 'Gold',   sym: info.tierIdx >= 3 ? '★' : 'G', done: info.tierIdx >= 3, cur: info.tierIdx === 2 },
+      { id: 'ace',    label: 'Ace',    sym: 'A', done: info.tierIdx >= 4, cur: info.tierIdx === 3 }
+    ];
+
+    const tuneHtml = MASTERY_TUNES.map(t => {
+      const sel = goldUnlocked && m.tune === t.id;
+      return `<button type="button" class="dm-opt ${sel ? 'sel' : ''} ${goldUnlocked ? '' : 'locked'}" data-dm-tune="${t.id}">
+        <div class="dm-oic">${t.icon}</div>
+        <div class="dm-ot"><b>${esc(t.name)}</b><span>${esc(t.desc)}</span></div>
+        <div class="dm-radio">${sel ? '✓' : ''}</div>
+      </button>`;
+    }).join('');
+
+    box.innerHTML = `
+      <div class="dm-card" id="dm-card">
+        <div class="dm-head">
+          <span class="dm-title">★ Mastery</span>
+          <span class="dm-tier-pill ${info.tierId}">${esc(info.tierLabel)} Tier</span>
+        </div>
+        <div class="dm-track">
+          <div class="dm-line"><i style="width:${linePct}%"></i></div>
+          ${nodes.map(n => `<div class="dm-node ${n.done ? 'done' : ''} ${n.cur ? 'cur' : ''}">
+            <div class="dm-medal ${n.id}">${n.sym}</div>
+            <div class="dm-nlab">${n.label}</div>
+            <div class="dm-nst">${n.done ? '✓ Unlocked' : n.cur ? (info.pct + '%') : 'Locked'}</div>
+          </div>`).join('')}
+        </div>
+        <div class="hp-track" style="margin-top:9px;height:8px;"><div style="height:100%;width:${info.pct}%;border-radius:999px;background:linear-gradient(90deg,#A78BFA,#7C3AED);"></div></div>
+        <div style="display:flex;justify-content:space-between;font-size:10.5px;font-weight:800;color:#64748B;margin-top:4px;">
+          <span>${aceUnlocked ? 'Max Ace Mastery!' : esc(info.nextLabel) + ' progress'}</span>
+          <span>${aceUnlocked ? 'All perks unlocked' : `Win ~${info.winsNeeded} more battle${info.winsNeeded === 1 ? '' : 's'} with this drone`}</span>
+        </div>
+        <div class="dm-life">
+          <div><b>${m.wins}</b><span>Wins</span></div>
+          <div><b>${m.buddyMiles.toFixed(1)} mi</b><span>Buddy</span></div>
+          <div><b>${m.perfects}</b><span>PERFECTs</span></div>
+          <div><b>${m.bossKos}</b><span>Boss KOs</span></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:10px;border-radius:20px;">
+        <div class="card-title-row"><span class="card-title">Gold Signature Tune</span><span class="muted" style="font-size:10.5px;">${goldUnlocked ? 'Active' : '🔒 Unlocks at Gold'}</span></div>
+        <div class="muted" style="font-size:11px;margin-top:2px;">Pick one permanent battle perk for this drone</div>
+        <div class="dm-tune-opts">${tuneHtml}</div>
+      </div>
+      <div class="dm-ace-prev" style="margin-top:10px;">
+        <div class="dm-ribbon"><div class="dm-tail t1"></div><div class="dm-tail t2"></div><div class="dm-rosette">A</div></div>
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:10px;font-weight:900;letter-spacing:0.05em;text-transform:uppercase;color:#6D28D9;">Ace Ribbon &amp; Title</div>
+          <div style="margin-top:3px;"><span class="dm-title-chip">${esc(info.title)}</span></div>
+          <div class="muted" style="font-size:10.5px;margin-top:4px;">Shown on your Battle Team &amp; in friend battles</div>
+        </div>
+        <span class="dm-lock-chip ${aceUnlocked ? 'unlocked' : ''}">${aceUnlocked ? '✓ Ace' : '🔒 Ace'}</span>
+      </div>`;
+
+    box.querySelectorAll('[data-dm-tune]').forEach(btn => {
+      btn.onclick = () => {
+        if (!goldUnlocked) { toast('Reach Gold Mastery on this drone to unlock Signature Tunes!', 'warn'); return; }
+        const tid = btn.dataset.dmTune;
+        ensureDroneMastery(curD).tune = tid;
+        persist();
+        const tMeta = MASTERY_TUNES.find(x => x.id === tid);
+        toast(`Signature Tune set: ${tMeta ? tMeta.name : tid}`, 'good');
+        renderDroneMasterySection(curD, hostEl, onRepaint);
+        if (typeof onRepaint === 'function') { /* already updated section */ }
+      };
+    });
+  }
+
+  // ---- 1 & 2. WEEKLY CREW CHALLENGE & ASYNC CREW RAID BOSS ----
+  const CREW_CHALLENGES = [
+    { id: 'wild_win',      title: 'Win 150 Wild Battles',         goal: 150, unit: 'wins',    art: 'img/mon/015-m.webp' },
+    { id: 'rare_catch',    title: 'Catch 40 Rare/Evolved Drones', goal: 40,  unit: 'catches', art: 'img/mon/100-m.webp' },
+    { id: 'gym_field_win', title: 'Win 25 Gym or Field Battles',  goal: 25,  unit: 'wins',    art: 'img/mon/030-m.webp' }
+  ];
+  const CREW_RAID_BOSSES = [
+    { mon: 100, name: 'Invertix',  rarity: 'mythic', hp: 40000, art: 'img/mon/100-m.webp', sub: 'Rogue Mythic · Your crew vs. 40,000 HP' },
+    { mon: 30,  name: 'Voltigris', rarity: 'epic',   hp: 40000, art: 'img/evo/030-m.webp', sub: 'Rogue Apex · Your crew vs. 40,000 HP', evolved: true },
+    { mon: 33,  name: 'Cyberhawk', rarity: 'rare',   hp: 40000, art: 'img/mon/033-m.webp', sub: 'Rogue Striker · Your crew vs. 40,000 HP' }
+  ];
+  const CREW_QUALIFY_MIN = 5;
+  const CREW_RAID_DAILY_RUNS = 2;
+
+  function crewWeekId(nowMs = trustedNow()) {
+    return typeof wcWeekKey === 'function' ? wcWeekKey(nowMs) : '2026-W51';
+  }
+  function crewWeekHash(wk) {
+    let h = 0;
+    for (let i = 0; i < wk.length; i++) h = ((h * 31) + wk.charCodeAt(i)) >>> 0;
+    return h;
+  }
+  function ensureCrewState(nowMs = trustedNow()) {
+    if (!save.crew || typeof save.crew !== 'object') {
+      save.crew = { weekId: '', contrib: 0, claimedWeek: '', raidWeekId: '', raidDmg: 0, raidHits: [], raidRunsDay: '', raidRunsUsed: 0, raidClaimedWeek: '' };
+    }
+    const wk = crewWeekId(nowMs);
+    if (save.crew.weekId !== wk) {
+      save.crew.weekId = wk;
+      save.crew.contrib = 0;
+    }
+    if (save.crew.raidWeekId !== wk) {
+      save.crew.raidWeekId = wk;
+      save.crew.raidDmg = 0;
+      save.crew.raidHits = [];
+    }
+    const dk = typeof dcDayKey === 'function' ? dcDayKey(nowMs) : new Date(nowMs).toISOString().slice(0, 10);
+    if (save.crew.raidRunsDay !== dk) {
+      save.crew.raidRunsDay = dk;
+      save.crew.raidRunsUsed = 0;
+    }
+    return save.crew;
+  }
+  function currentCrewChallenge(nowMs = trustedNow()) {
+    const wk = crewWeekId(nowMs);
+    const def = CREW_CHALLENGES[crewWeekHash(wk) % CREW_CHALLENGES.length];
+    return Object.assign({ weekId: wk }, def);
+  }
+  function currentCrewRaidBoss(nowMs = trustedNow()) {
+    const wk = crewWeekId(nowMs);
+    const def = CREW_RAID_BOSSES[crewWeekHash(wk + ':raid') % CREW_RAID_BOSSES.length];
+    return Object.assign({ weekId: wk }, def);
+  }
+  function crewSyncPayload() {
+    if (!save) return null;
+    const c = ensureCrewState();
+    return {
+      w: c.weekId,
+      c: c.contrib,
+      rd: c.raidDmg,
+      rh: (c.raidHits || []).slice(0, 3).map(h => ({ d: h.dmg, at: h.at }))
+    };
+  }
+  function recordCrewContrib(kind, amount = 1) {
+    if (!save || !(amount > 0)) return;
+    const ch = currentCrewChallenge();
+    if (ch.id !== kind) return;
+    const c = ensureCrewState();
+    c.contrib = Math.min(9999, (c.contrib || 0) + amount);
+    persistLocal();
+    maybeSyncFriendsProfile();
+  }
+  function crewTimeLeftStr(nowMs = trustedNow()) {
+    const nextMon = typeof wcNextMonday === 'function' ? wcNextMonday(nowMs) : (nowMs + 3 * 86400000);
+    const ms = Math.max(0, nextMon - nowMs);
+    const d = Math.floor(ms / 86400000);
+    const h = Math.floor((ms % 86400000) / 3600000);
+    return `${d}d ${h}h left`;
+  }
+  function crewAggregateChallenge(nowMs = trustedNow()) {
+    const ch = currentCrewChallenge(nowMs);
+    const c = ensureCrewState(nowMs);
+    const rows = [{
+      uid: (account && account.uid) || 'me',
+      name: pilotDisplayName(),
+      level: save.level || 1,
+      contrib: c.contrib || 0,
+      isMe: true,
+      photo: (account && account.photo) || ''
+    }];
+    for (const f of (friendsSnap.friends || [])) {
+      const look = friendLookOf(f);
+      const fc = look && look.crew && look.crew.w === ch.weekId ? Math.max(0, Math.floor(Number(look.crew.c) || 0)) : 0;
+      rows.push({
+        uid: f.uid,
+        name: f.name || f.handle || 'Pilot',
+        level: Number(f.level) || 1,
+        contrib: fc,
+        isMe: false,
+        photo: f.photo || ''
+      });
+    }
+    rows.sort((a, b) => b.contrib - a.contrib || (a.isMe ? -1 : 1));
+    const total = rows.reduce((s, r) => s + r.contrib, 0);
+    const qualified = (c.contrib || 0) >= CREW_QUALIFY_MIN;
+    const completed = total >= ch.goal;
+    const claimed = c.claimedWeek === ch.weekId;
+    return { ch, rows, total, qualified, completed, claimed, myContrib: c.contrib || 0 };
+  }
+  function crewAggregateRaid(nowMs = trustedNow()) {
+    const boss = currentCrewRaidBoss(nowMs);
+    const c = ensureCrewState(nowMs);
+    let totalDmg = c.raidDmg || 0;
+    const hits = [];
+    for (const h of (c.raidHits || [])) {
+      hits.push({ name: pilotDisplayName(), uid: (account && account.uid) || 'me', isMe: true, dmg: h.dmg, at: h.at });
+    }
+    for (const f of (friendsSnap.friends || [])) {
+      const look = friendLookOf(f);
+      if (look && look.crew && look.crew.w === boss.weekId) {
+        totalDmg += Math.max(0, Math.floor(Number(look.crew.rd) || 0));
+        if (Array.isArray(look.crew.rh)) {
+          for (const fh of look.crew.rh) {
+            if (fh && Number(fh.d) > 0) hits.push({ name: f.name || f.handle || 'Pilot', uid: f.uid, isMe: false, dmg: Number(fh.d), at: Number(fh.at) || nowMs });
+          }
+        }
+      }
+    }
+    hits.sort((a, b) => b.at - a.at);
+    const remHp = Math.max(0, boss.hp - totalDmg);
+    const pctLeft = Math.round(100 * remHp / boss.hp);
+    const runsLeft = Math.max(0, CREW_RAID_DAILY_RUNS - (c.raidRunsUsed || 0));
+    const defeated = remHp <= 0;
+    const contributed = (c.raidDmg || 0) > 0;
+    const claimed = c.raidClaimedWeek === boss.weekId;
+    return { boss, totalDmg, remHp, pctLeft, runsLeft, hits: hits.slice(0, 6), defeated, contributed, claimed };
+  }
+  function fmtAgoShort(ts, nowMs = trustedNow()) {
+    const m = Math.max(1, Math.round((nowMs - ts) / 60000));
+    if (m < 60) return m + 'm ago';
+    const h = Math.round(m / 60);
+    if (h < 24) return h + 'h ago';
+    return Math.round(h / 24) + 'd ago';
+  }
+  function rollHighIvRareDrone(originLabel, boostedShiny = false) {
+    const pool = MON_ALL.filter(m => !m.starter && !gen2Hidden(m.num) && ['rare', 'epic'].includes(m.rarity));
+    const sp = pool.length ? pool[Math.floor(rand() * pool.length)] : MON_ALL.find(m => !m.starter);
+    const ivs = [randInt(11, 15), randInt(11, 15), randInt(11, 15)];
+    const shiny = rand() < (boostedShiny ? 0.15 : 0.06);
+    const evolved = !!evoOf(sp.num) && rand() < 0.35;
+    const d = makeMonDrone(sp.num, {
+      rarity: sp.rarity,
+      sex: rand() < 0.5 ? 'f' : 'm',
+      shiny,
+      ivs,
+      origin: originLabel,
+      caughtAt: Date.now(),
+      caughtPlace: originLabel
+    });
+    if (evolved) { d.evolved = true; d.name = evoOf(sp.num).name; }
+    return d;
+  }
+  function grantRewardDrone(d, title, subtitle) {
+    const sp = monOf(d);
+    const rar = rarityById(d.rarity);
+    const st = droneStats(d);
+    const canFit = save.droneBag.owned && bagCount() < save.droneBag.cap;
+    const ivSum = droneIvs(d).reduce((a, b) => a + b, 0);
+    const ivPct = Math.round(100 * ivSum / 45);
+    const html = `${header('🎁', title, subtitle, `<span class="soft-chip bux">IV ${ivPct}%</span>`, 'linear-gradient(135deg,#F59E0B,#EA580C)')}
+      <div class="screen-pad" style="gap:12px;align-items:center;text-align:center;">
+        <div class="card" style="width:100%;padding:18px 14px;background:linear-gradient(180deg,#FFFBEB,#FFFFFF);border:2px solid #FCD34D;">
+          <div style="margin:6px 0;">${droneArt(d, 170)}</div>
+          <div style="font-size:21px;font-weight:900;color:#0F172A;">${esc(d.name)}${d.shiny ? ' ✦' : ''}</div>
+          <div class="muted" style="font-size:12px;font-weight:800;margin-top:2px;">${esc(rar.label)}${sp ? ' · ' + esc(sp.type) : ''} · IVs ${droneIvs(d).join('/')} (${ivPct}%)</div>
+          <div class="dd-stats" style="margin-top:12px;">
+            <div class="dd-stat"><b>${st.maxHp}</b><span>Max HP</span></div>
+            <div class="dd-stat"><b>${st.dmg}</b><span>DMG</span></div>
+            <div class="dd-stat"><b>${st.def}</b><span>DEF</span></div>
+          </div>
+        </div>
+        ${canFit
+          ? `<button type="button" class="btn-primary" id="rew-drone-add" style="width:100%;">Rescue into Drone Bag</button>`
+          : `<div class="muted" style="font-size:12px;">Drone Bag is full (${bagCount()}/${save.droneBag.cap}) — we'll add it as a bonus slot!</div>
+             <button type="button" class="btn-primary" id="rew-drone-add" style="width:100%;">Claim Bonus Drone</button>`}
+      </div>`;
+    const el = openLayer(html);
+    wireClose(el);
+    $('#rew-drone-add', el).onclick = () => {
+      save.drones.push(d);
+      if (d.evolved && evoOf(d.mon)) markDexEvo(d.mon, true, d.shiny);
+      else markDex(d.mon, true, d.shiny);
+      save.journal.catches = (save.journal.catches || 0) + 1;
+      recordCrewContrib('rare_catch', 1);
+      persist();
+      playSfx('buy');
+      toast(`${d.name} joined your Drone Bag!`, 'good');
+      closeTop();
+    };
+  }
+  function claimCrewChallengeCrate() {
+    const agg = crewAggregateChallenge();
+    if (!agg.completed) { toast('Crew goal not finished yet!', 'warn'); return false; }
+    if (!agg.qualified) { toast(`Contribute at least ${CREW_QUALIFY_MIN} to qualify for the Crew Crate.`, 'warn'); return false; }
+    if (agg.claimed) { toast('Crew Crate already claimed this week!', 'warn'); return false; }
+    const c = ensureCrewState();
+    c.claimedWeek = agg.ch.weekId;
+    save.bux += 500;
+    awardItems({ lipo: 2, props: 2 });
+    persist(); updateHud();
+    playSfx('win');
+    toast('Crew Crate opened! +$H 500, +2 LiPo, +2 Spare Props!', 'good');
+    const bonusDrone = rollHighIvRareDrone('Weekly Crew Crate', true);
+    grantRewardDrone(bonusDrone, 'Crew Crate Encounter!', 'Boosted Rare Reward Drone');
+    return true;
+  }
+  function launchCrewRaidRun() {
+    const agg = crewAggregateRaid();
+    if (agg.defeated) { toast('This week\'s Rogue Boss is already defeated!', 'good'); return false; }
+    if (agg.runsLeft <= 0) { toast('No raid runs left today — resets at midnight!', 'warn'); return false; }
+    if (!canFight()) return false;
+    const c = ensureCrewState();
+    c.raidRunsUsed = (c.raidRunsUsed || 0) + 1;
+    persist();
+    const b = agg.boss;
+    const sp = monByNum(b.mon) || MON_ALL[0];
+    const enemy = {
+      mon: b.mon,
+      name: b.name,
+      speciesName: sp.name,
+      rarity: b.rarity,
+      type: sp.type || 'LiPo',
+      sex: 'm',
+      shiny: false,
+      evolved: !!b.evolved,
+      lvl: Math.max(25, (save.level || 1) + 5),
+      hp: agg.remHp,
+      maxHp: b.hp,
+      dmg: Math.round(18 + (save.level || 1) * 1.1),
+      def: Math.round(12 + (save.level || 1) * 0.7),
+      moves: movesFor({ mon: b.mon, evolved: !!b.evolved })
+    };
+    beginFight({
+      type: 'raid',
+      pilot: 'Rogue Raid Boss',
+      title: `Crew Raid · ${b.name}`,
+      subtitle: 'Deal max damage in 6 turns!',
+      enemy,
+      raidBoss: b
+    });
+    return true;
+  }
+  function finishCrewRaidRun(f, bossKo) {
+    const dealt = Math.max(250, Math.floor(Number(f.raidDmgDealt) || 0));
+    const c = ensureCrewState();
+    c.raidDmg = (c.raidDmg || 0) + dealt;
+    c.raidHits = [{ dmg: dealt, at: trustedNow() }].concat(c.raidHits || []).slice(0, 10);
+    if (bossKo && f.drone) ensureDroneMastery(f.drone).bossKos++;
+    const xp = boostXp(120);
+    const bux = 125;
+    save.bux += bux;
+    gainXp(xp, { raw: true });
+    persist();
+    maybeSyncFriendsProfile();
+    closeTop({ instant: true });
+    const agg = crewAggregateRaid();
+    const html = `${header('⚔️', bossKo ? 'Raid Boss Defeated!' : 'Raid Run Complete!', esc(agg.boss.name), `<span class="soft-chip coral">−${fmt(dealt)} DMG</span>`, 'linear-gradient(135deg,#E11D48,#7C3AED)')}
+      <div class="screen-pad" style="gap:12px;text-align:center;">
+        <div class="card" style="padding:16px;">
+          <div style="font-size:12px;font-weight:900;color:#BE123C;text-transform:uppercase;">Damage Dealt This Run</div>
+          <div style="font-size:32px;font-weight:900;color:#0F172A;margin:4px 0;">${fmt(dealt)} DMG</div>
+          <div class="muted" style="font-size:12px;">Boss HP left: <b>${fmt(agg.remHp)} / ${fmt(agg.boss.hp)}</b> · +${xp} XP · +$H ${bux}</div>
+        </div>
+        <button type="button" class="btn-primary" id="raid-done-btn" style="width:100%;">Back to Crew Raid</button>
+      </div>`;
+    const el = openLayer(html, { instant: true, onClose: () => { fight = null; } });
+    $('#raid-done-btn', el).onclick = () => { closeTop(); openFriends({ tab: 'crew', crewSub: 'raid' }); };
+  }
+  function claimCrewRaidReward() {
+    const agg = crewAggregateRaid();
+    if (!agg.defeated) { toast('Defeat the Rogue Boss first!', 'warn'); return false; }
+    if (!agg.contributed) { toast('Deal damage in at least 1 raid run to claim!', 'warn'); return false; }
+    if (agg.claimed) { toast('Raid Victory Reward already claimed this week!', 'warn'); return false; }
+    const c = ensureCrewState();
+    c.raidClaimedWeek = agg.boss.weekId;
+    persist();
+    playSfx('win');
+    const d = rollHighIvRareDrone('Crew Raid Victory', true);
+    grantRewardDrone(d, 'Raid Victory Reward!', 'High-IV Rare Drone Catch');
+    return true;
+  }
+  function renderCrewTabHtml(sub) {
+    const subNav = `<div class="crew-subtabs">
+      <button type="button" data-crew-sub="challenge" class="${sub === 'challenge' ? 'on' : ''}">🏆 Weekly Challenge</button>
+      <button type="button" data-crew-sub="raid" class="raid ${sub === 'raid' ? 'on' : ''}">⚔️ Raid Boss</button>
+    </div>`;
+    if (sub === 'raid') {
+      const r = crewAggregateRaid();
+      const pips = Array.from({ length: CREW_RAID_DAILY_RUNS }, (_, i) => `<span class="raid-pip ${i < r.runsLeft ? 'on' : ''}"></span>`).join('');
+      const hitsHtml = r.hits.length
+        ? r.hits.map(h => `<div class="raid-hit">
+            <div class="raid-hav">${esc((h.name || 'P').charAt(0).toUpperCase())}</div>
+            <div><div class="t"><b>${esc(h.name)}</b> dealt <span class="d">${fmt(h.dmg)} DMG</span></div><div class="ago">${esc(fmtAgoShort(h.at))}</div></div>
+          </div>`).join('')
+        : `<div class="muted" style="font-size:11px;padding:8px 0;">No crew hits yet this week — launch the first run!</div>`;
+      const ctaHtml = r.defeated
+        ? (r.claimed
+          ? `<button type="button" class="raid-cta claim" disabled>✓ Victory Reward Claimed</button>`
+          : r.contributed
+            ? `<button type="button" class="raid-cta claim" id="crew-raid-claim">🏆 CLAIM VICTORY REWARD</button>`
+            : `<button type="button" class="raid-cta" disabled>Boss Defeated (0 DMG contributed)</button>`)
+        : `<button type="button" class="raid-cta" id="crew-raid-go" ${r.runsLeft > 0 ? '' : 'disabled'}>${r.runsLeft > 0 ? 'LAUNCH RAID RUN' : 'NO RUNS LEFT TODAY'}</button>`;
+      return `${subNav}
+        <div class="raid-arena">
+          <div class="raid-top"><span class="raid-rogue">⚠ Rogue Boss · ${esc(rarityById(r.boss.rarity).label)}</span><span class="raid-wk">${esc(r.boss.weekId)}</span></div>
+          <div class="raid-boss-wrap"><div class="raid-boss-glow"></div><img src="${esc(r.boss.art)}" alt="${esc(r.boss.name)}" draggable="false"/></div>
+          <div class="raid-bname">${esc(r.boss.name)}</div>
+          <div class="raid-bsub">${esc(r.boss.sub)}</div>
+          <div class="raid-hpbox">
+            <div class="raid-hp-row"><span class="lbl">Crew Boss HP</span><span class="val">${fmt(r.remHp)} <small>/ ${fmt(r.boss.hp)} HP</small></span></div>
+            <div class="raid-hpbar"><i style="width:${r.pctLeft}%"></i></div>
+            <div class="raid-hp-foot"><span><b>${r.pctLeft}% left</b></span><span>⏳ ${esc(crewTimeLeftStr())}</span></div>
+          </div>
+        </div>
+        <div class="raid-runs"><div class="l"><div class="raid-pips">${pips}</div><b>${r.runsLeft} / ${CREW_RAID_DAILY_RUNS} runs left today</b></div><span class="reset">Resets midnight</span></div>
+        ${ctaHtml}
+        <div class="raid-two">
+          <div class="card raid-hits"><div class="card-title" style="margin-bottom:4px;">Recent Crew Hits</div>${hitsHtml}</div>
+          <div class="card raid-rew"><div class="card-title" style="color:#92400E;margin-bottom:4px;">Victory Reward</div>
+            <div class="raid-rew-art"><img class="d" src="img/mon/100-m.webp" alt="" draggable="false"/></div>
+            <h4>Rare Drone Catch</h4>
+            <p>Every contributor gets a high-IV rare drone when the crew wins.</p>
+            <span class="raid-ivchip">High IV · Rare</span>
+          </div>
+        </div>`;
+    }
+    const g = crewAggregateChallenge();
+    const pct = Math.min(100, Math.round(100 * g.total / g.ch.goal));
+    const rem = Math.max(0, g.ch.goal - g.total);
+    const maxC = Math.max(1, g.rows[0] ? g.rows[0].contrib : 1);
+    const mvpHtml = g.rows.slice(0, 6).map((r, idx) => {
+      const rCls = idx === 0 ? 'r1' : idx === 1 ? 'r2' : idx === 2 ? 'r3' : '';
+      const barW = Math.round(100 * r.contrib / maxC);
+      return `<div class="crew-mrow">
+        <div class="crew-rank ${rCls}">${idx + 1}</div>
+        <div class="crew-av">${r.photo ? `<img src="${esc(r.photo)}" alt=""/>` : esc((r.name || 'P').charAt(0).toUpperCase())}</div>
+        <div class="crew-who">
+          <div class="crew-nm">${esc(r.name)}${r.isMe ? ' <span class="crew-you">YOU</span>' : ''}</div>
+          <div class="crew-lv">Level ${r.level}</div>
+          <div class="crew-cbar"><i style="width:${barW}%"></i></div>
+        </div>
+        <div class="crew-cnt"><b>${fmt(r.contrib)}</b><span>${esc(g.ch.unit)}</span></div>
+      </div>`;
+    }).join('');
+    const crateFoot = g.completed && g.qualified && !g.claimed
+      ? `<button type="button" class="btn-primary" id="crew-claim-crate" style="width:100%;margin-top:9px;">🎁 Claim Crew Crate</button>`
+      : `<div class="crew-qual ${g.qualified ? '' : 'pending'}">
+          <span>Contribute ${CREW_QUALIFY_MIN}+ to qualify (${g.myContrib}/${CREW_QUALIFY_MIN})</span>
+          <span class="ok">${g.claimed ? 'Claimed ✓' : g.qualified ? 'Qualified ✓' : 'Keep going'}</span>
+        </div>`;
+    return `${subNav}
+      <div class="crew-goal">
+        <img class="crew-art" src="${esc(g.ch.art)}" alt="" draggable="false"/>
+        <div class="crew-kicker">Weekly Crew Challenge</div>
+        <h2>${esc(g.ch.title)}</h2>
+        <div class="crew-prog-row"><div class="crew-prog-big">${fmt(g.total)} <small>/ ${fmt(g.ch.goal)} ${esc(g.ch.unit)}</small></div><div class="crew-timepill">⏱ ${esc(crewTimeLeftStr())}</div></div>
+        <div class="crew-bar"><i style="width:${pct}%"></i></div>
+        <div class="crew-goal-foot"><span>${rem > 0 ? `${fmt(rem)} more to go` : 'Goal complete!'}</span><span class="pct">${pct}%</span></div>
+      </div>
+      <div class="crew-sec"><span class="t">Crew MVP · Contributors</span><span class="s">This week</span></div>
+      <div class="crew-mvp">${mvpHtml}</div>
+      <div class="crew-crate">
+        <div class="crew-crate-top"><div class="crew-crate-ic"><img src="img/items/lipo.webp" alt="" draggable="false"/></div><div><h3>Crew Crate</h3><div class="sub">Unlocks for everyone who chips in</div></div></div>
+        <div class="crew-loot">
+          <div><div class="li"><img src="img/items/lipo.webp" alt=""/><img src="img/items/props.webp" alt=""/></div><b>Rare Items</b></div>
+          <div><div class="li"><span class="crew-bux">$H 500</span></div><b>Humble Bux</b></div>
+          <div><div class="li"><img src="img/mon/100-m.webp" alt=""/></div><b>Boosted Rare<br>Encounter</b></div>
+        </div>
+        ${crateFoot}
+      </div>`;
+  }
+  function wireCrewTab(pad, refresh) {
+    pad.querySelectorAll('[data-crew-sub]').forEach(b => {
+      b.onclick = () => refresh(b.dataset.crewSub);
+    });
+    const claimBtn = $('#crew-claim-crate', pad);
+    if (claimBtn) claimBtn.onclick = () => { if (claimCrewChallengeCrate()) refresh(); };
+    const raidGo = $('#crew-raid-go', pad);
+    if (raidGo) raidGo.onclick = () => { if (launchCrewRaidRun()) { /* opens fight */ } };
+    const raidClaim = $('#crew-raid-claim', pad);
+    if (raidClaim) raidClaim.onclick = () => { if (claimCrewRaidReward()) refresh(); };
+  }
+
+  // ---- 4. FLY SPOT PASSPORT (Anti-Spoofing Gated) ----
+  const PASSPORT_PAGE_SIZE = 6;
+  const PASSPORT_INKS = ['#0F766E', '#B91C1C', '#1D4ED8', '#7C3AED'];
+  const PASSPORT_ROTS = [-7, 6, -4, 8, -6, 5];
+
+  function ensurePassport() {
+    if (!save.passport || typeof save.passport !== 'object') save.passport = { spots: {}, claimedPages: {}, patches: [] };
+    if (!save.passport.spots || typeof save.passport.spots !== 'object') save.passport.spots = {};
+    if (!save.passport.claimedPages || typeof save.passport.claimedPages !== 'object') save.passport.claimedPages = {};
+    if (!Array.isArray(save.passport.patches)) save.passport.patches = [];
+    return save.passport;
+  }
+  function stampFlySpot(spot, kind = 'spin') {
+    if (!save || !spot) return false;
+    if (locGuardStatus().blocked) return false;   // Anti-spoof gate: no passport stamps while spoofed or on travel cooldown
+    const rawName = String(spot.name || spot.label || '').trim();
+    if (!rawName || rawName.length < 3 || /^demo/i.test(rawName)) return false;
+    const key = rawName.toLowerCase().replace(/\s+/g, ' ').slice(0, 60);
+    const pp = ensurePassport();
+    const isNew = !pp.spots[key];
+    if (isNew) {
+      const idx = Object.keys(pp.spots).length;
+      const icon = spot.kind === 'gym' ? 'img/locations/gym.webp'
+        : spot.kind === 'battle' || spot.kind === 'park' ? 'img/locations/battle.webp'
+        : 'img/locations/propstop.webp';
+      pp.spots[key] = {
+        name: rawName.slice(0, 42),
+        stampedAt: trustedNow(),
+        spins: kind === 'spin' ? 1 : 0,
+        battles: kind === 'battle' ? 1 : 0,
+        icon,
+        ink: PASSPORT_INKS[idx % PASSPORT_INKS.length],
+        rot: PASSPORT_ROTS[idx % PASSPORT_ROTS.length]
+      };
+      persist();
+      toast(`✈ Fly Spot Passport stamped: ${rawName}!`, 'good');
+    } else {
+      if (kind === 'spin') pp.spots[key].spins = (pp.spots[key].spins || 0) + 1;
+      else pp.spots[key].battles = (pp.spots[key].battles || 0) + 1;
+      persistLocal();
+    }
+    return true;
+  }
+  function claimPassportPage(pageNum) {
+    const pp = ensurePassport();
+    const total = Object.keys(pp.spots).length;
+    const need = pageNum * PASSPORT_PAGE_SIZE;
+    if (total < need) { toast(`Stamp ${need - total} more spot(s) to finish Page ${pageNum}!`, 'warn'); return false; }
+    if (pp.claimedPages[pageNum]) { toast(`Page ${pageNum} reward already claimed!`, 'warn'); return false; }
+    pp.claimedPages[pageNum] = trustedNow();
+    const patchName = `Explorer Patch · Page ${pageNum}`;
+    if (!pp.patches.includes(patchName)) pp.patches.push(patchName);
+    save.bux += 250;
+    awardItems({ lipo: 1, props: 1 });
+    persist(); updateHud();
+    playSfx('win');
+    toast(`🧭 Page ${pageNum} Reward claimed! +$H 250, +1 LiPo, +1 Props & ${patchName}!`, 'good');
+    return true;
+  }
+  function openFlySpotPassport(pageIdx = 0) {
+    const html = `${header('✈', 'Fly Spot Passport', `Pilot Logbook · ${esc(pilotDisplayName())}`, `<span class="soft-chip bux" id="pp-total-chip">0 spots</span>`, 'linear-gradient(135deg,#F59E0B,#EA580C)')}
+      <div class="screen-pad" style="gap:10px;" id="pp-pad"></div>`;
+    const el = openLayer(html);
+    let curPage = Math.max(0, Number(pageIdx) || 0);
+
+    const paint = () => {
+      const pp = ensurePassport();
+      const list = Object.values(pp.spots).sort((a, b) => (a.stampedAt || 0) - (b.stampedAt || 0));
+      const total = list.length;
+      const totalPages = Math.max(1, Math.ceil((total + 1) / PASSPORT_PAGE_SIZE));
+      curPage = clamp(curPage, 0, totalPages - 1);
+      const chip = $('#pp-total-chip', el);
+      if (chip) chip.textContent = `${total} spot${total === 1 ? '' : 's'}`;
+      const start = curPage * PASSPORT_PAGE_SIZE;
+      const slice = list.slice(start, start + PASSPORT_PAGE_SIZE);
+      const filled = slice.length;
+      const pct = Math.round(100 * filled / PASSPORT_PAGE_SIZE);
+      const pageNum = curPage + 1;
+      const pageClaimed = !!pp.claimedPages[pageNum];
+      const canClaim = filled >= PASSPORT_PAGE_SIZE && !pageClaimed;
+
+      const slotsHtml = [];
+      for (let i = 0; i < PASSPORT_PAGE_SIZE; i++) {
+        const sp = slice[i];
+        if (sp) {
+          const dt = new Date(sp.stampedAt || Date.now());
+          const dStr = dt.toLocaleDateString('en-US', { month: 'short', day: '2-digit' }).toUpperCase();
+          const ink = sp.ink || '#0F766E';
+          const rot = sp.rot || -5;
+          slotsHtml.push(`<div class="pp-slot">
+            <div class="pp-stamp" style="--ink:${ink};transform:rotate(${rot}deg);">
+              <div class="outer"></div>
+              <svg class="pp-stamp-ring" viewBox="0 0 160 160"><circle cx="80" cy="80" r="68" fill="none" stroke="${ink}" stroke-width="1.5" stroke-dasharray="2 5" opacity="0.8"/><circle cx="80" cy="80" r="50" fill="none" stroke="${ink}" stroke-width="2" stroke-dasharray="3 3"/></svg>
+              <div class="inner"><img src="${esc(sp.icon || 'img/locations/propstop.webp')}" alt="" draggable="false"/></div>
+              <div class="date">${esc(dStr)}</div>
+            </div>
+            <div class="pp-sname">${esc(sp.name)}</div>
+            <div class="pp-smeta">🌀 ${sp.spins || 0} spins · ⚔️ ${sp.battles || 0} battles</div>
+          </div>`);
+        } else {
+          slotsHtml.push(`<div class="pp-slot locked">
+            <div class="pp-sil"><span class="q">?</span><span class="lk">🔒</span></div>
+            <div class="pp-sname">Unvisited Spot</div>
+            <div class="pp-smeta">Spin or battle there to stamp</div>
+          </div>`);
+        }
+      }
+
+      const pad = $('#pp-pad', el);
+      pad.innerHTML = `
+        <div class="pp-book">
+          <div class="pp-book-head"><span class="pp-bh-t">✈ Fly Spot Passport</span><span class="pp-bh-n">Page ${pageNum}</span></div>
+          <div class="pp-grid">${slotsHtml.join('')}</div>
+        </div>
+        <div class="card" style="border-radius:18px;">
+          <div class="row" style="justify-content:space-between;margin-bottom:6px;"><b style="font-size:13.5px;">Page ${pageNum} · ${filled} / ${PASSPORT_PAGE_SIZE} Spots</b><span style="font-size:12px;font-weight:900;color:#0F766E;">${pct}%</span></div>
+          <div class="crew-bar" style="height:11px;"><i style="width:${pct}%"></i></div>
+        </div>
+        <div class="pp-reward">
+          <div class="pp-patch">🧭</div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:10px;font-weight:900;letter-spacing:0.05em;text-transform:uppercase;color:#92400E;">Page ${pageNum} Reward</div>
+            <div style="font-size:13px;font-weight:900;color:#0F172A;margin-top:2px;"><span style="color:#15803D;">$H 250</span> + Rare Item + Explorer Patch</div>
+          </div>
+          ${canClaim
+            ? `<button type="button" class="btn-primary" id="pp-claim-btn" style="padding:8px 12px;font-size:12px;">Claim</button>`
+            : pageClaimed
+              ? `<span class="soft-chip" style="background:#DCFCE7;color:#15803D;font-size:11px;">✓ Claimed</span>`
+              : `<span class="soft-chip" style="font-size:10.5px;">${PASSPORT_PAGE_SIZE - filled} left</span>`}
+        </div>
+        ${totalPages > 1 ? `<div class="pp-pages">
+          <button type="button" class="pp-pg" id="pp-prev" ${curPage <= 0 ? 'disabled' : ''}>← Prev</button>
+          <span>Page ${pageNum} / ${totalPages}</span>
+          <button type="button" class="pp-pg" id="pp-next" ${curPage >= totalPages - 1 ? 'disabled' : ''}>Next →</button>
+        </div>` : ''}
+        <button type="button" class="btn-ghost" data-close>Back</button>`;
+
+      wireClose(el);
+      const cBtn = $('#pp-claim-btn', pad);
+      if (cBtn) cBtn.onclick = () => { if (claimPassportPage(pageNum)) paint(); };
+      const pBtn = $('#pp-prev', pad);
+      if (pBtn) pBtn.onclick = () => { curPage = Math.max(0, curPage - 1); paint(); };
+      const nBtn = $('#pp-next', pad);
+      if (nBtn) nBtn.onclick = () => { curPage = Math.min(totalPages - 1, curPage + 1); paint(); };
+    };
+    paint();
+    return el;
+  }
+
+  // ---- 5. LOST MODEL BEEPER HUNT (Anti-Spoofing Gated) ----
+  const BEEPER_DAILY_MAX = 2;
+  const BEEPER_RESCUE_RANGE_M = 30;
+  let beeperSheetOpen = false;
+  let beeperMarker = null;
+  let beeperAudioTimer = null;
+
+  function ensureBeeperState(nowMs = trustedNow()) {
+    if (!save.beeper || typeof save.beeper !== 'object') save.beeper = { dayKey: '', rescuesUsed: 0, active: null };
+    const dk = typeof dcDayKey === 'function' ? dcDayKey(nowMs) : new Date(nowMs).toISOString().slice(0, 10);
+    if (save.beeper.dayKey !== dk) {
+      save.beeper.dayKey = dk;
+      save.beeper.rescuesUsed = 0;
+      save.beeper.active = null;
+    }
+    return save.beeper;
+  }
+  function spawnBeeperNear(originPos, nowMs = trustedNow()) {
+    if (!save || !originPos || locGuardStatus(nowMs).blocked) return null;
+    const bp = ensureBeeperState(nowMs);
+    if (bp.rescuesUsed >= BEEPER_DAILY_MAX) { bp.active = null; return null; }
+    if (bp.active && distM(originPos, bp.active) <= 600) return bp.active;
+    const dist = 85 + Math.floor(rand() * 155);   // 85-240 m walking distance
+    const brg = rand() * Math.PI * 2;
+    const dLat = (dist * Math.cos(brg)) / 111320;
+    const dLon = (dist * Math.sin(brg)) / (111320 * Math.max(0.2, Math.cos(originPos.lat * Math.PI / 180)));
+    const pool = MON_ALL.filter(m => !m.starter && !gen2Hidden(m.num) && ['rare', 'epic'].includes(m.rarity));
+    const sp = pool.length ? pool[Math.floor(rand() * pool.length)] : MON_ALL[0];
+    bp.active = {
+      id: 'bp-' + nowMs,
+      lat: originPos.lat + dLat,
+      lon: originPos.lon + dLon,
+      spawnedAt: nowMs,
+      mon: sp.num,
+      rarity: sp.rarity
+    };
+    persistLocal();
+    return bp.active;
+  }
+  function playBeeperChirp() {
+    try {
+      if (!save || !save.settings || !save.settings.sfx) return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!window.__wsBeeperCtx) window.__wsBeeperCtx = new AC();
+      const ctx = window.__wsBeeperCtx;
+      if (ctx.state === 'suspended') return;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.value = 2400;
+      gain.gain.setValueAtTime(0.03 * (save.settings.sfxVol || 0.5), ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.08);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(); osc.stop(ctx.currentTime + 0.085);
+    } catch (e) { /* ignore */ }
+  }
+  function beeperSignalForDist(m) {
+    if (m <= 30)  return { label: 'FOUND!', bars: 5, rateMs: 550 };
+    if (m <= 65)  return { label: 'STRONG', bars: 4, rateMs: 900 };
+    if (m <= 130) return { label: 'WARM',   bars: 3, rateMs: 1400 };
+    if (m <= 210) return { label: 'FAINT',  bars: 2, rateMs: 2000 };
+    return { label: 'WEAK', bars: 1, rateMs: 2600 };
+  }
+  function triggerBeeperRescue() {
+    if (!save || locGuardStatus().blocked) { toast('Location protection active — rescue paused.', 'warn'); return false; }
+    const bp = ensureBeeperState();
+    if (!bp.active || bp.rescuesUsed >= BEEPER_DAILY_MAX) { toast('No active Lost Model signal.', 'warn'); return false; }
+    const curPos = pos || displayPos;
+    const d = curPos ? Math.round(distM(curPos, bp.active)) : 999;
+    const anyDist = !!(save.settings && save.settings.anyDistance);
+    if (d > BEEPER_RESCUE_RANGE_M && !anyDist) {
+      toast(`Get within ${BEEPER_RESCUE_RANGE_M}m to rescue (currently ~${d}m away)`, 'warn');
+      return false;
+    }
+    bp.rescuesUsed = (bp.rescuesUsed || 0) + 1;
+    bp.active = null;
+    beeperSheetOpen = false;
+    persist();
+    syncBeeperUi();
+    const rescued = rollHighIvRareDrone('Lost Model Rescue', true);
+    playSfx('win');
+    grantRewardDrone(rescued, 'Lost Model Rescued!', 'Downed Rare Drone · High IV & Boosted Shiny');
+    return true;
+  }
+  function syncBeeperUi() {
+    const pill = $('#hud-beeper-pill');
+    const sheet = $('#beeper-sheet');
+    if (!save || !gameStarted || locGuardStatus().blocked) {
+      if (pill) pill.classList.add('hidden');
+      if (sheet) sheet.classList.add('hidden');
+      if (beeperMarker) { try { beeperMarker.remove(); } catch (e) {} beeperMarker = null; }
+      if (beeperAudioTimer) { clearInterval(beeperAudioTimer); beeperAudioTimer = null; }
+      return;
+    }
+    const curPos = pos || displayPos;
+    const bp = ensureBeeperState();
+    if (!bp.active && bp.rescuesUsed < BEEPER_DAILY_MAX && curPos) spawnBeeperNear(curPos);
+    const active = bp.active;
+    if (!active || bp.rescuesUsed >= BEEPER_DAILY_MAX) {
+      if (pill) pill.classList.add('hidden');
+      if (sheet) sheet.classList.add('hidden');
+      if (beeperMarker) { try { beeperMarker.remove(); } catch (e) {} beeperMarker = null; }
+      if (beeperAudioTimer) { clearInterval(beeperAudioTimer); beeperAudioTimer = null; }
+      return;
+    }
+    const dM = curPos ? Math.max(0, Math.round(distM(curPos, active))) : 120;
+    const sig = beeperSignalForDist(dM);
+    const anyDist = !!(save.settings && save.settings.anyDistance);
+    const inRange = dM <= BEEPER_RESCUE_RANGE_M || anyDist;
+
+    if (pill) {
+      pill.classList.remove('hidden');
+      const dEl = $('#hud-beeper-dist');
+      if (dEl) dEl.textContent = inRange ? 'Ready to rescue!' : `${sig.label} · ~${dM}m`;
+      pill.onclick = () => { beeperSheetOpen = !beeperSheetOpen; syncBeeperUi(); };
+    }
+
+    if (map && mapReady && window.maplibregl) {
+      if (!beeperMarker) {
+        const mkEl = document.createElement('div');
+        mkEl.className = 'beeper-marker';
+        mkEl.innerHTML = '<div class="beeper-ring"></div><div class="beeper-ring r2"></div><div class="beeper-core">?</div>';
+        mkEl.addEventListener('click', ev => {
+          ev.stopPropagation();
+          if (dM <= BEEPER_RESCUE_RANGE_M || (save.settings && save.settings.anyDistance)) triggerBeeperRescue();
+          else { beeperSheetOpen = true; syncBeeperUi(); }
+        });
+        beeperMarker = new maplibregl.Marker({ element: mkEl, anchor: 'center' }).setLngLat([active.lon, active.lat]).addTo(map);
+      } else {
+        beeperMarker.setLngLat([active.lon, active.lat]);
+      }
+    }
+
+    if (sheet) {
+      sheet.classList.toggle('hidden', !beeperSheetOpen);
+      if (beeperSheetOpen) {
+        const bars = [12, 19, 26, 33, 40].map((h, i) => `<i style="height:${h}px" class="${i < sig.bars ? 'on' : ''}"></i>`).join('');
+        const rescLeft = Math.max(0, BEEPER_DAILY_MAX - bp.rescuesUsed);
+        sheet.innerHTML = `
+          <div class="beeper-sh">
+            <div class="t"><div class="ic">📟</div><div><b>Lost Model Signal</b><span>Follow the beeps · stronger = closer</span></div></div>
+            <span class="beeper-resc">${rescLeft} of ${BEEPER_DAILY_MAX} Daily</span>
+            <button type="button" class="beeper-close" id="beeper-close-btn" aria-label="Hide tracker">✕</button>
+          </div>
+          <div class="beeper-sig">
+            <div class="beeper-meter">${bars}</div>
+            <div class="beeper-sig-txt">
+              <div class="k">Signal</div>
+              <div class="v">${esc(sig.label)} <small>· ~${dM}m</small></div>
+              <div class="beep beeper-beep"><span class="beeper-dot"></span>BEEP... BEEP...</div>
+            </div>
+          </div>
+          <div class="beeper-foot">
+            <div class="beeper-hint">${inRange ? 'Downed rare drone in range!' : 'Walk toward the pulsing ring to rescue a high-IV rare drone'}</div>
+            ${inRange ? `<button type="button" class="btn-primary" id="beeper-rescue-btn" style="padding:8px 14px;font-size:12.5px;">Rescue Drone!</button>` : ''}
+          </div>`;
+        const cb = $('#beeper-close-btn', sheet);
+        if (cb) cb.onclick = () => { beeperSheetOpen = false; syncBeeperUi(); };
+        const rb = $('#beeper-rescue-btn', sheet);
+        if (rb) rb.onclick = () => triggerBeeperRescue();
+        if (!beeperAudioTimer) {
+          beeperAudioTimer = setInterval(() => {
+            if (beeperSheetOpen && !locGuardStatus().blocked) playBeeperChirp();
+          }, sig.rateMs);
+        }
+      } else if (beeperAudioTimer) {
+        clearInterval(beeperAudioTimer); beeperAudioTimer = null;
+      }
+    }
+  }
+
+  window.__ws.features = {
+    ensureDroneMastery, droneMasteryInfo, droneHasTune,
+    currentCrewChallenge, crewAggregateChallenge, recordCrewContrib, claimCrewChallengeCrate,
+    currentCrewRaidBoss, crewAggregateRaid, launchCrewRaidRun, finishCrewRaidRun, claimCrewRaidReward,
+    ensurePassport, stampFlySpot, claimPassportPage, openFlySpotPassport,
+    ensureBeeperState, spawnBeeperNear, syncBeeperUi, triggerBeeperRescue,
+    setBeeperSheetOpen: (v) => { beeperSheetOpen = !!v; syncBeeperUi(); }
+  };
+
   window.__ws.antiSpoof = {
     status: (t) => locGuardStatus(t),
     checkTravelCooldown,
