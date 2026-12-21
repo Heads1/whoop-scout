@@ -716,20 +716,20 @@ window.WS_DATA = {
   // Test build 1.1.1-test1: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test2: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test3: in-game patch notes (shown once after updating, and from Settings).
-  // Test build 1.1.3-test2: in-game patch notes (shown once after updating, and from Settings).
+  // Test build 1.1.3-test3: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.1.3-test2',
+    version: '1.1.3-test3',
     sections: [
-      { icon: '✨', title: "What's New", bullets: [
-        'Weekly Crew Challenge: team up with your friends list in the new Crew tab under Friends to hit a shared weekly goal and claim a Crew Crate.',
-        'Async Crew Raid Boss: take on a weekly 40,000 HP Rogue Boss with your crew (2 runs per day) to unlock a high-IV rare drone catch.',
-        'Drone Mastery: every drone now levels up from Bronze to Silver, Gold, and Ace through battles, PERFECT hits, Boss KOs, and buddy miles — unlocking titles, Silver buddy bonuses, a Gold Signature Tune perk, and the Ace Ribbon.',
-        'Fly Spot Passport: stamp real-world parks, trails, and fields the first time you spin or battle there to fill pages and claim Explorer rewards (protected against GPS spoofing).',
-        'Lost Model Beeper Hunt: track up to 2 downed-whoop beeper signals per day to rescue a high-IV rare drone with boosted shiny odds.'
+      { icon: '💪', title: 'Harder Challenges', bullets: [
+        'Harder Challenges & Crew Scaling: Daily and Weekly challenges are cranked up for a real grind, and Weekly Crew Challenges and the Async Crew Raid Boss HP now scale with your crew size (you + friends).'
       ] },
-      { icon: '🛡️', title: 'Anti-Spoofing & Fixes', bullets: [
-        'Fixed the CSS layout regression from b133.',
-        'Multi-layer location protection: native Mock GPS detection, GPS vs. cell/Wi-Fi mismatch check, and ServerClock travel cooldown for impossible jumps (normal drives and flights unaffected).'
+      { icon: '✨', title: 'Passport, DroneDex & Beeper Hunt', bullets: [
+        'Fly Spot Passport: Regular spots now stamp silently into your journal — you\'ll only see a popup when you finish a 6-spot page milestone.',
+        'Added to DroneDex Everywhere: Every brand-new drone or evolved form entering your Drone Bag for the first time (downed drone rescues, Crew Crates, Raid Boss rewards, GoodBang deliveries, Casino wins, trades/gifts, evolutions) now plays the Registered to DroneDex reveal.',
+        'Lost Model Beeper Hunt: Saved to automatically kick in as the new map activity right after the Christmas snowmen leave.'
+      ] },
+      { icon: '🛡️', title: 'Also Included from 1.1.3', bullets: [
+        'Includes the 1.1.3 additions: multi-layer GPS anti-spoofing, Weekly Crew Challenge, Async Crew Raid Boss, Drone Mastery, and Fly Spot Passport.'
       ] }
     ]
   },
