@@ -1006,6 +1006,7 @@
       journal: { fights: 0, wins: 0, losses: 0, flees: 0, streak: 0, bestStreak: 0, spins: 0, parkWins: 0, bossWins: 0, km: 0, rarest: null, pilotsMet: {}, catches: 0, wildBeacons: 0, karenCalls: 0, merchBuys: 0, evolves: 0 },
       achievements: { v: 1, unlocked: {}, backfilled: {}, needsBackfill: false },
       badges: {}, cosmetics: [], ownedClothes: [],
+      raidTokens: 0, raidAuras: [], profileAura: '', demonCores: 0,
       recentPilots: [], cleared: {}, spinCooldowns: {}, parkCooldowns: {}, gymCooldowns: {}, gymLastBeaten: {},
       lastMove: {},            // v0.7: remembered move index per drone id
       starterPicked: false, dex: {}, dexShiny: {}, dexEvo: {}, dexEvoShiny: {}, dexXmas: {}, dexEvoXmas: {}, leadersMet: {}, walkXpM: 0, walkPartM: 0, parts: {}, bagMigratedV092: true, bagMigratedV095B35: true, bagPlus20T324: true, bagPlus50: true, lastRewardedLevel: 1, shopBought: {}, welcomed: false, beginnerBundleClaimed: false, tutorial: '', cosmicIntroSeen: false,
@@ -1172,6 +1173,24 @@
     if (!['pending', 'done', 'skipped'].includes(s.tutorial)) s.tutorial = '';
     // Cosmic Invasion intro (Gen 2 cutscene): saves from before it default to unseen, so every pilot sees it once.
     s.cosmicIntroSeen = !!s.cosmicIntroSeen;
+    // Raid Boss Tokens, Boss Auras & Demon Cores (old saves default safely to 0 / [] / '')
+    {
+      const rt = Math.floor(Number(s.raidTokens));
+      s.raidTokens = (Number.isFinite(rt) && rt > 0) ? rt : 0;
+      const dc = Math.floor(Number(s.demonCores));
+      s.demonCores = (Number.isFinite(dc) && dc > 0) ? dc : 0;
+      const validAuras = ['volt_kraken', 'bando_behemoth', 'venom_moth', 'void_hydra'];
+      const rawAuras = Array.isArray(s.raidAuras) ? s.raidAuras : [];
+      s.raidAuras = Array.from(new Set(rawAuras.filter(a => typeof a === 'string' && validAuras.includes(a))));
+      s.profileAura = (typeof s.profileAura === 'string' && s.raidAuras.includes(s.profileAura)) ? s.profileAura : '';
+      if (Array.isArray(s.drones)) {
+        for (const dr of s.drones) {
+          if (dr && typeof dr === 'object' && dr.raidAura != null) {
+            if (typeof dr.raidAura !== 'string' || !s.raidAuras.includes(dr.raidAura)) delete dr.raidAura;
+          }
+        }
+      }
+    }
     // Spirit news videos: saves from before them default to unseen, so every pilot sees each video once.
     s.spiritVideo1Seen = !!s.spiritVideo1Seen;
     s.spiritVideo2Seen = !!s.spiritVideo2Seen;
@@ -7288,7 +7307,7 @@
         <div class="f2-enemy" id="f2-enemy"><div class="f2-ring"></div><div class="f2-bob${groundCls(e)}">${isRaid ? `<img class="mon-img raid-boss-img" src="${esc(e.raidArt)}" alt="${esc(e.name)}" draggable="false">` : e.mon ? monImg(e, 128) : whoopCanvas(e.colors, 118, false, e.traits, true)}</div><div class="f2-stun hidden" id="f2-stun">⚡</div></div>
         <div class="f2-pad mine"></div>
         ${isRaid ? '<canvas class="raid-my-pilot" data-draw="herobattle" width="300" height="400" aria-hidden="true"></canvas>' : ''}
-        <div class="f2-mine" id="f2-mine"><div class="f2-bob slow${groundCls(d)}">${d.mon ? monImg(d, 230, { back: true }) : `<canvas data-draw="whoopback" data-spin="1" data-c='${JSON.stringify(d.colors)}' ${d.traits ? `data-t='${JSON.stringify(d.traits)}'` : ''} width="540" height="480" style="width:270px;height:240px"></canvas>`}</div></div>
+        <div class="f2-mine" id="f2-mine">${raidAuraLayerHtml(d && d.raidAura, 'battle')}<div class="f2-bob slow${groundCls(d)}">${d.mon ? monImg(d, 230, { back: true }) : `<canvas data-draw="whoopback" data-spin="1" data-c='${JSON.stringify(d.colors)}' ${d.traits ? `data-t='${JSON.stringify(d.traits)}'` : ''} width="540" height="480" style="width:270px;height:240px"></canvas>`}</div></div>
         <canvas class="f2-fx-canvas" id="f2-fx-canvas" aria-hidden="true"></canvas>
         <div class="f2-hint hidden" id="f2-hint"></div>
         ${streakHeatHtml()}
@@ -7561,7 +7580,7 @@
     const mine = fq('#f2-mine');
     if (mine) {
       mine.classList.remove('down');
-      mine.innerHTML = `<div class="f2-bob slow${groundCls(newDrone)}">${newDrone.mon ? monImg(newDrone, 230, { back: true }) : `<canvas data-draw="whoopback" data-spin="1" data-c='${JSON.stringify(newDrone.colors)}' ${newDrone.traits ? `data-t='${JSON.stringify(newDrone.traits)}'` : ''} width="540" height="480" style="width:270px;height:240px"></canvas>`}</div>`;
+      mine.innerHTML = `${raidAuraLayerHtml(newDrone && newDrone.raidAura, 'battle')}<div class="f2-bob slow${groundCls(newDrone)}">${newDrone.mon ? monImg(newDrone, 230, { back: true }) : `<canvas data-draw="whoopback" data-spin="1" data-c='${JSON.stringify(newDrone.colors)}' ${newDrone.traits ? `data-t='${JSON.stringify(newDrone.traits)}'` : ''} width="540" height="480" style="width:270px;height:240px"></canvas>`}</div>`;
       hydrate(mine);
     }
     const nm = fq('#f2-myname'); if (nm) { const mi = droneMasteryInfo(newDrone); nm.innerHTML = `<span class="f2-mypilot">${esc(pilotDisplayName())} · </span>${esc(newDrone.name)}${sexGlyph(newDrone)}${mi.tierIdx >= 1 ? `<span class="f2-mastery-tag">${esc(mi.title)}</span>` : ""} <span class="status-chip hidden" id="f2-lipo"></span>`; }
@@ -10913,6 +10932,7 @@
           <div class="dd-stats" id="dd-stats-box"></div>
           <div class="dd-specs" id="dd-specs-box"></div>
           <div id="dd-mastery-box"></div>
+          <div id="dd-aura-box"></div>
           <div class="card dd-details" style="font-size:12.5px;line-height:1.6;">
             <div class="card-title">DETAILS</div>
             <div id="dd-sex-row">${sexSymbol} ${sexWord}</div>
@@ -10959,7 +10979,7 @@
           </div>
           ${(window.NWC && NWC.cornerBadges) ? NWC.cornerBadges(curD) : (curD.shiny ? '<span class="shiny-corner-logo' + (curD.golden ? ' with-golden' : '') + '" title="Shiny">✦</span>' : '') + (curD.golden ? '<span class="golden-corner-logo" title="Golden">★</span>' : '')}
           ${navArrows}
-          <div class="dd-art-wrap">${curD.mon ? levelArcSvg(droneLevel(curD)) : ''}${droneArt(curD, 196, crashed)}</div>
+          <div class="dd-art-wrap">${raidAuraLayerHtml(curD.raidAura, '')}${curD.mon ? levelArcSvg(droneLevel(curD)) : ''}${droneArt(curD, 196, crashed)}</div>
           <div class="dd-namebox">
             <div class="dd-name">${isDroneLocked(curD) ? '<span class="dd-lock-ic" id="dd-name-lock" title="Locked">🔒</span>' : ''}${esc(curD.name)}</div>
             <span class="dd-type-lvl">${sp ? `<span class="type-chip dd-type-sm t-${sp.type}">${sp.icon} ${sp.type}</span>` : ''}${curD.mon ? '<span class="dd-lvl-badge" id="dd-lvl-badge">Lv. ' + fmtLvl(droneLevel(curD)) + '</span>' : ''}</span>
@@ -10983,6 +11003,7 @@
           <div class="dd-spec"><b>${fmtWeightG(phys.weightG)}</b><span>Weight</span></div>
           <div class="dd-spec"><b>${fmtSpeedKmh(phys.topSpeedKmh)}</b><span>Top Spd</span></div>`;
         renderDroneMasterySection(curD, el, renderDynamic);
+        renderDroneAuraSection(curD, el, renderDynamic);
         const walkRow = $('#dd-walk-row', el);
         if (walkRow) walkRow.innerHTML = curD.mon
           ? `<b>Buddy Walk:</b> ${fmtDist(save.walkPartM || 0, { preferMiles: true, smallMiDec: 2 })} / ${isMetricUnits() ? '1.6 km' : '1.0 mi'} (next Part)`
@@ -12091,6 +12112,11 @@
   function cloneDrone(d) {
     try { return JSON.parse(JSON.stringify(d)); } catch (e) { return d; }
   }
+  function cloneDroneForTrade(d) {
+    const c = cloneDrone(d);
+    if (c && typeof c === 'object') delete c.raidAura;
+    return c;
+  }
   function preferReducedMotion() {
     try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
   }
@@ -12198,6 +12224,7 @@
     if (d.shopBought === true) d.shopBought = true; else delete d.shopBought;
     if (d.origin != null && typeof d.origin !== 'string') d.origin = 'Trade';
     delete d.locked;
+    delete d.raidAura;
     { const lv = Number(d.lvl); if (d.lvl != null && Number.isFinite(lv) && lv >= 1) d.lvl = Math.min(PU_HARD, Math.max(1, snapHalf(lv))); else d.lvl = pilotLvlNow(); }
     try { droneStats(d); } catch (e) { return null; }
     return d;
@@ -12242,6 +12269,7 @@
     let incomingIsNewDex = false;
     if (incoming) {
       delete incoming.locked;
+      delete incoming.raidAura;
       if ((save.drones || []).some(d => d && d.id === incoming.id)) {
         incoming.id = 'd-trade-' + Date.now().toString(36);
       }
@@ -12421,7 +12449,7 @@
     if (!friendsApi || !friendsApi.offerTrade) { toast('Trading is not available right now', 'warn'); return; }
     const live = mine && (save.drones || []).find(d => d && d.id === mine.id);   // fix #5
     if (!live || tradeBlockReason(live)) { toast((live && tradeBlockNote(live)) || 'That whoop is no longer in your bag.', 'warn'); return; }
-    const r = await friendsApi.offerTrade(friend.uid, cloneDrone(mine), (save.drones || []).slice(), { gift: !!gift });
+    const r = await friendsApi.offerTrade(friend.uid, cloneDroneForTrade(mine), (save.drones || []).slice(), { gift: !!gift });
     if (r && r.ok) {
       if (r.tradeId) rememberOutgoingOffer(r.tradeId, friend, mine, gift);
       toast(gift ? `Gifted ${mine.name} to ${(friend && friend.name) || 'your friend'}. Waiting for them to accept.` : `Offered ${mine.name} to ${(friend && friend.name) || 'your friend'}`, 'good');
@@ -12450,7 +12478,7 @@
           if (!friendsApi || !friendsApi.replyTrade) { toast('Trading is not available right now', 'warn'); return; }
           const liveR = mine && (save.drones || []).find(d => d && d.id === mine.id);   // fix #5
           if (!liveR || tradeBlockReason(liveR)) { toast((liveR && tradeBlockNote(liveR)) || 'That whoop is no longer in your bag.', 'warn'); return; }
-          const r = await friendsApi.replyTrade(request.id, cloneDrone(mine), (save.drones || []).slice());
+          const r = await friendsApi.replyTrade(request.id, cloneDroneForTrade(mine), (save.drones || []).slice());
           if (r && r.ok) {
             if (r.tradeId) rememberOutgoingOffer(r.tradeId, { uid: request.fromUid, name: friendName }, mine, false);   // fix #5
             toast(`Reply sent. Waiting for ${friendName} to confirm.`, 'good');
@@ -12763,6 +12791,9 @@
     } catch (e) { buddy = null; }
     const look = { v: 1, avatar: Object.assign({}, save.avatar || {}), gear, badges: Object.keys(save.badges || {}).length };
     if (buddy) look.buddy = buddy;
+    if (save.profileAura && isValidRaidAura(save.profileAura) && Array.isArray(save.raidAuras) && save.raidAuras.includes(save.profileAura)) {
+      look.raidAura = save.profileAura;
+    }
     try { const cr = crewSyncPayload(); if (cr) look.crew = cr; } catch (e) { /* ignore */ }
     return look;
   }
@@ -12987,7 +13018,8 @@
     if (b && typeof b === 'object' && Number(b.mon) > 0 && monByNum(Number(b.mon)) && !gen2Hidden(b.mon)) {   // GEN2-LOCK
       buddy = { id: 'friend-buddy', mon: Number(b.mon), name: String(b.name || '').slice(0, 24) || monByNum(Number(b.mon)).name, shiny: !!b.shiny, ...(b.golden ? { golden: true } : {}), evolved: !!b.evolved, rarity: String(b.rarity || ''), sex: b.sex === 'f' ? 'f' : 'm' };
     }
-    return { avatar, gear: safeGear, buddy, badges: Math.max(0, Number(lk.badges) || 0) };
+    const raidAura = isValidRaidAura(lk.raidAura) ? lk.raidAura : '';
+    return { avatar, gear: safeGear, buddy, badges: Math.max(0, Number(lk.badges) || 0), raidAura };
   }
   // ---- Friends list perf: sweep once, draw head icons one at a time from a cache
   let lastFriendsSweepAt = 0;
@@ -13111,8 +13143,13 @@
   function friendByUid(uid) { return (friendsSnap.friends || []).find(x => x && x.uid === uid) || null; }
   function friendAvatarHtml(f, size = 44) {
     const lk = friendLookOf(f);
-    if (!lk) return `<div class="friends-av">${esc(friendsInitial(f))}</div>`;
-    return `<div class="friends-av friends-av-look"><canvas data-draw="friendhero" data-uid="${esc(f.uid)}" width="${size * 2}" height="${size * 2}" style="width:${size}px;height:${size}px;"></canvas></div>`;
+    const av = !lk
+      ? `<div class="friends-av">${esc(friendsInitial(f))}</div>`
+      : `<div class="friends-av friends-av-look"><canvas data-draw="friendhero" data-uid="${esc(f.uid)}" width="${size * 2}" height="${size * 2}" style="width:${size}px;height:${size}px;"></canvas></div>`;
+    if (lk && lk.raidAura) {
+      return `<div class="profile-aura-wrap"><div class="profile-aura-ring aura-${esc(lk.raidAura)}"></div>${av}</div>`;
+    }
+    return av;
   }
   // ---- Xmas update A: daily friend presents
   function presentCfg() { return Object.assign({ cooldownMs: 86400000, bux: [15, 45], itemRolls: [{ n: 1, w: 1 }], itemPool: [{ k: 'glue', w: 1 }] }, D.FRIEND_PRESENT || {}); }
@@ -14008,6 +14045,18 @@
   // ------------------------------------------------------------------ pilot / wardrobe / repair hub
   function drawHudPortrait() {
     const c = $('#hud-portrait'); if (c) S.drawPilotPortrait(c, save.gear, save.avatar, () => S.drawPilotPortrait(c, save.gear, save.avatar));
+    const btn = $('#btn-pilot');
+    if (btn && save) {
+      const aura = (save.profileAura && isValidRaidAura(save.profileAura) && Array.isArray(save.raidAuras) && save.raidAuras.includes(save.profileAura)) ? save.profileAura : '';
+      btn.classList.toggle('has-profile-aura', !!aura);
+      let ring = btn.querySelector('.profile-aura-ring');
+      if (aura) {
+        if (!ring) { ring = document.createElement('span'); btn.insertBefore(ring, btn.firstChild); }
+        ring.className = 'profile-aura-ring aura-' + aura;
+      } else if (ring) {
+        ring.remove();
+      }
+    }
   }
   function openPilot() {
     const btn = (id, icon, label, sub, extra = '') => `<button class="pilot-btn" id="${id}"><span class="pilot-btn-ic">${icon}</span><span class="pilot-btn-tx"><b>${label}</b><small>${sub}</small></span>${extra}</button>`;
@@ -14021,6 +14070,7 @@
     const html = `${header('🧢', pilotDisplayName(), `Pilot · Lv.${save.level}/90 · <span class="bux-text">$H ${fmt(save.bux)}</span>`, `${nwcBadge}<span class="soft-chip bux">${Object.keys(save.badges).length}/${listedLeaders().length} badges</span>`, 'linear-gradient(135deg,#0EA5E9,#22C55E)')}
       <div class="screen-pad" style="gap:10px;">
         <div class="pilot-stage" id="pilot-stage">
+          <div id="pilot-ring-slot">${(save.profileAura && isValidRaidAura(save.profileAura)) ? `<div class="pilot-ring-badge profile-aura-wrap" title="Profile Boss Aura"><div class="profile-aura-ring aura-${esc(save.profileAura)}"></div><canvas data-draw="hero" width="96" height="96"></canvas></div>` : ''}</div>
           <div class="pilot-buddy${isGrounded(activeDrone()) ? ' grounded' : ''}" id="pilot-buddy">${renderBuddyHtml()}</div>
           <canvas id="pilot-herofull" data-draw="herofull" width="600" height="800" style="width:282px;height:376px;"></canvas>
           <div class="pilot-xp"><div class="hud-xp-track"><div class="hud-xp-fill" id="pilot-xp-fill" style="width:${save.level >= D.MAX_LEVEL ? 100 : Math.round(100 * save.xp / xpNeed(save.level))}%"></div></div>
@@ -14052,6 +14102,8 @@
     paintWalk();
     el._refresh = () => {
       const stage = $('#pilot-stage', el);
+      const ringSlot = $('#pilot-ring-slot', el);
+      if (ringSlot) ringSlot.innerHTML = (save.profileAura && isValidRaidAura(save.profileAura)) ? `<div class="pilot-ring-badge profile-aura-wrap" title="Profile Boss Aura"><div class="profile-aura-ring aura-${esc(save.profileAura)}"></div><canvas data-draw="hero" width="96" height="96"></canvas></div>` : '';
       const buddy = $('#pilot-buddy', el);
       if (buddy) { buddy.classList.toggle('grounded', isGrounded(activeDrone())); buddy.innerHTML = renderBuddyHtml(); hydrate(buddy); }
       if (stage) hydrate(stage);
@@ -16395,6 +16447,267 @@
   const CREW_RAID_HP_PER_PILOT = 75000;
   const CREW_RAID_DAILY_RUNS = 2;
   const CREW_RAID_BOSS_DMG_MULT = 1.6;   // mutant raid bosses hit hard
+  const RAID_TOKEN_CAP = 12;
+  const RAID_AURA_COST = 150;
+  const DEMON_CORE_COST = 300;
+  const RAID_AURAS = [
+    { id: 'volt_kraken', bossId: 'volt_kraken', name: 'Volt Kraken Aura', bossName: 'Volt Kraken', accent: '#22D3EE', cost: RAID_AURA_COST,
+      desc: 'Crackling plasma arcs and high-voltage cyan sparks orbiting your rig.' },
+    { id: 'bando_behemoth', bossId: 'bando_behemoth', name: 'Bando Behemoth Aura', bossName: 'Bando Behemoth', accent: '#F59E0B', cost: RAID_AURA_COST,
+      desc: 'Sweeping amber floodlights, hazard turbine ring, and rising welding sparks.' },
+    { id: 'venom_moth', bossId: 'venom_moth', name: 'Venom Moth Aura', bossName: 'Venom Moth', accent: '#84CC16', cost: RAID_AURA_COST,
+      desc: 'Bio-toxic acid swirl and drifting neon venom spores.' },
+    { id: 'void_hydra', bossId: 'void_hydra', name: 'Void Hydra Aura', bossName: 'Void Hydra', accent: '#EF4444', cost: RAID_AURA_COST,
+      desc: 'Crimson void vortex with rising molten embers.' }
+  ];
+  const RAID_AURA_IDS = RAID_AURAS.map(a => a.id);
+  function isValidRaidAura(id) { return typeof id === 'string' && RAID_AURA_IDS.includes(id); }
+  function raidAuraById(id) { return RAID_AURAS.find(a => a.id === id) || null; }
+  function raidAuraLayerHtml(auraId, extraCls = '') {
+    if (!isValidRaidAura(auraId)) return '';
+    return `<div class="raid-aura-fx aura-${esc(auraId)}${extraCls ? ' ' + extraCls : ''}" aria-hidden="true"><span class="ra-ring"></span><span class="ra-orbit"></span><span class="ra-sparks"></span></div>`;
+  }
+  function raidParForLevel(lvl) {
+    const L = Math.max(1, Number(lvl) || 1);
+    return Math.round(600 + 150 * L);
+  }
+  function calcRaidRunTokens(realDmg, pilotLvl, bossKo) {
+    const dmg = Math.max(0, Math.floor(Number(realDmg) || 0));
+    const par = raidParForLevel(pilotLvl);
+    if (dmg <= 0 && !bossKo) return { dmg: 0, par, score: 0, tokens: 0 };
+    let score = dmg / par;
+    if (bossKo && score < 1) score = 1;
+    const tokens = Math.min(RAID_TOKEN_CAP, Math.max(1, Math.round(5 * score)));
+    return { dmg, par, score, tokens };
+  }
+  function calcRaidVictoryBonus(c) {
+    const runs = Math.max(0, Number(c && c.raidScoreRuns) || 0);
+    const sum = Math.max(0, Number(c && c.raidScoreSum) || 0);
+    const avgScore = runs > 0 ? (sum / runs) : 0;
+    const extra = Math.min(20, Math.max(0, Math.round(20 * Math.min(1, avgScore / 2.0))));
+    return 20 + extra;
+  }
+  function ensureRaidAuraState() {
+    if (!Number.isFinite(Number(save.raidTokens)) || Number(save.raidTokens) < 0) save.raidTokens = 0;
+    save.raidTokens = Math.floor(Number(save.raidTokens));
+    if (!Number.isFinite(Number(save.demonCores)) || Number(save.demonCores) < 0) save.demonCores = 0;
+    save.demonCores = Math.floor(Number(save.demonCores));
+    if (!Array.isArray(save.raidAuras)) save.raidAuras = [];
+    save.raidAuras = Array.from(new Set(save.raidAuras.filter(isValidRaidAura)));
+    if (!isValidRaidAura(save.profileAura) || !save.raidAuras.includes(save.profileAura)) save.profileAura = '';
+  }
+  function buyRaidAura(auraId) {
+    ensureRaidAuraState();
+    const a = raidAuraById(auraId);
+    if (!a) return { ok: false, reason: 'invalid' };
+    if (save.raidAuras.includes(a.id)) return { ok: false, reason: 'owned' };
+    if (save.raidTokens < a.cost) {
+      toast(`Need ${a.cost} Raid Tokens (you have ${save.raidTokens}).`, 'warn');
+      return { ok: false, reason: 'funds' };
+    }
+    save.raidTokens -= a.cost;
+    save.raidAuras.push(a.id);
+    persist();
+    playSfx('win');
+    toast(`Unlocked ${a.name}!`, 'good');
+    return { ok: true, aura: a };
+  }
+  let demonCoreOpLock = false;
+  function buyDemonCore() {
+    if (demonCoreOpLock) return { ok: false, reason: 'busy' };
+    demonCoreOpLock = true;
+    try {
+      ensureRaidAuraState();
+      if (save.raidTokens < DEMON_CORE_COST) {
+        toast(`Need ${DEMON_CORE_COST} Raid Tokens (you have ${save.raidTokens}).`, 'warn');
+        return { ok: false, reason: 'funds' };
+      }
+      save.raidTokens -= DEMON_CORE_COST;
+      save.demonCores = (save.demonCores || 0) + 1;
+      persist();
+      playSfx('win');
+      toast(`Bought Demon Core! (Owned: ${save.demonCores})`, 'good');
+      return { ok: true, owned: save.demonCores };
+    } finally {
+      demonCoreOpLock = false;
+    }
+  }
+  function isDroneMaxIv(d) {
+    const ivs = droneIvs(d);
+    return ivs[0] >= IV_MAX && ivs[1] >= IV_MAX && ivs[2] >= IV_MAX;
+  }
+  function applyDemonCoreToDrone(drone) {
+    if (demonCoreOpLock) return { ok: false, reason: 'busy' };
+    demonCoreOpLock = true;
+    try {
+      ensureRaidAuraState();
+      if (!drone || !Array.isArray(save.drones) || !save.drones.some(x => x && x.id === drone.id)) {
+        return { ok: false, reason: 'missing' };
+      }
+      if (save.demonCores <= 0) {
+        toast('You do not own a Demon Core.', 'warn');
+        return { ok: false, reason: 'none' };
+      }
+      if (isDroneMaxIv(drone)) {
+        toast(`${drone.name} already has 15/15/15 IVs!`, 'warn');
+        return { ok: false, reason: 'maxed' };
+      }
+      const oldIvs = droneIvs(drone);
+      const oldSt = droneStats(drone);
+      const sp = drone.mon ? monByNum(drone.mon) : null;
+      let newBase;
+      if (sp && !sp.starter) {
+        const rm = rarityById(drone.rarity || sp.rarity).m;
+        const k = monKf(sp);
+        newBase = baseFromIvs([IV_MAX, IV_MAX, IV_MAX], rm, k);
+      } else {
+        const b = drone.base || { hp: 100, dmg: 22, def: 14 };
+        newBase = {
+          hp: Math.max(b.hp, Math.round(b.hp * (90 + IV_MAX) / (90 + oldIvs[0]))),
+          dmg: Math.max(b.dmg, Math.round(b.dmg * (19 + IV_MAX * 0.4) / (19 + oldIvs[1] * 0.4))),
+          def: Math.max(b.def, Math.round(b.def * (12 + IV_MAX * 0.3) / (12 + oldIvs[2] * 0.3)))
+        };
+      }
+      save.demonCores = Math.max(0, save.demonCores - 1);
+      drone.ivs = [IV_MAX, IV_MAX, IV_MAX];
+      drone.base = newBase;
+      const newSt = droneStats(drone);
+      const hpGain = Math.max(0, newSt.maxHp - oldSt.maxHp);
+      if (oldSt.hp > 0) drone.hp = Math.min(newSt.maxHp, oldSt.hp + hpGain);
+      persist();
+      updateHud();
+      playSfx('win');
+      toast(`Demon Core fused! ${drone.name} is now 15/15/15 IVs!`, 'good');
+      return { ok: true, stats: droneStats(drone), remaining: save.demonCores };
+    } finally {
+      demonCoreOpLock = false;
+    }
+  }
+  function promptUseDemonCore(drone, onApplied) {
+    ensureRaidAuraState();
+    if (!drone) return;
+    if (save.demonCores <= 0) { toast('You do not own a Demon Core.', 'warn'); return; }
+    if (isDroneMaxIv(drone)) {
+      toast(`${drone.name} is already at 15/15/15 IVs — Demon Core not used.`, 'warn');
+      return;
+    }
+    const curIvs = droneIvs(drone);
+    let confirmed = false;
+    openConfirmModal({
+      title: 'Are you sure?',
+      message: `Use 1 Demon Core on ${drone.name} (IVs ${curIvs.join('/')})? This permanently sets all three IVs to 15/15/15 and consumes the core.`,
+      confirmLabel: 'Use Demon Core',
+      onConfirm: () => {
+        if (confirmed) return;
+        confirmed = true;
+        const r = applyDemonCoreToDrone(drone);
+        if (r.ok && onApplied) onApplied(r);
+      }
+    });
+  }
+  function openDemonCoreDronePicker(onDone) {
+    ensureRaidAuraState();
+    if (save.demonCores <= 0) { toast('You do not own a Demon Core.', 'warn'); return; }
+    const list = sortDrones(save.drones || []);
+    const rows = list.map(d => {
+      const ivs = droneIvs(d);
+      const maxed = isDroneMaxIv(d);
+      return `<button type="button" class="card" data-pick-core="${esc(d.id)}" style="display:flex;align-items:center;gap:10px;padding:10px 12px;width:100%;text-align:left;cursor:pointer;border:1.5px solid ${maxed ? '#CBD5E1' : '#F87171'};opacity:${maxed ? '0.68' : '1'};">
+        <div style="width:46px;height:46px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">${droneArt(d, 44, false)}</div>
+        <div class="grow" style="min-width:0;">
+          <div style="font-size:13.5px;font-weight:900;color:#0F172A;">${esc(d.name)}</div>
+          <div class="muted" style="font-size:11px;">IVs ${ivs.join('/')} · Grade ${droneGrade(d)}/100</div>
+        </div>
+        <span class="soft-chip ${maxed ? '' : 'coral'}">${maxed ? 'Max 15/15/15' : 'Select'}</span>
+      </button>`;
+    }).join('');
+    const sub = 'Owned: ' + save.demonCores + ' · Sets IVs to 15/15/15';
+    const html = `${header('🔥', 'Use Demon Core', sub, '', 'linear-gradient(135deg,#991B1B,#1E1B4B)')}
+      <div class="screen-pad" style="gap:8px;">${rows}<button type="button" class="btn-ghost" data-close>Cancel</button></div>`;
+    const el = openLayer(html, { bags: false });
+    wireClose(el);
+    hydrate(el);
+    el.querySelectorAll('[data-pick-core]').forEach(b => {
+      b.onclick = () => {
+        const d = (save.drones || []).find(x => x && x.id === b.dataset.pickCore);
+        if (!d) return;
+        promptUseDemonCore(d, () => {
+          closeTop();
+          if (onDone) onDone();
+        });
+      };
+    });
+  }
+  function setDroneRaidAura(drone, auraId) {
+    ensureRaidAuraState();
+    if (!drone) return false;
+    if (!auraId) {
+      delete drone.raidAura;
+      persist();
+      return true;
+    }
+    if (!isValidRaidAura(auraId) || !save.raidAuras.includes(auraId)) return false;
+    drone.raidAura = auraId;
+    persist();
+    return true;
+  }
+  function setProfileRaidAura(auraId) {
+    ensureRaidAuraState();
+    if (!auraId) {
+      save.profileAura = '';
+      persist(); drawHudPortrait(); maybeSyncFriendsProfile();
+      return true;
+    }
+    if (!isValidRaidAura(auraId) || !save.raidAuras.includes(auraId)) return false;
+    save.profileAura = auraId;
+    persist(); drawHudPortrait(); maybeSyncFriendsProfile();
+    return true;
+  }
+  function renderDroneAuraSection(curD, el, onChanged) {
+    const box = $('#dd-aura-box', el);
+    if (!box) return;
+    ensureRaidAuraState();
+    const parts = [];
+    if (save.raidAuras.length || curD.raidAura) {
+      const cur = curD.raidAura ? raidAuraById(curD.raidAura) : null;
+      const chips = [
+        `<button type="button" class="dd-aura-chip ${!cur ? 'on' : ''}" data-dd-aura="">None</button>`,
+        ...save.raidAuras.map(id => {
+          const a = raidAuraById(id);
+          if (!a) return '';
+          return `<button type="button" class="dd-aura-chip ${cur && cur.id === id ? 'on' : ''}" data-dd-aura="${esc(id)}">${esc(a.bossName)}</button>`;
+        })
+      ].join('');
+      parts.push(`<div class="dd-aura-card"><div class="grow">
+        <b>✨ Boss Aura${cur ? ' · ' + esc(cur.bossName) : ''}</b>
+        <small>${cur ? esc(cur.desc) : 'Cosmetic Raid Boss effect shown in battle and drone detail.'}</small>
+        <div class="dd-aura-picks">${chips}</div>
+      </div></div>`);
+    }
+    if (save.demonCores > 0) {
+      const maxed = isDroneMaxIv(curD);
+      parts.push(`<div class="dd-aura-card" style="margin-top:${parts.length ? '8px' : '0'};border-color:rgba(248,113,113,0.45);">
+        <img src="img/items/demon_core.webp" alt="" style="width:40px;height:40px;object-fit:contain;flex-shrink:0;" draggable="false"/>
+        <div class="grow">
+          <b>Demon Core · Owned: ${save.demonCores}</b>
+          <small>${maxed ? 'Already 15/15/15 IVs' : 'Sets IVs to 15/15/15'}</small>
+        </div>
+        <button type="button" class="raid-aura-btn buy" id="dd-use-core" ${maxed ? 'style="opacity:0.55;"' : ''}>Use Core</button>
+      </div>`);
+    }
+    box.innerHTML = parts.join('');
+    box.querySelectorAll('[data-dd-aura]').forEach(btn => {
+      btn.onclick = () => {
+        const id = btn.dataset.ddAura || '';
+        if (setDroneRaidAura(curD, id)) {
+          toast(id ? `Equipped ${raidAuraById(id).name} on ${curD.name}` : `Removed Boss Aura from ${curD.name}`, 'good');
+          if (onChanged) onChanged();
+        }
+      };
+    });
+    const useBtn = $('#dd-use-core', box);
+    if (useBtn) useBtn.onclick = () => promptUseDemonCore(curD, () => { if (onChanged) onChanged(); });
+  }
 
   function crewWeekId(nowMs = trustedNow()) {
     return typeof wcWeekKey === 'function' ? wcWeekKey(nowMs) : '2026-W51';
@@ -16406,7 +16719,7 @@
   }
   function ensureCrewState(nowMs = trustedNow()) {
     if (!save.crew || typeof save.crew !== 'object') {
-      save.crew = { weekId: '', contrib: 0, claimedWeek: '', raidWeekId: '', raidDmg: 0, raidHits: [], raidRunsDay: '', raidRunsUsed: 0, raidClaimedWeek: '' };
+      save.crew = { weekId: '', contrib: 0, claimedWeek: '', raidWeekId: '', raidDmg: 0, raidHits: [], raidRunsDay: '', raidRunsUsed: 0, raidClaimedWeek: '', raidScoreSum: 0, raidScoreRuns: 0 };
     }
     const wk = crewWeekId(nowMs);
     if (save.crew.weekId !== wk) {
@@ -16417,7 +16730,11 @@
       save.crew.raidWeekId = wk;
       save.crew.raidDmg = 0;
       save.crew.raidHits = [];
+      save.crew.raidScoreSum = 0;
+      save.crew.raidScoreRuns = 0;
     }
+    if (!Number.isFinite(Number(save.crew.raidScoreSum)) || Number(save.crew.raidScoreSum) < 0) save.crew.raidScoreSum = 0;
+    if (!Number.isFinite(Number(save.crew.raidScoreRuns)) || Number(save.crew.raidScoreRuns) < 0) save.crew.raidScoreRuns = 0;
     const dk = typeof dcDayKey === 'function' ? dcDayKey(nowMs) : new Date(nowMs).toISOString().slice(0, 10);
     if (save.crew.raidRunsDay !== dk) {
       save.crew.raidRunsDay = dk;
@@ -16663,10 +16980,21 @@
     return true;
   }
   function finishCrewRaidRun(f, bossKo) {
-    const dealt = Math.max(250, Math.floor(Number(f.raidDmgDealt) || 0));
+    if (!f || f._raidFinished) return;
+    f._raidFinished = true;
+    ensureRaidAuraState();
+    const realDealt = Math.max(0, Math.floor(Number(f.raidDmgDealt) || 0));
     const c = ensureCrewState();
-    c.raidDmg = (c.raidDmg || 0) + dealt;
-    c.raidHits = [{ dmg: dealt, at: trustedNow() }].concat(c.raidHits || []).slice(0, 10);
+    if (realDealt > 0) {
+      c.raidDmg = (c.raidDmg || 0) + realDealt;
+      c.raidHits = [{ dmg: realDealt, at: trustedNow() }].concat(c.raidHits || []).slice(0, 10);
+    }
+    const tok = calcRaidRunTokens(realDealt, save.level, !!bossKo);
+    if (tok.tokens > 0) {
+      save.raidTokens = (save.raidTokens || 0) + tok.tokens;
+      c.raidScoreSum = (c.raidScoreSum || 0) + Math.min(2.4, tok.score);
+      c.raidScoreRuns = (c.raidScoreRuns || 0) + 1;
+    }
     if (bossKo && f.drone) ensureDroneMastery(f.drone).bossKos++;
     const xp = boostXp(120);
     const bux = 125;
@@ -16676,30 +17004,230 @@
     maybeSyncFriendsProfile();
     closeTop({ instant: true });
     const agg = crewAggregateRaid();
-    const html = `${header('⚔️', bossKo ? 'Raid Boss Defeated!' : 'Raid Run Complete!', esc(agg.boss.name), `<span class="soft-chip coral">−${fmt(dealt)} DMG</span>`, 'linear-gradient(135deg,#E11D48,#7C3AED)')}
+    const tokSub = tok.tokens > 0
+      ? `Lv.${save.level} par ${fmt(tok.par)} DMG${bossKo && realDealt < tok.par ? ' · Killing Blow Floor' : ''} · Balance: ${fmt(save.raidTokens)} Tokens`
+      : `Deal damage to earn Raid Boss Tokens · Balance: ${fmt(save.raidTokens)} Tokens`;
+    const html = `${header('⚔️', bossKo ? 'Raid Boss Defeated!' : 'Raid Run Complete!', esc(agg.boss.name), `<span class="soft-chip coral">−${fmt(realDealt)} DMG</span>`, 'linear-gradient(135deg,#E11D48,#7C3AED)')}
       <div class="screen-pad" style="gap:12px;text-align:center;">
         <div class="card" style="padding:16px;">
           <div style="font-size:12px;font-weight:900;color:#BE123C;text-transform:uppercase;">Damage Dealt This Run</div>
-          <div style="font-size:32px;font-weight:900;color:#0F172A;margin:4px 0;">${fmt(dealt)} DMG</div>
+          <div style="font-size:32px;font-weight:900;color:#0F172A;margin:4px 0;">${fmt(realDealt)} DMG</div>
           <div class="muted" style="font-size:12px;">Boss HP left: <b>${fmt(agg.remHp)} / ${fmt(agg.boss.hp)}</b> · +${xp} XP · +$H ${bux}</div>
         </div>
-        <button type="button" class="btn-primary" id="raid-done-btn" style="width:100%;">Back to Crew Raid</button>
+        <div class="raid-tok-summary" id="raid-run-tokens-card">
+          <div style="font-size:11px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:#C4B5FD;">Raid Boss Tokens</div>
+          <div class="big">+${tok.tokens} Token${tok.tokens === 1 ? '' : 's'}</div>
+          <div class="sub">${esc(tokSub)}</div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn-primary" id="raid-done-btn" style="flex:1;">Back to Crew Raid</button>
+          <button type="button" class="btn-ghost" id="raid-done-shop" style="flex:1;">Raid Shop</button>
+        </div>
       </div>`;
     const el = openLayer(html, { instant: true, onClose: () => { fight = null; } });
     $('#raid-done-btn', el).onclick = () => { closeTop(); openFriends({ tab: 'crew', crewSub: 'raid' }); };
+    $('#raid-done-shop', el).onclick = () => { closeTop(); openRaidShop(); };
   }
   function claimCrewRaidReward() {
+    ensureRaidAuraState();
     const agg = crewAggregateRaid();
     if (!agg.defeated) { toast('Defeat the Rogue Boss first!', 'warn'); return false; }
     if (!agg.contributed) { toast('Deal damage in at least 1 raid run to claim!', 'warn'); return false; }
     if (agg.claimed) { toast('Raid Victory Reward already claimed this week!', 'warn'); return false; }
     const c = ensureCrewState();
+    if (c.raidClaimedWeek === agg.boss.weekId) { toast('Raid Victory Reward already claimed this week!', 'warn'); return false; }
     c.raidClaimedWeek = agg.boss.weekId;
+    const victoryTokens = calcRaidVictoryBonus(c);
+    save.raidTokens = (save.raidTokens || 0) + victoryTokens;
     persist();
     playSfx('win');
+    toast(`Raid Victory! +${victoryTokens} Raid Tokens (Balance: ${fmt(save.raidTokens)})`, 'good');
     const d = rollHighIvRareDrone('Crew Raid Victory', true);
-    grantRewardDrone(d, 'Raid Victory Reward!', 'High-IV Rare Drone Catch');
+    grantRewardDrone(d, 'Raid Victory Reward!', `+${victoryTokens} Raid Tokens · High-IV Rare Drone Catch`);
     return true;
+  }
+  function openRaidShop() {
+    ensureRaidAuraState();
+    const paintShop = (el) => {
+      const gscreen = el.querySelector('.gscreen');
+      const ad = activeDrone();
+      const ringAura = save.profileAura && raidAuraById(save.profileAura);
+      const canBuyCore = save.raidTokens >= DEMON_CORE_COST;
+      const coreHtml = `<div class="raid-core-pedestal" id="rs-demon-core">
+        <div class="raid-core-stage">
+          <div class="raid-core-glow" aria-hidden="true"></div>
+          <img class="raid-core-img" src="img/items/demon_core.webp" alt="Demon Core" draggable="false"/>
+        </div>
+        <div class="raid-core-base" aria-hidden="true"></div>
+        <div class="raid-core-title">Demon Core</div>
+        <div class="raid-core-desc">Sets one drone's IVs to 15/15/15</div>
+        <div class="raid-core-row">
+          <span class="raid-aura-price">🪙 ${DEMON_CORE_COST} Tokens</span>
+          ${save.demonCores > 0 ? `<span class="raid-aura-price owned">Owned: ${save.demonCores}</span>` : ''}
+        </div>
+        <div class="raid-core-row">
+          <button type="button" class="raid-aura-btn buy" id="rs-buy-core" ${canBuyCore ? '' : 'data-short="1"'}>Buy · ${DEMON_CORE_COST} Tokens</button>
+          ${save.demonCores > 0 ? '<button type="button" class="raid-aura-btn" id="rs-use-core">Use on Drone</button>' : ''}
+        </div>
+      </div>`;
+      const cardsHtml = RAID_AURAS.map(a => {
+        const owned = save.raidAuras.includes(a.id);
+        const onActive = !!(ad && ad.raidAura === a.id);
+        const onProfile = save.profileAura === a.id;
+        const canAfford = save.raidTokens >= a.cost;
+        const priceChip = owned
+          ? '<span class="raid-aura-price owned">✓ Owned</span>'
+          : `<span class="raid-aura-price">🪙 ${a.cost} Tokens</span>`;
+        const actions = owned
+          ? `<button type="button" class="raid-aura-btn" data-rs-equip="${esc(a.id)}">${onActive ? '✓ On ' + esc(ad.name) : 'Equip on Drone'}</button>
+             <button type="button" class="raid-aura-btn ring ${onProfile ? 'on' : ''}" data-rs-ring="${esc(a.id)}">${onProfile ? '✓ Profile Ring' : 'Set Profile Ring'}</button>`
+          : `<button type="button" class="raid-aura-btn buy" data-rs-buy="${esc(a.id)}" ${canAfford ? '' : 'data-short="1"'}>Buy · ${a.cost} Tokens</button>`;
+        return `<div class="raid-aura-card ${owned ? 'owned' : ''}" data-aura-card="${esc(a.id)}">
+          <div class="raid-aura-stage">
+            ${raidAuraLayerHtml(a.id, 'sm')}
+            ${ad ? droneArt(ad, 58, false) : ''}
+          </div>
+          <div class="raid-aura-info">
+            <div class="raid-aura-top">
+              <div class="raid-aura-name">${esc(a.name)}</div>
+              ${priceChip}
+            </div>
+            <div class="raid-aura-desc">${esc(a.desc)}</div>
+            <div class="raid-aura-btns">${actions}</div>
+          </div>
+        </div>`;
+      }).join('');
+      const ringBar = `<div class="raid-ring-bar">
+        <div class="raid-ring-preview profile-aura-wrap">
+          ${ringAura ? `<div class="profile-aura-ring aura-${esc(ringAura.id)}"></div>` : ''}
+          <canvas data-draw="hero" width="104" height="104"></canvas>
+        </div>
+        <div class="raid-ring-meta">
+          <b>Profile Picture Ring${ringAura ? ' · ' + esc(ringAura.bossName) : ' · None'}</b>
+          <small>${ringAura ? 'Visible on your profile and to friends on their Friends list.' : (save.raidAuras.length ? 'Pick any owned aura below to ring your profile picture.' : 'Unlock any Boss Aura to ring your profile picture for friends.')}</small>
+        </div>
+        ${ringAura ? '<button type="button" class="btn-ghost" id="rs-ring-clear" style="padding:6px 10px;font-size:11px;">Clear</button>' : ''}
+      </div>`;
+      gscreen.innerHTML = `${header('🔥', 'Raid Shop', 'Raid Tokens Only', `<span class="soft-chip bux" id="rs-hdr-tok">🪙 ${fmt(save.raidTokens)}</span>`, 'linear-gradient(135deg,#991B1B,#1E1B4B)')}
+        <div class="screen-pad" style="gap:12px;">
+          <div class="raid-shop-hero">
+            <img class="raid-shop-hero-img" src="img/raid/raid_shop_hero.webp" alt="Raid Shop storefront" draggable="false"/>
+            <div class="raid-shop-spots" aria-hidden="true">
+              <span class="raid-shop-spot s1"></span>
+              <span class="raid-shop-spot s2"></span>
+              <span class="raid-shop-spot s3"></span>
+            </div>
+            <div class="raid-shop-sign" aria-hidden="true"><span>RAID SHOP</span></div>
+            <div class="raid-shop-bal-pill">🪙 ${fmt(save.raidTokens)} Tokens</div>
+          </div>
+          ${coreHtml}
+          ${ringBar}
+          <div class="raid-aura-grid">${cardsHtml}</div>
+          <button type="button" class="btn-ghost" data-close>Back</button>
+        </div>`;
+      wireClose(el);
+      hydrate(gscreen);
+      const buyCoreBtn = $('#rs-buy-core', gscreen);
+      if (buyCoreBtn) buyCoreBtn.onclick = () => {
+        if (save.raidTokens < DEMON_CORE_COST) {
+          toast(`Need ${DEMON_CORE_COST} Raid Tokens (you have ${save.raidTokens}).`, 'warn');
+          return;
+        }
+        let confirmed = false;
+        openConfirmModal({
+          title: 'Buy Demon Core?',
+          message: `Spend ${DEMON_CORE_COST} Raid Tokens for 1 Demon Core? Sets one drone's IVs permanently to 15/15/15.`,
+          confirmLabel: `Buy (${DEMON_CORE_COST} Tokens)`,
+          onConfirm: () => {
+            if (confirmed) return;
+            confirmed = true;
+            const r = buyDemonCore();
+            if (r.ok) paintShop(el);
+          }
+        });
+      };
+      const useCoreBtn = $('#rs-use-core', gscreen);
+      if (useCoreBtn) useCoreBtn.onclick = () => openDemonCoreDronePicker(() => paintShop(el));
+      const clr = $('#rs-ring-clear', gscreen);
+      if (clr) clr.onclick = () => { setProfileRaidAura(''); toast('Cleared Profile Ring', 'good'); paintShop(el); };
+      gscreen.querySelectorAll('[data-rs-buy]').forEach(btn => {
+        btn.onclick = () => {
+          const id = btn.dataset.rsBuy;
+          const a = raidAuraById(id);
+          if (!a) return;
+          if (save.raidTokens < a.cost) {
+            toast(`Need ${a.cost} Raid Tokens (you have ${save.raidTokens}).`, 'warn');
+            return;
+          }
+          let confirmed = false;
+          openConfirmModal({
+            title: `Unlock ${a.name}?`,
+            message: `Spend ${a.cost} Raid Tokens to permanently unlock ${a.name}? You can equip it on any drone and ring your profile picture.`,
+            confirmLabel: `Unlock (${a.cost} Tokens)`,
+            onConfirm: () => {
+              if (confirmed) return;
+              confirmed = true;
+              const r = buyRaidAura(id);
+              if (r.ok) paintShop(el);
+            }
+          });
+        };
+      });
+      gscreen.querySelectorAll('[data-rs-equip]').forEach(btn => {
+        btn.onclick = () => {
+          const id = btn.dataset.rsEquip;
+          const a = raidAuraById(id);
+          if (!a) return;
+          openRaidAuraDronePicker(a, () => paintShop(el));
+        };
+      });
+      gscreen.querySelectorAll('[data-rs-ring]').forEach(btn => {
+        btn.onclick = () => {
+          const id = btn.dataset.rsRing;
+          const next = save.profileAura === id ? '' : id;
+          setProfileRaidAura(next);
+          toast(next ? `Profile Ring set to ${raidAuraById(next).name}` : 'Cleared Profile Ring', 'good');
+          paintShop(el);
+        };
+      });
+    };
+    const el = openLayer('<div class="rs-host"></div>', { bags: false });
+    paintShop(el);
+    return el;
+  }
+  function openRaidAuraDronePicker(aura, onDone) {
+    const list = sortDrones(save.drones || []);
+    const rows = list.map(d => {
+      const hasThis = d.raidAura === aura.id;
+      const other = d.raidAura && d.raidAura !== aura.id ? raidAuraById(d.raidAura) : null;
+      return `<button type="button" class="card" data-pick-d="${esc(d.id)}" style="display:flex;align-items:center;gap:10px;padding:10px 12px;width:100%;text-align:left;cursor:pointer;border:1.5px solid ${hasThis ? aura.accent : '#E2E8F0'};">
+        <div style="position:relative;width:48px;height:48px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+          ${hasThis ? raidAuraLayerHtml(aura.id, 'sm') : ''}
+          ${droneArt(d, 44, false)}
+        </div>
+        <div class="grow" style="min-width:0;">
+          <div style="font-size:13.5px;font-weight:900;color:#0F172A;">${esc(d.name)}${d.id === save.activeDroneId ? ' <span class="soft-chip sky" style="font-size:9px;">Flying</span>' : ''}</div>
+          <div class="muted" style="font-size:11px;">${hasThis ? 'Equipped · Tap to remove' : (other ? 'Currently: ' + esc(other.bossName) + ' · Tap to replace' : 'Tap to equip ' + esc(aura.bossName))}</div>
+        </div>
+        <span class="soft-chip ${hasThis ? 'good' : ''}">${hasThis ? 'Remove' : 'Equip'}</span>
+      </button>`;
+    }).join('');
+    const html = `${header('✨', esc(aura.name), 'Choose a drone to equip or remove', '', 'linear-gradient(135deg,#1E1B4B,#312E81)')}
+      <div class="screen-pad" style="gap:8px;">${rows}<button type="button" class="btn-ghost" data-close>Done</button></div>`;
+    const el = openLayer(html, { bags: false });
+    wireClose(el);
+    hydrate(el);
+    el.querySelectorAll('[data-pick-d]').forEach(b => {
+      b.onclick = () => {
+        const d = (save.drones || []).find(x => x && x.id === b.dataset.pickD);
+        if (!d) return;
+        const next = d.raidAura === aura.id ? '' : aura.id;
+        setDroneRaidAura(d, next);
+        toast(next ? `Equipped ${aura.name} on ${d.name}` : `Removed ${aura.name} from ${d.name}`, 'good');
+        closeTop();
+        if (onDone) onDone();
+      };
+    });
   }
   function renderCrewTabHtml(sub) {
     const subNav = `<div class="crew-subtabs">
@@ -16707,7 +17235,9 @@
       <button type="button" data-crew-sub="raid" class="raid ${sub === 'raid' ? 'on' : ''}">⚔️ Raid Boss</button>
     </div>`;
     if (sub === 'raid') {
+      ensureRaidAuraState();
       const r = crewAggregateRaid();
+      const estVictoryTok = calcRaidVictoryBonus(ensureCrewState());
       const pips = Array.from({ length: CREW_RAID_DAILY_RUNS }, (_, i) => `<span class="raid-pip ${i < r.runsLeft ? 'on' : ''}"></span>`).join('');
       const hitsHtml = r.hits.length
         ? r.hits.map(h => `<div class="raid-hit">
@@ -16723,6 +17253,13 @@
             : `<button type="button" class="raid-cta" disabled>Boss Defeated (0 DMG contributed)</button>`)
         : `<button type="button" class="raid-cta" id="crew-raid-go" ${r.runsLeft > 0 ? '' : 'disabled'}>${r.runsLeft > 0 ? 'LAUNCH RAID RUN' : 'NO RUNS LEFT TODAY'}</button>`;
       return `${subNav}
+        <div class="raid-tok-bar">
+          <div class="raid-tok-left">
+            <div class="raid-tok-coin">🪙</div>
+            <div><div class="raid-tok-lbl">Raid Boss Tokens</div><div class="raid-tok-val">${fmt(save.raidTokens)}</div></div>
+          </div>
+          <button type="button" class="raid-shop-open-btn" id="crew-raid-shop">🔥 Raid Shop</button>
+        </div>
         <div class="raid-arena">
           <div class="raid-top"><span class="raid-rogue">⚠ Rogue Boss · ${esc(rarityById(r.boss.rarity).label)}</span><span class="raid-wk">${esc(r.boss.weekId)}</span></div>
           <div class="raid-boss-wrap"><div class="raid-boss-glow"></div><img src="${esc(r.boss.art)}" alt="${esc(r.boss.name)}" draggable="false"/></div>
@@ -16741,8 +17278,8 @@
           <div class="card raid-rew"><div class="card-title" style="color:#92400E;margin-bottom:4px;">Victory Reward</div>
             <div class="raid-rew-art"><img class="d" src="img/mon/100-m.webp" alt="" draggable="false"/></div>
             <h4>Rare Drone Catch</h4>
-            <p>Every contributor gets a high-IV rare drone when the crew wins.</p>
-            <span class="raid-ivchip">High IV · Rare</span>
+            <p>Every contributor gets +${estVictoryTok} Raid Tokens (20–40 by avg score) and a high-IV rare drone.</p>
+            <span class="raid-ivchip">+${estVictoryTok} Tokens · High IV</span>
           </div>
         </div>`;
     }
@@ -16801,6 +17338,8 @@
     if (raidGo) raidGo.onclick = () => { if (launchCrewRaidRun()) { /* opens fight */ } };
     const raidClaim = $('#crew-raid-claim', pad);
     if (raidClaim) raidClaim.onclick = () => { if (claimCrewRaidReward()) refresh(); };
+    const raidShop = $('#crew-raid-shop', pad);
+    if (raidShop) raidShop.onclick = () => openRaidShop();
   }
 
   // ---- 4. FLY SPOT PASSPORT (Anti-Spoofing Gated) ----
@@ -17155,6 +17694,7 @@
     ensureDroneMastery, droneMasteryInfo, droneHasTune,
     currentCrewChallenge, crewAggregateChallenge, recordCrewContrib, claimCrewChallengeCrate, crewPilotCount, crewScale,
     currentCrewRaidBoss, crewAggregateRaid, launchCrewRaidRun, finishCrewRaidRun, claimCrewRaidReward,
+    RAID_AURAS, DEMON_CORE_COST, raidParForLevel, calcRaidRunTokens, calcRaidVictoryBonus, buyRaidAura, buyDemonCore, isDroneMaxIv, applyDemonCoreToDrone, promptUseDemonCore, setDroneRaidAura, setProfileRaidAura, openRaidShop,
     ensurePassport, stampFlySpot, claimPassportPage, openFlySpotPassport,
     ensureBeeperState, spawnBeeperNear, syncBeeperUi, triggerBeeperRescue,
     setBeeperSheetOpen: (v) => { beeperSheetOpen = !!v && beeperHuntOn(); syncBeeperUi(); },
