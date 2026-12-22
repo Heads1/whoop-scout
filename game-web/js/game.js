@@ -7363,7 +7363,7 @@
       <div class="f2-field" id="f2-field">
         <div class="f2-hills"></div>
         ${isRaid ? '<div class="raid-boss-shadow"></div><div class="raid-boss-aura"></div>' : ''}
-        ${isRaid ? '<div class="raid-depth back" aria-hidden="true"><i class="raid-beam l"></i><i class="raid-beam r"></i><i class="raid-beam c"></i><i class="raid-pool l"></i><i class="raid-pool r"></i><i class="raid-pshadow"></i></div>' : ''}
+        ${isRaid ? '<div class="raid-depth back" aria-hidden="true"><i class="raid-pool l"></i><i class="raid-pool r"></i><i class="raid-haze"></i><i class="raid-beam l"></i><i class="raid-beam r"></i><i class="raid-beam c"></i><i class="raid-fg"></i><i class="raid-pshadow"></i></div>' : ''}
         ${rivalFull}
         <div class="f2-enemy-card" id="enemy-card">
           ${portrait}
@@ -7376,13 +7376,13 @@
         </div>
         ${isBoss ? `<div class="f2-quote">“${esc(leader.line)}”</div>` : ''}
         <div class="f2-pad enemy"></div>
-        <div class="f2-enemy" id="f2-enemy"><div class="f2-ring"></div><div class="f2-bob${groundCls(e)}">${isRaid ? `<img class="mon-img raid-boss-img" src="${esc(e.raidArt)}" alt="${esc(e.name)}" draggable="false">` : e.mon ? monImg(e, 128) : whoopCanvas(e.colors, 118, false, e.traits, true)}</div><div class="f2-stun hidden" id="f2-stun">⚡</div></div>
+        <div class="f2-enemy" id="f2-enemy"><div class="f2-ring"></div><div class="f2-bob${groundCls(e)}">${isRaid ? `<img class="mon-img raid-boss-img" src="${esc(e.raidArt)}" alt="${esc(e.name)}" draggable="false"><i class="raid-boss-shade" style="-webkit-mask-image:url('${esc(e.raidArt)}');mask-image:url('${esc(e.raidArt)}')" aria-hidden="true"></i><i class="raid-boss-spec" style="-webkit-mask-image:url('${esc(e.raidArt)}');mask-image:url('${esc(e.raidArt)}')" aria-hidden="true"></i>` : e.mon ? monImg(e, 128) : whoopCanvas(e.colors, 118, false, e.traits, true)}</div><div class="f2-stun hidden" id="f2-stun">⚡</div></div>
+        ${isRaid ? '<div class="raid-depth front" aria-hidden="true"><i class="raid-shaft l"></i><i class="raid-shaft r"></i></div>' : ''}
         <div class="f2-pad mine"></div>
         ${isRaid ? '<canvas class="raid-my-pilot" data-draw="herobattle" width="300" height="400" aria-hidden="true"></canvas>' : ''}
         <div class="f2-mine" id="f2-mine">${raidAuraLayerHtml(d && d.raidAura, 'battle')}<div class="f2-bob slow${groundCls(d)}">${d.mon ? monImg(d, 230, { back: true }) : `<canvas data-draw="whoopback" data-spin="1" data-c='${JSON.stringify(d.colors)}' ${d.traits ? `data-t='${JSON.stringify(d.traits)}'` : ''} width="540" height="480" style="width:270px;height:240px"></canvas>`}</div></div>
         <canvas class="f2-fx-canvas" id="f2-fx-canvas" aria-hidden="true"></canvas>
         <div class="f2-hint hidden" id="f2-hint"></div>
-        ${isRaid ? '<div class="raid-depth front" aria-hidden="true"><i class="raid-haze"></i><i class="raid-fg"></i></div>' : ''}
         ${streakHeatHtml()}
       </div>
       <div class="f2-panel${hasSwap ? ' has-swap' : ''}">

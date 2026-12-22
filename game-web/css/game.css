@@ -3630,46 +3630,175 @@ html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-
 .f2.raid-boss .f2-mine img, .f2.raid-boss .f2-mine canvas { width: 66px !important; height: 60px !important; object-fit: contain; }
 @media (prefers-reduced-motion: reduce) { .f2.raid-boss .f2-enemy .raid-boss-img, .f2.raid-boss .raid-boss-aura { animation: none; } }
 
-/* Raid arena depth: spotlight beams from the arena's three ceiling lights, haze at the boss's base,
-   a huge ground shadow stretching toward the player, darker foreground corners, and small contact
-   shadows under the pilot and drone. Static layers (gradients only), raid boss fights only. */
-.f2.raid-boss .raid-depth { position: absolute; left: 0; right: 0; top: 0; bottom: 0; pointer-events: none; }
+/* Raid arena depth: soft volumetric spotlight beams from the visible stadium lamp banks & skylight,
+   thin low horizon mist, directional silhouette-masked lighting/shading on the boss, giant cast floor
+   shadow with lit floor pools, and contact shadows under pilot & drone. All atmosphere sits behind
+   the pilot, player drone, Tap hint, and 0/10 charge meter. Static layers only; no inset shorthand. */
+.f2.raid-boss .raid-depth { position: absolute; left: 0; right: 0; top: 0; bottom: 0; pointer-events: none; overflow: hidden; }
 .f2.raid-boss .raid-depth.back { z-index: 1; }
-.f2.raid-boss .raid-depth.front { z-index: 5; }
+.f2.raid-boss .raid-depth.front { z-index: 2; }
+
+/* Soft-edged volumetric spotlight beams anchored to the arena's left lamp (~12%, 23%),
+   right lamp (~93%, 18%), and overhead skylight (~56%, 0%). */
 .f2.raid-boss .raid-beam {
-  position: absolute; top: -2%; height: 82%; width: 38%;
-  transform-origin: 50% 0%;
+  position: absolute; left: 0; right: 0; top: 0; bottom: 0;
   mix-blend-mode: screen;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 34%, #000 66%, transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0%, #000 34%, #000 66%, transparent 100%);
 }
-.f2.raid-boss .raid-beam.l { left: -8%; clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%); transform: rotate(-12deg);
-  background: linear-gradient(180deg, rgba(235,245,255,.62) 0%, rgba(215,235,255,.36) 35%, rgba(205,230,255,.14) 70%, rgba(205,230,255,0) 100%); }
-.f2.raid-boss .raid-beam.r { right: -15%; clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%); transform: rotate(14deg);
-  background: linear-gradient(180deg, rgba(235,245,255,.62) 0%, rgba(215,235,255,.36) 35%, rgba(205,230,255,.14) 70%, rgba(205,230,255,0) 100%); }
-.f2.raid-boss .raid-beam.c { left: 37%; top: 37%; height: 46%; width: 28%; clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%); transform: rotate(3deg);
-  background: linear-gradient(180deg, rgba(235,245,255,.5) 0%, rgba(215,235,255,.26) 40%, rgba(205,230,255,0) 100%); }
-.f2.raid-boss .raid-pool { position: absolute; top: 67%; height: 26%; border-radius: 50%; mix-blend-mode: screen; }
-.f2.raid-boss .raid-pool.l { left: -24%; width: 50%; background: radial-gradient(ellipse, rgba(205,228,255,.30) 0%, rgba(205,228,255,.12) 45%, rgba(205,228,255,0) 72%); }
-.f2.raid-boss .raid-pool.r { right: -22%; width: 48%; background: radial-gradient(ellipse, rgba(205,228,255,.26) 0%, rgba(205,228,255,.10) 45%, rgba(205,228,255,0) 72%); }
-.f2.raid-boss .raid-haze { position: absolute; left: -5%; right: -5%; top: 52%; height: 24%;
-  background: linear-gradient(180deg, rgba(165,195,225,0) 0%, rgba(165,195,225,.24) 45%, rgba(155,185,218,.28) 62%, rgba(155,185,218,0) 100%); }
-.f2.raid-boss .raid-fg { position: absolute; left: 0; right: 0; bottom: 0; height: 26%;
+.f2.raid-boss .raid-beam.l {
   background:
-    radial-gradient(ellipse 60% 100% at 0% 100%, rgba(2,6,16,.42) 0%, rgba(2,6,16,0) 75%),
-    radial-gradient(ellipse 60% 100% at 100% 100%, rgba(2,6,16,.42) 0%, rgba(2,6,16,0) 75%),
-    linear-gradient(180deg, rgba(2,6,16,0) 0%, rgba(2,6,16,.10) 55%, rgba(2,6,16,.26) 100%); }
+    radial-gradient(circle 86px at 12% 23%, rgba(225,248,255,.58) 0%, rgba(165,230,255,.22) 42%, rgba(165,230,255,0) 76%),
+    conic-gradient(from 116deg at 12% 23%,
+      rgba(165,230,255,0) 0deg,
+      rgba(165,230,255,.16) 8deg,
+      rgba(205,244,255,.46) 17deg,
+      rgba(235,252,255,.62) 22deg,
+      rgba(205,244,255,.42) 28deg,
+      rgba(165,230,255,.14) 37deg,
+      rgba(165,230,255,0) 47deg,
+      rgba(165,230,255,0) 360deg);
+  -webkit-mask-image: radial-gradient(ellipse 96% 80% at 12% 23%, #000 0%, rgba(0,0,0,.90) 26%, rgba(0,0,0,.40) 60%, transparent 88%);
+  mask-image: radial-gradient(ellipse 96% 80% at 12% 23%, #000 0%, rgba(0,0,0,.90) 26%, rgba(0,0,0,.40) 60%, transparent 88%);
+}
+.f2.raid-boss .raid-beam.r {
+  background:
+    radial-gradient(circle 82px at 93% 18%, rgba(225,248,255,.58) 0%, rgba(165,230,255,.22) 42%, rgba(165,230,255,0) 76%),
+    conic-gradient(from 200deg at 93% 18%,
+      rgba(165,230,255,0) 0deg,
+      rgba(165,230,255,.15) 9deg,
+      rgba(205,244,255,.44) 18deg,
+      rgba(235,252,255,.58) 24deg,
+      rgba(205,244,255,.40) 30deg,
+      rgba(165,230,255,.13) 39deg,
+      rgba(165,230,255,0) 49deg,
+      rgba(165,230,255,0) 360deg);
+  -webkit-mask-image: radial-gradient(ellipse 92% 78% at 93% 18%, #000 0%, rgba(0,0,0,.88) 26%, rgba(0,0,0,.38) 58%, transparent 86%);
+  mask-image: radial-gradient(ellipse 92% 78% at 93% 18%, #000 0%, rgba(0,0,0,.88) 26%, rgba(0,0,0,.38) 58%, transparent 86%);
+}
+.f2.raid-boss .raid-beam.c {
+  background:
+    conic-gradient(from 156deg at 56% -4%,
+      rgba(155,228,255,0) 0deg,
+      rgba(165,232,255,.15) 10deg,
+      rgba(205,244,255,.36) 20deg,
+      rgba(232,250,255,.46) 25deg,
+      rgba(205,244,255,.34) 30deg,
+      rgba(165,232,255,.13) 40deg,
+      rgba(155,228,255,0) 50deg,
+      rgba(155,228,255,0) 360deg);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0,0,0,.82) 26%, rgba(0,0,0,.30) 54%, transparent 72%);
+  mask-image: linear-gradient(180deg, #000 0%, rgba(0,0,0,.82) 26%, rgba(0,0,0,.30) 54%, transparent 72%);
+}
+
+/* Soft foreground volumetric light shafts glancing across the boss's upper silhouette (behind pilot/drone/HUD) */
+.f2.raid-boss .raid-shaft {
+  position: absolute; left: 0; right: 0; top: 0; bottom: 0;
+  mix-blend-mode: screen;
+}
+.f2.raid-boss .raid-shaft.l {
+  background: conic-gradient(from 120deg at 12% 23%,
+    rgba(195,240,255,0) 0deg,
+    rgba(210,244,255,.16) 12deg,
+    rgba(235,250,255,.24) 19deg,
+    rgba(210,244,255,.14) 26deg,
+    rgba(195,240,255,0) 38deg,
+    rgba(195,240,255,0) 360deg);
+  -webkit-mask-image: radial-gradient(ellipse 74% 58% at 12% 23%, #000 0%, rgba(0,0,0,.64) 36%, transparent 74%);
+  mask-image: radial-gradient(ellipse 74% 58% at 12% 23%, #000 0%, rgba(0,0,0,.64) 36%, transparent 74%);
+}
+.f2.raid-boss .raid-shaft.r {
+  background: conic-gradient(from 206deg at 93% 18%,
+    rgba(195,240,255,0) 0deg,
+    rgba(210,244,255,.15) 12deg,
+    rgba(235,250,255,.22) 19deg,
+    rgba(210,244,255,.13) 26deg,
+    rgba(195,240,255,0) 38deg,
+    rgba(195,240,255,0) 360deg);
+  -webkit-mask-image: radial-gradient(ellipse 72% 56% at 93% 18%, #000 0%, rgba(0,0,0,.62) 36%, transparent 72%);
+  mask-image: radial-gradient(ellipse 72% 56% at 93% 18%, #000 0%, rgba(0,0,0,.62) 36%, transparent 72%);
+}
+
+/* Thin low horizon mist tinted to the arena's cool teal-slate, keeping sky & foreground dark and rich */
+.f2.raid-boss .raid-haze {
+  position: absolute; left: -4%; right: -4%; top: 64%; height: 10%;
+  background: linear-gradient(180deg,
+    rgba(72,135,162,0) 0%,
+    rgba(92,162,190,.16) 48%,
+    rgba(76,142,170,.18) 64%,
+    rgba(60,115,142,0) 100%);
+}
+
+/* Lit stadium floor pools flanking the creature's shadow with seamless soft falloff */
+.f2.raid-boss .raid-pool { position: absolute; top: 67%; height: 28%; mix-blend-mode: color-dodge; }
+.f2.raid-boss .raid-pool.l {
+  left: -26%; width: 70%;
+  background: radial-gradient(ellipse 52% 48% at 44% 50%, rgba(165,222,248,.42) 0%, rgba(125,190,225,.18) 44%, rgba(90,160,205,0) 76%);
+}
+.f2.raid-boss .raid-pool.r {
+  right: -26%; width: 68%;
+  background: radial-gradient(ellipse 52% 48% at 56% 50%, rgba(165,222,248,.38) 0%, rgba(125,190,225,.16) 44%, rgba(90,160,205,0) 76%);
+}
+
+/* Subtle bottom corner framing BEHIND pilot, player drone, and HUD */
+.f2.raid-boss .raid-fg {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 18%;
+  background:
+    radial-gradient(ellipse 55% 100% at 0% 100%, rgba(2,6,16,.34) 0%, rgba(2,6,16,0) 72%),
+    radial-gradient(ellipse 55% 100% at 100% 100%, rgba(2,6,16,.34) 0%, rgba(2,6,16,0) 72%);
+}
+
+/* Giant cast floor shadow: darkest directly below the monster, spreading wide and forward toward the player */
 .f2.raid-boss .raid-boss-shadow {
-  left: 2%; right: auto; top: 70.5%; width: 104%; height: 24%; z-index: 1;
-  background: radial-gradient(ellipse at 62% 4%, rgba(0,0,0,.96) 0%, rgba(0,0,0,.82) 34%, rgba(0,0,0,.42) 62%, rgba(0,0,0,0) 82%);
-  transform: perspective(420px) rotateX(44deg); transform-origin: 62% 0%;
-  filter: blur(5px);
+  left: -2%; right: auto; top: 68.5%; width: 108%; height: 30%; z-index: 1;
+  border-radius: 0;
+  background:
+    radial-gradient(ellipse 48% 24% at 58% 18%, rgba(0,2,8,.98) 0%, rgba(0,2,8,.88) 46%, rgba(0,2,8,0) 82%),
+    radial-gradient(ellipse 62% 50% at 50% 42%, rgba(0,2,10,.86) 0%, rgba(0,2,10,.56) 44%, rgba(0,2,10,.20) 68%, rgba(0,2,10,0) 86%),
+    radial-gradient(ellipse 44% 48% at 44% 66%, rgba(0,2,10,.52) 0%, rgba(0,2,10,.22) 48%, rgba(0,2,10,0) 80%);
+  filter: none;
 }
+
+/* Boss silhouette lighting: remove all-around pale sticker outline; add masked directional top highlights & dark underside */
+.f2.raid-boss .f2-enemy .f2-bob { position: relative; }
 .f2.raid-boss .f2-enemy .raid-boss-img {
-  filter: drop-shadow(0 18px 22px rgba(0,0,0,.65)) drop-shadow(0 0 18px color-mix(in srgb, var(--raid-aura, #F59E0B) 55%, transparent))
-          drop-shadow(0 -2.5px 1.5px rgba(230,242,255,.7)) drop-shadow(-2px -1px 1px rgba(230,242,255,.4)) drop-shadow(2px -1px 1px rgba(230,242,255,.4));
+  filter: drop-shadow(0 18px 22px rgba(0,0,0,.74)) drop-shadow(0 0 16px color-mix(in srgb, var(--raid-aura, #F59E0B) 42%, transparent));
 }
-/* pilot contact shadow: canvas can't hold pseudo-elements, so the shadow is painted on the field in the back layer */
+.f2.raid-boss .f2-enemy .raid-boss-shade,
+.f2.raid-boss .f2-enemy .raid-boss-spec {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  pointer-events: none;
+  animation: raidBossHover 3.6s ease-in-out infinite;
+}
+@supports ((-webkit-mask-image: url("")) or (mask-image: url(""))) {
+  .f2.raid-boss .f2-enemy .raid-boss-shade,
+  .f2.raid-boss .f2-enemy .raid-boss-spec {
+    -webkit-mask-size: contain; mask-size: contain;
+    -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+    -webkit-mask-position: center; mask-position: center;
+  }
+  .f2.raid-boss .f2-enemy .raid-boss-shade {
+    mix-blend-mode: multiply;
+    background: linear-gradient(180deg,
+      rgba(4,10,24,0) 0%,
+      rgba(4,10,24,0) 48%,
+      rgba(4,10,24,.30) 68%,
+      rgba(2,6,18,.56) 88%,
+      rgba(1,4,14,.68) 100%);
+  }
+  /* Neutral crisp stadium white with overlay/color-dodge preserves each boss's own colors while lighting upper armor */
+  .f2.raid-boss .f2-enemy .raid-boss-spec {
+    mix-blend-mode: color-dodge;
+    background:
+      radial-gradient(ellipse 56% 24% at 54% 8%, rgba(235,244,250,.56) 0%, rgba(190,206,218,.24) 48%, rgba(190,206,218,0) 80%),
+      radial-gradient(ellipse 44% 32% at 18% 18%, rgba(235,244,250,.52) 0%, rgba(190,206,218,.22) 46%, rgba(190,206,218,0) 76%),
+      radial-gradient(ellipse 42% 30% at 86% 16%, rgba(235,244,250,.48) 0%, rgba(190,206,218,.20) 46%, rgba(190,206,218,0) 76%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .f2.raid-boss .f2-enemy .raid-boss-shade,
+  .f2.raid-boss .f2-enemy .raid-boss-spec { animation: none; }
+}
+
+/* Contact shadows under pilot and player drone */
 .f2.raid-boss .raid-pshadow { position: absolute; left: -1%; bottom: -0.6%; width: 17%; height: 2.2%; border-radius: 50%;
   background: radial-gradient(ellipse, rgba(0,0,0,.85) 0%, rgba(0,0,0,.5) 50%, rgba(0,0,0,0) 76%); }
 .f2.raid-boss .f2-mine::before {
