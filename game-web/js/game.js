@@ -1031,9 +1031,12 @@
     if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
     const mon = Math.floor(Number(e.mon)), lat = Number(e.lat), lon = Number(e.lon);
     if (!(mon > 0) || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+    const sp = monByNum(mon);
+    if (!sp || sp.starter) return null;
     const ivs = (Array.isArray(e.ivs) ? e.ivs : []).slice(0, 3).map(v => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(0, Math.min(15, n)) : 13; });
     while (ivs.length < 3) ivs.push(13);
-    const out = { key: typeof e.key === 'string' && e.key ? e.key.slice(0, 64) : 'beast-' + mon, mon, rarity: typeof e.rarity === 'string' ? e.rarity : 'epic',
+    const validRar = typeof e.rarity === 'string' && D.RARITY.some(r => r.id === e.rarity) ? e.rarity : (sp.rarity || 'epic');
+    const out = { key: typeof e.key === 'string' && e.key ? e.key.slice(0, 64) : 'beast-' + mon, mon, rarity: validRar,
       sex: e.sex === 'f' ? 'f' : 'm', ivs, lvlOff: Math.max(-5, Math.min(5, Math.floor(Number(e.lvlOff)) || 0)), shiny: !!e.shiny,
       lat, lon, seed: Number.isFinite(Number(e.seed)) ? Number(e.seed) : 1, at: Number(e.at) || 0 };
     if (typeof e.pilot === 'string' && e.pilot) out.pilot = e.pilot;
@@ -16872,25 +16875,30 @@
     if (!save.crew || typeof save.crew !== 'object') {
       save.crew = { weekId: '', contrib: 0, claimedWeek: '', raidWeekId: '', raidDmg: 0, raidHits: [], raidRunsDay: '', raidRunsUsed: 0, raidClaimedWeek: '', raidScoreSum: 0, raidScoreRuns: 0 };
     }
+    const okDate = s => typeof s === 'string' && /^d{4}-d{2}-d{2}$/.test(s);
     const wk = crewWeekId(nowMs);
-    if (save.crew.weekId !== wk) {
+    if (!okDate(save.crew.weekId) || wk > save.crew.weekId) {
       save.crew.weekId = wk;
       save.crew.contrib = 0;
     }
-    if (save.crew.raidWeekId !== wk) {
+    if (!okDate(save.crew.raidWeekId) || wk > save.crew.raidWeekId) {
       save.crew.raidWeekId = wk;
       save.crew.raidDmg = 0;
       save.crew.raidHits = [];
       save.crew.raidScoreSum = 0;
       save.crew.raidScoreRuns = 0;
     }
+    if (!Number.isFinite(Number(save.crew.contrib)) || Number(save.crew.contrib) < 0) save.crew.contrib = 0;
+    if (!Number.isFinite(Number(save.crew.raidDmg)) || Number(save.crew.raidDmg) < 0) save.crew.raidDmg = 0;
     if (!Number.isFinite(Number(save.crew.raidScoreSum)) || Number(save.crew.raidScoreSum) < 0) save.crew.raidScoreSum = 0;
     if (!Number.isFinite(Number(save.crew.raidScoreRuns)) || Number(save.crew.raidScoreRuns) < 0) save.crew.raidScoreRuns = 0;
     const dk = typeof dcDayKey === 'function' ? dcDayKey(nowMs) : new Date(nowMs).toISOString().slice(0, 10);
-    if (save.crew.raidRunsDay !== dk) {
+    if (!okDate(save.crew.raidRunsDay) || dk > save.crew.raidRunsDay) {
       save.crew.raidRunsDay = dk;
       save.crew.raidRunsUsed = 0;
     }
+    if (!Number.isFinite(Number(save.crew.raidRunsUsed)) || Number(save.crew.raidRunsUsed) < 0) save.crew.raidRunsUsed = 0;
+    save.crew.raidRunsUsed = Math.floor(Number(save.crew.raidRunsUsed));
     return save.crew;
   }
   // Crew size = you + your friends. While the friends list is still loading, use the last known count
@@ -17061,7 +17069,11 @@
       </div>`;
     const el = openLayer(html);
     wireClose(el);
+    let rewAdded = false;
     $('#rew-drone-add', el).onclick = () => {
+      if (rewAdded) return;
+      rewAdded = true;
+      const btn = $('#rew-drone-add', el); if (btn) btn.disabled = true;
       const isNewDex = dexDroneIsNew(d);   // before the Dex is marked
       save.drones.push(d);
       if (d.evolved && evoOf(d.mon)) markDexEvo(d.mon, true, d.shiny);
@@ -17899,7 +17911,8 @@
   function ensureBeeperState(nowMs = trustedNow()) {
     if (!save.beeper || typeof save.beeper !== 'object') save.beeper = { dayKey: '', rescuesUsed: 0, active: null };
     const dk = typeof dcDayKey === 'function' ? dcDayKey(nowMs) : new Date(nowMs).toISOString().slice(0, 10);
-    if (save.beeper.dayKey !== dk) {
+    const okBeeperDay = typeof save.beeper.dayKey === 'string' && /^d{4}-d{2}-d{2}$/.test(save.beeper.dayKey);
+    if (!okBeeperDay || dk > save.beeper.dayKey) {
       save.beeper.dayKey = dk;
       save.beeper.rescuesUsed = 0;
       save.beeper.active = null;
