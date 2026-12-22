@@ -3777,7 +3777,7 @@
       gymCands[0].kind = 'gym';
     }
     for (const sp of clean) { sp.tile = tk; if (temp) { sp.noBando = true; sp.tempTile = true; } }
-    for (const sp of clean) if (isRotatedStoreKind(sp.kind) || sp.kind === 'casino') { sp.kind = 'shop'; if (sp.shopLabel !== undefined) { sp.label = sp.shopLabel; delete sp.shopLabel; } }
+    for (const sp of clean) if (isRotatedStoreKind(sp.kind) || sp.kind === 'casino' || sp.kind === 'raidshop') { sp.kind = 'shop'; if (sp.shopLabel !== undefined) { sp.label = sp.shopLabel; delete sp.shopLabel; } }
     // CA-17: real-map tiles with no store get a deterministic extra store ~35% of the time
     if (!clean.some(s => s.kind === 'shop')) {
       const rs = rngFrom(`${D.WORLD_SEED}|xshop|${tx}|${ty}`);
@@ -3901,7 +3901,7 @@
   const REG_RECHECK_MS = 30 * 86400000;      // re-ask Overpass after 30 days and ADD any new places
   const REG_RECHECK_GEN_MS = 86400000;       // an "empty" tile is re-checked after a day
   const REG_REMOTE_TIMEOUT_MS = 5000;
-  const REG_KINDS = ['battle', 'gym', 'bando', 'exchange', 'shop', 'merch', 'casino', 'propstop'];
+  const REG_KINDS = ['battle', 'gym', 'bando', 'exchange', 'shop', 'merch', 'casino', 'raidshop', 'propstop'];
   const regMem = new Map();                  // tileKey -> entry
   const regSyncState = new Map();            // tileKey -> 'busy' | 'done' (shared copy checked this session)
   const regRecheckBusy = new Set();
@@ -3914,7 +3914,7 @@
   function regPack(sp) {
     let k = sp.kind, l = sp.label;
     if (k === 'gym' || k === 'bando' || k === 'exchange') { k = 'battle'; if (sp.parkLabel !== undefined) l = sp.parkLabel; else if (sp.fieldLabel !== undefined) l = sp.fieldLabel; }
-    else if (k === 'casino' || isRotatedStoreKind(k)) { k = 'shop'; if (sp.shopLabel !== undefined) l = sp.shopLabel; }
+    else if (k === 'casino' || k === 'raidshop' || isRotatedStoreKind(k)) { k = 'shop'; if (sp.shopLabel !== undefined) l = sp.shopLabel; }
     const o = { id: String(sp.id), k, la: Number(sp.lat), lo: Number(sp.lon) };
     if (l) o.l = String(l).slice(0, 120);
     if (sp.poiName) o.pn = String(sp.poiName).slice(0, 120);
@@ -4271,7 +4271,7 @@
     }
   }
   // NWC-EVENT (REMOVE-CLAUSE: drop the nwcgym and nwcshop keys)
-  const PIN_SIZE = { battle: [58, 64], gym: [52, 96], shop: [62, 60], propstop: [56, 62], bando: [56, 58], merch: [62, 60], casino: [62, 60], exchange: [62, 120], nwcgym: [110, 200], nwcshop: [62, 60] };
+  const PIN_SIZE = { battle: [58, 64], gym: [52, 96], shop: [62, 60], propstop: [56, 62], bando: [56, 58], merch: [62, 60], casino: [62, 60], raidshop: [62, 80], exchange: [62, 120], nwcgym: [110, 200], nwcshop: [62, 60] };
   // ------------------------------------------------------------------ b43 Bando (t231u)
   // t440u: which clothing stores are Infinity Loops Merch rotates each local calendar day
   // (same layout for everyone on that day). ?storeday=N overrides the seed for tests.
@@ -4375,7 +4375,7 @@
       if (sk !== 'shop') { copy.kind = sk; copy.shopLabel = copy.label; copy.label = storeLabelOf(sk); }
       else copy.label = copy.label || 'Clothing Store';
     }
-    return applyCasino(copy);
+    return applyRaidShop(applyCasino(copy));
   }
   // Whoop Casino (pt811u/pt815u): about 1 in 4 clothing stores is a Whoop Casino. Picked from the store's stable id only
   // (never the date or the player), so every pilot sees the same casinos. Infinity Loops Merch keeps priority: on a day a
@@ -4388,6 +4388,19 @@
     sp.label = 'Whoop Casino';
     return sp;
   }
+  // Raid Shop map location: about 1 in 8 clothing stores overall is a Raid Shop. Picked from the store's stable id only
+  // (never the date or the player), with its own salt, so every pilot sees the same Raid Shops. It only converts a plain
+  // clothing store left after the daily store type and the Whoop Casino, so Merch days stay Merch, casinos stay casinos and
+  // event stores (NWC pop-up) are never Raid Shops. Special spots are added later and never pass through here.
+  const RAID_SHOP_PER_MILLE = 250;
+  function isRaidShopId(id) { return (hash32(String(id) + '|raid-shop') >>> 3) % 1000 < RAID_SHOP_PER_MILLE; }
+  function applyRaidShop(sp) {
+    if (!sp || sp.kind !== 'shop' || sp.special || sp.id === 'nwc-shop' || (window.NWC && NWC.isEventShop && NWC.isEventShop(sp)) || !isRaidShopId(sp.id)) return sp;
+    sp.shopLabel = sp.label;
+    sp.kind = 'raidshop';
+    sp.label = 'Raid Shop';
+    return sp;
+  }
   // Fix E: the "always have an Infinity Loops Merch nearby" pick used to depend on which tiles were loaded around you,
   // so the same store flipped between a Clothing Store and Merch as you walked away and came back. Now it only looks at
   // the store's own map tile (always loaded whole): a tile with no daily Merch turns its first store into Merch on some
@@ -4395,7 +4408,7 @@
   const MERCH_TILE_EXTRA = 12;   // ~1 in 12 merch-less tiles get one extra per day, so overall stays close to ~1 in 4 (measured 0.26 -> ~0.32)
   function ensureNearbyMerch(list) {
     if (!list || !list.length) return list;
-    for (const s of list) if (s.kind === 'casino') { s.kind = 'shop'; if (s.shopLabel !== undefined) { s.label = s.shopLabel; delete s.shopLabel; } }
+    for (const s of list) if (s.kind === 'casino' || s.kind === 'raidshop') { s.kind = 'shop'; if (s.shopLabel !== undefined) { s.label = s.shopLabel; delete s.shopLabel; } }
     const byTile = new Map();
     for (const s of list) {
       if (s.kind !== 'shop' && s.kind !== 'merch') continue;
@@ -4413,7 +4426,7 @@
       pick.kind = 'merch';
       pick.label = 'Infinity Loops Merch';
     }
-    for (const s of list) applyCasino(s);
+    for (const s of list) applyRaidShop(applyCasino(s));
     return list;
   }
   function relabelShopsForStoreDay() {
@@ -4600,7 +4613,8 @@
         // Xmas update M: a few twinkling light dots over shops / merch / gyms during the event (CSS opacity only).
         const twinkle = (xmasOn() && (s.kind === 'shop' || s.kind === 'merch' || s.kind === 'gym')) ? '<span class="xmas-twinkle" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' : '';
         // NWC-EVENT (REMOVE-CLAUSE: 'nwcgym' branch of the gym cooldown pill in this marker template)
-        el.innerHTML = `<div class="sm-dist"><canvas data-draw="mappin" data-kind="${s.icon || s.kind}" width="${w * 2}" height="${h * 2}" style="width:${w}px;height:${h}px"></canvas>${twinkle}${(s.kind === 'gym' || s.kind === 'nwcgym') ? '<div class="gym-cd-pill hidden"></div>' : ''}</div>`;
+        const raidBeams = s.kind === 'raidshop' ? '<span class="rs-beams" aria-hidden="true"><i class="rs-beam rs-beam-l"></i><i class="rs-beam rs-beam-r"></i></span>' : '';
+        el.innerHTML = `<div class="sm-dist">${raidBeams}<canvas data-draw="mappin" data-kind="${s.icon || s.kind}" width="${w * 2}" height="${h * 2}" style="width:${w}px;height:${h}px"></canvas>${twinkle}${(s.kind === 'gym' || s.kind === 'nwcgym') ? '<div class="gym-cd-pill hidden"></div>' : ''}</div>`;
         el.dataset.cooling = spotCooling(s) ? '1' : '0';
         const pinCv = el.querySelector('canvas');
         if (pinCv && S.drawMapPin) S.drawMapPin(pinCv, s.icon || s.kind, { cooling: spotCooling(s) });
@@ -5588,7 +5602,7 @@
     ctx.beginPath(); ctx.arc(bx - 1, by - 1, 2.0, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
-  const POI_SPAWN_KINDS = new Set(['propstop', 'gym', 'battle', 'shop', 'bando', 'merch', 'casino']);
+  const POI_SPAWN_KINDS = new Set(['propstop', 'gym', 'battle', 'shop', 'bando', 'merch', 'casino', 'raidshop']);
   function spawnFitsBuffers(lat, lon, existingSpawns, poiSpots, poiBufM, droneBufM) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
     const pt = { lat, lon };
@@ -6264,7 +6278,7 @@
   function interactSpot(id) {
     const s = spots.find(x => x.id === id);
     if (!s || justDragged() || stack.length) return;
-    const isGuardedSpot = (window.NWC && NWC.isEventGym(s)) || s.kind === 'propstop' || s.kind === 'bando' || s.kind === 'gym' || (s.kind !== 'shop' && s.kind !== 'merch' && s.kind !== 'exchange' && s.kind !== 'casino');
+    const isGuardedSpot = (window.NWC && NWC.isEventGym(s)) || s.kind === 'propstop' || s.kind === 'bando' || s.kind === 'gym' || (s.kind !== 'shop' && s.kind !== 'merch' && s.kind !== 'exchange' && s.kind !== 'casino' && s.kind !== 'raidshop');
     if (isGuardedSpot && !guardLocationAction()) return;
     // NWC-EVENT (REMOVE-CLAUSE: tapping the event gym and the event shop pin, 2 branches)
     if (window.NWC && NWC.isEventGym(s)) { recordLegitAnchor(); NWC.openGym(s); return; }
@@ -6274,6 +6288,10 @@
       return;
     }
     if (!reachable(s.lat, s.lon)) return;
+    if (s.kind === 'raidshop') {   // Raid Shop map location: same reach rule as every store
+      enterTarget(s.lat, s.lon, () => openRaidShop());
+      return;
+    }
     if (s.kind === 'casino') {
       preloadArt(CASINO_PRELOAD_ART);
       enterTarget(s.lat, s.lon, () => openCasino(s), { color: '#12061f' });

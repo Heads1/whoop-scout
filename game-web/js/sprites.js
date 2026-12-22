@@ -1360,7 +1360,7 @@ window.WhoopSprites.drawHeroFront = function (ctx, cx, cy, size, gear = {}, avat
   }
   const PIN_ART = {};
   // NWC-EVENT (REMOVE-CLAUSE: drop nwcgym and nwcshop pin kinds)
-  const PIN_KINDS = ['shop', 'gym', 'battle', 'propstop', 'bando', 'merch', 'casino', 'exchange', 'nwcgym', 'nwcshop', 'timhortons'];
+  const PIN_KINDS = ['shop', 'gym', 'battle', 'propstop', 'bando', 'merch', 'casino', 'raidshop', 'exchange', 'nwcgym', 'nwcshop', 'timhortons'];
   function repaintPinCanvases(kind) {
     if (typeof document === 'undefined') return;
     const cvs = document.querySelectorAll('canvas[data-draw="mappin"][data-kind="' + kind + '"]');

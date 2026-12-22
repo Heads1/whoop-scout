@@ -1938,3 +1938,50 @@
 @media (prefers-reduced-motion: reduce) {
   .raid-core-glow { animation: none !important; }
 }
+
+/* Raid Shop map pin: two spotlight beams sweeping from behind the horned building. Transform/opacity only. */
+.spot-marker.kind-raidshop .sm-dist { overflow: visible; }
+.spot-marker.kind-raidshop .sm-dist canvas { position: relative; z-index: 1; }
+.rs-beams { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 0; pointer-events: none; overflow: visible; }
+.rs-beam {
+  position: absolute;
+  left: 50%;
+  bottom: 40%;
+  width: 26px;
+  height: 92px;
+  margin-left: -13px;
+  pointer-events: none;
+  -webkit-transform-origin: 50% 100%;
+  transform-origin: 50% 100%;
+  -webkit-clip-path: polygon(40% 100%, 60% 100%, 100% 0, 0 0);
+  clip-path: polygon(40% 100%, 60% 100%, 100% 0, 0 0);
+  will-change: transform, opacity;
+}
+.rs-beam-l {
+  background: -webkit-linear-gradient(bottom, rgba(6, 150, 190, .95), rgba(8, 170, 210, .6) 55%, rgba(8, 170, 210, 0));
+  background: linear-gradient(to top, rgba(6, 150, 190, .95), rgba(8, 170, 210, .6) 55%, rgba(8, 170, 210, 0));
+  -webkit-animation: rsBeamL 5.2s ease-in-out infinite alternate;
+  animation: rsBeamL 5.2s ease-in-out infinite alternate;
+}
+.rs-beam-r {
+  background: -webkit-linear-gradient(bottom, rgba(220, 30, 55, .95), rgba(230, 40, 65, .6) 55%, rgba(230, 40, 65, 0));
+  background: linear-gradient(to top, rgba(220, 30, 55, .95), rgba(230, 40, 65, .6) 55%, rgba(230, 40, 65, 0));
+  -webkit-animation: rsBeamR 6.4s ease-in-out infinite alternate;
+  animation: rsBeamR 6.4s ease-in-out infinite alternate;
+}
+@-webkit-keyframes rsBeamL { 0% { -webkit-transform: rotate(-56deg); opacity: .7; } 50% { opacity: 1; } 100% { -webkit-transform: rotate(-16deg); opacity: .75; } }
+@keyframes rsBeamL { 0% { transform: rotate(-56deg); opacity: .7; } 50% { opacity: 1; } 100% { transform: rotate(-16deg); opacity: .75; } }
+@-webkit-keyframes rsBeamR { 0% { -webkit-transform: rotate(54deg); opacity: .75; } 50% { opacity: 1; } 100% { -webkit-transform: rotate(14deg); opacity: .7; } }
+@keyframes rsBeamR { 0% { transform: rotate(54deg); opacity: .75; } 50% { opacity: 1; } 100% { transform: rotate(14deg); opacity: .7; } }
+#app.env-night .rs-beam-l, html.ws-night .rs-beam-l {
+  background: -webkit-linear-gradient(bottom, rgba(103, 232, 249, 1), rgba(56, 220, 245, .6) 55%, rgba(56, 220, 245, 0));
+  background: linear-gradient(to top, rgba(103, 232, 249, 1), rgba(56, 220, 245, .6) 55%, rgba(56, 220, 245, 0));
+}
+#app.env-night .rs-beam-r, html.ws-night .rs-beam-r {
+  background: -webkit-linear-gradient(bottom, rgba(255, 96, 112, 1), rgba(255, 80, 100, .6) 55%, rgba(255, 80, 100, 0));
+  background: linear-gradient(to top, rgba(255, 96, 112, 1), rgba(255, 80, 100, .6) 55%, rgba(255, 80, 100, 0));
+}
+@media (prefers-reduced-motion: reduce) {
+  .rs-beam-l { -webkit-animation: none; animation: none; -webkit-transform: rotate(-40deg); transform: rotate(-40deg); opacity: .85; }
+  .rs-beam-r { -webkit-animation: none; animation: none; -webkit-transform: rotate(38deg); transform: rotate(38deg); opacity: .85; }
+}
