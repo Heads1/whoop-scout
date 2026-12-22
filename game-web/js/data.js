@@ -1221,6 +1221,20 @@ window.wsXmasEventOn = function (opts) {
   } catch (e) { /* ignore */ }
 })();
 
+// RAID CLOTHING: 20 raid pieces (see RAID_CLOTHING in player.js), sold only in the Raid Shop for Raid Boss Tokens.
+// raid: true keeps them out of every clothing / merch store.
+(function () {
+  try {
+    var P = window.WS_PLAYER;
+    if (!P || !Array.isArray(P.RAID_CLOTHING)) return;
+    var CAT = { top: 'Top', bottom: 'Bottom', shoe: 'Footwear', acc: 'Gear', pack: 'Pack' };
+    P.RAID_CLOTHING.forEach(function (it) {
+      WS_DATA.CLOTHES_CATALOG.push({ key: it.slot + ':' + it.id, slot: it.slot, id: it.id, cat: CAT[it.slot], raid: true,
+        name: it.label, price: 200, desc: it.label + ', sold only in the Raid Shop.' });
+    });
+  } catch (e) { /* ignore */ }
+})();
+
 // GEN 2 COSMIC CLOTHING (pt756u / pt759u): the 22 cosmic items (see COSMIC_CLOTHING in player.js). Tagged gen2: true, so
 // gen2ItemLocked() keeps them out of every store until Gen 2 is live (Jan 2, 2027); cosmic: true keeps them out of the regular
 // carried stock (they have their own Cosmic stock slot in the clothing stores).

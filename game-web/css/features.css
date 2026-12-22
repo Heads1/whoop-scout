@@ -1985,3 +1985,34 @@
   .rs-beam-l { -webkit-animation: none; animation: none; -webkit-transform: rotate(-40deg); transform: rotate(-40deg); opacity: .85; }
   .rs-beam-r { -webkit-animation: none; animation: none; -webkit-transform: rotate(38deg); transform: rotate(38deg); opacity: .85; }
 }
+
+/* RAID CLOTHING: full-set glow around the player's own character (drop-shadow follows the silhouette; no box, no clip) */
+.raid-set-glow { -webkit-animation: raidSetGlowPulse 2.6s ease-in-out infinite; animation: raidSetGlowPulse 2.6s ease-in-out infinite; }
+@-webkit-keyframes raidSetGlowPulse {
+  0%, 100% { -webkit-filter: drop-shadow(0 0 3px var(--raid-glow)) drop-shadow(0 0 7px var(--raid-glow)); }
+  50% { -webkit-filter: drop-shadow(0 0 6px var(--raid-glow)) drop-shadow(0 0 14px var(--raid-glow)) drop-shadow(0 0 22px var(--raid-glow)); }
+}
+@keyframes raidSetGlowPulse {
+  0%, 100% { filter: drop-shadow(0 0 3px var(--raid-glow)) drop-shadow(0 0 7px var(--raid-glow)); }
+  50% { filter: drop-shadow(0 0 6px var(--raid-glow)) drop-shadow(0 0 14px var(--raid-glow)) drop-shadow(0 0 22px var(--raid-glow)); }
+}
+#app.env-night #hero.raid-set-glow { -webkit-animation-name: raidSetGlowPulseNight; animation-name: raidSetGlowPulseNight; }
+@-webkit-keyframes raidSetGlowPulseNight {
+  0%, 100% { -webkit-filter: drop-shadow(0 0 3px var(--raid-glow)) drop-shadow(0 0 8px var(--raid-glow)) drop-shadow(0 0 12px rgba(254,240,138,.78)) drop-shadow(0 4px 6px rgba(15,23,42,.5)); }
+  50% { -webkit-filter: drop-shadow(0 0 6px var(--raid-glow)) drop-shadow(0 0 15px var(--raid-glow)) drop-shadow(0 0 22px var(--raid-glow)) drop-shadow(0 0 12px rgba(254,240,138,.78)) drop-shadow(0 4px 6px rgba(15,23,42,.5)); }
+}
+@keyframes raidSetGlowPulseNight {
+  0%, 100% { filter: drop-shadow(0 0 3px var(--raid-glow)) drop-shadow(0 0 8px var(--raid-glow)) drop-shadow(0 0 12px rgba(254,240,138,.78)) drop-shadow(0 4px 6px rgba(15,23,42,.5)); }
+  50% { filter: drop-shadow(0 0 6px var(--raid-glow)) drop-shadow(0 0 15px var(--raid-glow)) drop-shadow(0 0 22px var(--raid-glow)) drop-shadow(0 0 12px rgba(254,240,138,.78)) drop-shadow(0 4px 6px rgba(15,23,42,.5)); }
+}
+#app.env-dusk #hero.raid-set-glow, #app.env-dawn #hero.raid-set-glow { -webkit-animation-name: raidSetGlowPulseDusk; animation-name: raidSetGlowPulseDusk; }
+@keyframes raidSetGlowPulseDusk {
+  0%, 100% { filter: drop-shadow(0 0 3px var(--raid-glow)) drop-shadow(0 0 7px var(--raid-glow)) drop-shadow(0 0 7px rgba(253,186,116,.55)); }
+  50% { filter: drop-shadow(0 0 6px var(--raid-glow)) drop-shadow(0 0 14px var(--raid-glow)) drop-shadow(0 0 22px var(--raid-glow)) drop-shadow(0 0 7px rgba(253,186,116,.55)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .raid-set-glow { -webkit-animation: none; animation: none; -webkit-filter: drop-shadow(0 0 5px var(--raid-glow)) drop-shadow(0 0 11px var(--raid-glow)); filter: drop-shadow(0 0 5px var(--raid-glow)) drop-shadow(0 0 11px var(--raid-glow)); }
+}
+.raid-cloth-grid { display: grid; flex-shrink: 0; grid-template-columns: 1fr 1fr; gap: 10px; }
+.raid-cloth-card { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px; }
+.raid-cloth-prev { width: 100%; height: auto; aspect-ratio: 3 / 4; display: block; }

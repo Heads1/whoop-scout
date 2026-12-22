@@ -1411,6 +1411,7 @@
       if (!canUse('hat', s.avatar.hat, P_.HATS)) s.avatar.hat = 'cap_fwd';
       if (!canUse('eyewear', s.avatar.eyewear, P_.EYEWEAR)) s.avatar.eyewear = 'none';
       if (!canUse('pack', s.avatar.pack, P_.PACKS)) s.avatar.pack = 'default';
+      if (s.avatar.raidGoggles && !ownSet.has('acc:' + s.avatar.raidGoggles)) s.avatar.raidGoggles = '';   // RAID CLOTHING
       for (const ak of ['headphones', 'neckGoggles', 'noseRing']) {
         if (s.avatar[ak] && !ownSet.has(`acc:${ak}`)) s.avatar[ak] = false;
       }
@@ -1743,6 +1744,7 @@
     if (Date.now() - lastBackupAt >= BAK_EVERY_MS) { lastBackupAt = Date.now(); rotateBackup(account.uid, json, progressScore(save)); }
   }
   function persist() {
+    try { updateRaidSetGlow(); } catch (e) { }   // RAID CLOTHING full-set glow
     try { gen2SweepDrones(); } catch (e) { }   // GEN2-LOCK: a Gen 2 drone that just arrived is held, never dropped
     // prune old cleared spawns (> 1 day)
     const cutoff = Date.now() - 86400000;
@@ -2498,6 +2500,7 @@
         }
       } catch (e) { console.warn('draw failed', t, e); }
     });
+    try { updateRaidSetGlow(); } catch (e) { }   // RAID CLOTHING full-set glow
     if (root.querySelector && root.querySelector('canvas[data-spin]')) ensureSpinLoop();
   }
   const iconCanvas = (kind, p, a, size = 34, fx = '') => `<canvas data-draw="icon" data-kind="${kind}" data-p="${p}" data-a="${a}" ${fx ? `data-fx="${fx}"` : ''} width="${size * 2}" height="${size * 2}" style="width:${size}px;height:${size}px"></canvas>`;
@@ -9848,6 +9851,31 @@
 
   // ------------------------------------------------------------------ clothing store
   const SHOP_WINDOW_MS = 3 * 3600 * 1000;
+  // RAID CLOTHING full-set glow: softly pulsing glow around the player's own character while the hoodie, goggles, pants and
+  // boots of the same raid set are worn (bag not required). CSS drop-shadow follows the drawn silhouette, so nothing is boxed.
+  const RAID_GLOW_SEL = '#hero, #pilot-herofull, #cust-full, canvas[data-draw="herobattle"]';
+  function updateRaidSetGlow() {
+    const P = window.WS_PLAYER;
+    let set = null;
+    try { set = (save && save.avatar && P && P.raidSetGlow) ? P.raidSetGlow(save.avatar, save.gear) : null; } catch (e) { set = null; }
+    document.querySelectorAll(RAID_GLOW_SEL).forEach(c => {
+      if (set) {
+        if (c.dataset.raidGlow !== set.boss) { c.dataset.raidGlow = set.boss; c.style.setProperty('--raid-glow', set.color); }
+        c.classList.add('raid-set-glow');
+      } else if (c.classList.contains('raid-set-glow')) {
+        c.classList.remove('raid-set-glow'); delete c.dataset.raidGlow; c.style.removeProperty('--raid-glow');
+      }
+    });
+  }
+  // RAID CLOTHING: owned raid goggles show as toggles in the wardrobe Gear tab, same tile style as the other accessories.
+  function raidGoggleTiles() {
+    const P = window.WS_PLAYER;
+    const list = ((P && P.RAID_CLOTHING) || []).filter(it => it.slot === 'acc' && isClothOwned('acc', it.id));
+    if (!list.length) return '';
+    const a = save.avatar || {};
+    return `<div class="card"><div class="cust-toggles">${list.map(t =>
+      `<button type="button" class="cust-toggle ${a.raidGoggles === t.id ? 'on' : ''}" data-tog="${t.id}"><img src="${clothingIconUrl('acc', t.id)}" alt="${esc(t.label)}"><span>${esc(t.label)}</span></button>`).join('')}</div></div>`;
+  }
   const isClothOwned = (slot, id) => {
     if (D.CLOTHES_DEFAULTS && D.CLOTHES_DEFAULTS.includes(`${slot}:${id}`)) return true;
     return Array.isArray(save.ownedClothes) && save.ownedClothes.includes(`${slot}:${id}`);
@@ -9866,7 +9894,7 @@
     const cat = D.CLOTHES_CATALOG || [];
     const bySlot = {};
     // NWC-EVENT (KEEP: item.nwc keeps event clothes out of every regular store forever; they only came from raid drops and the pop-up shop)
-    for (const item of cat) { if (item.merch || item.xmas || item.nwc || item.cosmic || item.reward || gen2ItemLocked(item) || isNewCloth(item)) continue; (bySlot[item.slot] = bySlot[item.slot] || []).push(item); }   // Northeast Whoop Champs items are sold only in the event pop-up shop; NEW CLOTHING is added on top (newClothStock) so existing stock is unchanged
+    for (const item of cat) { if (item.merch || item.xmas || item.nwc || item.cosmic || item.reward || item.raid || gen2ItemLocked(item) || isNewCloth(item)) continue; (bySlot[item.slot] = bySlot[item.slot] || []).push(item); }   // Northeast Whoop Champs items are sold only in the event pop-up shop; NEW CLOTHING is added on top (newClothStock) so existing stock is unchanged
     const out = {};
     for (const sl of Object.keys(bySlot)) {
       const list = bySlot[sl].slice().sort((a, b) => (hash32(s.id + '|carry|' + a.key) - hash32(s.id + '|carry|' + b.key)) || a.key.localeCompare(b.key));
@@ -14325,8 +14353,8 @@
           }).join('')}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more eyewear at Clothing Stores!</div></div>
           <div class="card"><div class="card-title">FPV Gear &amp; Accessories (tap to toggle)</div>
           <div class="cust-toggles">${ownedAcc.map(t =>
-            `<button type="button" class="cust-toggle ${a[t.key] ? 'on' : ''}" data-tog="${t.key}"><img src="${clothingIconUrl('acc', t.key)}" alt="${esc(t.label)}"><span>${t.label}</span></button>`).join('')}</div>
-          <div class="muted" style="font-size:10.5px;margin-top:6px;">More accessories available at Clothing Stores!</div></div>`;
+            `<button type="button" class="cust-toggle ${(a[t.key] && !(t.key === 'fpvGoggles' && a.raidGoggles)) ? 'on' : ''}" data-tog="${t.key}"><img src="${clothingIconUrl('acc', t.key)}" alt="${esc(t.label)}"><span>${t.label}</span></button>`).join('')}</div>
+          <div class="muted" style="font-size:10.5px;margin-top:6px;">More accessories available at Clothing Stores!</div></div>${raidGoggleTiles()}`;
       } else if (activeTab === 'clothes') {
         out = `<div class="cust-subtabs">${CLOTH_CATS.map(cc =>
           `<button type="button" class="cust-subtab ${clothCat === cc.id ? 'on' : ''}" data-ccat="${cc.id}">${cc.label}</button>`).join('')}</div>`;
@@ -14369,7 +14397,7 @@
           }).join('')}${sweatTile}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more hats at Clothing Stores!</div></div>`;
         } else if (clothCat === 'pack') {
           if (a.pack === 'default') out += `<div class="card"><div class="card-title">Backpack Color</div>${swatchRow('packColor', P.CLOTHING_COLORS.pack)}</div>`;
-          out += `<div class="card"><div class="card-title">Backpacks</div><div class="cust-grid">${P.PACKS.map(pk => {
+          out += `<div class="card"><div class="card-title">Backpacks</div><div class="cust-grid">${P.PACKS.filter(pk => !pk.raid || isClothOwned('pack', pk.id)).map(pk => {
             const locked = pk.cosmetic && !save.cosmetics.includes(pk.cosmetic);
             return `<button type="button" class="cust-item ${pk.cosmetic ? `leader cosmetic-btn ${locked ? '' : 'unlocked'} ${a.pack === pk.id ? 'equipped' : ''}` : ''} ${a.pack === pk.id ? 'on' : ''}" ${pk.cosmetic ? `data-cos="${esc(pk.cosmetic)}"` : ''} data-set="pack" data-v="${pk.id}" ${locked ? 'disabled' : ''}>
               ${pk.cosmetic ? `<span class="cust-badge">${locked ? '🔒' : '★'}</span>` : ''}
@@ -14408,6 +14436,12 @@
       bodyEl.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => {
         const k = b.dataset.tog;
         if (!isClothOwned('acc', k)) return;
+        if (k.indexOf('raid_') === 0 && /_goggles$/.test(k)) {   // RAID CLOTHING goggles
+          save.avatar.raidGoggles = save.avatar.raidGoggles === k ? '' : k;
+          commit(true);
+          return;
+        }
+        if (k === 'fpvGoggles' && save.avatar.raidGoggles) { save.avatar.raidGoggles = ''; save.avatar.fpvGoggles = true; commit(true); return; }
         save.avatar[k] = !save.avatar[k];
         // NWC-EVENT (KEEP: same exclusivity, sweatband side)
         if (k === 'nwcSweatband' && save.avatar.nwcSweatband) save.avatar.hat = 'none';
@@ -15037,6 +15071,7 @@
     if (!chosen.updatedAt) chosen.updatedAt = Date.now();
     if (o.loser) saveConflictCopy(o.loser, o.why);
     save = chosen; saveLoaded = true; lastBackupAt = 0;
+    try { updateRaidSetGlow(); } catch (e) { }
     try { gen2SweepDrones(); } catch (e) { }   // GEN2-LOCK
     applyTestHooks();
     persistLocal();
@@ -16530,6 +16565,32 @@
     toast(`Unlocked ${a.name}!`, 'good');
     return { ok: true, aura: a };
   }
+  // RAID CLOTHING: 20 pieces sold only here, 200 Raid Boss Tokens each, unlocked forever in ownedClothes.
+  const RAID_CLOTH_COST = 200;
+  function raidClothItems() { return (D.CLOTHES_CATALOG || []).filter(x => x.raid); }
+  function buyRaidCloth(key) {
+    ensureRaidAuraState();
+    const it = raidClothItems().find(x => x.key === key);
+    if (!it) return { ok: false, reason: 'invalid' };
+    if (!Array.isArray(save.ownedClothes)) save.ownedClothes = [];
+    if (save.ownedClothes.includes(it.key)) return { ok: false, reason: 'owned' };
+    if (save.raidTokens < RAID_CLOTH_COST) {
+      toast(`Need ${RAID_CLOTH_COST} Raid Tokens (you have ${save.raidTokens}).`, 'warn');
+      return { ok: false, reason: 'funds' };
+    }
+    save.raidTokens -= RAID_CLOTH_COST;
+    save.ownedClothes.push(it.key);
+    persist();
+    playSfx('win');
+    toast(`Unlocked ${it.name}!`, 'good');
+    return { ok: true, item: it };
+  }
+  function raidClothPreviewAvatar(it) {
+    const a = Object.assign({}, save.avatar || {});
+    if (it.slot === 'acc') a.raidGoggles = it.id;
+    else a[it.slot] = it.id;
+    return a;
+  }
   let demonCoreOpLock = false;
   function buyDemonCore() {
     if (demonCoreOpLock) return { ok: false, reason: 'busy' };
@@ -17141,10 +17202,54 @@
           ${coreHtml}
           ${ringBar}
           <div class="raid-aura-grid">${cardsHtml}</div>
+          <div class="raid-cloth-grid">${raidClothItems().map(it => {
+            const owned = Array.isArray(save.ownedClothes) && save.ownedClothes.includes(it.key);
+            return `<div class="raid-aura-card raid-cloth-card ${owned ? 'owned' : ''}" data-raid-cloth="${esc(it.key)}">
+              <canvas class="raid-cloth-prev" data-raid-prev="${esc(it.key)}" width="150" height="200"></canvas>
+              <div class="raid-aura-info">
+                <div class="raid-aura-top">
+                  <div class="raid-aura-name">${esc(it.name)}</div>
+                  ${owned ? '<span class="raid-aura-price owned">✓ Owned</span>' : `<span class="raid-aura-price">🪙 ${RAID_CLOTH_COST} Tokens</span>`}
+                </div>
+                <div class="raid-aura-btns">${owned ? '' : `<button type="button" class="raid-aura-btn buy" data-rs-cloth="${esc(it.key)}" ${save.raidTokens >= RAID_CLOTH_COST ? '' : 'data-short="1"'}>Buy · ${RAID_CLOTH_COST} Tokens</button>`}</div>
+              </div>
+            </div>`;
+          }).join('')}</div>
           <button type="button" class="btn-ghost" data-close>Back</button>
         </div>`;
       wireClose(el);
       hydrate(gscreen);
+      gscreen.querySelectorAll('canvas[data-raid-prev]').forEach(cv => {
+        const it = raidClothItems().find(x => x.key === cv.dataset.raidPrev);
+        if (!it || !window.WS_PLAYER) return;
+        const av = raidClothPreviewAvatar(it);
+        const paint = () => { const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); WS_PLAYER.composeFull(x, 0, 0, cv.width, cv.height, av, save.gear, paint, { angle: it.slot === 'pack' ? 'back' : 'front' }); };
+        paint();
+      });
+      gscreen.querySelectorAll('[data-rs-cloth]').forEach(btn => {
+        btn.onclick = () => {
+          const key = btn.dataset.rsCloth;
+          const it = raidClothItems().find(x => x.key === key);
+          if (!it) return;
+          if (Array.isArray(save.ownedClothes) && save.ownedClothes.includes(key)) return;
+          if (save.raidTokens < RAID_CLOTH_COST) {
+            toast(`Need ${RAID_CLOTH_COST} Raid Tokens (you have ${save.raidTokens}).`, 'warn');
+            return;
+          }
+          let confirmed = false;
+          openConfirmModal({
+            title: `Buy ${it.name}?`,
+            message: `Spend ${RAID_CLOTH_COST} Raid Tokens to permanently unlock ${it.name}?`,
+            confirmLabel: `Buy (${RAID_CLOTH_COST} Tokens)`,
+            onConfirm: () => {
+              if (confirmed) return;
+              confirmed = true;
+              const r = buyRaidCloth(key);
+              if (r.ok) paintShop(el);
+            }
+          });
+        };
+      });
       const buyCoreBtn = $('#rs-buy-core', gscreen);
       if (buyCoreBtn) buyCoreBtn.onclick = () => {
         if (save.raidTokens < DEMON_CORE_COST) {

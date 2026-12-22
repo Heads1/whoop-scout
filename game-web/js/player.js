@@ -244,6 +244,52 @@
   ];
 
 
+  // ------------------------------------------------------------------ RAID CLOTHING (Raid Shop only, Raid Boss Tokens)
+  // 20 raid pieces: hoodie, forehead goggles, pants, boots and a back-worn drone bag for Volt Kraken, Bando Behemoth,
+  // Venom Moth and Void Hydra. Pre-coloured art, front view only (other angles alias to the front art, like NEW CLOTHING);
+  // the bags have their own art for every angle. Never sold in clothing stores (catalog entries carry raid: true).
+  const RAID_BOSSES = [
+    { boss: 'kraken',   name: 'Kraken',   glow: '#22D3EE' },
+    { boss: 'behemoth', name: 'Behemoth', glow: '#FBBF24' },
+    { boss: 'moth',     name: 'Moth',     glow: '#A3E635' },
+    { boss: 'hydra',    name: 'Hydra',    glow: '#FB923C' }
+  ];
+  const RAID_CLOTHING = [];
+  for (const rb of RAID_BOSSES) {
+    const b = rb.boss, n = rb.name;
+    RAID_CLOTHING.push({ slot: 'top', id: `raid_${b}_hoodie`, label: `${n} Hoodie`, boss: b });
+    RAID_CLOTHING.push({ slot: 'acc', id: `raid_${b}_goggles`, label: `${n} Goggles`, boss: b });
+    RAID_CLOTHING.push({ slot: 'bottom', id: `raid_${b}_pants`, label: `${n} Pants`, boss: b });
+    RAID_CLOTHING.push({ slot: 'shoe', id: `raid_${b}_boots`, label: `${n} Boots`, boss: b });
+    RAID_CLOTHING.push({ slot: 'pack', id: `raid_${b}_bag`, label: `${n} Drone Bag`, boss: b });
+  }
+  const RAID_GOGGLES = RAID_CLOTHING.filter(it => it.slot === 'acc').map(it => it.id);
+  const RAID_PACKS = RAID_CLOTHING.filter(it => it.slot === 'pack').map(it => it.id);
+  for (const it of RAID_CLOTHING) {
+    const meta = { id: it.id, label: it.label, frontOnly: true, raid: true };
+    if (it.slot === 'top') TOPS.push(Object.assign(meta, { tintable: false }));
+    else if (it.slot === 'bottom') BOTTOMS.push(Object.assign(meta, { bodies: ['m', 'f'] }));
+    else if (it.slot === 'shoe') SHOES.push(Object.assign(meta, { tintable: false }));
+    else if (it.slot === 'pack') PACKS.push(Object.assign(meta, { tintable: false, cosmetic: null }));
+  }
+  for (const it of RAID_CLOTHING) {
+    if (it.slot === 'pack') continue;   // bags ship angle art
+    const pre = { top: 'top_', bottom: 'bot_', shoe: 'shoe_' }[it.slot];
+    const keys = it.slot === 'acc' ? ['acc_' + it.id] : ['m', 'f'].map(g => pre + g + '_' + it.id);
+    for (const k of keys) for (const ang of ['front34', 'side', 'back34', 'back']) LAYER_ALIAS[ang + '/' + k] = k;
+  }
+  // Full raid set: hoodie, goggles, pants AND boots of the same raid boss (the bag is not required).
+  function raidSetGlow(avatar, gear) {
+    const a = resolveAvatar(avatar, gear);
+    for (const rb of RAID_BOSSES) {
+      const b = rb.boss;
+      if (a.top === `raid_${b}_hoodie` && a.raidGoggles === `raid_${b}_goggles` && a.bottom === `raid_${b}_pants` && a.shoe === `raid_${b}_boots`) {
+        return { boss: b, color: rb.glow };
+      }
+    }
+    return null;
+  }
+
   // ------------------------------------------------------------------ NEW CLOTHING (pt731u / pt737u)
   // 10 new clothing options. Each re-uses an existing garment template (same shape, outline and shading as its base
   // layer) with a new colourway / pattern / trim, so there are no new silhouettes.
@@ -389,6 +435,7 @@
       hat: hatCos ? hatCos.id : 'cap_fwd',
       hatColor: g.hatColor || '#0EA5E9',
       pack: packCos ? packCos.id : 'default',
+      raidGoggles: '',
       packColor: g.packColor || '#14B8A6',
       customPackColor: false,
       bg: '#BAE6FD'
@@ -431,6 +478,7 @@
     a.hat = validId(HATS, a.hat, 'cap_fwd');
     a.hatColor = validHex(a.hatColor, def.hatColor);
     a.pack = validId(PACKS, a.pack, 'default');
+    a.raidGoggles = RAID_GOGGLES.includes(a.raidGoggles) ? a.raidGoggles : '';
     a.packColor = validHex(a.packColor, def.packColor);
     a.customPackColor = !!(raw && raw.customPackColor);
     a.bg = validHex(a.bg, '#BAE6FD');
@@ -516,6 +564,7 @@
       const packFit = (g === "f" && ang === "front34") ? { dx: 6, dy: 2 } : null;
       if (a.pack === "prism") push("pack_prism", null, packFit);
       else if (a.pack === "camo") push("pack_camo", null, packFit);   // MULTIPROPS
+      else if (RAID_PACKS.includes(a.pack)) push("pack_" + a.pack, null, packFit);   // RAID CLOTHING
       else if (a.pack === "default") push("pack_default", a.packColor, packFit);
     }
 
@@ -560,6 +609,7 @@
         : (g === "f" && ang === "front34") ? { dx: 6, dy: 2 } : null;
       if (a.pack === "prism") push("pack_prism_straps", null, strapFit);
       else if (a.pack === "camo") push("pack_camo_straps", null, strapFit);   // MULTIPROPS
+      else if (RAID_PACKS.includes(a.pack)) push("pack_" + a.pack + "_straps", null, strapFit);   // RAID CLOTHING
       else if (a.pack === "default") push("pack_default_straps", a.packColor, strapFit);
     }
 
@@ -570,6 +620,7 @@
     if (isBack || ang === "side") {
       if (a.pack === "prism") push("pack_prism", null);
       else if (a.pack === "camo") push("pack_camo", null);   // MULTIPROPS
+      else if (RAID_PACKS.includes(a.pack)) push("pack_" + a.pack, null);   // RAID CLOTHING
       else if (a.pack === "default") push("pack_default", a.packColor);
     }
 
@@ -628,7 +679,8 @@
     }
 
     // 14. Forehead FPV goggles & Headphones
-    if (a.fpvGoggles) push("acc_fpv_goggles", null);
+    if (a.raidGoggles) push("acc_" + a.raidGoggles, null);   // RAID CLOTHING: raid goggles take the forehead goggles spot
+    else if (a.fpvGoggles) push("acc_fpv_goggles", null);
     if (a.headphones) push("acc_headphones", null);
     // NWC-EVENT (KEEP: foam finger layer)
     if (a.foamFinger) push("acc_foam_finger", null);
@@ -1286,7 +1338,7 @@
   window.WS_PLAYER = {
     W, H,
     BODIES, SKIN_TONES, FACES, HAIRSTYLES, HAIR_COLORS, FACIAL_HAIR,
-    EYEWEAR, TOGGLE_ACCESSORIES, TOPS, BOTTOMS, SHOES, HATS, PACKS, NEW_CLOTHING, COSMIC_CLOTHING, setGen2Clothing,
+    EYEWEAR, TOGGLE_ACCESSORIES, TOPS, BOTTOMS, SHOES, HATS, PACKS, NEW_CLOTHING, COSMIC_CLOTHING, RAID_CLOTHING, RAID_BOSSES, raidSetGlow, setGen2Clothing,
     CLOTHING_COLORS, BG_PASTELS, COSMETIC_TO_LAYER,
     defaultAvatar, normalizeAvatar, resolveAvatar, resolveHoodColor, listLayers,
     syncHatAndSweatband, SWEATBAND_FIT,
