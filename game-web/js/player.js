@@ -276,7 +276,10 @@
     if (it.slot === 'pack') continue;   // bags ship angle art
     const pre = { top: 'top_', bottom: 'bot_', shoe: 'shoe_' }[it.slot];
     const keys = it.slot === 'acc' ? ['acc_' + it.id] : ['m', 'f'].map(g => pre + g + '_' + it.id);
-    for (const k of keys) for (const ang of ['front34', 'side', 'back34', 'back']) LAYER_ALIAS[ang + '/' + k] = k;
+    for (const k of keys) for (const ang of ['front34', 'side', 'back34', 'back']) {
+      if (it.slot === 'acc' && (ang === 'back' || ang === 'back34')) LAYER_ALIAS[ang + '/' + k] = ang + '/acc_fpv_goggles';
+      else LAYER_ALIAS[ang + '/' + k] = k;
+    }
   }
   // Full raid set: hoodie, goggles, pants AND boots of the same raid boss (the bag is not required).
   function raidSetGlow(avatar, gear) {
@@ -580,14 +583,20 @@
     // only leave a cuff in the hem-to-shoe gap; shorts show the full crew sock.
     if (a.nwcSocks) push('acc_nwc_socks', null);
 
-    // 4. Shoes (under pants cuffs). Fixed-color event shoes (Red Crocs) keep their own art.
-    if (shoeObj && shoeObj.frontOnly) push(`shoe_${g}_${shoeObj.id}`, null);   // NEW CLOTHING: front-only art (other angles alias to the front file)
-    else push(`shoe_${g}_${a.shoe}`, (shoeObj && shoeObj.tintable === false) ? null : a.shoeColor);
+    // 4. Shoes (under pants cuffs; tall raid boots draw over pants cuffs below). Fixed-color event shoes (Red Crocs) keep their own art.
+    const raidBoot = !!(shoeObj && shoeObj.raid);
+    if (!raidBoot) {
+      if (shoeObj && shoeObj.frontOnly) push(`shoe_${g}_${shoeObj.id}`, null);   // NEW CLOTHING: front-only art (other angles alias to the front file)
+      else push(`shoe_${g}_${a.shoe}`, (shoeObj && shoeObj.tintable === false) ? null : a.shoeColor);
+    }
 
     // 5. Bottoms (under shirt hem)
     const botObj = BOTTOMS.find(b => b.id === a.bottom);
     if (botObj && botObj.frontOnly) push(`bot_${g}_${botObj.id}`, null);   // NEW CLOTHING: front-only art (other angles alias to the front file)
     else push(`bot_${g}_${a.bottom}`, a.bottomColor);
+
+    // 5b. Tall raid boots draw over pants cuffs so extended raid pants tuck cleanly into them
+    if (raidBoot) push(`shoe_${g}_${shoeObj.id}`, null);
 
     // 6. Top
     if (topObj && topObj.frontOnly) push(`top_${g}_${topObj.id}`, null);   // NEW CLOTHING: front-only art (other angles alias to the front file)
