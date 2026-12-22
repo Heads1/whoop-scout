@@ -725,13 +725,13 @@ window.WS_DATA = {
   // Test build 1.1.1-test1: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test2: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test3: in-game patch notes (shown once after updating, and from Settings).
-  // Test build 1.1.3-test5: in-game patch notes (shown once after updating, and from Settings).
+  // Test build 1.1.3-test6: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.1.3-test5',
+    version: '1.1.3-test6',
     sections: [
       { icon: '🪙', title: 'Raid Boss Tokens & Raid Shop', bullets: [
         'Raid Boss Tokens: Raid runs now earn Raid Boss Tokens based on the damage you deal compared with a target for your pilot level (about 5 tokens for a target-level run, up to 12). A run that lands the killing blow earns at least 5, and when your crew takes the boss down, the weekly victory reward adds 20–40 more tokens based on your average run score.',
-        'Raid Shop: Spend Raid Boss Tokens in the new Raid Shop. Open it from the 🔥 Raid Shop button on the Crew Raid screen, or find its horned building with moving spotlights on the map, at about 1 in 8 clothing stores.',
+        'Raid Shop: Spend Raid Boss Tokens in the new Raid Shop. Find its horned building with moving spotlights on the map, at about 1 in 8 clothing stores. Raid Shops can only be entered from the map.',
         'Boss Auras & Profile Ring: Unlock a Boss Aura (150 tokens each) for Volt Kraken, Bando Behemoth, Venom Moth or Void Hydra and put it on any of your drones. Set the aura as a ring around your profile picture, which your friends can see.',
         'Demon Core: Buy a Demon Core in the Raid Shop for 300 tokens. After "Are you sure?", it sets one of your drones to 15/15/15 IVs and is used up.'
       ] },
@@ -739,6 +739,10 @@ window.WS_DATA = {
         'Raid Outfits: Four raid sets, one for each raid boss, each with a hoodie, goggles, pants and boots. Every piece costs 200 tokens and is sold only in the Raid Shop.',
         'Raid Drone Bags: Four matching drone bags (200 tokens each) with custom straps and shoulder details you can see from the front. A raid bag is a skin over the real drone bag you own, so your real bag keeps doing its job. Once you own one, wear it from Clothes, then Packs, under Bag Skins.',
         'Full-Set Glow: Wear the hoodie, goggles, pants and boots of the same raid set and your character glows in that set\'s highlight color. The bag is optional.'
+      ] },
+      { icon: '🛠️', title: 'Fixes & Updates', bullets: [
+        'Raid Run Button: After your 2nd raid run of the day, the raid button now updates to show no runs left right away, without leaving and coming back.',
+        'Locked Signature Tune: Once a Signature Tune is locked in, only the tune you chose stays displayed.'
       ] },
       { icon: '🔒', title: 'Signature Tune, PowerHour & Passport', bullets: [
         'Signature Tune Lock: Picking a Gold Signature Tune now asks "Are you sure?" and then locks it to that drone permanently. A drone that already had a Signature Tune picked gets one final confirmed choice.',
