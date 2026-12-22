@@ -16875,7 +16875,7 @@
     if (!save.crew || typeof save.crew !== 'object') {
       save.crew = { weekId: '', contrib: 0, claimedWeek: '', raidWeekId: '', raidDmg: 0, raidHits: [], raidRunsDay: '', raidRunsUsed: 0, raidClaimedWeek: '', raidScoreSum: 0, raidScoreRuns: 0 };
     }
-    const okDate = s => typeof s === 'string' && /^d{4}-d{2}-d{2}$/.test(s);
+    const okDate = s => typeof s === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s);
     const wk = crewWeekId(nowMs);
     if (!okDate(save.crew.weekId) || wk > save.crew.weekId) {
       save.crew.weekId = wk;
@@ -17911,7 +17911,7 @@
   function ensureBeeperState(nowMs = trustedNow()) {
     if (!save.beeper || typeof save.beeper !== 'object') save.beeper = { dayKey: '', rescuesUsed: 0, active: null };
     const dk = typeof dcDayKey === 'function' ? dcDayKey(nowMs) : new Date(nowMs).toISOString().slice(0, 10);
-    const okBeeperDay = typeof save.beeper.dayKey === 'string' && /^d{4}-d{2}-d{2}$/.test(save.beeper.dayKey);
+    const okBeeperDay = typeof save.beeper.dayKey === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(save.beeper.dayKey);
     if (!okBeeperDay || dk > save.beeper.dayKey) {
       save.beeper.dayKey = dk;
       save.beeper.rescuesUsed = 0;
