@@ -726,34 +726,35 @@ window.WS_DATA = {
   // Test build 1.1.1-test2: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test3: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.3-test6: in-game patch notes (shown once after updating, and from Settings).
+  // Live 1.1.3 (b139): in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.1.3-test6',
+    version: '1.1.3',
     sections: [
+      { icon: '🦖', title: 'Crew Raid Bosses & Raid Arena', bullets: [
+        'Giant Mutant Raid Bosses: Team up with your crew each week against one of four giant mutant monster bosses — Volt Kraken, Bando Behemoth, Venom Moth, or Void Hydra. Boss HP scales with your crew size, and raid bosses are battle-only (never collectible).',
+        'Raid Arena: Take your pilot and drone face-to-face with the towering boss in the new giant-scale Raid Arena.',
+        'Daily Raid Runs: You get 2 raid runs per day (6 turns each) to chip away at the boss\'s HP, with raid hits dealing 4× battle damage.'
+      ] },
       { icon: '🪙', title: 'Raid Boss Tokens & Raid Shop', bullets: [
-        'Raid Boss Tokens: Raid runs now earn Raid Boss Tokens based on the damage you deal compared with a target for your pilot level (about 5 tokens for a target-level run, up to 12). A run that lands the killing blow earns at least 5, and when your crew takes the boss down, the weekly victory reward adds 20–40 more tokens based on your average run score.',
-        'Raid Shop: Spend Raid Boss Tokens in the new Raid Shop. Find its horned building with moving spotlights on the map, at about 1 in 8 clothing stores. Raid Shops can only be entered from the map.',
-        'Boss Auras & Profile Ring: Unlock a Boss Aura (150 tokens each) for Volt Kraken, Bando Behemoth, Venom Moth or Void Hydra and put it on any of your drones. Set the aura as a ring around your profile picture, which your friends can see.',
-        'Demon Core: Buy a Demon Core in the Raid Shop for 300 tokens. After "Are you sure?", it sets one of your drones to 15/15/15 IVs and is used up.'
+        'Raid Boss Tokens: Earn Raid Boss Tokens on every raid run based on the damage you deal for your pilot level (about 5 tokens for a target-level run, up to 12). Landing the killing blow earns at least 5 tokens, and defeating the boss awards a weekly victory bonus of 20–40 extra tokens plus a high-IV Rare or Epic drone.',
+        'Raid Shop: Look for the horned Raid Shop building on the map (about 1 in 8 clothing stores). Raid Shops can only be entered from the map.',
+        'Beast Beacon (500 Tokens): A one-time item, used at the Raid Shop, that calls a menacing wild drone next to you with a sky beam. Only you can see it, and it stays on your map until you catch it — always an Epic or better (1 in 10 chance of a Mythic), with all three IVs 13–15 and a 25% shiny chance.',
+        'Demon Core (300 Tokens): Permanently boosts any one of your owned drones to 15/15/15 IVs (asks "Are you sure?" first, then is used up).',
+        'Boss Auras & Profile Ring (150 Tokens each): Unlock animated Boss Auras for Volt Kraken, Bando Behemoth, Venom Moth, or Void Hydra to equip on your drones, and set any unlocked aura as a ring around your profile picture that your friends can see.'
       ] },
-      { icon: '🧥', title: 'Raid Outfits & Drone Bags', bullets: [
-        'Raid Outfits: Four raid sets, one for each raid boss, each with a hoodie, goggles, pants and boots. Every piece costs 200 tokens and is sold only in the Raid Shop.',
-        'Raid Drone Bags: Four matching drone bags (200 tokens each) with custom straps and shoulder details you can see from the front. A raid bag is a skin over the real drone bag you own, so your real bag keeps doing its job. Once you own one, wear it from Clothes, then Packs, under Bag Skins.',
-        'Full-Set Glow: Wear the hoodie, goggles, pants and boots of the same raid set and your character glows in that set\'s highlight color. The bag is optional.'
+      { icon: '🧥', title: 'Raid Outfits & Drone Bag Skins', bullets: [
+        'Four Boss-Themed Outfit Sets: Hoodie, goggles, pants, and boots for each of the four raid bosses (200 tokens per piece, sold only in the Raid Shop).',
+        'Raid Drone Bag Skins: Four matching drone bags (200 tokens each) with custom front straps and shoulder details. Raid bags act as a cosmetic skin over whatever real drone bag you own (your real bag keeps its full capacity). Equip owned bag skins under Clothes → Packs → Bag Skins.',
+        'Full-Set Glow: Wear the hoodie, goggles, pants, and boots from the same raid set to glow in that set\'s highlight color (bag optional).'
       ] },
-      { icon: '🛠️', title: 'Fixes & Updates', bullets: [
-        'Raid Run Button: After your 2nd raid run of the day, the raid button now updates to show no runs left right away, without leaving and coming back.',
-        'Locked Signature Tune: Once a Signature Tune is locked in, only the tune you chose stays displayed.'
+      { icon: '🏆', title: 'Weekly Crew Challenge, Mastery & Passport', bullets: [
+        'Weekly Crew Challenge: Work together with your friends on a crew-scaled weekly goal. Hit the personal qualifier to unlock the Weekly Crew Crate ($H 500, rare items, and a boosted rare drone encounter).',
+        'Drone Mastery & Signature Tunes: Every drone now tracks lifetime Wins, Buddy Miles, PERFECTs, and Boss KOs from Bronze through Ace, unlocking an Ace Ribbon & Title. At Gold Mastery, choose and permanently lock in one Signature Tune (Wider PERFECT Ring, +5% Crit Chance, or Opening Shield).',
+        'Fly Spot Passport: Spinning or battling at unique real-world Prop-Stops, Bandos, and Gyms stamps your Pilot Logbook silently, with a page reward ($H 250, rare items, and an Explorer Patch) every 6 spots.'
       ] },
-      { icon: '🔒', title: 'Signature Tune, PowerHour & Passport', bullets: [
-        'Signature Tune Lock: Picking a Gold Signature Tune now asks "Are you sure?" and then locks it to that drone permanently. A drone that already had a Signature Tune picked gets one final confirmed choice.',
-        'Hump Day PowerHour: The Challenges screen now shows the Hump Day PowerHour schedule under Weekly Event: every Wednesday, 6:00–7:00 PM.',
-        'Pilot Menu: Removed the duplicate orange "Open Fly Spot Passport" button. The Passport row stays.'
-      ] },
-      { icon: '🦖', title: 'Also in this test build (from b136)', bullets: [
-        'Giant mutant monster Crew Raid Bosses, the new storm-lit Raid Arena, and tougher raid bosses with raid hits at 4× battle damage.'
-      ] },
-      { icon: '🛡️', title: 'Also Included from 1.1.3', bullets: [
-        'Includes the 1.1.3 additions: multi-layer GPS anti-spoofing, Weekly Crew Challenge, Async Crew Raid Boss, Drone Mastery, and Fly Spot Passport.'
+      { icon: '⚡', title: 'Challenges & DroneDex', bullets: [
+        'Tougher Challenges & PowerHour Schedule: Daily and Weekly challenge targets have been raised, and the Challenges screen now shows the Hump Day PowerHour schedule (every Wednesday, 6:00–7:00 PM).',
+        'DroneDex Discovery Reveal: The "Registered to DroneDex" reveal now plays whenever any brand-new drone or unowned evolved form joins your Drone Bag (including from Crew Crates, Raid rewards, Casino, trades, and evolution).'
       ] }
     ]
   },
