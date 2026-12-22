@@ -16228,6 +16228,7 @@
     m.perfects = Math.max(0, Math.floor(Number(m.perfects) || 0));
     m.bossKos = Math.max(0, Math.floor(Number(m.bossKos) || 0));
     if (!['', 'wider_ring', 'crit_boost', 'opening_shield'].includes(m.tune)) m.tune = '';
+    m.tuneLocked = !!(m.tune && m.tuneLocked === true);   // confirmed picks are permanent; picks from before the lock get one final choice
     return m;
   }
 
@@ -16277,7 +16278,7 @@
 
     const tuneHtml = MASTERY_TUNES.map(t => {
       const sel = goldUnlocked && m.tune === t.id;
-      return `<button type="button" class="dm-opt ${sel ? 'sel' : ''} ${goldUnlocked ? '' : 'locked'}" data-dm-tune="${t.id}">
+      return `<button type="button" class="dm-opt ${sel ? 'sel' : ''} ${goldUnlocked && (!m.tuneLocked || sel) ? '' : 'locked'}" data-dm-tune="${t.id}">
         <div class="dm-oic">${t.icon}</div>
         <div class="dm-ot"><b>${esc(t.name)}</b><span>${esc(t.desc)}</span></div>
         <div class="dm-radio">${sel ? '✓' : ''}</div>
@@ -16311,7 +16312,7 @@
         </div>
       </div>
       <div class="card" style="margin-top:10px;border-radius:20px;">
-        <div class="card-title-row"><span class="card-title">Gold Signature Tune</span><span class="muted" style="font-size:10.5px;">${goldUnlocked ? 'Active' : '🔒 Unlocks at Gold'}</span></div>
+        <div class="card-title-row"><span class="card-title">Gold Signature Tune</span><span class="muted" style="font-size:10.5px;">${!goldUnlocked ? '🔒 Unlocks at Gold' : m.tuneLocked ? '🔒 Locked in' : m.tune ? 'Active' : ''}</span></div>
         <div class="muted" style="font-size:11px;margin-top:2px;">Pick one permanent battle perk for this drone</div>
         <div class="dm-tune-opts">${tuneHtml}</div>
       </div>
@@ -16329,11 +16330,23 @@
       btn.onclick = () => {
         if (!goldUnlocked) { toast('Reach Gold Mastery on this drone to unlock Signature Tunes!', 'warn'); return; }
         const tid = btn.dataset.dmTune;
-        ensureDroneMastery(curD).tune = tid;
-        persist();
+        const mNow = ensureDroneMastery(curD);
+        if (mNow.tuneLocked) { if (mNow.tune !== tid) toast('This drone\'s Signature Tune is locked in for good.', 'warn'); return; }
         const tMeta = MASTERY_TUNES.find(x => x.id === tid);
-        toast(`Signature Tune set: ${tMeta ? tMeta.name : tid}`, 'good');
-        renderDroneMasterySection(curD, hostEl, onRepaint);
+        if (!tMeta) return;
+        openConfirmModal({
+          title: 'Are you sure?',
+          message: `Lock in ${tMeta.name} on ${curD.name}? This is permanent and can't be changed later.`,
+          confirmLabel: 'Lock it in', cancelLabel: 'Cancel',
+          onConfirm: () => {
+            const mm = ensureDroneMastery(curD);
+            if (mm.tuneLocked) return;
+            mm.tune = tid; mm.tuneLocked = true;
+            persist();
+            toast(`Signature Tune locked in: ${tMeta.name}`, 'good');
+            renderDroneMasterySection(curD, hostEl, onRepaint);
+          }
+        });
         if (typeof onRepaint === 'function') { /* already updated section */ }
       };
     });
