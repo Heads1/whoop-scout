@@ -7345,6 +7345,7 @@
       <div class="f2-field" id="f2-field">
         <div class="f2-hills"></div>
         ${isRaid ? '<div class="raid-boss-shadow"></div><div class="raid-boss-aura"></div>' : ''}
+        ${isRaid ? '<div class="raid-depth back" aria-hidden="true"><i class="raid-beam l"></i><i class="raid-beam r"></i><i class="raid-beam c"></i><i class="raid-pool l"></i><i class="raid-pool r"></i><i class="raid-pshadow"></i></div>' : ''}
         ${rivalFull}
         <div class="f2-enemy-card" id="enemy-card">
           ${portrait}
@@ -7363,6 +7364,7 @@
         <div class="f2-mine" id="f2-mine">${raidAuraLayerHtml(d && d.raidAura, 'battle')}<div class="f2-bob slow${groundCls(d)}">${d.mon ? monImg(d, 230, { back: true }) : `<canvas data-draw="whoopback" data-spin="1" data-c='${JSON.stringify(d.colors)}' ${d.traits ? `data-t='${JSON.stringify(d.traits)}'` : ''} width="540" height="480" style="width:270px;height:240px"></canvas>`}</div></div>
         <canvas class="f2-fx-canvas" id="f2-fx-canvas" aria-hidden="true"></canvas>
         <div class="f2-hint hidden" id="f2-hint"></div>
+        ${isRaid ? '<div class="raid-depth front" aria-hidden="true"><i class="raid-haze"></i><i class="raid-fg"></i></div>' : ''}
         ${streakHeatHtml()}
       </div>
       <div class="f2-panel${hasSwap ? ' has-swap' : ''}">
@@ -17252,16 +17254,6 @@
       </div>`;
       gscreen.innerHTML = `${header('🔥', 'Raid Shop', 'Raid Tokens Only', `<span class="soft-chip bux" id="rs-hdr-tok">🪙 ${fmt(save.raidTokens)}</span>`, 'linear-gradient(135deg,#991B1B,#1E1B4B)')}
         <div class="screen-pad" style="gap:12px;">
-          <div class="raid-shop-hero">
-            <img class="raid-shop-hero-img" src="img/raid/raid_shop_hero.webp" alt="Raid Shop storefront" draggable="false"/>
-            <div class="raid-shop-spots" aria-hidden="true">
-              <span class="raid-shop-spot s1"></span>
-              <span class="raid-shop-spot s2"></span>
-              <span class="raid-shop-spot s3"></span>
-            </div>
-            <div class="raid-shop-sign" aria-hidden="true"><span>RAID SHOP</span></div>
-            <div class="raid-shop-bal-pill">🪙 ${fmt(save.raidTokens)} Tokens</div>
-          </div>
           ${coreHtml}
           ${ringBar}
           <div class="raid-aura-grid">${cardsHtml}</div>

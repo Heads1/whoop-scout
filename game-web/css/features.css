@@ -1262,116 +1262,6 @@
 }
 .raid-shop-open-btn:active { transform: scale(0.96); }
 
-/* Raid Shop hero storefront + moving CSS spotlights */
-.raid-shop-hero {
-  position: relative;
-  flex-shrink: 0;
-  border-radius: 18px;
-  overflow: hidden;
-  background: #090D1A;
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.38);
-  border: 2px solid #1E293B;
-}
-.raid-shop-hero-img {
-  width: 100%;
-  height: auto;
-  display: block;
-  position: relative;
-  z-index: 2;
-}
-.raid-shop-spots {
-  position: absolute;
-  top: 0; right: 0; bottom: 0; left: 0;
-  z-index: 3;
-  pointer-events: none;
-  overflow: hidden;
-}
-.raid-shop-spot {
-  position: absolute;
-  bottom: 42%;
-  width: 44%;
-  height: 135%;
-  transform-origin: 50% 100%;
-  mix-blend-mode: screen;
-  opacity: 0.52;
-  will-change: transform, opacity;
-}
-.raid-shop-spot.s1 {
-  left: 2%;
-  background: linear-gradient(to top, rgba(56, 189, 248, 0.58) 0%, rgba(34, 211, 238, 0.22) 45%, rgba(34, 211, 238, 0) 100%);
-  clip-path: polygon(44% 100%, 56% 100%, 100% 0%, 0% 0%);
-  animation: raidSpotSweep1 5.6s ease-in-out infinite alternate;
-}
-.raid-shop-spot.s2 {
-  right: 2%;
-  background: linear-gradient(to top, rgba(251, 113, 133, 0.58) 0%, rgba(244, 63, 94, 0.22) 45%, rgba(244, 63, 94, 0) 100%);
-  clip-path: polygon(44% 100%, 56% 100%, 100% 0%, 0% 0%);
-  animation: raidSpotSweep2 6.4s ease-in-out infinite alternate;
-}
-.raid-shop-spot.s3 {
-  left: 28%;
-  bottom: 46%;
-  width: 44%;
-  opacity: 0.36;
-  background: linear-gradient(to top, rgba(250, 204, 21, 0.45) 0%, rgba(245, 158, 11, 0.16) 45%, rgba(245, 158, 11, 0) 100%);
-  clip-path: polygon(45% 100%, 55% 100%, 96% 0%, 4% 0%);
-  animation: raidSpotSweep3 7.8s ease-in-out infinite alternate;
-}
-@keyframes raidSpotSweep1 {
-  0%   { transform: rotate(-28deg); opacity: 0.40; }
-  50%  { transform: rotate(12deg);  opacity: 0.62; }
-  100% { transform: rotate(34deg);  opacity: 0.46; }
-}
-@keyframes raidSpotSweep2 {
-  0%   { transform: rotate(30deg);  opacity: 0.44; }
-  50%  { transform: rotate(-10deg); opacity: 0.64; }
-  100% { transform: rotate(-34deg); opacity: 0.40; }
-}
-@keyframes raidSpotSweep3 {
-  0%   { transform: rotate(-20deg); opacity: 0.28; }
-  50%  { transform: rotate(22deg);  opacity: 0.46; }
-  100% { transform: rotate(-16deg); opacity: 0.30; }
-}
-.raid-shop-sign {
-  position: absolute;
-  top: 29.5%;
-  left: 31%;
-  width: 37%;
-  height: 16%;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-  transform: rotate(-6.8deg) skewX(-5deg);
-}
-.raid-shop-sign span {
-  font-size: 16px;
-  font-weight: 900;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: #FFF1F2;
-  text-shadow: 0 0 8px rgba(244, 63, 94, 0.95), 0 0 18px rgba(225, 29, 72, 0.8), 0 2px 3px rgba(0, 0, 0, 0.9);
-  white-space: nowrap;
-}
-.raid-shop-bal-pill {
-  position: absolute;
-  top: 9px;
-  right: 9px;
-  z-index: 5;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.84);
-  border: 1.5px solid rgba(251, 191, 36, 0.65);
-  color: #FEF08A;
-  font-size: 12px;
-  font-weight: 900;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
-}
-
 /* Raid Shop Profile Ring bar */
 .raid-ring-bar {
   display: flex;
@@ -1865,7 +1755,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .raid-shop-spot,
   .raid-aura-fx .ra-ring,
   .raid-aura-fx .ra-orbit,
   .raid-aura-fx .ra-sparks,
