@@ -17430,7 +17430,7 @@
         </div>
         ${ringAura ? '<button type="button" class="btn-ghost" id="rs-ring-clear" style="padding:6px 10px;font-size:11px;">Clear</button>' : ''}
       </div>`;
-      gscreen.innerHTML = `${header('🔥', 'Raid Shop', 'Raid Tokens Only', `<span class="soft-chip bux" id="rs-hdr-tok">🪙 ${fmt(save.raidTokens)}</span>`, 'linear-gradient(135deg,#991B1B,#1E1B4B)')}
+      gscreen.innerHTML = `${header('🔥', 'Raid Shop', 'Raid Tokens Only', `<span class="raid-aura-price raid-hdr-tok" id="rs-hdr-tok">🪙 ${fmt(save.raidTokens)} Tokens</span>`, 'linear-gradient(135deg,#991B1B,#1E1B4B)')}
         <div class="screen-pad" style="gap:12px;">
           ${coreHtml}
           ${beastHtml}
