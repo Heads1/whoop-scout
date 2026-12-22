@@ -1915,3 +1915,27 @@
 .raid-cloth-card .raid-aura-btns { margin-top: auto; padding-top: 6px; }
 .raid-cloth-card .raid-aura-btn { width: 100%; padding: 6px 6px; font-size: 10.5px; text-align: center; box-sizing: border-box; }
 .raid-cloth-prev { width: 100%; height: auto; aspect-ratio: 3 / 4; display: block; }
+
+/* Beast Beacon (Raid Shop item + its called drone on the map) */
+.beast-pedestal { margin-top: 0; }
+.beast-marker { width: 96px; height: 96px; }
+.beast-marker .wm-dist { position: relative; width: 96px; height: 96px; z-index: 2; }
+.beast-marker .wm-img { width: 96px; height: 96px; filter: drop-shadow(0 0 10px rgba(239, 68, 68, .9)) drop-shadow(0 0 22px rgba(153, 27, 27, .7)) drop-shadow(0 4px 6px rgba(15, 23, 42, .6)); }
+.beast-marker .bb-shadow { position: absolute; left: 50%; bottom: -6px; width: 104px; height: 30px; margin-left: -52px; border-radius: 50%; background: radial-gradient(ellipse at center, rgba(0, 0, 0, .72) 0%, rgba(69, 10, 10, .5) 45%, rgba(0, 0, 0, 0) 72%); pointer-events: none; z-index: 0; }
+.beast-marker .bb-aura { position: absolute; left: 50%; bottom: -10px; width: 130px; height: 130px; margin-left: -65px; border-radius: 50%; background: radial-gradient(circle at 50% 60%, rgba(239, 68, 68, .38) 0%, rgba(127, 29, 29, .22) 50%, rgba(127, 29, 29, 0) 72%); animation: bbAuraPulse 1.6s ease-in-out infinite alternate; pointer-events: none; z-index: 1; }
+@keyframes bbAuraPulse { from { transform: scale(.92); opacity: .75; } to { transform: scale(1.08); opacity: 1; } }
+.beast-marker.arriving .wm-dist { animation: bbDrop 1.5s cubic-bezier(.2, .9, .3, 1.2) both; }
+@keyframes bbDrop { 0% { transform: translateY(-260px) scale(2.2); opacity: 0; } 35% { opacity: 1; } 70% { transform: translateY(0) scale(1.12); } 85% { transform: translateY(-10px) scale(1); } 100% { transform: translateY(0) scale(1); } }
+#beast-arrival { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 9000; pointer-events: none; overflow: hidden; transition: opacity .45s ease; }
+#beast-arrival.out { opacity: 0; }
+#beast-arrival .ba-dark { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: radial-gradient(circle at 50% 48%, rgba(40, 0, 0, .05) 0%, rgba(20, 0, 0, .55) 60%, rgba(0, 0, 0, .8) 100%); animation: baDark 3s ease both; }
+@keyframes baDark { 0% { opacity: 0; } 15% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: .6; } }
+#beast-arrival .ba-beam { position: absolute; left: 50%; top: -10%; width: 150px; height: 75%; margin-left: -75px; background: linear-gradient(180deg, rgba(254, 202, 202, .0) 0%, rgba(248, 113, 113, .55) 30%, rgba(239, 68, 68, .75) 100%); clip-path: polygon(42% 0, 58% 0, 100% 100%, 0 100%); filter: blur(2px); transform-origin: 50% 0; animation: baBeam 2.6s ease-out both; }
+@keyframes baBeam { 0% { opacity: 0; transform: scaleX(.1); } 18% { opacity: 1; transform: scaleX(1.15); } 45% { opacity: .9; transform: scaleX(1); } 100% { opacity: 0; transform: scaleX(.8); } }
+#beast-arrival .ba-ring { position: absolute; left: 50%; top: 50%; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; border: 5px solid rgba(248, 113, 113, .95); box-shadow: 0 0 24px rgba(239, 68, 68, .9); animation: baRing 1.3s ease-out .9s both; }
+#beast-arrival .ba-ring.r2 { animation-delay: 1.25s; border-color: rgba(252, 165, 165, .8); }
+@keyframes baRing { 0% { transform: scale(.2); opacity: 0; } 15% { opacity: 1; } 100% { transform: scale(9); opacity: 0; } }
+#beast-arrival .ba-label { position: absolute; left: 16px; right: 16px; top: 16%; text-align: center; animation: baLabel 3s ease both; }
+#beast-arrival .ba-label small { display: block; font-size: 13px; font-weight: 900; letter-spacing: 4px; color: #FCA5A5; text-shadow: 0 0 10px rgba(239, 68, 68, .9), 0 2px 3px #000; }
+#beast-arrival .ba-label b { display: inline-block; margin-top: 6px; padding: 8px 14px; border-radius: 14px; font-size: 17px; font-weight: 900; color: #FFF; background: rgba(15, 5, 5, .78); border: 2px solid rgba(248, 113, 113, .8); box-shadow: 0 0 22px rgba(239, 68, 68, .6); text-shadow: 0 2px 3px #000; }
+@keyframes baLabel { 0% { opacity: 0; transform: translateY(-14px) scale(.9); } 20% { opacity: 1; transform: translateY(0) scale(1.04); } 30% { opacity: 1; transform: scale(1); } 85% { opacity: 1; } 100% { opacity: 0; } }

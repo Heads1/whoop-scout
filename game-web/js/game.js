@@ -1006,7 +1006,7 @@
       journal: { fights: 0, wins: 0, losses: 0, flees: 0, streak: 0, bestStreak: 0, spins: 0, parkWins: 0, bossWins: 0, km: 0, rarest: null, pilotsMet: {}, catches: 0, wildBeacons: 0, karenCalls: 0, merchBuys: 0, evolves: 0 },
       achievements: { v: 1, unlocked: {}, backfilled: {}, needsBackfill: false },
       badges: {}, cosmetics: [], ownedClothes: [],
-      raidTokens: 0, raidAuras: [], profileAura: '', demonCores: 0,
+      raidTokens: 0, raidAuras: [], profileAura: '', demonCores: 0, beastBeacons: 0, beastEnc: null,
       recentPilots: [], cleared: {}, spinCooldowns: {}, parkCooldowns: {}, gymCooldowns: {}, gymLastBeaten: {},
       lastMove: {},            // v0.7: remembered move index per drone id
       starterPicked: false, dex: {}, dexShiny: {}, dexEvo: {}, dexEvoShiny: {}, dexXmas: {}, dexEvoXmas: {}, leadersMet: {}, walkXpM: 0, walkPartM: 0, parts: {}, bagMigratedV092: true, bagMigratedV095B35: true, bagPlus20T324: true, bagPlus50: true, lastRewardedLevel: 1, shopBought: {}, welcomed: false, beginnerBundleClaimed: false, tutorial: '', cosmicIntroSeen: false,
@@ -1026,6 +1026,19 @@
   // Journal counters behind the newer achievements (all default to 0). Counted from the update on; achievements whose stat already
   // exists in the save (dex, shinies, evolutions, boss wins, km, Bando searches, flees) are read live, so veterans get credit at once.
   const ACH2_COUNTERS = ['ambushWins', 'walkParts', 'casinoCherries', 'casinoJackpots', 'casinoNoDrone', 'stormCatches', 'fogCatches', 'nightCatches', 'snowCatches', 'repairs', 'duoWins', 'fullHpLosses', 'ringMissRun', 'bestRingMiss', 'teardownDayN', 'bestTeardownDay', 'shinyFemale'];
+  // Beast Beacon encounter: keep only a well-formed saved drone; anything broken becomes "none".
+  function normalizeBeastEnc(e) {
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
+    const mon = Math.floor(Number(e.mon)), lat = Number(e.lat), lon = Number(e.lon);
+    if (!(mon > 0) || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+    const ivs = (Array.isArray(e.ivs) ? e.ivs : []).slice(0, 3).map(v => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(0, Math.min(15, n)) : 13; });
+    while (ivs.length < 3) ivs.push(13);
+    const out = { key: typeof e.key === 'string' && e.key ? e.key.slice(0, 64) : 'beast-' + mon, mon, rarity: typeof e.rarity === 'string' ? e.rarity : 'epic',
+      sex: e.sex === 'f' ? 'f' : 'm', ivs, lvlOff: Math.max(-5, Math.min(5, Math.floor(Number(e.lvlOff)) || 0)), shiny: !!e.shiny,
+      lat, lon, seed: Number.isFinite(Number(e.seed)) ? Number(e.seed) : 1, at: Number(e.at) || 0 };
+    if (typeof e.pilot === 'string' && e.pilot) out.pilot = e.pilot;
+    return out;
+  }
   function normalizeSave(obj) {
     const d = defaultSave();
     const hadV095B35Flag = !!(obj && obj.bagMigratedV095B35);
@@ -1179,6 +1192,10 @@
       s.raidTokens = (Number.isFinite(rt) && rt > 0) ? rt : 0;
       const dc = Math.floor(Number(s.demonCores));
       s.demonCores = (Number.isFinite(dc) && dc > 0) ? dc : 0;
+      // Beast Beacon (Raid Shop): owned count + the one active called drone (old saves default to 0 / none)
+      const bb = Math.floor(Number(s.beastBeacons));
+      s.beastBeacons = (Number.isFinite(bb) && bb > 0) ? bb : 0;
+      s.beastEnc = normalizeBeastEnc(s.beastEnc);
       const validAuras = ['volt_kraken', 'bando_behemoth', 'venom_moth', 'void_hydra'];
       const rawAuras = Array.isArray(s.raidAuras) ? s.raidAuras : [];
       s.raidAuras = Array.from(new Set(rawAuras.filter(a => typeof a === 'string' && validAuras.includes(a))));
@@ -4662,7 +4679,7 @@
     }
     updateGymMarkerPills();
     refreshItemBags();
-    for (const [id, m] of markers) if (!id.startsWith('w:') && !id.startsWith('x:') && !keep.has(id)) { m.remove(); markers.delete(id); }
+    for (const [id, m] of markers) if (!id.startsWith('w:') && !id.startsWith('x:') && !id.startsWith('bb:') && !keep.has(id)) { m.remove(); markers.delete(id); }
     renderSnowmen();
     updateMapPerspective();
   }
@@ -6068,6 +6085,7 @@
     }
     for (const [id, m] of markers) if (id.startsWith('w:') && !keep.has(id)) { m.remove(); markers.delete(id); }
     renderRobotLady();
+    try { renderBeastEnc(); } catch (e) { /* ignore */ }
     try { syncBeeperUi(); } catch (e) { /* ignore */ }
 
     if (!initialSpawnDone) {
@@ -7074,7 +7092,7 @@
     if (sp.shiny == null) sp.shiny = shinyRoll(sp);
     // NWC-EVENT (REMOVE-CLAUSE: nwcVariant/red passed from the event spawn into the encounter)
     const wt = D.WILD_TOUGH || { hp: 1, dmg: 1 };   // balance: wild fights only (see data.js WILD_TOUGH)
-    const enemy = monEnemy(m, lvl, rm, { hp: wt.hp || 1, dmg: wt.dmg || 1, def: 1 }, { rarity: sp.rarity, sex: sp.sex, shiny: sp.shiny, evolved: !!sp.evolved, xmasVariant: !!sp.xmasVariant, nwcVariant: !!sp.nwcVariant, red: !!sp.red, golden: (sp.nwcVariant || sp.red) ? false : goldenRoll(sp) });
+    const enemy = monEnemy(m, lvl, rm, { hp: wt.hp || 1, dmg: wt.dmg || 1, def: 1 }, { rarity: sp.rarity, sex: sp.sex, shiny: sp.shiny, evolved: !!sp.evolved, xmasVariant: !!sp.xmasVariant, nwcVariant: !!sp.nwcVariant, red: !!sp.red, golden: (sp.nwcVariant || sp.red || sp.beastEnc) ? false : goldenRoll(sp) });
     // t387u: wild mythics and wild evolved forms are tankier in the fight (extra HP only; damage, defense and caught stats unchanged).
     const toughK = (sp.evolved ? ((D.EVOLUTION && D.EVOLUTION.wildHpMult) || 1.4) : 1) * (sp.rarity === 'mythic' ? ((D.EVOLUTION && D.EVOLUTION.wildMythicHpMult) || 1.6) : 1);
     if (toughK !== 1) { enemy.maxHp = Math.round(enemy.maxHp * toughK); enemy.hp = enemy.maxHp; }
@@ -8270,7 +8288,7 @@
     if (f.type === 'wild') {
       const rw = wildRewards(f.enemy, f.drone.lvl || L);
       xp = rw.xp; bux = rw.bux; tough = rw.tough; lvlGap = rw.lvlGap;
-      save.cleared[f.spawn.key] = Date.now();
+      if (!f.spawn.beastEnc) save.cleared[f.spawn.key] = Date.now();   // Beast Beacon drone: cleared only when caught
       if (f.spawn.dailyEnc) dailyEncounterWon(f.spawn);
       const rIdx = rw.rIdx;
       const prev = save.journal.rarest ? D.RARITY.findIndex(r => r.id === save.journal.rarest.rarity) : -1;
@@ -8606,6 +8624,7 @@
     if (e.xmasVariant || (f.spawn && f.spawn.xmasVariant)) markDexXmas(e.mon, true, !!(e.evolved && evoOf(e.mon)));
     if (e.evolved && evoOf(e.mon)) { const nd = save.drones[save.drones.length - 1]; nd.evolved = true; nd.name = evoOf(e.mon).name; markDexEvo(e.mon, true, e.shiny); }
     else markDex(e.mon, true, e.shiny);
+    if (f.spawn && f.spawn.beastEnc && save.beastEnc && save.beastEnc.key === f.spawn.beastEnc) save.beastEnc = null;   // Beast Beacon drone caught
     persist();
     geoTagDrone(save.drones[save.drones.length - 1]);   // city/state looked up in the background; never holds up the catch
     toast(`${e.name} added to Drone Bag (Crashed — repair before flying)`, 'good');
@@ -8783,7 +8802,7 @@
     lastFight = { won: false, xp: 0, bux: 0, items: {} };
     recordResult(false);
     if (f.fullHpStart) save.journal.fullHpLosses = (save.journal.fullHpLosses || 0) + 1;   // Blackbox Says Otherwise
-    if (f.type === 'wild') save.cleared[f.spawn.key] = Date.now();
+    if (f.type === 'wild' && !(f.spawn && f.spawn.beastEnc)) save.cleared[f.spawn.key] = Date.now();
     if (f.type === 'bando') bandoAmbushLost(f);
     if (f.type === 'gauntlet') gauntletLost();
     persist();
@@ -8816,7 +8835,7 @@
     save.journal.streak = 0;
     save.journal.streakHeatPaid = 0;
     dailyNote('flee', { type: f.type });
-    if (f.type === 'wild' && f.spawn && f.spawn.key) save.cleared[f.spawn.key] = Date.now();
+    if (f.type === 'wild' && f.spawn && f.spawn.key && !f.spawn.beastEnc) save.cleared[f.spawn.key] = Date.now();
     if (f.type === 'bando') bandoAmbushLost(f);
     if (f.type === 'gauntlet') gauntletLost();
     persist();
@@ -17190,6 +17209,151 @@
     grantRewardDrone(d, 'Raid Victory Reward!', `+${victoryTokens} Raid Tokens · High-IV Rare Drone Catch`);
     return true;
   }
+  // ------------------------------------------------------------------ Beast Beacon (Raid Shop, 500 Raid Tokens)
+  // Single-use item, owned in quantity (save.beastBeacons). Using one calls ONE wild drone, saved in save.beastEnc, which
+  // stays on the map (only this player sees it) until it is caught: a loss, a flee, "No, Thanks", walking away or a restart
+  // never removes it. Only one active beacon drone at a time.
+  const BEAST_BEACON_COST = 500;
+  const BEAST_BEACON_MYTHIC_CHANCE = 0.10;   // otherwise Epic
+  const BEAST_BEACON_SHINY_CHANCE = 0.25;    // flat: no streak / event change
+  const BEAST_BEACON_IV_MIN = 13;
+  function ensureBeastBeaconState() {
+    ensureRaidAuraState();
+    const bb = Math.floor(Number(save.beastBeacons));
+    save.beastBeacons = (Number.isFinite(bb) && bb > 0) ? bb : 0;
+    if (save.beastEnc != null) save.beastEnc = normalizeBeastEnc(save.beastEnc);
+    else save.beastEnc = null;
+  }
+  // Eligible species: the game's regular wild pool (MON already drops region-exclusive drones and, until the Gen 2 unlock,
+  // Gen 2 #104-#131; regularSpecies drops NWC / WeBleed-only Bleedwing), normal wild Epics and Mythics, no starters.
+  // Raid bosses are not species, so they can never be picked. No pilot-level gate: whatever is called can be fought.
+  function beastBeaconPool(rarity) {
+    return regularSpecies(MON).filter(m => !m.starter && m.rarity === rarity && !isRegionSpecies(m) && !gen2Hidden(m));
+  }
+  function rollBeastBeaconDrone(rng = Math.random) {
+    let rarity = rng() < BEAST_BEACON_MYTHIC_CHANCE ? 'mythic' : 'epic';
+    let pool = beastBeaconPool(rarity);
+    if (!pool.length) { rarity = rarity === 'mythic' ? 'epic' : 'mythic'; pool = beastBeaconPool(rarity); }
+    if (!pool.length) return null;
+    const m = pool[Math.floor(rng() * pool.length) % pool.length];
+    const iv = () => BEAST_BEACON_IV_MIN + Math.floor(rng() * (IV_MAX - BEAST_BEACON_IV_MIN + 1));
+    return { mon: m.num, rarity: m.rarity, sex: rng() < 0.5 ? 'f' : 'm', ivs: [iv(), iv(), iv()], shiny: rng() < BEAST_BEACON_SHINY_CHANCE, lvlOff: Math.floor(rng() * 3) };
+  }
+  let beastBeaconOpLock = false;
+  function buyBeastBeacon() {
+    if (beastBeaconOpLock) return { ok: false, reason: 'busy' };
+    beastBeaconOpLock = true;
+    try {
+      ensureBeastBeaconState();
+      if (save.raidTokens < BEAST_BEACON_COST) {
+        toast('Need ' + BEAST_BEACON_COST + ' Raid Tokens (you have ' + save.raidTokens + ').', 'warn');
+        return { ok: false, reason: 'funds' };
+      }
+      save.raidTokens -= BEAST_BEACON_COST;
+      save.beastBeacons += 1;
+      persist();
+      playSfx('win');
+      toast('Bought Beast Beacon! (Owned: ' + save.beastBeacons + ')', 'good');
+      return { ok: true, owned: save.beastBeacons };
+    } finally {
+      beastBeaconOpLock = false;
+    }
+  }
+  // Consumes one beacon and saves the called drone in the same persist, so a crash can neither lose nor duplicate it.
+  function useBeastBeacon() {
+    if (beastBeaconOpLock) return { ok: false, reason: 'busy' };
+    beastBeaconOpLock = true;
+    try {
+      ensureBeastBeaconState();
+      if (save.beastBeacons <= 0) { toast('You do not own a Beast Beacon.', 'warn'); return { ok: false, reason: 'none' }; }
+      if (save.beastEnc) { toast('A Beast Beacon drone is already waiting for you. Catch it first.', 'warn'); return { ok: false, reason: 'active' }; }
+      const here = pos || (map ? { lat: map.getCenter().lat, lon: map.getCenter().lng } : null);
+      if (!here) { toast('Waiting for your location.', 'warn'); return { ok: false, reason: 'nopos' }; }
+      const roll = rollBeastBeaconDrone();
+      if (!roll) { toast('No drone answered the beacon.', 'warn'); return { ok: false, reason: 'pool' }; }
+      const at = offsetLL(here.lat, here.lon, 38, 0);   // just beside the pilot (east) so both are clearly visible, within the 60 m tap reach
+      const key = 'beast-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36);
+      const enc = Object.assign({ key, lat: at.lat, lon: at.lon, seed: hash32(key), at: Date.now() }, roll);
+      save.beastBeacons = Math.max(0, save.beastBeacons - 1);
+      save.beastEnc = enc;
+      persist();
+      return { ok: true, enc };
+    } finally {
+      beastBeaconOpLock = false;
+    }
+  }
+  function promptUseBeastBeacon(onUsed) {
+    ensureBeastBeaconState();
+    if (save.beastBeacons <= 0) { toast('You do not own a Beast Beacon.', 'warn'); return; }
+    if (save.beastEnc) { toast('A Beast Beacon drone is already waiting for you. Catch it first.', 'warn'); return; }
+    let confirmed = false;
+    openConfirmModal({
+      title: 'Are you sure?',
+      message: 'Use 1 Beast Beacon? It calls one wild drone to where you are standing: always an Epic or better, with a 10% chance of a Mythic. The beacon is used up.',
+      confirmLabel: 'Use Beast Beacon',
+      onConfirm: () => {
+        if (confirmed) return;
+        confirmed = true;
+        const r = useBeastBeacon();
+        if (!r.ok) return;
+        closeAll();
+        beastArriveKey = r.enc.key;
+        if (map && mapReady) { try { map.easeTo({ center: [r.enc.lon, r.enc.lat], duration: 500 }); } catch (e) { } }
+        renderBeastEnc();
+        playBeastArrival(r.enc);
+        if (onUsed) onUsed(r);
+      }
+    });
+  }
+  function beastEncSpawn(enc) {
+    return { key: enc.key, lat: enc.lat, lon: enc.lon, rarity: enc.rarity, species: (monByNum(enc.mon) || {}).name, mon: enc.mon,
+      sex: enc.sex, ivs: enc.ivs.slice(), lvlOff: enc.lvlOff, seed: enc.seed, shiny: !!enc.shiny, pilot: enc.pilot || undefined, beastEnc: enc.key };
+  }
+  function interactBeastEnc() {
+    const enc = save && save.beastEnc;
+    if (!enc || justDragged() || stack.length) return;
+    if (fight && !fight.over) { toast('Finish your battle first', 'warn'); return; }
+    if (!guardLocationAction()) return;
+    if (!canFight()) return;
+    enterTarget(enc.lat, enc.lon, () => {
+      if (!save.beastEnc || save.beastEnc.key !== enc.key) return;
+      const sp = beastEncSpawn(save.beastEnc);
+      startWildFight(sp);
+      if (sp.pilot && !save.beastEnc.pilot) { save.beastEnc.pilot = sp.pilot; persist(); }
+    });
+  }
+  let beastArriveKey = null;
+  function renderBeastEnc() {
+    if (!map || !mapReady || !save) return;
+    const id = 'bb:beast';
+    const enc = save.beastEnc && !gen2Hidden(save.beastEnc.mon) ? save.beastEnc : null;
+    const cur = markers.get(id);
+    if (cur && (!enc || cur._bbKey !== enc.key)) { cur.remove(); markers.delete(id); }
+    if (!enc || markers.has(id)) return;
+    const el = document.createElement('div');
+    el.className = 'whoop-marker mon-marker beast-marker' + (beastArriveKey === enc.key ? ' arriving' : '');
+    el.dataset.mon = enc.mon;
+    const src = monSrc(enc.mon, enc.sex, false, false, false);
+    el.innerHTML = '<div class="bb-aura" aria-hidden="true"></div><div class="bb-shadow" aria-hidden="true"></div><div class="wm-dist"><div class="wm-sway"><img class="wm-img" src="' + src + '" alt="' + esc((monByNum(enc.mon) || {}).name || 'Drone') + '" draggable="false"></div></div>';
+    el.addEventListener('click', ev => { ev.stopPropagation(); interactBeastEnc(); });
+    const m = new maplibregl.Marker({ element: el, anchor: 'bottom', pitchAlignment: 'viewport', rotationAlignment: 'viewport' }).setLngLat([enc.lon, enc.lat]).addTo(map);
+    m._bbKey = enc.key;
+    markers.set(id, m);
+  }
+  function playBeastArrival(enc) {
+    const old = document.getElementById('beast-arrival');
+    if (old) old.remove();
+    const sp = monByNum(enc.mon) || {};
+    const el = document.createElement('div');
+    el.id = 'beast-arrival';
+    el.innerHTML = '<div class="ba-dark"></div><div class="ba-beam"></div><div class="ba-ring"></div><div class="ba-ring r2"></div>'
+      + '<div class="ba-label"><small>BEAST BEACON</small><b>A menacing ' + esc(rarityById(enc.rarity).label) + ' ' + esc(sp.name || 'drone') + ' answered the call!</b></div>';
+    document.body.appendChild(el);
+    try { playSfx('super'); } catch (e) { }
+    setTimeout(() => { el.classList.add('out'); }, 2600);
+    setTimeout(() => { el.remove(); beastArriveKey = null; const mk = markers.get('bb:beast'); if (mk) mk.getElement().classList.remove('arriving'); }, 3100);
+  }
+
   function openRaidShop() {
     ensureRaidAuraState();
     const paintShop = (el) => {
@@ -17214,6 +17378,20 @@
           ${save.demonCores > 0 ? '<button type="button" class="raid-aura-btn" id="rs-use-core">Use on Drone</button>' : ''}
         </div>
       </div>`;
+      ensureBeastBeaconState();
+      const canBuyBeast = save.raidTokens >= BEAST_BEACON_COST;
+      const beastOwned = save.beastBeacons || 0;
+      const beastHtml = '<div class="raid-core-pedestal beast-pedestal" id="rs-beast-beacon">'
+        + '<div class="raid-core-stage"><div class="raid-core-glow" aria-hidden="true"></div>'
+        + '<img class="raid-core-img" src="img/items/beast_beacon.webp" alt="Beast Beacon" draggable="false"/></div>'
+        + '<div class="raid-core-base" aria-hidden="true"></div>'
+        + '<div class="raid-core-title">Beast Beacon</div>'
+        + '<div class="raid-core-desc">Calls one wild drone: always an Epic or better, 10% chance of a Mythic. One-time use.</div>'
+        + '<div class="raid-core-row"><span class="raid-aura-price">🪙 ' + BEAST_BEACON_COST + ' Tokens</span>'
+        + (beastOwned > 0 ? '<span class="raid-aura-price owned">Owned: ' + beastOwned + '</span>' : '') + '</div>'
+        + '<div class="raid-core-row"><button type="button" class="raid-aura-btn buy" id="rs-buy-beast" ' + (canBuyBeast ? '' : 'data-short="1"') + '>Buy · ' + BEAST_BEACON_COST + ' Tokens</button>'
+        + (beastOwned > 0 ? '<button type="button" class="raid-aura-btn" id="rs-use-beast">Use Beast Beacon</button>' : '') + '</div>'
+        + '</div>';
       const cardsHtml = RAID_AURAS.map(a => {
         const owned = save.raidAuras.includes(a.id);
         const onActive = !!(ad && ad.raidAura === a.id);
@@ -17255,6 +17433,7 @@
       gscreen.innerHTML = `${header('🔥', 'Raid Shop', 'Raid Tokens Only', `<span class="soft-chip bux" id="rs-hdr-tok">🪙 ${fmt(save.raidTokens)}</span>`, 'linear-gradient(135deg,#991B1B,#1E1B4B)')}
         <div class="screen-pad" style="gap:12px;">
           ${coreHtml}
+          ${beastHtml}
           ${ringBar}
           <div class="raid-aura-grid">${cardsHtml}</div>
           <div class="raid-cloth-grid">${raidClothItems().map(it => {
@@ -17324,6 +17503,27 @@
           }
         });
       };
+      const buyBeastBtn = $('#rs-buy-beast', gscreen);
+      if (buyBeastBtn) buyBeastBtn.onclick = () => {
+        if (save.raidTokens < BEAST_BEACON_COST) {
+          toast('Need ' + BEAST_BEACON_COST + ' Raid Tokens (you have ' + save.raidTokens + ').', 'warn');
+          return;
+        }
+        let confirmed = false;
+        openConfirmModal({
+          title: 'Buy Beast Beacon?',
+          message: 'Spend ' + BEAST_BEACON_COST + ' Raid Tokens for 1 Beast Beacon? Calls one wild drone: always an Epic or better, 10% chance of a Mythic. One-time use.',
+          confirmLabel: 'Buy (' + BEAST_BEACON_COST + ' Tokens)',
+          onConfirm: () => {
+            if (confirmed) return;
+            confirmed = true;
+            const r = buyBeastBeacon();
+            if (r.ok) paintShop(el);
+          }
+        });
+      };
+      const useBeastBtn = $('#rs-use-beast', gscreen);
+      if (useBeastBtn) useBeastBtn.onclick = () => promptUseBeastBeacon(() => paintShop(el));
       const useCoreBtn = $('#rs-use-core', gscreen);
       if (useCoreBtn) useCoreBtn.onclick = () => openDemonCoreDronePicker(() => paintShop(el));
       const clr = $('#rs-ring-clear', gscreen);
@@ -17869,7 +18069,7 @@
     ensureDroneMastery, droneMasteryInfo, droneHasTune,
     currentCrewChallenge, crewAggregateChallenge, recordCrewContrib, claimCrewChallengeCrate, crewPilotCount, crewScale,
     currentCrewRaidBoss, crewAggregateRaid, launchCrewRaidRun, finishCrewRaidRun, claimCrewRaidReward,
-    isPermanentRaidShop, RAID_AURAS, DEMON_CORE_COST, raidParForLevel, calcRaidRunTokens, calcRaidVictoryBonus, buyRaidAura, buyDemonCore, isDroneMaxIv, applyDemonCoreToDrone, promptUseDemonCore, setDroneRaidAura, setProfileRaidAura, openRaidShop,
+    isPermanentRaidShop, RAID_AURAS, DEMON_CORE_COST, raidParForLevel, calcRaidRunTokens, calcRaidVictoryBonus, buyRaidAura, buyDemonCore, isDroneMaxIv, applyDemonCoreToDrone, promptUseDemonCore, setDroneRaidAura, setProfileRaidAura, openRaidShop, BEAST_BEACON_COST, buyBeastBeacon, useBeastBeacon, rollBeastBeaconDrone, beastBeaconPool, promptUseBeastBeacon, renderBeastEnc,
     ensurePassport, stampFlySpot, claimPassportPage, openFlySpotPassport,
     ensureBeeperState, spawnBeeperNear, syncBeeperUi, triggerBeeperRescue,
     setBeeperSheetOpen: (v) => { beeperSheetOpen = !!v && beeperHuntOn(); syncBeeperUi(); },
