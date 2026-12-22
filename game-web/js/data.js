@@ -716,22 +716,28 @@ window.WS_DATA = {
   // Test build 1.1.1-test1: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test2: in-game patch notes (shown once after updating, and from Settings).
   // Test build 1.1.1-test3: in-game patch notes (shown once after updating, and from Settings).
-  // Test build 1.1.3-test4: in-game patch notes (shown once after updating, and from Settings).
+  // Test build 1.1.3-test5: in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.1.3-test4',
+    version: '1.1.3-test5',
     sections: [
-      { icon: '🦖', title: 'Giant Mutant Crew Raid Bosses', bullets: [
-        'Giant Mutant Monster Drones: The Crew Raid Boss is now a massive mutant monster drone — Volt Kraken, Bando Behemoth, Venom Moth, or Void Hydra — rotating each week. Each has its own 4-move kit and glow aura, has no pilot, and can never be collected.',
-        'New Raid Arena: Battle the raid boss in a brand-new storm-lit abandoned industrial pit. The monster towers over your pilot and little drone in the foreground, kaiju-style.',
-        'Tougher Raid Bosses: Raid boss HP is now 75,000 per crew pilot (300,000 minimum), the mutant bosses hit 1.6× harder, and your raid hits deal 4× battle damage instead of 18×, so taking one down takes your whole crew working together.'
+      { icon: '🪙', title: 'Raid Boss Tokens & Raid Shop', bullets: [
+        'Raid Boss Tokens: Raid runs now earn Raid Boss Tokens based on the damage you deal compared with a target for your pilot level (about 5 tokens for a target-level run, up to 12). A run that lands the killing blow earns at least 5, and when your crew takes the boss down, the weekly victory reward adds 20–40 more tokens based on your average run score.',
+        'Raid Shop: Spend Raid Boss Tokens in the new Raid Shop. Open it from the 🔥 Raid Shop button on the Crew Raid screen, or find its horned building with moving spotlights on the map, at about 1 in 8 clothing stores.',
+        'Boss Auras & Profile Ring: Unlock a Boss Aura (150 tokens each) for Volt Kraken, Bando Behemoth, Venom Moth or Void Hydra and put it on any of your drones. Set the aura as a ring around your profile picture, which your friends can see.',
+        'Demon Core: Buy a Demon Core in the Raid Shop for 300 tokens. After "Are you sure?", it sets one of your drones to 15/15/15 IVs and is used up.'
       ] },
-      { icon: '💪', title: 'Harder Challenges', bullets: [
-        'Harder Challenges & Crew Scaling: Daily and Weekly challenges are cranked up for a real grind, and Weekly Crew Challenges and the Async Crew Raid Boss HP scale with your crew size (you + friends).'
+      { icon: '🧥', title: 'Raid Outfits & Drone Bags', bullets: [
+        'Raid Outfits: Four raid sets, one for each raid boss, each with a hoodie, goggles, pants and boots. Every piece costs 200 tokens and is sold only in the Raid Shop.',
+        'Raid Drone Bags: Four matching drone bags (200 tokens each) with custom straps and shoulder details you can see from the front. A raid bag is a skin over the real drone bag you own, so your real bag keeps doing its job. Once you own one, wear it from Clothes, then Packs, under Bag Skins.',
+        'Full-Set Glow: Wear the hoodie, goggles, pants and boots of the same raid set and your character glows in that set\'s highlight color. The bag is optional.'
       ] },
-      { icon: '✨', title: 'Passport, DroneDex & Beeper Hunt', bullets: [
-        'Fly Spot Passport: Regular spots now stamp silently into your journal — you\'ll only see a popup when you finish a 6-spot page milestone.',
-        'Added to DroneDex Everywhere: Every brand-new drone or evolved form entering your Drone Bag for the first time (downed drone rescues, Crew Crates, Raid Boss rewards, GoodBang deliveries, Casino wins, trades/gifts, evolutions) now plays the Registered to DroneDex reveal.',
-        'Lost Model Beeper Hunt: Saved to automatically kick in as the new map activity right after the Christmas snowmen leave.'
+      { icon: '🔒', title: 'Signature Tune, PowerHour & Passport', bullets: [
+        'Signature Tune Lock: Picking a Gold Signature Tune now asks "Are you sure?" and then locks it to that drone permanently. A drone that already had a Signature Tune picked gets one final confirmed choice.',
+        'Hump Day PowerHour: The Challenges screen now shows the Hump Day PowerHour schedule under Weekly Event: every Wednesday, 6:00–7:00 PM.',
+        'Pilot Menu: Removed the duplicate orange "Open Fly Spot Passport" button. The Passport row stays.'
+      ] },
+      { icon: '🦖', title: 'Also in this test build (from b136)', bullets: [
+        'Giant mutant monster Crew Raid Bosses, the new storm-lit Raid Arena, and tougher raid bosses with raid hits at 4× battle damage.'
       ] },
       { icon: '🛡️', title: 'Also Included from 1.1.3', bullets: [
         'Includes the 1.1.3 additions: multi-layer GPS anti-spoofing, Weekly Crew Challenge, Async Crew Raid Boss, Drone Mastery, and Fly Spot Passport.'
