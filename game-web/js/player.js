@@ -438,6 +438,7 @@
       hat: hatCos ? hatCos.id : 'cap_fwd',
       hatColor: g.hatColor || '#0EA5E9',
       pack: packCos ? packCos.id : 'default',
+      packSkin: '',
       raidGoggles: '',
       packColor: g.packColor || '#14B8A6',
       customPackColor: false,
@@ -480,7 +481,13 @@
     a.shoeColor = validHex(a.shoeColor, def.shoeColor);
     a.hat = validId(HATS, a.hat, 'cap_fwd');
     a.hatColor = validHex(a.hatColor, def.hatColor);
-    a.pack = validId(PACKS, a.pack, 'default');
+    const basePacks = PACKS.filter(p => !p.raid);
+    const rawPack = raw && raw.pack;
+    const rawSkin = raw && raw.packSkin;
+    if (RAID_PACKS.includes(rawSkin)) a.packSkin = rawSkin;
+    else if (RAID_PACKS.includes(rawPack)) a.packSkin = rawPack;   // migrate legacy raid bag in avatar.pack
+    else a.packSkin = '';
+    a.pack = validId(basePacks, RAID_PACKS.includes(rawPack) ? def.pack : a.pack, 'default');
     a.raidGoggles = RAID_GOGGLES.includes(a.raidGoggles) ? a.raidGoggles : '';
     a.packColor = validHex(a.packColor, def.packColor);
     a.customPackColor = !!(raw && raw.customPackColor);
@@ -562,13 +569,14 @@
     const isBack = ang === "back" || ang === "back34";
     const push = (key, color = null, meta = null) => layers.push(Object.assign({ key: layerSrcKey(key, ang), color }, meta || {}));
 
+    const visPack = a.packSkin || a.pack;
     // 1. Backpack behind body for front / front34
     if (!isBack && ang !== "side") {
       const packFit = (g === "f" && ang === "front34") ? { dx: 6, dy: 2 } : null;
-      if (a.pack === "prism") push("pack_prism", null, packFit);
-      else if (a.pack === "camo") push("pack_camo", null, packFit);   // MULTIPROPS
-      else if (RAID_PACKS.includes(a.pack)) push("pack_" + a.pack, null, packFit);   // RAID CLOTHING
-      else if (a.pack === "default") push("pack_default", a.packColor, packFit);
+      if (RAID_PACKS.includes(visPack)) push("pack_" + visPack, null, packFit);   // RAID CLOTHING (bag skin)
+      else if (visPack === "prism") push("pack_prism", null, packFit);
+      else if (visPack === "camo") push("pack_camo", null, packFit);   // MULTIPROPS
+      else if (visPack === "default") push("pack_default", a.packColor, packFit);
     }
 
     // 2. Back hair behind body/shoulders for front / front34 / side
@@ -616,10 +624,10 @@
     if (!isBack && ang !== "side") {
       const strapFit = (g === "f" && ang === "front") ? { dy: 4, sx: 0.96 }
         : (g === "f" && ang === "front34") ? { dx: 6, dy: 2 } : null;
-      if (a.pack === "prism") push("pack_prism_straps", null, strapFit);
-      else if (a.pack === "camo") push("pack_camo_straps", null, strapFit);   // MULTIPROPS
-      else if (RAID_PACKS.includes(a.pack)) push("pack_" + a.pack + "_straps", null, strapFit);   // RAID CLOTHING
-      else if (a.pack === "default") push("pack_default_straps", a.packColor, strapFit);
+      if (RAID_PACKS.includes(visPack)) push("pack_" + visPack + "_straps", null, strapFit);   // RAID CLOTHING (bag skin)
+      else if (visPack === "prism") push("pack_prism_straps", null, strapFit);
+      else if (visPack === "camo") push("pack_camo_straps", null, strapFit);   // MULTIPROPS
+      else if (visPack === "default") push("pack_default_straps", a.packColor, strapFit);
     }
 
     // 7. Back hair & backpack OVER shirt for back / back34 / side
@@ -627,10 +635,10 @@
       push(`hair_${a.hair}_back`, a.hairColor, { isHair: true, isLongHair: true });
     }
     if (isBack || ang === "side") {
-      if (a.pack === "prism") push("pack_prism", null);
-      else if (a.pack === "camo") push("pack_camo", null);   // MULTIPROPS
-      else if (RAID_PACKS.includes(a.pack)) push("pack_" + a.pack, null);   // RAID CLOTHING
-      else if (a.pack === "default") push("pack_default", a.packColor);
+      if (RAID_PACKS.includes(visPack)) push("pack_" + visPack, null);   // RAID CLOTHING (bag skin)
+      else if (visPack === "prism") push("pack_prism", null);
+      else if (visPack === "camo") push("pack_camo", null);   // MULTIPROPS
+      else if (visPack === "default") push("pack_default", a.packColor);
     }
 
     // 8. Male facial hair
@@ -1290,7 +1298,7 @@
     const baseShoes = SHOES.filter(sh => isItemOwned('shoe', sh.id, ownedSet, cosSet) && notBlockedNwc(sh));
     const baseHats = HATS.filter(h => allow('hat', h) && notBlockedNwc(h));
     const baseEyes = EYEWEAR.filter(e => allow('eyewear', e) && notBlockedNwc(e));
-    const basePacks = PACKS.filter(pk => allow('pack', pk));
+    const basePacks = PACKS.filter(pk => !pk.raid && allow('pack', pk));
     const wantBand = nwcOk && isItemOwned('acc', 'nwcSweatband', ownedSet, cosSet) && Math.random() < 0.22;
     const hatId = wantBand ? 'none' : (baseHats.length && Math.random() < 0.55 ? pick(baseHats).id : 'none');
     return normalizeAvatar({

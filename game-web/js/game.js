@@ -1410,7 +1410,8 @@
       if (!canUse('shoe', s.avatar.shoe, P_.SHOES)) s.avatar.shoe = 'sneakers';
       if (!canUse('hat', s.avatar.hat, P_.HATS)) s.avatar.hat = 'cap_fwd';
       if (!canUse('eyewear', s.avatar.eyewear, P_.EYEWEAR)) s.avatar.eyewear = 'none';
-      if (!canUse('pack', s.avatar.pack, P_.PACKS)) s.avatar.pack = 'default';
+      if (!canUse('pack', s.avatar.pack, P_.PACKS.filter(p => !p.raid))) s.avatar.pack = 'default';
+      if (s.avatar.packSkin && !ownSet.has('pack:' + s.avatar.packSkin)) s.avatar.packSkin = '';   // RAID CLOTHING (bag skin)
       if (s.avatar.raidGoggles && !ownSet.has('acc:' + s.avatar.raidGoggles)) s.avatar.raidGoggles = '';   // RAID CLOTHING
       for (const ak of ['headphones', 'neckGoggles', 'noseRing']) {
         if (s.avatar[ak] && !ownSet.has(`acc:${ak}`)) s.avatar[ak] = false;
@@ -14396,8 +14397,16 @@
               <span class="cust-item-lbl">${esc(h.label)}</span></button>`;
           }).join('')}${sweatTile}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more hats at Clothing Stores!</div></div>`;
         } else if (clothCat === 'pack') {
+          const raidSkins = P.PACKS.filter(pk => pk.raid && isClothOwned('pack', pk.id));
+          if (raidSkins.length) {
+            out += `<div class="card"><div class="card-title">Bag Skins</div><div class="cust-grid">${raidSkins.map(pk =>
+              `<button type="button" class="cust-item ${a.packSkin === pk.id ? 'on' : ''}" data-pack-skin="${pk.id}">
+                <img class="cust-thumb" src="${clothingIconUrl('pack', pk.id)}" alt="${esc(pk.label)}">
+                <span class="cust-item-lbl">${esc(pk.label)}</span></button>`
+            ).join('')}</div></div>`;
+          }
           if (a.pack === 'default') out += `<div class="card"><div class="card-title">Backpack Color</div>${swatchRow('packColor', P.CLOTHING_COLORS.pack)}</div>`;
-          out += `<div class="card"><div class="card-title">Backpacks</div><div class="cust-grid">${P.PACKS.filter(pk => !pk.raid || isClothOwned('pack', pk.id)).map(pk => {
+          out += `<div class="card"><div class="card-title">Backpacks</div><div class="cust-grid">${P.PACKS.filter(pk => !pk.raid).map(pk => {
             const locked = pk.cosmetic && !save.cosmetics.includes(pk.cosmetic);
             return `<button type="button" class="cust-item ${pk.cosmetic ? `leader cosmetic-btn ${locked ? '' : 'unlocked'} ${a.pack === pk.id ? 'equipped' : ''}` : ''} ${a.pack === pk.id ? 'on' : ''}" ${pk.cosmetic ? `data-cos="${esc(pk.cosmetic)}"` : ''} data-set="pack" data-v="${pk.id}" ${locked ? 'disabled' : ''}>
               ${pk.cosmetic ? `<span class="cust-badge">${locked ? '🔒' : '★'}</span>` : ''}
@@ -14409,6 +14418,12 @@
       bodyEl.innerHTML = out;
 
       bodyEl.querySelectorAll('[data-ccat]').forEach(b => b.onclick = () => { clothCat = b.dataset.ccat; renderBody(); });
+      bodyEl.querySelectorAll('[data-pack-skin]').forEach(b => b.onclick = () => {
+        const id = b.dataset.packSkin;
+        if (!isClothOwned('pack', id)) return;
+        save.avatar.packSkin = save.avatar.packSkin === id ? '' : id;
+        commit(true);
+      });
       bodyEl.querySelectorAll('[data-sw]').forEach(b => b.onclick = () => {
         save.avatar[b.dataset.sw] = b.dataset.c;
         if (b.dataset.sw === 'packColor') save.avatar.customPackColor = true;
@@ -16588,6 +16603,7 @@
   function raidClothPreviewAvatar(it) {
     const a = Object.assign({}, save.avatar || {});
     if (it.slot === 'acc') a.raidGoggles = it.id;
+    else if (it.slot === 'pack') a.packSkin = it.id;
     else a[it.slot] = it.id;
     return a;
   }
@@ -17223,7 +17239,7 @@
         const it = raidClothItems().find(x => x.key === cv.dataset.raidPrev);
         if (!it || !window.WS_PLAYER) return;
         const av = raidClothPreviewAvatar(it);
-        const paint = () => { const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); WS_PLAYER.composeFull(x, 0, 0, cv.width, cv.height, av, save.gear, paint, { angle: it.slot === 'pack' ? 'back' : 'front' }); };
+        const paint = () => { const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); WS_PLAYER.composeFull(x, 0, 0, cv.width, cv.height, av, save.gear, paint, { angle: 'front' }); };
         paint();
       });
       gscreen.querySelectorAll('[data-rs-cloth]').forEach(btn => {
