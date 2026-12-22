@@ -5305,6 +5305,40 @@
     toast('Beacon active for 30:00! 3× local spawns', 'good', 'beacon-active');
     return true;
   }
+  function openBeaconDialog() {
+    const it = D.ITEMS.beacon, qty = Number((save.items && save.items.beacon) || 0);
+    const dur = D.BEACON_DURATION_MS || (30 * 60 * 1000);
+    const durMin = Math.round(dur / 60000);
+    const status = `Not active. Lasts ${formatBeaconTimer(dur)} once you use it.`;
+    const html = `<div class="stick-dlg">
+      <div class="stick-dlg-ic beacon-dlg-ic">${itemIcon('beacon', 96)}</div>
+      <div class="stick-dlg-rar beacon-dlg-rar">rare · ×${qty} in bag</div>
+      <div class="big-title stick-dlg-title">Beacon</div>
+      <div class="stick-dlg-desc">${esc(it.desc)}</div>
+      <div class="stick-dlg-line">📡 Are you sure? Uses 1 Beacon to attract 3× more wild drones around you for ${durMin} min.</div>
+      <div class="stick-dlg-status beacon-dlg-status" id="beacon-dlg-status">${esc(status)}</div>
+      <div class="stick-dlg-btns"><button class="btn-ghost" data-close>Cancel</button><button class="btn-primary" id="beacon-dlg-use">Use Beacon</button></div>
+    </div>`;
+    const el = openLayer(html, { sheet: true });
+    el.dataset.beaconDlg = '1';
+    wireClose(el);
+    hydrate(el);
+    let used = false;
+    $('#beacon-dlg-use', el).onclick = () => {
+      if (used) return;
+      used = true;
+      const btn = $('#beacon-dlg-use', el); if (btn) btn.disabled = true;
+      if (activateBeacon()) {
+        closeLayerEl(el);
+        const top = stack[stack.length - 1];
+        if (top && top.el && top.el.dataset && top.el.dataset.itemBag === '1') closeTop();
+      } else {
+        used = false;
+        if (btn) btn.disabled = false;
+      }
+    };
+    return el;
+  }
   // ---- Stick Time (2x XP). Boost end time lives in save.stickTimeUntil so it survives restarts.
   let lastStickHudSec = -1, lastStickSolo = null, lastBeaconPillBox = null;
   // Stick Time pill is icon + MM:SS only, and must be the exact same width and height as the Beacon pill above it.
@@ -10605,7 +10639,7 @@
           hint.textContent = 'Use the ITEMS button in the fight.';
           return;
         }
-        if (k === 'beacon') { if (activateBeacon()) closeTop(); }
+        if (k === 'beacon') openBeaconDialog();
         else if (k === 'stick') openStickTimeDialog();
         else if (k === 'giftcard') openGiftCardDialog();
         else if (k === 'sciencewall') { closeTop(); openScienceWallPick(); }
@@ -15389,7 +15423,7 @@
     teamDrones, isOnTeam, toggleTeamMember, canFight, circleOverlapArea, evalTimingOverlap, accZoneScale, timingDebuffShrink, timingZoneScale, timingFullDist, ACC_RING, timingPatternForMove, timingPosAt, TIMING_CFG, openAttackTiming, openCustomizer, promptAvatarSetup,
     isMetricUnits, fmtDist, fmtSpeedKmh, fmtTempC, fmtWeightG, fmtSizeMm, droneSpecs, WALK_MILESTONE_M, WALK_PART_MILE_M,
     get displayPos() { return displayPos; }, get heroState() { return lastHeroState; }, get heroMode() { return '2d'; }, get orbitState() { return { smoothedRelDeg, yawRad: null, paused: false }; }, get pickLoserLine() { return pickLoserLine; }, isClothOwned, buildBossSquad, pickEnemyMove, vibrateShort, get vibrateCount() { return vibrateCount; }, get shownBearing() { return shownBearing; }, isSpawnDetected, activeDetectBearing, get smoothedSpeed() { return smoothedSpeed; }, get walkAnchor() { return walkAnchor; }, updateMapPerspective, rollSpinCount,
-    openBeaconGift, maybePromptBeaconGift, openWelcome, grantBeginnerBundle, needsWelcome, openPatchNotes, maybePromptPatchNotes, patchNotesPending, openResetNotice, currentResetEpoch, saveNeedsReset, applyResetIfNeeded, epochOf, RESET_BACKUP_KEY, get APP_VERSION() { return APP_VERSION; }, orderGiftCard, checkGiftOrders, giftDebugFastForward, giftRollDrone, giftOrdersHtml, openGiftCardDialog, openGiftArrival, rollParkGiftDrop, formatHMS, get giftArrivalOpen() { return !!(giftArrivalEl && giftArrivalEl.isConnected); }, activateStickTime, stickTimeRemainingMs, isStickTimeActive, checkStickTimeExpiry, updateStickHud, boostXp, openStickTimeDialog, rollParkStickDrop, activateBeacon, beaconRemainingMs, isBeaconActive, checkBeaconExpiry, updateBeaconHud, formatBeaconTimer, rollParkBeaconDrop,
+    openBeaconGift, maybePromptBeaconGift, openWelcome, grantBeginnerBundle, needsWelcome, openPatchNotes, maybePromptPatchNotes, patchNotesPending, openResetNotice, currentResetEpoch, saveNeedsReset, applyResetIfNeeded, epochOf, RESET_BACKUP_KEY, get APP_VERSION() { return APP_VERSION; }, orderGiftCard, checkGiftOrders, giftDebugFastForward, giftRollDrone, giftOrdersHtml, openGiftCardDialog, openGiftArrival, rollParkGiftDrop, formatHMS, get giftArrivalOpen() { return !!(giftArrivalEl && giftArrivalEl.isConnected); }, activateStickTime, stickTimeRemainingMs, isStickTimeActive, checkStickTimeExpiry, updateStickHud, boostXp, openStickTimeDialog, rollParkStickDrop, activateBeacon, openBeaconDialog, beaconRemainingMs, isBeaconActive, checkBeaconExpiry, updateBeaconHud, formatBeaconTimer, rollParkBeaconDrop,
     BEACON_DROP_RATE: D.BEACON_DROP_RATE, BEACON_DURATION_MS: D.BEACON_DURATION_MS,
     get beaconAnchor() { return beaconAnchor; },
     bagTierConfigFor, mapCapToNearestTier, openBagUpgrades, purchaseNextBagTier, nextBag,
@@ -16535,7 +16569,7 @@
   // Goals scale with crew size (you + friends), never below a 4-pilot crew.
   const CREW_CHALLENGES = [
     { id: 'wild_win',      perPilot: 150, qualifyMin: 40, unit: 'wins',    titleOf: g => `Win ${fmt(g)} Wild Battles`,            art: 'img/mon/015-m.webp' },
-    { id: 'rare_catch',    perPilot: 30,  qualifyMin: 15, unit: 'catches', titleOf: g => `Catch ${fmt(g)} Rare/Evolved Drones`,    art: 'img/mon/100-m.webp' },
+    { id: 'rare_catch',    perPilot: 30,  qualifyMin: 15, unit: 'catches', titleOf: g => `Catch ${fmt(g)} Rare/Evolved Drones`,    art: null },
     { id: 'gym_field_win', perPilot: 25,  qualifyMin: 10, unit: 'wins',    titleOf: g => `Win ${fmt(g)} Gym or Field Battles`,     art: 'img/mon/030-m.webp' }
   ];
   // Giant mutant monster drones: raid-only bosses (never collectible, never in DRONES / DroneDex, no species number).
@@ -17047,9 +17081,23 @@
     const sp = monOf(d);
     const rar = rarityById(d.rarity);
     const st = droneStats(d);
-    const canFit = save.droneBag.owned && bagCount() < save.droneBag.cap;
+    const preBagCount = bagCount();
+    const canFit = save.droneBag.owned && preBagCount < save.droneBag.cap;
     const ivSum = droneIvs(d).reduce((a, b) => a + b, 0);
     const ivPct = Math.round(100 * ivSum / 45);
+    // Commit the reward drone immediately together with the claim so closing with X/Back or restarting mid-screen can never lose or duplicate it.
+    let isNewDex = false;
+    const alreadyInBag = !!(d && Array.isArray(save.drones) && save.drones.some(x => x && x.id === d.id));
+    if (!alreadyInBag) {
+      isNewDex = dexDroneIsNew(d);   // before the Dex is marked
+      save.drones.push(d);
+      if (d.evolved && evoOf(d.mon)) markDexEvo(d.mon, true, d.shiny);
+      else markDex(d.mon, true, d.shiny);
+      save.journal.catches = (save.journal.catches || 0) + 1;
+      recordCrewContrib('rare_catch', 1);
+      persist();
+      refreshDroneViews();
+    }
     const html = `${header('🎁', title, subtitle, `<span class="soft-chip bux">IV ${ivPct}%</span>`, 'linear-gradient(135deg,#F59E0B,#EA580C)')}
       <div class="screen-pad" style="gap:12px;align-items:center;text-align:center;">
         <div class="card" style="width:100%;padding:18px 14px;background:linear-gradient(180deg,#FFFBEB,#FFFFFF);border:2px solid #FCD34D;">
@@ -17064,28 +17112,23 @@
         </div>
         ${canFit
           ? `<button type="button" class="btn-primary" id="rew-drone-add" style="width:100%;">Rescue into Drone Bag</button>`
-          : `<div class="muted" style="font-size:12px;">Drone Bag is full (${bagCount()}/${save.droneBag.cap}) — we'll add it as a bonus slot!</div>
+          : `<div class="muted" style="font-size:12px;">Drone Bag is full (${preBagCount}/${save.droneBag.cap}) — we'll add it as a bonus slot!</div>
              <button type="button" class="btn-primary" id="rew-drone-add" style="width:100%;">Claim Bonus Drone</button>`}
       </div>`;
     const el = openLayer(html);
     wireClose(el);
-    let rewAdded = false;
-    $('#rew-drone-add', el).onclick = () => {
-      if (rewAdded) return;
-      rewAdded = true;
+    let rewDone = false;
+    const finishReveal = (fromBtn) => {
+      if (rewDone) return;
+      rewDone = true;
       const btn = $('#rew-drone-add', el); if (btn) btn.disabled = true;
-      const isNewDex = dexDroneIsNew(d);   // before the Dex is marked
-      save.drones.push(d);
-      if (d.evolved && evoOf(d.mon)) markDexEvo(d.mon, true, d.shiny);
-      else markDex(d.mon, true, d.shiny);
-      save.journal.catches = (save.journal.catches || 0) + 1;
-      recordCrewContrib('rare_catch', 1);
-      persist();
-      playSfx('buy');
+      if (fromBtn) playSfx('buy');
       toast(`${d.name} joined your Drone Bag!`, 'good');
-      closeTop();
+      if (fromBtn) closeTop();
       if (isNewDex) queueDexReveal(d);
     };
+    el._onClose = () => finishReveal(false);
+    $('#rew-drone-add', el).onclick = () => finishReveal(true);
   }
   function claimCrewChallengeCrate() {
     const agg = crewAggregateChallenge();
@@ -17095,12 +17138,12 @@
     const c = ensureCrewState();
     c.claimedWeek = agg.ch.weekId;
     save.bux += 500;
-    awardItems({ lipo: 2, props: 2 });
-    persist(); updateHud();
-    playSfx('win');
-    toast('Crew Crate opened! +$H 500, +2 LiPo, +2 Spare Props!', 'good');
     const bonusDrone = rollHighIvRareDrone('Weekly Crew Crate', true);
     grantRewardDrone(bonusDrone, 'Crew Crate Encounter!', 'Boosted Rare Reward Drone');
+    awardItems({ lipo: 2, props: 2 });
+    updateHud();
+    playSfx('win');
+    toast('Crew Crate opened! +$H 500, +2 LiPo, +2 Spare Props!', 'good');
     return true;
   }
   function launchCrewRaidRun() {
@@ -17214,11 +17257,10 @@
     c.raidClaimedWeek = agg.boss.weekId;
     const victoryTokens = calcRaidVictoryBonus(c);
     save.raidTokens = (save.raidTokens || 0) + victoryTokens;
-    persist();
-    playSfx('win');
-    toast(`Raid Victory! +${victoryTokens} Raid Tokens (Balance: ${fmt(save.raidTokens)})`, 'good');
     const d = rollHighIvRareDrone('Crew Raid Victory', true);
     grantRewardDrone(d, 'Raid Victory Reward!', `+${victoryTokens} Raid Tokens · High-IV Rare Drone Catch`);
+    playSfx('win');
+    toast(`Raid Victory! +${victoryTokens} Raid Tokens (Balance: ${fmt(save.raidTokens)})`, 'good');
     return true;
   }
   // ------------------------------------------------------------------ Beast Beacon (Raid Shop, 500 Raid Tokens)
@@ -17665,7 +17707,7 @@
         <div class="raid-two">
           <div class="card raid-hits"><div class="card-title" style="margin-bottom:4px;">Recent Crew Hits</div>${hitsHtml}</div>
           <div class="card raid-rew"><div class="card-title" style="color:#92400E;margin-bottom:4px;">Victory Reward</div>
-            <div class="raid-rew-art"><img class="d" src="img/mon/100-m.webp" alt="" draggable="false"/></div>
+            <div class="raid-rew-art"><div class="dc-enc-q raid-rew-q" aria-hidden="true">?</div></div>
             <h4>Rare Drone Catch</h4>
             <p>Every contributor gets +${estVictoryTok} Raid Tokens (20–40 by avg score) and a high-IV rare drone.</p>
             <span class="raid-ivchip">+${estVictoryTok} Tokens · High IV</span>
@@ -17698,7 +17740,7 @@
         </div>`;
     return `${subNav}
       <div class="crew-goal">
-        <img class="crew-art" src="${esc(g.ch.art)}" alt="" draggable="false"/>
+        ${g.ch.art ? `<img class="crew-art" src="${esc(g.ch.art)}" alt="" draggable="false"/>` : '<div class="crew-art crew-art-q" aria-hidden="true">?</div>'}
         <div class="crew-kicker">Weekly Crew Challenge</div>
         <h2>${esc(g.ch.title)}</h2>
         <div class="crew-prog-row"><div class="crew-prog-big">${fmt(g.total)} <small>/ ${fmt(g.ch.goal)} ${esc(g.ch.unit)}</small></div><div class="crew-timepill">⏱ ${esc(crewTimeLeftStr())}</div></div>
@@ -17712,7 +17754,7 @@
         <div class="crew-loot">
           <div><div class="li"><img src="img/items/lipo.webp" alt=""/><img src="img/items/props.webp" alt=""/></div><b>Rare Items</b></div>
           <div><div class="li"><span class="crew-bux">$H 500</span></div><b>Humble Bux</b></div>
-          <div><div class="li"><img src="img/mon/100-m.webp" alt=""/></div><b>Boosted Rare<br>Encounter</b></div>
+          <div><div class="li"><span class="dc-enc-q sm" aria-hidden="true">?</span></div><b>Boosted Rare<br>Encounter</b></div>
         </div>
         ${crateFoot}
       </div>`;
@@ -17983,11 +18025,10 @@
     bp.rescuesUsed = (bp.rescuesUsed || 0) + 1;
     bp.active = null;
     beeperSheetOpen = false;
-    persist();
-    syncBeeperUi();
     const rescued = rollHighIvRareDrone('Lost Model Rescue', true);
-    playSfx('win');
     grantRewardDrone(rescued, 'Lost Model Rescued!', 'Downed Rare Drone · High IV & Boosted Shiny');
+    syncBeeperUi();
+    playSfx('win');
     return true;
   }
   function syncBeeperUi() {

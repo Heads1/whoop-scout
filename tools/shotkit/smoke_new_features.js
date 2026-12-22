@@ -149,14 +149,15 @@ fs.mkdirSync(OUT, { recursive: true });
       const runUntilEvolved = async (open, wantOwned) => {
         for (let t = 0; t < 120; t++) {
           __ws.closeAll(); clearReveal();
+          const before = __ws.save.drones.length;
+          const dexEvoBefore = Object.assign({}, __ws.save.dexEvo || {});
           open();
           if (!document.getElementById('rew-drone-add')) continue;
           const nm = shownName();
           if (!evoNames.has(nm)) { __ws.closeAll(); continue; }
           const num = Number(Object.keys(EVO).find(k => EVO[k].name === nm));
-          const owned = Number((__ws.save.dexEvo || {})[num] || 0) >= 2;
+          const owned = Number(dexEvoBefore[num] || 0) >= 2;
           if (owned !== wantOwned) { __ws.closeAll(); continue; }
-          const before = __ws.save.drones.length;
           document.getElementById('rew-drone-add').click();
           const r = await waitReveal(wantOwned ? 2500 : 6000);
           const result = { shown: nm, added: __ws.save.drones.length === before + 1, reveal: !!r, title: r ? (r.querySelector('.dd-title') || {}).textContent : null, name: r ? (r.querySelector('.dd-name b') || {}).textContent : null };
@@ -171,12 +172,17 @@ fs.mkdirSync(OUT, { recursive: true });
         F.triggerBeeperRescue();
       };
       out.beeperNewEvo = await runUntilEvolved(beeperOpen, false);
-      { // mark every evolved form owned in the Dex, then rescue an evolved drone: no scene should play
+      for (let d = 0; d < 20; d++) { const r = document.getElementById('dex-reveal'); if (r) r.click(); await sleep(120); if (!document.getElementById('dex-reveal')) break; }
+      { // mark every species & evolved form owned in the Dex so skipped non-evolved rolls don't queue a reveal, then rescue an evolved drone: no scene should play
         const savedEvo = JSON.parse(JSON.stringify(__ws.save.dexEvo || {}));
+        const savedDex = JSON.parse(JSON.stringify(__ws.save.dex || {}));
         __ws.save.dexEvo = __ws.save.dexEvo || {};
+        __ws.save.dex = __ws.save.dex || {};
         for (const k of Object.keys(EVO)) __ws.save.dexEvo[k] = 2;
+        for (const m of (__ws.MON || [])) __ws.save.dex[m.num] = 2;
         out.beeperOwnedEvo = await runUntilEvolved(beeperOpen, true);
         __ws.save.dexEvo = savedEvo;
+        __ws.save.dex = savedDex;
       }
       out.crewNewEvo = await runUntilEvolved(() => {
         const ch = F.currentCrewChallenge();

@@ -94,6 +94,21 @@
   opacity: 0.96;
   pointer-events: none;
 }
+.crew-goal .crew-art-q {
+  right: 12px;
+  top: 12px;
+  width: 58px;
+  height: 58px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #7C3AED, #0EA5E9);
+  color: #FFFFFF;
+  font-size: 36px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(124, 58, 237, .28);
+}
 .crew-timepill {
   display: inline-flex;
   align-items: center;
@@ -572,6 +587,7 @@
   height: 58px;
 }
 .raid-rew-art img.d { height: 56px; width: auto; object-fit: contain; }
+.raid-rew-art .raid-rew-q { width: 52px; height: 52px; border-radius: 15px; font-size: 32px; box-shadow: 0 4px 12px rgba(124, 58, 237, .25); }
 .raid-rew h4 { font-size: 13px; font-weight: 900; color: #92400E; margin: 4px 0 0; }
 .raid-rew p { font-size: 10.5px; font-weight: 800; color: #475569; line-height: 1.3; margin: 2px 0 0; }
 .raid-ivchip {

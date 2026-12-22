@@ -92,6 +92,8 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   await p.evaluate(() => __ws.openItemBag('map'));
   await w(200);
   await p.click('#ib-grid [data-item="beacon"]');
+  await p.waitForSelector('#beacon-dlg-use', { timeout: 5000 });
+  await p.click('#beacon-dlg-use');
   await w(1700); // let buddy drone draw a long glowing neon-green trail
 
   const activeSnap = await p.evaluate(() => {
