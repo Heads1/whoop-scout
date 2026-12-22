@@ -30,12 +30,15 @@ const dayKey = n => new Date(Date.UTC(2026, 11, 15) + n * 86400000).toISOString(
         const m = await pg.evaluate((sid) => {
           const sp = __ws.spots.filter(x => x.special); const s = sp.find(x => x.special === sid); if (!s) return null;
           const fixed = sp.filter(x => /^tucson12[nesw]$/.test(x.special));
-          const fixedOk = sid === 'tucson12' ? (fixed.length === 4 && fixed.every(x => x.kind === 'casino')) : fixed.length === 0;
+          const tulsaFixed = sp.filter(x => x.special === 'tulsa63casino' || x.special === 'tulsa63exchange');
+          const fixedOk = sid === 'tucson12'
+            ? (fixed.length === 4 && fixed.every(x => x.kind === 'casino'))
+            : (tulsaFixed.length === 2 && tulsaFixed.some(x => x.special === 'tulsa63casino' && x.kind === 'casino') && tulsaFixed.some(x => x.special === 'tulsa63exchange' && x.kind === 'exchange'));
           const d = (a, b) => Math.hypot((a.lat - b.lat) * 111000, (a.lon - b.lon) * 111000 * Math.cos(a.lat * Math.PI / 180));
           const el = __ws.markers.get(s.id) && __ws.markers.get(s.id).getElement();
           return { n: sp.length, fixedOk, id: s.id, kind: s.kind, cls: el ? el.className : '', stacked: __ws.spots.filter(x => x !== s && d(x, s) < 22).length };
         }, s.id);
-        const wantN = s.id === 'tucson12' ? 5 : 1;   // Tucson: the center spot plus the 4 fixed Whoop Casinos around it
+        const wantN = s.id === 'tucson12' ? 5 : 3;   // Tucson: center + 4 fixed casinos; Tulsa: center + fixed casino + fixed exchange
         wrap(s.id + ' on the map today as ' + ORDER[s.off] + ' (' + tz + ')', m && m.n === wantN && m.fixedOk && m.kind === ORDER[s.off] && m.cls.includes('kind-' + ORDER[s.off]) && !m.stacked, JSON.stringify(m));
         if (tz === 'America/Chicago') await pg.screenshot({ path: path.join(OUT, s.id + '_today.png') });
         await pg.close();

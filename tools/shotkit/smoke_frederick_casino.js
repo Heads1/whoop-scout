@@ -76,7 +76,7 @@ const PIXELS = () => {
     wrap('data sweep 2026-2028 every day: Frederick spot stays a casino with the normal icon at the same coordinates', !!sweep.def && sweep.def.fixed === 'casino' && sweep.badN === 0, JSON.stringify(sweep));
     wrap('Ajax Tim Hortons casino, the four Tucson fixed casinos and the Linthicum casino are unchanged', sweep.ajaxOk && sweep.tucsonFixed && sweep.linthOk, JSON.stringify(sweep));
     const fx = await p.evaluate(() => WS_DATA.SPECIAL_SPOTS.filter(d => d.fixed === 'casino').map(d => d.id + '@' + d.lat + ',' + d.lon + (d.icon ? ':' + d.icon : '')));
-    const want = ['tucson12n@32.221977,-110.87056', 'tucson12e@32.22063,-110.868967', 'tucson12s@32.219283,-110.87056', 'tucson12w@32.22063,-110.872153', 'ajaxdaniels@43.868226,-79.049787:timhortons', 'linthicumcheddington@39.216428,-76.657872', 'frederickeden@39.4337,-77.392945'];
+    const want = ['tucson12n@32.221977,-110.87056', 'tucson12e@32.22063,-110.868967', 'tucson12s@32.219283,-110.87056', 'tucson12w@32.22063,-110.872153', 'ajaxdaniels@43.868226,-79.049787:timhortons', 'linthicumcheddington@39.216428,-76.657872', 'frederickeden@39.4337,-77.392945', 'tulsa63casino@36.07245,-95.89404'];
     wrap('fixed casino list = the 6 existing permanent casinos unchanged + Frederick at 39.433700,-77.392945', JSON.stringify(fx) === JSON.stringify(want), JSON.stringify(fx));
     wrap('special spots not added for a player far away', !sweep.far, '');
     await p.close();

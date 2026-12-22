@@ -3740,7 +3740,10 @@
     const copy = Object.assign({}, s);
     const h = hash32(copy.id);
     if (copy.kind === 'shop') copy.label = copy.label || 'Clothing Store';
-    if (copy.kind === 'shop') { const sk = storeKindFor(copy.id); if (sk !== 'shop') { copy.kind = sk; copy.shopLabel = copy.label; copy.label = storeLabelOf(sk); } }
+    if (copy.kind === 'shop') {
+      if (isPermanentRaidShop(copy)) { copy.shopLabel = copy.label; copy.kind = 'raidshop'; copy.label = 'Raid Shop'; }
+      else { const sk = storeKindFor(copy.id); if (sk !== 'shop') { copy.kind = sk; copy.shopLabel = copy.label; copy.label = storeLabelOf(sk); } }
+    }
     // Permanent spots (Dec 17): a Bando already saved in the spot registry (permBando) is always a Bando. noBando: stand-in
     // WORLD_SEED spots shown only until a tile's real places load (Overpass failed) never become Bandos, so no Bando can
     // appear there and then vanish.
@@ -4370,14 +4373,18 @@
   function isMerchId(id) { return storeKindFor(id) === 'merch'; }
   function applyDailyMerch(s) {
     const copy = Object.assign({}, s);
-    if (isRotatedStoreKind(copy.kind) || copy.kind === 'casino') {
+    if (isRotatedStoreKind(copy.kind) || copy.kind === 'casino' || copy.kind === 'raidshop') {
       copy.kind = 'shop';
       if (copy.shopLabel !== undefined) { copy.label = copy.shopLabel; delete copy.shopLabel; }
     }
     if (copy.kind === 'shop') {
-      const sk = storeKindFor(copy.id);
-      if (sk !== 'shop') { copy.kind = sk; copy.shopLabel = copy.label; copy.label = storeLabelOf(sk); }
-      else copy.label = copy.label || 'Clothing Store';
+      if (isPermanentRaidShop(copy)) {
+        copy.label = copy.label || 'Clothing Store';
+      } else {
+        const sk = storeKindFor(copy.id);
+        if (sk !== 'shop') { copy.kind = sk; copy.shopLabel = copy.label; copy.label = storeLabelOf(sk); }
+        else copy.label = copy.label || 'Clothing Store';
+      }
     }
     return applyRaidShop(applyCasino(copy));
   }
@@ -4386,11 +4393,26 @@
   // store is Merch it stays Merch. Event stores (NWC pop-up) are never casinos. Only plain clothing stores ('shop') convert.
   function isCasinoId(id) { return (hash32(String(id) + '|whoop-casino') >>> 4) % 4 === 0; }
   function applyCasino(sp) {
-    if (!sp || sp.kind !== 'shop' || sp.id === 'nwc-shop' || (window.NWC && NWC.isEventShop && NWC.isEventShop(sp)) || !isCasinoId(sp.id)) return sp;
+    if (!sp || sp.kind !== 'shop' || sp.id === 'nwc-shop' || (window.NWC && NWC.isEventShop && NWC.isEventShop(sp)) || isPermanentRaidShop(sp) || !isCasinoId(sp.id)) return sp;
     sp.shopLabel = sp.label;
     sp.kind = 'casino';
     sp.label = 'Whoop Casino';
     return sp;
+  }
+  // Permanent Raid Shop overrides (D.PERMANENT_RAID_SHOPS): replace an existing clothing store pin permanently, unaffected
+  // by daily Merch rotation, Whoop Casino conversion, or the Raid Shop hash. Matched by id or location fallback.
+  function isPermanentRaidShop(sp) {
+    if (!sp || sp.special || sp.id === 'nwc-shop' || (window.NWC && NWC.isEventShop && NWC.isEventShop(sp))) return false;
+    if (sp.kind !== 'shop' && sp.kind !== 'merch' && sp.kind !== 'casino' && sp.kind !== 'raidshop' && !isRotatedStoreKind(sp.kind)) return false;
+    const list = Array.isArray(D.PERMANENT_RAID_SHOPS) ? D.PERMANENT_RAID_SHOPS : [];
+    for (const e of list) {
+      if (!e) continue;
+      if (e.id && sp.id === e.id) return true;
+      if (Number.isFinite(e.lat) && Number.isFinite(e.lon) && Number.isFinite(sp.lat) && Number.isFinite(sp.lon)) {
+        if (distM(sp, e) <= (Number(e.radiusM) || 35)) return true;
+      }
+    }
+    return false;
   }
   // Raid Shop map location: about 1 in 8 clothing stores overall is a Raid Shop. Picked from the store's stable id only
   // (never the date or the player), with its own salt, so every pilot sees the same Raid Shops. It only converts a plain
@@ -4399,7 +4421,14 @@
   const RAID_SHOP_PER_MILLE = 250;
   function isRaidShopId(id) { return (hash32(String(id) + '|raid-shop') >>> 3) % 1000 < RAID_SHOP_PER_MILLE; }
   function applyRaidShop(sp) {
-    if (!sp || sp.kind !== 'shop' || sp.special || sp.id === 'nwc-shop' || (window.NWC && NWC.isEventShop && NWC.isEventShop(sp)) || !isRaidShopId(sp.id)) return sp;
+    if (!sp || sp.special || sp.id === 'nwc-shop' || (window.NWC && NWC.isEventShop && NWC.isEventShop(sp))) return sp;
+    if (isPermanentRaidShop(sp)) {
+      if (sp.shopLabel === undefined) sp.shopLabel = sp.label;
+      sp.kind = 'raidshop';
+      sp.label = 'Raid Shop';
+      return sp;
+    }
+    if (sp.kind !== 'shop' || !isRaidShopId(sp.id)) return sp;
     sp.shopLabel = sp.label;
     sp.kind = 'raidshop';
     sp.label = 'Raid Shop';
@@ -4424,8 +4453,10 @@
     for (const [k, grp] of byTile) {
       if (grp.some(s => s.kind === 'merch')) continue;
       if ((hash32(k + '|il-merch-tile|' + day) >>> 8) % MERCH_TILE_EXTRA !== 0) continue;
-      grp.sort((a, b) => (hash32(String(a.id) + '|il-merch-pick|' + day) - hash32(String(b.id) + '|il-merch-pick|' + day)) || String(a.id).localeCompare(String(b.id)));
-      const pick = grp[0];
+      const elig = grp.filter(s => !isPermanentRaidShop(s));
+      if (!elig.length) continue;
+      elig.sort((a, b) => (hash32(String(a.id) + '|il-merch-pick|' + day) - hash32(String(b.id) + '|il-merch-pick|' + day)) || String(a.id).localeCompare(String(b.id)));
+      const pick = elig[0];
       pick.shopLabel = pick.label;
       pick.kind = 'merch';
       pick.label = 'Infinity Loops Merch';
@@ -14036,7 +14067,9 @@
     };
     pad._paint = paint;
     paint();
-    el._refresh = paint;
+    el._isFriendsLayer = true;
+    el._refresh = () => { pad._lastHtml = null; paint(); };
+    el._showCrewRaid = () => { activeTab = 'crew'; crewSub = 'raid'; pad._lastHtml = null; paint(); };
     if (friendsApi && friendsApi.onChange) {
       const off = friendsApi.onChange(() => { if (pad.isConnected && !pad._painting) paint(); });
       const prev = el._onClose;
@@ -16396,7 +16429,9 @@
       { id: 'ace',    label: 'Ace',    sym: 'A', done: info.tierIdx >= 4, cur: info.tierIdx === 3 }
     ];
 
-    const tuneHtml = MASTERY_TUNES.map(t => {
+    const isLocked = !!(goldUnlocked && m.tuneLocked && m.tune);
+    const shownTunes = isLocked ? MASTERY_TUNES.filter(t => t.id === m.tune) : MASTERY_TUNES;
+    const tuneHtml = shownTunes.map(t => {
       const sel = goldUnlocked && m.tune === t.id;
       return `<button type="button" class="dm-opt ${sel ? 'sel' : ''} ${goldUnlocked && (!m.tuneLocked || sel) ? '' : 'locked'}" data-dm-tune="${t.id}">
         <div class="dm-oic">${t.icon}</div>
@@ -16433,7 +16468,7 @@
       </div>
       <div class="card" style="margin-top:10px;border-radius:20px;">
         <div class="card-title-row"><span class="card-title">Gold Signature Tune</span><span class="muted" style="font-size:10.5px;">${!goldUnlocked ? '🔒 Unlocks at Gold' : m.tuneLocked ? '🔒 Locked in' : m.tune ? 'Active' : ''}</span></div>
-        <div class="muted" style="font-size:11px;margin-top:2px;">Pick one permanent battle perk for this drone</div>
+        ${isLocked ? '' : '<div class="muted" style="font-size:11px;margin-top:2px;">Pick one permanent battle perk for this drone</div>'}
         <div class="dm-tune-opts">${tuneHtml}</div>
       </div>
       <div class="dm-ace-prev" style="margin-top:10px;">
@@ -17097,6 +17132,7 @@
     gainXp(xp, { raw: true });
     persist();
     maybeSyncFriendsProfile();
+    refreshOpenFriendsLayers();
     closeTop({ instant: true });
     const agg = crewAggregateRaid();
     const tokSub = tok.tokens > 0
@@ -17114,14 +17150,25 @@
           <div class="big">+${tok.tokens} Token${tok.tokens === 1 ? '' : 's'}</div>
           <div class="sub">${esc(tokSub)}</div>
         </div>
-        <div style="display:flex;gap:8px;">
-          <button type="button" class="btn-primary" id="raid-done-btn" style="flex:1;">Back to Crew Raid</button>
-          <button type="button" class="btn-ghost" id="raid-done-shop" style="flex:1;">Raid Shop</button>
-        </div>
+        <button type="button" class="btn-primary" id="raid-done-btn" style="width:100%;">Back to Crew Raid</button>
       </div>`;
-    const el = openLayer(html, { instant: true, onClose: () => { fight = null; } });
-    $('#raid-done-btn', el).onclick = () => { closeTop(); openFriends({ tab: 'crew', crewSub: 'raid' }); };
-    $('#raid-done-shop', el).onclick = () => { closeTop(); openRaidShop(); };
+    const el = openLayer(html, { instant: true, onClose: () => { fight = null; refreshOpenFriendsLayers(); } });
+    $('#raid-done-btn', el).onclick = () => {
+      closeTop();
+      const top = stack[stack.length - 1];
+      if (top && top.el && top.el._isFriendsLayer) top.el._showCrewRaid();
+      else openFriends({ tab: 'crew', crewSub: 'raid' });
+    };
+  }
+  function refreshOpenFriendsLayers(forceCrewRaid) {
+    for (let i = 0; i < stack.length; i++) {
+      const item = stack[i];
+      if (!item || !item.el || !item.el._isFriendsLayer) continue;
+      try {
+        if (forceCrewRaid && typeof item.el._showCrewRaid === 'function') item.el._showCrewRaid();
+        else if (typeof item.el._refresh === 'function') item.el._refresh();
+      } catch (e) {}
+    }
   }
   function claimCrewRaidReward() {
     ensureRaidAuraState();
@@ -17397,7 +17444,6 @@
             <div class="raid-tok-coin">🪙</div>
             <div><div class="raid-tok-lbl">Raid Boss Tokens</div><div class="raid-tok-val">${fmt(save.raidTokens)}</div></div>
           </div>
-          <button type="button" class="raid-shop-open-btn" id="crew-raid-shop">🔥 Raid Shop</button>
         </div>
         <div class="raid-arena">
           <div class="raid-top"><span class="raid-rogue">⚠ Rogue Boss · ${esc(rarityById(r.boss.rarity).label)}</span><span class="raid-wk">${esc(r.boss.weekId)}</span></div>
@@ -17474,11 +17520,9 @@
     const claimBtn = $('#crew-claim-crate', pad);
     if (claimBtn) claimBtn.onclick = () => { if (claimCrewChallengeCrate()) refresh(); };
     const raidGo = $('#crew-raid-go', pad);
-    if (raidGo) raidGo.onclick = () => { if (launchCrewRaidRun()) { /* opens fight */ } };
+    if (raidGo) raidGo.onclick = () => { launchCrewRaidRun(); refresh(); };
     const raidClaim = $('#crew-raid-claim', pad);
     if (raidClaim) raidClaim.onclick = () => { if (claimCrewRaidReward()) refresh(); };
-    const raidShop = $('#crew-raid-shop', pad);
-    if (raidShop) raidShop.onclick = () => openRaidShop();
   }
 
   // ---- 4. FLY SPOT PASSPORT (Anti-Spoofing Gated) ----
@@ -17833,7 +17877,7 @@
     ensureDroneMastery, droneMasteryInfo, droneHasTune,
     currentCrewChallenge, crewAggregateChallenge, recordCrewContrib, claimCrewChallengeCrate, crewPilotCount, crewScale,
     currentCrewRaidBoss, crewAggregateRaid, launchCrewRaidRun, finishCrewRaidRun, claimCrewRaidReward,
-    RAID_AURAS, DEMON_CORE_COST, raidParForLevel, calcRaidRunTokens, calcRaidVictoryBonus, buyRaidAura, buyDemonCore, isDroneMaxIv, applyDemonCoreToDrone, promptUseDemonCore, setDroneRaidAura, setProfileRaidAura, openRaidShop,
+    isPermanentRaidShop, RAID_AURAS, DEMON_CORE_COST, raidParForLevel, calcRaidRunTokens, calcRaidVictoryBonus, buyRaidAura, buyDemonCore, isDroneMaxIv, applyDemonCoreToDrone, promptUseDemonCore, setDroneRaidAura, setProfileRaidAura, openRaidShop,
     ensurePassport, stampFlySpot, claimPassportPage, openFlySpotPassport,
     ensureBeeperState, spawnBeeperNear, syncBeeperUi, triggerBeeperRescue,
     setBeeperSheetOpen: (v) => { beeperSheetOpen = !!v && beeperHuntOn(); syncBeeperUi(); },

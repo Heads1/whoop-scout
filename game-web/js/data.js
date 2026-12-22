@@ -262,7 +262,16 @@ window.WS_DATA = {
     // Permanent Whoop Casino at 201 Cheddington Rd, Linthicum, MD 21090 (OSM house 201 on Cheddington Road).
     { id: 'linthicumcheddington', lat: 39.216428, lon: -76.657872, fixed: 'casino' },
     // Permanent Whoop Casino at 801 Eden Court, Frederick, MD 21701 (OSM house 801 on Eden Court).
-    { id: 'frederickeden', lat: 39.433700, lon: -77.392945, fixed: 'casino' }
+    { id: 'frederickeden', lat: 39.433700, lon: -77.392945, fixed: 'casino' },
+    // Permanent Whoop Casino and permanent Item Exchange at 7332 E 63rd St, Tulsa, OK 74133 (flanking tulsa63, ~42 m E / W).
+    { id: 'tulsa63casino', lat: 36.07245, lon: -95.89404, fixed: 'casino' },
+    { id: 'tulsa63exchange', lat: 36.07245, lon: -95.89498, fixed: 'exchange' }
+  ],
+  // Permanent Raid Shops that replace an existing clothing store pin (never an extra pin, never rotates to Merch or Casino).
+  // Matched by stable store id or within radiusM of (lat, lon) so it survives map refreshes and cached tiles.
+  PERMANENT_RAID_SHOPS: [
+    // Replaces the nearest existing clothing store to 801 Eden Court, Frederick, MD 21701 (594 m ENE, tile -9674:6572).
+    { id: 'gen-xs--9674-6572', lat: 39.435310, lon: -77.386347, radiusM: 35 }
   ],
   // Balance (Heads, Dec 15): normal wild encounters only (startWildFight). Fight stats of the wild drone x these; gym bosses, NPC duels,
   // Bando ambushes and caught-drone stats are untouched. hp 1.35 and dmg 1.25 land the wild's hits-to-KO-you at ~10-11 (was ~18).
