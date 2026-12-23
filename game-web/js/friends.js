@@ -659,6 +659,7 @@
         return clone(req);
       },
       sweepExpired: function () { return Promise.resolve(sweepExpired()); },
+      refreshProfiles: function () { return false; },   // 1.1.4: mock friends are local; nothing to re-read
       // Permanent map spots (Dec 17): mock of the shared registry mapTiles/{tx_ty}. Same checks as firestore.rules:
       // create, or update that only ADDS places/Bandos and never turns a real-place tile back to 'gen'.
       mapTileGet: function (tile) {
@@ -882,6 +883,10 @@
       injectTradeRequest: function () { return null; },
       injectCompletedResult: function () { return null; },
       sweepExpired: function () { return call('friendsSweepExpired', ''); },
+      refreshProfiles: function () {   // 1.1.4: re-read friends' public profiles (at most once per 30 s per friend)
+        try { if (typeof W.Android.friendsRefreshProfiles !== 'function') return false; W.Android.friendsRefreshProfiles(); return true; }
+        catch (e) { return false; }
+      },
       sendPresent: function (toUid) {   // Xmas update A
         if (typeof W.Android.friendsSendPresent !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable', message: 'Presents need the latest update.' });
         return call('friendsSendPresent', JSON.stringify({ toUid: toUid }));

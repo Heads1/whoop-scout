@@ -876,7 +876,7 @@ public class FriendsCloud {
     }
 
     // t477u: re-read friends' public profiles so names and looks are current.
-    private void refreshFriendProfiles() {
+    void refreshFriendProfiles() {
         if (db == null || friends.isEmpty()) return;
         List<String> uids = new ArrayList<>();
         for (JSONObject f : friends) uids.add(f.optString("uid"));

@@ -534,6 +534,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         @JavascriptInterface public void friendsSweepExpired(final String opId, final String ignored) {
             main.post(new Runnable() { @Override public void run() { if (friends != null) friends.sweepExpired(opId); } });
         }
+        // 1.1.4: Crew tab asks for fresh friend profiles (crew challenge + raid boss hits).
+        @JavascriptInterface public void friendsRefreshProfiles() {
+            main.post(new Runnable() { @Override public void run() { if (friends != null) friends.refreshFriendProfiles(); } });
+        }
         private Vibrator resolveVibrator() {
             if (Build.VERSION.SDK_INT >= 31) {
                 VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);

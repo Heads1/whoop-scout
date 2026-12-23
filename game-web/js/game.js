@@ -13155,7 +13155,20 @@
       buddy = { id: 'friend-buddy', mon: Number(b.mon), name: String(b.name || '').slice(0, 24) || monByNum(Number(b.mon)).name, shiny: !!b.shiny, ...(b.golden ? { golden: true } : {}), evolved: !!b.evolved, rarity: String(b.rarity || ''), sex: b.sex === 'f' ? 'f' : 'm' };
     }
     const raidAura = isValidRaidAura(lk.raidAura) ? lk.raidAura : '';
-    return { avatar, gear: safeGear, buddy, badges: Math.max(0, Number(lk.badges) || 0), raidAura };
+    // 1.1.4: keep the friend's crew data (weekly challenge + raid boss damage/hits) so crew totals include friends.
+    let crew = null;
+    if (lk.crew && typeof lk.crew === 'object' && typeof lk.crew.w === 'string' && lk.crew.w) {
+      const rh = Array.isArray(lk.crew.rh)
+        ? lk.crew.rh.slice(0, 6).map(h => (h && Number(h.d) > 0 ? { d: Math.floor(Number(h.d)), at: Math.max(0, Math.floor(Number(h.at) || 0)) } : null)).filter(Boolean)
+        : [];
+      crew = {
+        w: lk.crew.w.slice(0, 16),
+        c: Math.max(0, Math.floor(Number(lk.crew.c) || 0)),
+        rd: Math.max(0, Math.floor(Number(lk.crew.rd) || 0)),
+        rh
+      };
+    }
+    return { avatar, gear: safeGear, buddy, badges: Math.max(0, Number(lk.badges) || 0), raidAura, crew };
   }
   // ---- Friends list perf: sweep once, draw head icons one at a time from a cache
   let lastFriendsSweepAt = 0;
@@ -13889,6 +13902,10 @@
     boardCheckMine(true);
     return el;
   }
+  // 1.1.4: re-read friends' public profiles (crew challenge + raid hits) when the Crew tab is opened or switched.
+  function refreshCrewFriends() {
+    try { if (friendsApi && typeof friendsApi.refreshProfiles === 'function') friendsApi.refreshProfiles(); } catch (e) { /* ignore */ }
+  }
   function openFriends(opts) {
     opts = opts || {};
     startFriendsService();
@@ -13897,6 +13914,7 @@
     let pendingOpen = opts.openRequest || (opts.openRequestId ? { id: opts.openRequestId } : null);
     let activeTab = opts.tab === 'crew' ? 'crew' : 'friends';
     let crewSub = opts.crewSub === 'raid' ? 'raid' : 'challenge';
+    if (activeTab === 'crew') refreshCrewFriends();
     const myCode = () => (friendsSnap.profile && friendsSnap.profile.code) || (save.friends && save.friends.code) || '';
     const myHandle = () => (save.friends && save.friends.handle) || (friendsSnap.profile && friendsSnap.profile.handle) || '';
     const claimed = () => !!(save.friends && save.friends.handleClaimed && myHandle());
@@ -14013,7 +14031,7 @@
         pad.querySelectorAll('[data-fr-tab]').forEach(b => b.onclick = () => {
           const t = b.dataset.frTab;
           if (t === 'board') { openPilotBoard(); return; }
-          if (t !== activeTab) { activeTab = t; pad._lastHtml = null; paint(); }
+          if (t !== activeTab) { activeTab = t; if (activeTab === 'crew') refreshCrewFriends(); pad._lastHtml = null; paint(); }
         });
         if (activeTab === 'crew') wireCrewTab(pad, (nextSub) => { if (nextSub) crewSub = nextSub; pad._lastHtml = null; paint(); });
         const claim = $('#fr-claim', pad);
@@ -17761,7 +17779,7 @@
   }
   function wireCrewTab(pad, refresh) {
     pad.querySelectorAll('[data-crew-sub]').forEach(b => {
-      b.onclick = () => refresh(b.dataset.crewSub);
+      b.onclick = () => { refreshCrewFriends(); refresh(b.dataset.crewSub); };
     });
     const claimBtn = $('#crew-claim-crate', pad);
     if (claimBtn) claimBtn.onclick = () => { if (claimCrewChallengeCrate()) refresh(); };
