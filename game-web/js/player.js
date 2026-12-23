@@ -254,7 +254,7 @@
     { boss: 'moth',       name: 'Moth',       glow: '#A3E635' },
     { boss: 'hydra',      name: 'Hydra',      glow: '#FB923C' },
     { boss: 'hammerhead', name: 'Hammerhead', glow: '#F472B6', frontOnlyBag: true },
-    { boss: 'cobra',      name: 'Cobra',      glow: '#C084FC', frontOnlyBag: true }
+    { boss: 'cobra',      name: 'Cobra',      glow: '#C084FC', frontOnlyBag: true, bootsUnderPants: true }
   ];
   const RAID_CLOTHING = [];
   for (const rb of RAID_BOSSES) {
@@ -271,7 +271,7 @@
     const meta = { id: it.id, label: it.label, frontOnly: true, raid: true };
     if (it.slot === 'top') TOPS.push(Object.assign(meta, { tintable: false }));
     else if (it.slot === 'bottom') BOTTOMS.push(Object.assign(meta, { bodies: ['m', 'f'] }));
-    else if (it.slot === 'shoe') SHOES.push(Object.assign(meta, { tintable: false }));
+    else if (it.slot === 'shoe') SHOES.push(Object.assign(meta, { tintable: false, underPants: !!(RAID_BOSSES.find(r => r.boss === it.boss) || {}).bootsUnderPants }));
     else if (it.slot === 'pack') PACKS.push(Object.assign(meta, { tintable: false, cosmetic: null }));
   }
   const FRONT_ONLY_RAID_BAGS = new Set(RAID_BOSSES.filter(rb => rb.frontOnlyBag).map(rb => rb.boss));
@@ -602,7 +602,7 @@
     if (a.nwcSocks) push('acc_nwc_socks', null);
 
     // 4. Shoes (under pants cuffs; tall raid boots draw over pants cuffs below). Fixed-color event shoes (Red Crocs) keep their own art.
-    const raidBoot = !!(shoeObj && shoeObj.raid);
+    const raidBoot = !!(shoeObj && shoeObj.raid && !shoeObj.underPants);
     if (!raidBoot) {
       if (shoeObj && shoeObj.frontOnly) push(`shoe_${g}_${shoeObj.id}`, null);   // NEW CLOTHING: front-only art (other angles alias to the front file)
       else push(`shoe_${g}_${a.shoe}`, (shoeObj && shoeObj.tintable === false) ? null : a.shoeColor);
