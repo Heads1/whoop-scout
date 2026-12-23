@@ -3808,3 +3808,28 @@ html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-
   content: ""; position: absolute; left: 4%; right: 0; bottom: 5%; height: 14%; z-index: -1; pointer-events: none; border-radius: 50%;
   background: radial-gradient(ellipse, rgba(0,0,0,.8) 0%, rgba(0,0,0,.45) 50%, rgba(0,0,0,0) 75%);
 }
+
+/* CA-225: drones in the WhoopDex main grid sit still (map markers and the Drone Bag detail keep their idle bob) */
+.dex-cell .mon-img, .dex-cell img, .dex-cell canvas { animation: none; }
+
+/* CA-225: the "Registered to DroneDex" scene is its own blue screen drawn with light text. Night mode's invert
+   filter on .dex-reveal-wrap turned that light text black (and the scene dark). Keep the scene as designed in
+   night mode, and undo the matching picture re-invert so the drone art keeps its colours. */
+html.ws-night .dex-reveal-wrap.dd { filter: none; }
+html.ws-night .dex-reveal-wrap.dd img, html.ws-night .dex-reveal-wrap.dd canvas,
+html.ws-night #dex-reveal.dd .dd-tile img.mon-img, html.ws-night #dex-reveal.dd .dd-tile img { filter: none; }
+html.ws-night .dex-reveal-wrap.dd .gold-wrap::after, html.ws-night .dex-reveal-wrap.dd .gold-wrap::before { filter: none; }
+
+/* CA-225: reveal text fit and contrast: title sized to fit narrow phones, name on a light pill, and the name block
+   anchored above the grid so "added to DroneDex" never runs into the top grid row. */
+#dex-reveal.dd .dd-title { font-size: 24px; letter-spacing: 1.5px; color: #fff; padding: 0 10px; white-space: nowrap; text-shadow: 0 2px 6px rgba(0,30,70,.55); }
+#dex-reveal.dd .dd-name { top: auto; bottom: calc(86px + env(safe-area-inset-bottom) + (100vw - 52px) / 2 + 8px); padding: 0 12px; box-sizing: border-box; }
+#dex-reveal.dd .dd-name b { display: inline-block; max-width: 100%; box-sizing: border-box; font-size: 28px; line-height: 1.15; letter-spacing: 2px; color: #0b2f4a; background: #f2fbff; border-radius: 999px; padding: 5px 24px 6px; text-shadow: none; box-shadow: 0 3px 12px rgba(0,30,70,.35); overflow-wrap: anywhere; }
+#dex-reveal.dd .dd-name small { margin-top: 8px; font-size: 14px; color: #fff; text-shadow: 0 1px 4px rgba(0,30,70,.6); }
+#dex-reveal.dd .dd-added { margin-top: 4px; color: #fff; text-shadow: 0 1px 4px rgba(0,30,70,.6); }
+#dex-reveal.dd .dd-tile span { color: #fff; text-shadow: 0 1px 3px rgba(0,30,70,.55); }
+#dex-reveal.dd .dd-tile { border-color: rgba(240,252,255,.8); }
+@media (max-width: 380px) {
+  #dex-reveal.dd .dd-title { font-size: 20px; letter-spacing: 1px; }
+  #dex-reveal.dd .dd-name b { font-size: 24px; letter-spacing: 1.5px; padding: 4px 18px 5px; }
+}

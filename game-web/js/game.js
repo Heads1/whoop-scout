@@ -8681,8 +8681,9 @@
   }
   const dexRevealQueue = [];
   let dexRevealTimer = null;
-  function dexRevealBusy() {
-    if (!gameStarted || stack.length) return true;
+  function dexRevealBusy(allowOpenScreens) {
+    if (!gameStarted) return true;
+    if (stack.length && !allowOpenScreens) return true;
     if (fight && !fight.over) return true;
     if (typeof levelUpShowing !== 'undefined' && levelUpShowing) return true;
     return ['dex-reveal', 'gb-arrival', 'trade-complete-modal', 'evo-anim', 'shiny-intro', 'levelup-rewards']
@@ -8694,14 +8695,18 @@
   }
   function pumpDexRevealQueue() {
     if (!dexRevealQueue.length) return;
-    if (dexRevealBusy()) { scheduleDexRevealCheck(); return; }
-    const d = dexRevealQueue.shift();
+    const head = dexRevealQueue[0];
+    if (dexRevealBusy(!!(head && head.overScreens))) { scheduleDexRevealCheck(); return; }
+    let d = dexRevealQueue.shift();
+    if (d && d.overScreens) d = d.drone;
     try { preloadArt([monSrcOf(d)]); } catch (er) { }
     openDexUnlockReveal(d, () => scheduleDexRevealCheck(150));
   }
-  function queueDexReveal(d) {
+  function queueDexReveal(d, opts) {
     if (!d || !d.mon) return;
-    dexRevealQueue.push(d);
+    // Evolution plays from the Drone Detail page, which stays open afterwards: its Dex scene shows over that page
+    // as soon as the evolution animation ends, instead of waiting for the page to be closed.
+    dexRevealQueue.push(opts && opts.overScreens ? { drone: d, overScreens: true } : d);
     scheduleDexRevealCheck(350);
   }
 
@@ -10877,7 +10882,7 @@
     if (d.xmasVariant) markDexXmas(d.mon, true, true);
     noteEvolution(); achSchedule();
     persist(); refreshDroneViews();
-    playEvolution(before, d, () => { if (after) after(); if (evoIsNewDex) queueDexReveal(d); });
+    playEvolution(before, d, () => { if (after) after(); if (evoIsNewDex) queueDexReveal(d, { overScreens: true }); });
     return true;
   }
   // Universal evolution animation: shake (intensifying) -> white light covers -> art swaps under the light ->
