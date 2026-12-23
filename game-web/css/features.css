@@ -1591,6 +1591,56 @@
   animation: raEmberRise 1.5s ease-out infinite;
 }
 
+/* 5. Apex Hammerhead: supersonic hot-magenta slipstream + vapor sparks */
+.raid-aura-fx.aura-apex_hammerhead .ra-ring {
+  background: conic-gradient(from 0deg,
+    rgba(236,72,153,0.95) 0deg, rgba(244,114,182,0.85) 38deg, rgba(236,72,153,0.06) 95deg,
+    rgba(244,114,182,0.95) 180deg, rgba(251,207,232,0.85) 218deg, rgba(236,72,153,0.06) 275deg,
+    rgba(236,72,153,0.95) 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent 64%, #000 72%, #000 88%, transparent 96%);
+  mask: radial-gradient(farthest-side, transparent 64%, #000 72%, #000 88%, transparent 96%);
+  animation: raVoltSpin 2.0s linear infinite;
+}
+.raid-aura-fx.aura-apex_hammerhead .ra-orbit {
+  top: 10%; right: 10%; bottom: 10%; left: 10%;
+  background: radial-gradient(circle at 50% 50%, rgba(236, 72, 153, 0.30), rgba(244, 114, 182, 0.14) 55%, rgba(236, 72, 153, 0) 76%);
+  animation: raPulseSoft 1.7s ease-in-out infinite alternate;
+}
+.raid-aura-fx.aura-apex_hammerhead .ra-sparks {
+  background:
+    radial-gradient(circle at 20% 34%, #FBCFE8 0 3px, rgba(236,72,153,0) 7px),
+    radial-gradient(circle at 80% 28%, #F472B6 0 3.5px, rgba(236,72,153,0) 8px),
+    radial-gradient(circle at 74% 78%, #EC4899 0 3.5px, rgba(236,72,153,0) 8px),
+    radial-gradient(circle at 26% 74%, #F9A8D4 0 3px, rgba(236,72,153,0) 7px);
+  animation: raVoltZap 1.4s steps(3, end) infinite;
+}
+
+/* 6. Signal Cobra: coiling ultraviolet circuit vortex + plasma arcs */
+.raid-aura-fx.aura-signal_cobra .ra-ring {
+  background: conic-gradient(from 0deg,
+    rgba(168,85,247,0.95) 0deg, rgba(192,132,252,0.85) 36deg, rgba(88,28,135,0.12) 96deg,
+    rgba(168,85,247,0.95) 120deg, rgba(192,132,252,0.85) 156deg, rgba(88,28,135,0.12) 216deg,
+    rgba(168,85,247,0.95) 240deg, rgba(192,132,252,0.85) 276deg, rgba(88,28,135,0.12) 336deg,
+    rgba(168,85,247,0.95) 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent 62%, #000 71%, #000 88%, transparent 96%);
+  mask: radial-gradient(farthest-side, transparent 62%, #000 71%, #000 88%, transparent 96%);
+  animation: raHydraSpin 2.8s linear infinite;
+}
+.raid-aura-fx.aura-signal_cobra .ra-orbit {
+  top: 11%; right: 11%; bottom: 11%; left: 11%;
+  background: radial-gradient(circle at 50% 50%, rgba(168, 85, 247, 0.32), rgba(126, 34, 206, 0.14) 55%, rgba(88, 28, 135, 0) 76%);
+  animation: raPulseSoft 1.9s ease-in-out infinite alternate;
+}
+.raid-aura-fx.aura-signal_cobra .ra-sparks {
+  background:
+    radial-gradient(circle at 22% 76%, #E9D5FF 0 3px, rgba(168,85,247,0) 7px),
+    radial-gradient(circle at 50% 84%, #C084FC 0 3.5px, rgba(168,85,247,0) 8px),
+    radial-gradient(circle at 78% 72%, #A855F7 0 3.5px, rgba(168,85,247,0) 8px),
+    radial-gradient(circle at 34% 30%, #D8B4FE 0 3px, rgba(168,85,247,0) 7px),
+    radial-gradient(circle at 70% 34%, #F3E8FF 0 2.5px, rgba(168,85,247,0) 7px);
+  animation: raSporeDrift 2.4s ease-in-out infinite alternate;
+}
+
 @keyframes raVoltSpin {
   from { transform: rotate(0deg) scale(1); }
   50%  { transform: rotate(180deg) scale(1.04); }
@@ -1694,6 +1744,16 @@
   background: conic-gradient(from 0deg, #EF4444, #F97316, #7F1D1D, #FCA5A5, #EF4444);
   box-shadow: 0 0 13px rgba(239, 68, 68, 0.9);
   animation: raHydraSpin 2.8s linear infinite reverse;
+}
+.profile-aura-ring.aura-apex_hammerhead {
+  background: conic-gradient(from 0deg, #EC4899, #FBCFE8, #BE185D, #F472B6, #EC4899);
+  box-shadow: 0 0 12px rgba(236, 72, 153, 0.88), 0 0 4px rgba(251, 207, 232, 0.9);
+  animation: raVoltSpin 2.0s linear infinite;
+}
+.profile-aura-ring.aura-signal_cobra {
+  background: conic-gradient(from 0deg, #A855F7, #E9D5FF, #6B21A8, #C084FC, #A855F7);
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.88), 0 0 4px rgba(233, 213, 255, 0.9);
+  animation: raHydraSpin 2.8s linear infinite;
 }
 
 /* Drone Detail Aura picker bar */

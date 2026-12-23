@@ -1199,7 +1199,7 @@
       const bb = Math.floor(Number(s.beastBeacons));
       s.beastBeacons = (Number.isFinite(bb) && bb > 0) ? bb : 0;
       s.beastEnc = normalizeBeastEnc(s.beastEnc);
-      const validAuras = ['volt_kraken', 'bando_behemoth', 'venom_moth', 'void_hydra'];
+      const validAuras = ['volt_kraken', 'bando_behemoth', 'venom_moth', 'void_hydra', 'apex_hammerhead', 'signal_cobra'];
       const rawAuras = Array.isArray(s.raidAuras) ? s.raidAuras : [];
       s.raidAuras = Array.from(new Set(rawAuras.filter(a => typeof a === 'string' && validAuras.includes(a))));
       s.profileAura = (typeof s.profileAura === 'string' && s.raidAuras.includes(s.profileAura)) ? s.profileAura : '';
@@ -16625,6 +16625,20 @@
         raidMv('Reactor Meltdown', 'Meltdown', 125, 'Overloads its cracked reactor core', { acc: 0.75 }, '☢️'),
         raidMv('Molten Exhaust', 'Exhaust', 85, 'Blasts of molten exhaust', { acc: 0.9, burn: 0.06, burnT: 3 }, '🔥'),
         raidMv('Singularity Roar', 'Roar', 70, 'A roar that rattles your signal', { acc: 0.95, down: { dmg: 0.25 }, downT: 2 }, '📣')
+      ] },
+    { id: 'apex_hammerhead', name: 'Apex Hammerhead', rarity: 'mythic', hpPerPilot: 75000, art: 'img/raid/raid_boss_5.webp', subKind: 'Mutant Monster Drone', type: 'Digital', aura: '#EC4899',
+      moves: [
+        raidMv('Mach Bite', 'Bite', 95, 'High-speed jaws snap shut', { acc: 0.9, crit: 0.1 }, '🦈'),
+        raidMv('Hammer Sweep', 'Sweep', 85, 'Wide T-bar shockwave slam', { acc: 0.95, stun: 0.2, stunT: 1 }, '🔨'),
+        raidMv('Turbine Wake', 'Wake', 115, 'Twin jet-duct blast', { acc: 0.8 }, '💨'),
+        raidMv('Overpressure Surge', 'Surge', 65, 'Blinding pink plasma burst', { acc: 0.95, down: { acc: 0.2 }, downT: 2 }, '⚡')
+      ] },
+    { id: 'signal_cobra', name: 'Signal Cobra', rarity: 'mythic', hpPerPilot: 75000, art: 'img/raid/raid_boss_6.webp', subKind: 'Mutant Monster Drone', type: 'Carbon', aura: '#A855F7',
+      moves: [
+        raidMv('Hood Cyclone', 'Cyclone', 90, 'Four hood turbines whip up a vortex', { acc: 0.9, down: { dmg: 0.2 }, downT: 2 }, '🌀'),
+        raidMv('Fang Strike', 'Fang', 105, 'Armor-piercing plasma fangs', { acc: 0.85, drain: 0.25 }, '🐍'),
+        raidMv('Coil Crush', 'Crush', 120, 'Crushing metallic coil squeeze', { acc: 0.78 }, '⛓️'),
+        raidMv('Static Hiss', 'Hiss', 70, 'Jolting ultraviolet pulse', { acc: 0.95, burn: 0.05, burnT: 3 }, '💜')
       ] }
   ];
   const CREW_SCALE_MIN_PILOTS = 4;
@@ -16642,7 +16656,11 @@
     { id: 'venom_moth', bossId: 'venom_moth', name: 'Venom Moth Aura', bossName: 'Venom Moth', accent: '#84CC16', cost: RAID_AURA_COST,
       desc: 'Bio-toxic acid swirl and drifting neon venom spores.' },
     { id: 'void_hydra', bossId: 'void_hydra', name: 'Void Hydra Aura', bossName: 'Void Hydra', accent: '#EF4444', cost: RAID_AURA_COST,
-      desc: 'Crimson void vortex with rising molten embers.' }
+      desc: 'Crimson void vortex with rising molten embers.' },
+    { id: 'apex_hammerhead', bossId: 'apex_hammerhead', name: 'Apex Hammerhead Aura', bossName: 'Apex Hammerhead', accent: '#EC4899', cost: RAID_AURA_COST,
+      desc: 'Supersonic hot-magenta slipstream rings and twin-turbine vapor sparks.' },
+    { id: 'signal_cobra', bossId: 'signal_cobra', name: 'Signal Cobra Aura', bossName: 'Signal Cobra', accent: '#A855F7', cost: RAID_AURA_COST,
+      desc: 'Coiling ultraviolet circuit vortex with pulsing bronze-violet plasma arcs.' }
   ];
   const RAID_AURA_IDS = RAID_AURAS.map(a => a.id);
   function isValidRaidAura(id) { return typeof id === 'string' && RAID_AURA_IDS.includes(id); }

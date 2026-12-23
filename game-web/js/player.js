@@ -249,10 +249,12 @@
   // Venom Moth and Void Hydra. Pre-coloured art, front view only (other angles alias to the front art, like NEW CLOTHING);
   // the bags have their own art for every angle. Never sold in clothing stores (catalog entries carry raid: true).
   const RAID_BOSSES = [
-    { boss: 'kraken',   name: 'Kraken',   glow: '#22D3EE' },
-    { boss: 'behemoth', name: 'Behemoth', glow: '#FBBF24' },
-    { boss: 'moth',     name: 'Moth',     glow: '#A3E635' },
-    { boss: 'hydra',    name: 'Hydra',    glow: '#FB923C' }
+    { boss: 'kraken',     name: 'Kraken',     glow: '#22D3EE' },
+    { boss: 'behemoth',   name: 'Behemoth',   glow: '#FBBF24' },
+    { boss: 'moth',       name: 'Moth',       glow: '#A3E635' },
+    { boss: 'hydra',      name: 'Hydra',      glow: '#FB923C' },
+    { boss: 'hammerhead', name: 'Hammerhead', glow: '#F472B6', frontOnlyBag: true },
+    { boss: 'cobra',      name: 'Cobra',      glow: '#C084FC', frontOnlyBag: true }
   ];
   const RAID_CLOTHING = [];
   for (const rb of RAID_BOSSES) {
@@ -272,8 +274,16 @@
     else if (it.slot === 'shoe') SHOES.push(Object.assign(meta, { tintable: false }));
     else if (it.slot === 'pack') PACKS.push(Object.assign(meta, { tintable: false, cosmetic: null }));
   }
+  const FRONT_ONLY_RAID_BAGS = new Set(RAID_BOSSES.filter(rb => rb.frontOnlyBag).map(rb => rb.boss));
   for (const it of RAID_CLOTHING) {
-    if (it.slot === 'pack') continue;   // bags ship angle art
+    if (it.slot === 'pack') {
+      if (FRONT_ONLY_RAID_BAGS.has(it.boss)) {
+        for (const k of ['pack_' + it.id, 'pack_' + it.id + '_straps']) {
+          for (const ang of ['front34', 'side', 'back34', 'back']) LAYER_ALIAS[ang + '/' + k] = k;
+        }
+      }
+      continue;
+    }
     const pre = { top: 'top_', bottom: 'bot_', shoe: 'shoe_' }[it.slot];
     const keys = it.slot === 'acc' ? ['acc_' + it.id] : ['m', 'f'].map(g => pre + g + '_' + it.id);
     for (const k of keys) for (const ang of ['front34', 'side', 'back34', 'back']) {
