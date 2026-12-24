@@ -57,11 +57,11 @@
   var manifests = {};
   var active = false;        // 3D currently shown (engine ready and toggle on)
   var rafId = 0, loopOn = false;
-  var yaw = 0, yawInit = false;
+  var yaw = 0, worldHeading = 180, headingInit = false, curPhi = 28, lastMapBearing = 0;
   var lastT = 0, fpsFrames = 0, fpsT = 0, fpsVal = 0;
   var curAnim = null, lookDirty = false;
-  var CW = 240, CH = 290, FEET_FRAC = 0.84, dpr = 1;
-  var framing = { radius: 5.6, ty: 0.80, phi: 7 };
+  var CW = 132, CH = 156, FEET_FRAC = 0.84, dpr = 1;
+  var framing = { radius: 5.9, ty: 0.80, phi: 28 };
   var heroHiddenSaved = null;
 
   function loadScript(src) {
@@ -379,12 +379,23 @@
     var m = t.match(/scale\(([-\d.]+)\)/);
     return m ? Number(m[1]) || 1 : 1;
   }
+  function readMapCam() {
+    return window.__ws && window.__ws.mapCam ? window.__ws.mapCam : null;
+  }
+  function wantPhiDeg(cam) {
+    var pitch = cam && typeof cam.pitch === 'number' && isFinite(cam.pitch) ? cam.pitch : 62;
+    var phi = 90 - pitch;
+    if (phi < 12) phi = 12;
+    if (phi > 62) phi = 62;
+    return phi;
+  }
   function sizeCanvas() {
     dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
     if (engine) engine.resize(CW, CH, dpr);
     canvas.style.width = CW + 'px';
     canvas.style.height = CH + 'px';
-    if (engine) { engine.setFraming(framing.radius, framing.ty, framing.phi); computeFeet(); }
+    curPhi = wantPhiDeg(readMapCam());
+    if (engine) { engine.setFraming(framing.radius, framing.ty, curPhi); computeFeet(); }
   }
   var feetFracMeasured = null;
   function computeFeet() {
@@ -398,12 +409,14 @@
     var hx = parseFloat(hero.style.left), hy = parseFloat(hero.style.top);
     if (!isFinite(hx) || !isFinite(hy)) return;
     var k = heroZoomK();
-    // 2D hero: 96px box, feet anchor at 82% of its height, scaled around that anchor.
-    var feetY = hy + (0.82 - 0.5) * 96 * k;
+    // #hero is positioned at the map-projected ground point (hx, hy) with translate(-50%, -82%).
+    // Anchor the 3D pilot's ground contact point (0, 0, 0) directly at (hx, hy) and scale around it.
     var ff = feetFracMeasured != null ? feetFracMeasured : FEET_FRAC;
+    var pct = (ff * 100).toFixed(3) + '%';
     canvas.style.left = hx + 'px';
-    canvas.style.top = feetY + 'px';
-    canvas.style.transform = 'translate(-50%, ' + (-ff * 100).toFixed(3) + '%) scale(' + k.toFixed(3) + ')';
+    canvas.style.top = hy + 'px';
+    canvas.style.transformOrigin = '50% ' + pct;
+    canvas.style.transform = 'translate(-50%, -' + pct + ') scale(' + k.toFixed(3) + ')';
     canvas.style.visibility = hero.style.visibility === 'hidden' ? 'hidden' : '';
   }
 
@@ -427,14 +440,30 @@
     var gait = hs && hs.gait ? hs.gait : 'idle';
     return gait === 'idle' ? 'Idle' : 'Run';
   }
-  function wantYaw() {
-    var hs = window.__ws && window.__ws.heroState;
-    var base = 0;
-    if (state.anim === 'auto' && hs && hs.gait && hs.gait !== 'idle' && typeof hs.relDeg === 'number') {
-      // relDeg: 0 = moving away from the camera (up the screen), 180 = toward the camera.
-      base = (180 - hs.relDeg) * Math.PI / 180;
+  function updateYawAndPitch(dt) {
+    var cam = readMapCam();
+    var phi = wantPhiDeg(cam);
+    if (Math.abs(phi - curPhi) > 0.05) {
+      curPhi = phi;
+      engine.setFraming(framing.radius, framing.ty, curPhi);
+      computeFeet();
     }
-    return base + state.angle * Math.PI / 180;
+    var hs = window.__ws && window.__ws.heroState;
+    if (state.anim === 'auto' && hs && hs.gait && hs.gait !== 'idle' && typeof hs.travelBearing === 'number' && isFinite(hs.travelBearing)) {
+      var targetH = hs.travelBearing;
+      if (!headingInit) { worldHeading = targetH; headingInit = true; }
+      else {
+        var dh = ((targetH - worldHeading + 540) % 360) - 180;
+        worldHeading = ((worldHeading + dh * (1 - Math.exp(-12 * dt))) % 360 + 360) % 360;
+      }
+    }
+    var mapBearing = cam && typeof cam.bearing === 'number' && isFinite(cam.bearing)
+      ? cam.bearing
+      : (window.__ws && typeof window.__ws.shownBearing === 'number' && isFinite(window.__ws.shownBearing) ? window.__ws.shownBearing : 0);
+    lastMapBearing = mapBearing;
+    // worldHeading = 180 (South) faces toward camera at mapBearing = 0 (front view).
+    // Rotating map bearing +90/+180/+270 orbits 360 deg around the pilot in true 3D map space with zero lag.
+    yaw = (180 - worldHeading + mapBearing + state.angle) * Math.PI / 180;
   }
   function frame(t) {
     rafId = 0;
@@ -445,15 +474,10 @@
     var dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 0.016;
     lastT = now;
     if (document.hidden || covered()) { lastT = 0; return; }
+    updateYawAndPitch(dt);
     place();
     var a = wantAnim();
     if (a !== curAnim) { engine.setAnim(a); curAnim = a; }
-    var target = wantYaw();
-    if (!yawInit) { yaw = target; yawInit = true; }
-    else {
-      var d = ((target - yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-      yaw += d * (1 - Math.exp(-10 * dt));
-    }
     engine.setYaw(yaw);
     engine.tick(dt);
     fpsFrames++;
@@ -492,7 +516,7 @@
     openDrawer: function () { toggleDrawer(true); },
     closeDrawer: function () { toggleDrawer(false); },
     info: function () {
-      return { on: state.on, active: active, failed: failed, gender: engineGender, anim: curAnim, yaw: yaw, fps: fpsVal,
+      return { on: state.on, active: active, failed: failed, gender: engineGender, anim: curAnim, yaw: yaw, phi: curPhi, mapBearing: lastMapBearing, worldHeading: worldHeading, fps: fpsVal,
         feetFrac: feetFracMeasured, memory: engine ? engine.memory() : null, outfit: engine ? engine.outfit() : null,
         heroOpacity: hero ? hero.style.opacity : null };
     },

@@ -3591,7 +3591,7 @@
       }
     }
     const overworldHidden = document.hidden || !!fight || (stack && stack.length > 0);
-    lastHeroState = { gait, speed: smoothedSpeed, relDeg: smoothedRelDeg };
+    lastHeroState = { gait, speed: smoothedSpeed, relDeg: smoothedRelDeg, travelBearing };
 
     if (!overworldHidden) {
       const cadenceMs = gait === 'run'
@@ -15445,7 +15445,7 @@
     // v0.9.3 hooks
     teamDrones, isOnTeam, toggleTeamMember, canFight, circleOverlapArea, evalTimingOverlap, accZoneScale, timingDebuffShrink, timingZoneScale, timingFullDist, ACC_RING, timingPatternForMove, timingPosAt, TIMING_CFG, openAttackTiming, openCustomizer, promptAvatarSetup,
     isMetricUnits, fmtDist, fmtSpeedKmh, fmtTempC, fmtWeightG, fmtSizeMm, droneSpecs, WALK_MILESTONE_M, WALK_PART_MILE_M,
-    get displayPos() { return displayPos; }, get heroState() { return lastHeroState; }, get heroMode() { return '2d'; }, get orbitState() { return { smoothedRelDeg, yawRad: null, paused: false }; }, get pickLoserLine() { return pickLoserLine; }, isClothOwned, buildBossSquad, pickEnemyMove, vibrateShort, get vibrateCount() { return vibrateCount; }, get shownBearing() { return shownBearing; }, isSpawnDetected, activeDetectBearing, get smoothedSpeed() { return smoothedSpeed; }, get walkAnchor() { return walkAnchor; }, updateMapPerspective, rollSpinCount,
+    get displayPos() { return displayPos; }, get heroState() { return lastHeroState; }, get heroMode() { return '2d'; }, get orbitState() { return { smoothedRelDeg, yawRad: null, paused: false }; }, get pickLoserLine() { return pickLoserLine; }, isClothOwned, buildBossSquad, pickEnemyMove, vibrateShort, get vibrateCount() { return vibrateCount; }, get shownBearing() { return shownBearing; }, get mapCam() { return map ? { bearing: map.getBearing(), pitch: map.getPitch(), zoom: map.getZoom(), zDefault: Z_DEFAULT } : null; }, setMapCam(o) { if (!map || !testHooksAllowed() || !o) return; const opt = {}; if (typeof o.bearing === 'number') opt.bearing = o.bearing; if (typeof o.pitch === 'number') opt.pitch = o.pitch; if (typeof o.zoom === 'number') opt.zoom = o.zoom; map.jumpTo(opt); }, isSpawnDetected, activeDetectBearing, get smoothedSpeed() { return smoothedSpeed; }, get walkAnchor() { return walkAnchor; }, updateMapPerspective, rollSpinCount,
     openBeaconGift, maybePromptBeaconGift, openWelcome, grantBeginnerBundle, needsWelcome, openPatchNotes, maybePromptPatchNotes, patchNotesPending, openResetNotice, currentResetEpoch, saveNeedsReset, applyResetIfNeeded, epochOf, RESET_BACKUP_KEY, get APP_VERSION() { return APP_VERSION; }, orderGiftCard, checkGiftOrders, giftDebugFastForward, giftRollDrone, giftOrdersHtml, openGiftCardDialog, openGiftArrival, rollParkGiftDrop, formatHMS, get giftArrivalOpen() { return !!(giftArrivalEl && giftArrivalEl.isConnected); }, activateStickTime, stickTimeRemainingMs, isStickTimeActive, checkStickTimeExpiry, updateStickHud, boostXp, openStickTimeDialog, rollParkStickDrop, activateBeacon, openBeaconDialog, beaconRemainingMs, isBeaconActive, checkBeaconExpiry, updateBeaconHud, formatBeaconTimer, rollParkBeaconDrop,
     BEACON_DROP_RATE: D.BEACON_DROP_RATE, BEACON_DURATION_MS: D.BEACON_DURATION_MS,
     get beaconAnchor() { return beaconAnchor; },

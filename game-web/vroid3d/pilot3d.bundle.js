@@ -1,5 +1,5 @@
 (() => {
-  // lib/three.module.js
+  // ca239-3dtest/src/lib/three.module.js
   var REVISION = "160";
   var CullFaceNone = 0;
   var CullFaceBack = 1;
@@ -21883,7 +21883,7 @@
     }
   }
 
-  // utils/BufferGeometryUtils.js
+  // ca239-3dtest/src/utils/BufferGeometryUtils.js
   function toTrianglesDrawMode(geometry, drawMode) {
     if (drawMode === TrianglesDrawMode) {
       console.warn("THREE.BufferGeometryUtils.toTrianglesDrawMode(): Geometry already defined as triangles.");
@@ -21939,7 +21939,7 @@
     }
   }
 
-  // lib/GLTFLoader.js
+  // ca239-3dtest/src/lib/GLTFLoader.js
   var GLTFLoader = class extends Loader {
     constructor(manager) {
       super(manager);
@@ -24390,7 +24390,7 @@
     });
   }
 
-  // engine_male.js
+  // ca239-3dtest/src/engine_male.js
   function __mkEl() {
     var cl = { toggle: function() {
     }, add: function() {
@@ -24495,6 +24495,7 @@
       }
       camera.position.set(orbit.target.x + x, orbit.target.y + y, orbit.target.z + z);
       camera.lookAt(orbit.target);
+      camera.updateMatrixWorld(true);
     }
     var VIEWS = {
       "front": { theta: 0, phi: Math.PI / 2 - 0.03, radius: 4.3, ty: 0.86 },
@@ -25320,7 +25321,7 @@
     var _lv = new Vector3();
     function updateLight() {
       if (LIGHT_MODE === "world") {
-        _lv.set(0, 0, -1).transformDirection(camera.matrixWorldInverse);
+        _lv.set(0, 0.22, -1).transformDirection(camera.matrixWorldInverse);
       } else {
         _lv.set(0, 0, 1);
       }
@@ -26100,7 +26101,7 @@
     return api;
   }
 
-  // engine_female.js
+  // ca239-3dtest/src/engine_female.js
   function __mkEl2() {
     var cl = { toggle: function() {
     }, add: function() {
@@ -26205,6 +26206,7 @@
       }
       camera.position.set(orbit.target.x + x, orbit.target.y + y, orbit.target.z + z);
       camera.lookAt(orbit.target);
+      camera.updateMatrixWorld(true);
     }
     var VIEWS = {
       "front": { theta: 0, phi: Math.PI / 2 - 0.03, radius: 4.3, ty: 0.86 },
@@ -26828,7 +26830,7 @@
     var _lv = new Vector3();
     function updateLight() {
       if (LIGHT_MODE === "world") {
-        _lv.set(0, 0, -1).transformDirection(camera.matrixWorldInverse);
+        _lv.set(0, 0.22, -1).transformDirection(camera.matrixWorldInverse);
       } else {
         _lv.set(0, 0, 1);
       }
@@ -27617,7 +27619,7 @@
     return api;
   }
 
-  // entry.js
+  // ca239-3dtest/src/entry.js
   window.Pilot3DEngine = { male: create_male, female: create_female };
 })();
 /**
