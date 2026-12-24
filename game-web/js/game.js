@@ -2753,7 +2753,7 @@
   let pos = null;            // {lat, lon, acc}
   let displayPos = null;
   let heading = Number(params.get('heading') || 0);
-  let lastFix = null, walkAnchor = null;
+  let lastFix = null, walkAnchor = null, bearingAnchor = null;
   let moving = false, lastMoveAt = 0;
   let glideFrom = null, glideTo = null, glideStartT = 0, glideDurMs = 1000, fixGapEmaMs = 1000, lastFixRealT = 0;
   let fixVel = { vLat: 0, vLon: 0, speed: 0, bearing: null, t: 0 };
@@ -3075,24 +3075,40 @@
     let acceptVisualMove = first;
     let instSpeed = hasSpeed ? speed : 0;
     let brg = hasBearing ? ((bearing % 360) + 360) % 360 : null;
+    if (first) bearingAnchor = Object.assign({ t: now }, p);
     if (lastFix) {
       const d = distM(lastFix, p);
       const dt = Math.max(0.25, (now - lastFix.t) / 1000);
       const calcV = d / dt;
-      if (!hasSpeed) instSpeed = calcV;
       // Accuracy-aware deadband: filter standing-still GPS wobble
       const jitterGate = Math.max(2.2, Math.min(12, effAcc * 0.42));
+      if (!hasSpeed || (speed < 0.25 && d >= jitterGate)) instSpeed = Math.max(instSpeed, calcV);
       const realMotion = (hasSpeed && speed >= 0.45 && effAcc <= 45 && d >= 0.4) || (d >= jitterGate && effAcc <= 45);
       const teleport = d > 1500;
       if (teleport || realMotion) {
         acceptVisualMove = true;
-        if (d >= 1.2 && brg == null) brg = geoBearing(lastFix, p);
+        if (teleport) {
+          bearingAnchor = Object.assign({ t: now }, p);
+          brg = null;
+        } else {
+          if (!bearingAnchor) bearingAnchor = Object.assign({ t: now }, lastFix);
+          const bd = distM(bearingAnchor, p);
+          const brgGate = effAcc > 15 ? 1.5 : 1.2;
+          // Prefer actual displacement bearing from bearingAnchor over Android Location.getBearing(),
+          // which is often null or stuck at 0.0 at walking speeds, and catches cumulative movement across <1.2 m fixes.
+          if (bd >= brgGate) {
+            brg = geoBearing(bearingAnchor, p);
+            bearingAnchor = Object.assign({ t: now }, p);
+          } else if (!(brg != null && hasSpeed && speed >= 1.8)) {
+            brg = null;
+          }
+        }
         const capSpeed = clamp(instSpeed, 0, Math.max(D.WALK_MAX_MPS * 2, 12));
         if (capSpeed >= 0.45 && !teleport) {
           moving = true; lastMoveAt = now;
           smoothedSpeed = smoothedSpeed > 0.1 ? (smoothedSpeed * 0.35 + capSpeed * 0.65) : capSpeed;
         }
-        if (brg != null && (capSpeed >= 0.45 || d >= 1.5)) {
+        if (brg != null && !teleport) {
           travelBearing = brg;
           if (!heading) heading = brg;
         }
@@ -3117,7 +3133,7 @@
     } else if (hasSpeed && speed >= 0.45) {
       moving = true; lastMoveAt = now;
       smoothedSpeed = clamp(speed, 0, 12);
-      if (brg != null) travelBearing = brg;
+      if (brg != null && speed >= 1.8) travelBearing = brg;
     }
 
     if (acceptVisualMove) {

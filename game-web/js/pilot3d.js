@@ -57,11 +57,11 @@
   var manifests = {};
   var active = false;        // 3D currently shown (engine ready and toggle on)
   var rafId = 0, loopOn = false;
-  var yaw = 0, worldHeading = 180, headingInit = false, curPhi = 28, lastMapBearing = 0;
+  var yaw = 0, worldHeading = 180, targetHeading = null, headingInit = false, curPhi = 28, lastMapBearing = 0;
   var lastT = 0, fpsFrames = 0, fpsT = 0, fpsVal = 0;
   var curAnim = null, lookDirty = false;
   var CW = 132, CH = 156, FEET_FRAC = 0.84, dpr = 1;
-  var framing = { radius: 5.9, ty: 0.80, phi: 28 };
+  var framing = { radius: 6.95, ty: 0.80, phi: 28 };
   var heroHiddenSaved = null;
 
   function loadScript(src) {
@@ -448,21 +448,33 @@
       engine.setFraming(framing.radius, framing.ty, curPhi);
       computeFeet();
     }
-    var hs = window.__ws && window.__ws.heroState;
-    if (state.anim === 'auto' && hs && hs.gait && hs.gait !== 'idle' && typeof hs.travelBearing === 'number' && isFinite(hs.travelBearing)) {
-      var targetH = hs.travelBearing;
-      if (!headingInit) { worldHeading = targetH; headingInit = true; }
-      else {
-        var dh = ((targetH - worldHeading + 540) % 360) - 180;
-        worldHeading = ((worldHeading + dh * (1 - Math.exp(-12 * dt))) % 360 + 360) % 360;
-      }
-    }
     var mapBearing = cam && typeof cam.bearing === 'number' && isFinite(cam.bearing)
       ? cam.bearing
       : (window.__ws && typeof window.__ws.shownBearing === 'number' && isFinite(window.__ws.shownBearing) ? window.__ws.shownBearing : 0);
     lastMapBearing = mapBearing;
-    // worldHeading = 180 (South) faces toward camera at mapBearing = 0 (front view).
-    // Rotating map bearing +90/+180/+270 orbits 360 deg around the pilot in true 3D map space with zero lag.
+    if (!headingInit) {
+      // On fresh launch before walking, greet the user front-facing regardless of initial map bearing.
+      worldHeading = ((mapBearing + 180) % 360 + 360) % 360;
+      headingInit = true;
+    }
+    var hs = window.__ws && window.__ws.heroState;
+    if (state.anim !== 'idle' && hs && typeof hs.travelBearing === 'number' && isFinite(hs.travelBearing)) {
+      var movingNow = !!(hs.gait && hs.gait !== 'idle');
+      if (movingNow || targetHeading === null || hs.travelBearing !== targetHeading) {
+        targetHeading = hs.travelBearing;
+      }
+    }
+    if (targetHeading !== null && state.anim !== 'idle') {
+      var dh = ((targetHeading - worldHeading + 540) % 360) - 180;
+      if (Math.abs(dh) < 0.25) worldHeading = targetHeading;
+      else worldHeading = ((worldHeading + dh * (1 - Math.exp(-14 * dt))) % 360 + 360) % 360;
+    }
+    // Compass convention (clockwise from North): 0=N, 90=E, 180=S, 270=W.
+    // Model local front is -Z (toward camera at yaw=0). At mapBearing=0 (N=UP):
+    //   worldHeading=0 (N) -> yaw=180 (back visible, walking UP into map)
+    //   worldHeading=90 (E) -> yaw=+90 (facing RIGHT)
+    //   worldHeading=180 (S) -> yaw=0 (front visible, walking DOWN toward camera)
+    //   worldHeading=270 (W) -> yaw=-90/270 (facing LEFT)
     yaw = (180 - worldHeading + mapBearing + state.angle) * Math.PI / 180;
   }
   function frame(t) {
@@ -516,7 +528,7 @@
     openDrawer: function () { toggleDrawer(true); },
     closeDrawer: function () { toggleDrawer(false); },
     info: function () {
-      return { on: state.on, active: active, failed: failed, gender: engineGender, anim: curAnim, yaw: yaw, phi: curPhi, mapBearing: lastMapBearing, worldHeading: worldHeading, fps: fpsVal,
+      return { on: state.on, active: active, failed: failed, gender: engineGender, anim: curAnim, yaw: yaw, phi: curPhi, mapBearing: lastMapBearing, worldHeading: worldHeading, targetHeading: targetHeading, fps: fpsVal,
         feetFrac: feetFracMeasured, memory: engine ? engine.memory() : null, outfit: engine ? engine.outfit() : null,
         heroOpacity: hero ? hero.style.opacity : null };
     },
