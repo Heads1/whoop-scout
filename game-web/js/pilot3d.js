@@ -24,7 +24,7 @@
     if (g === 'female') return { hair: 3, beard: 'none', items: { top: 'top_t_shirt', bottom: 'bottom_jeans', socks: 'none', shoes: 'shoes_sneakers' }, colors: { top: 'orig', bottom: 'orig', socks: 'orig', shoes: 'orig' } };
     return { hair: 1, beard: 'none', items: { top: 'top_tshirt', bottom: 'bottom_jeans', socks: 'none', shoes: 'shoes_sneakers', gloves: 'none', neck: 'none' }, colors: { top: 'orig', bottom: 'orig', socks: 'orig', shoes: 'orig', gloves: 'orig', neck: 'orig' } };
   }
-  var state = { on: true, gender: 'male', anim: 'auto', angle: 0, looks: { male: defaultLook('male'), female: defaultLook('female') } };
+  var state = { on: true, gender: 'male', anim: 'auto', angle: 0, followCloset: true, looks: { male: defaultLook('male'), female: defaultLook('female') } };
   try {
     var raw = localStorage.getItem(KEY);
     if (raw) {
@@ -34,6 +34,7 @@
         if (o.gender === 'male' || o.gender === 'female') state.gender = o.gender;
         if (o.anim === 'auto' || o.anim === 'idle' || o.anim === 'run') state.anim = o.anim;
         if (typeof o.angle === 'number' && isFinite(o.angle)) state.angle = o.angle;
+        if (typeof o.followCloset === 'boolean') state.followCloset = o.followCloset;
         ['male', 'female'].forEach(function (g) {
           if (o.looks && o.looks[g]) {
             var L = state.looks[g], S = o.looks[g];
@@ -49,6 +50,265 @@
     }
   } catch (e) { /* ignore */ }
   function saveState() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ } }
+
+  // ======================= CLOSET SYNC (ca241) =======================
+  // Maps the REAL Whoop Scout closet (save.avatar, edited in Customize Pilot / Wardrobe) onto the existing 3D pieces.
+  // Real game body ids: 'm' / 'f'. Items are matched by their exact player.js ids.
+  //   tuple = [shape, fixedColor|null, step2]
+  //   fixedColor null = use the player's picked colour (a.topColor / a.bottomColor / a.shoeColor)
+  //   step2 true      = branded / graphic / glow item shown as a solid-colour 3D garment of the same shape (decals = Step 2)
+  var MAP = {
+    body: { m: 'male', f: 'female' },
+    // 2D hairstyles -> 3D hair index. Male 3D hair: 1 = short buzz, 2 = messy medium, 3 = neat short with bangs.
+    // Female 3D hair: 1 long straight + bangs, 2 long layered, 3 chin bob, 4 short layered, 5 twin tails, 6 bob + bangs,
+    // 7 long braid, 8 long straight, 9 short bob, 10 ponytail, 11 long. There is no bald 3D hair.
+    hair: {
+      male:   { bald: 1, buzz: 1, fade: 1, crop: 3, sidepart: 3, spiky: 2, curly: 2, wolf: 2, bob: 3,
+                long_straight: 2, long_wavy: 2, ponytail: 2, twintails: 2, bun: 1, hoodup: 3 },
+      female: { bald: 9, buzz: 9, fade: 4, crop: 9, sidepart: 6, spiky: 4, curly: 4, wolf: 4, bob: 3,
+                long_straight: 1, long_wavy: 2, ponytail: 10, twintails: 5, bun: 9, hoodup: 6 }
+    },
+    // 2D facial hair -> 3D beard. 'short' (short beard) -> 3D 'full' (boxed full beard); 3D 'mustache' has no 2D match.
+    beard: { none: 'none', stubble: 'stubble', goatee: 'goatee', short: 'full', full: 'full', long: 'long' },
+    top: {
+      pullover_hoodie: ['hoodie', null, false],
+      zip_hoodie:      ['hoodie', null, false],
+      varsity:         ['jacket', null, false],
+      windbreaker:     ['jacket', null, false],
+      flannel:         ['shirt', null, false],
+      jersey:          ['tee', null, false],
+      tee:             ['tee', null, false],
+      leader_frog:            ['hoodie', '#84CC16', true],
+      leader_og:              ['hoodie', '#991B1B', true],
+      leader_gold:            ['hoodie', '#EAB308', true],
+      leader_mopar_hoodie:    ['hoodie', '#F36F10', true],
+      leader_skittles_hoodie: ['hoodie', '#767C88', true],
+      leader_carbon:          ['jacket', '#334155', true],
+      leader_mist:            ['jacket', '#3B1F5C', true],
+      leader_vest:            ['tee', '#94A3B8', true],
+      leader_flannel:         ['shirt', '#0D9488', true],
+      merch_stickerbomb: ['hoodie', '#1F2937', true],
+      merch_90_hoodie:   ['hoodie', '#18181B', true],
+      merch_il_tee:      ['tee', '#1E1B4B', true],
+      merch_90_tee:      ['tee', '#DC2626', true],
+      hoodie_snowflake:  ['hoodie', '#2A4B8B', true],
+      tee_xmastree:      ['tee', '#C20C01', true],
+      nwc_jersey:        ['tee', '#1D4ED8', true],
+      nwc_champs_tee:    ['tee', null, true],
+      nwc_hoodie:        ['hoodie', '#121630', true],
+      toxic_hex_hoodie:  ['hoodie', '#15121E', true],
+      zeon_zip_hoodie:   ['hoodie', '#1E2A78', true],
+      hivis_windbreaker: ['jacket', '#1F2937', true],
+      prop_wash_jersey:  ['tee', '#0F766E', true],
+      loops_varsity:     ['jacket', '#111827', true],
+      redline_flannel:   ['shirt', '#B91C1C', true],
+      raid_kraken_hoodie:     ['hoodie', '#1E1E2A', true],
+      raid_behemoth_hoodie:   ['hoodie', '#3A3226', true],
+      raid_moth_hoodie:       ['hoodie', '#481878', true],
+      raid_hydra_hoodie:      ['hoodie', '#1A1414', true],
+      raid_hammerhead_hoodie: ['hoodie', '#DCDCDC', true],
+      raid_cobra_hoodie:      ['hoodie', '#1C1C1C', true],
+      cosmic_nebula_hoodie:     ['hoodie', '#2E1065', true],
+      cosmic_starfield_zip:     ['hoodie', '#0B1437', true],
+      cosmic_rocket_varsity:    ['jacket', '#0F172A', true],
+      cosmic_supernova_flannel: ['shirt', '#4C1D95', true],
+      cosmic_comet_windbreaker: ['jacket', '#111827', true],
+      cosmic_orbit_jersey:      ['tee', '#172554', true],
+      cosmic_alien_tee:         ['tee', '#18181B', true]
+    },
+    topMesh: {
+      male:   { hoodie: 'top_hoodie', jacket: 'top_jacket_stripe', shirt: 'top_dress_shirt', tee: 'top_tshirt' },
+      female: { hoodie: 'top_hoodie', jacket: 'top_cropped_jacket', shirt: 'top_button_up', tee: 'top_t_shirt' }
+    },
+    bottom: {
+      jeans: ['jeans', null, false],
+      cargo: ['cargo', null, false],
+      joggers: ['joggers', null, false],
+      shorts: ['shorts', null, false],
+      skirt_leggings: ['skirt', null, false],
+      urban_camo_cargo: ['cargo', '#4B5563', true],
+      acid_wash_jeans: ['jeans', '#2F5FA8', true],
+      raid_kraken_pants: ['cargo', '#1E1E2A', true],
+      raid_behemoth_pants: ['cargo', '#36322A', true],
+      raid_moth_pants: ['cargo', '#421E72', true],
+      raid_hydra_pants: ['cargo', '#1E1212', true],
+      raid_hammerhead_pants: ['cargo', '#D0D0D0', true],
+      raid_cobra_pants: ['cargo', '#141414', true],
+      cosmic_galaxy_jeans: ['jeans', '#124266', true],
+      cosmic_moon_cargo: ['cargo', '#A2AEBA', true],
+      cosmic_star_joggers: ['joggers', '#12121E', true],
+      cosmic_ufo_shorts: ['shorts', '#127266', true],
+      cosmic_starlight_skirt: ['skirt', '#8A1EBA', true]
+    },
+    // male 3D: jeans, baggy dress pants (loose), dress pants (slim), shorts, board shorts.
+    // female 3D: jeans, cuffed pants, stripped pants (slim), shorts, skirt, strappy pants.
+    bottomMesh: {
+      male:   { jeans: 'bottom_jeans', cargo: 'bottom_baggy_dress_pants', joggers: 'bottom_dress_pants', shorts: 'bottom_shorts', skirt: 'bottom_jeans' },
+      female: { jeans: 'bottom_jeans', cargo: 'bottom_cuffed_pants', joggers: 'bottom_stripped_pants', shorts: 'bottom_shorts', skirt: 'bottom_skirt' }
+    },
+    shoe: {
+      sneakers: ['sneaker', null, false],
+      hightops: ['hightop', null, false],
+      boots: ['boot', null, false],
+      slipons: ['slipon', null, false],
+      crocs: ['croc', '#C0392B', true],
+      toxic_hightops: ['hightop', '#1C1917', true],
+      raid_kraken_boots: ['boot', '#262626', true],
+      raid_behemoth_boots: ['boot', '#4A3420', true],
+      raid_moth_boots: ['boot', '#361E5A', true],
+      raid_hydra_boots: ['boot', '#161616', true],
+      raid_hammerhead_boots: ['boot', '#565660', true],
+      raid_cobra_boots: ['boot', '#141414', true],
+      cosmic_stardust_sneakers: ['sneaker', '#1E1E4E', true],
+      cosmic_nebula_hightops: ['hightop', '#361266', true],
+      cosmic_moonwalk_boots: ['boot', '#D6D6E0', true],
+      cosmic_alien_slipons: ['slipon', '#16261A', true],
+      cosmic_alien_clogs: ['clog', '#3FAE66', true]
+    },
+    // male 3D has no boots / sandals: boots -> Chucks high-tops, crocs / clogs -> low Sneakers.
+    shoeMesh: {
+      male:   { sneaker: 'shoes_sneakers', hightop: 'shoes_chucks', boot: 'shoes_chucks', slipon: 'shoes_sneakers', croc: 'shoes_sneakers', clog: 'shoes_sneakers' },
+      female: { sneaker: 'shoes_sneakers', hightop: 'shoes_chucks', boot: 'shoes_boots', slipon: 'shoes_sneakers', croc: 'shoes_sandals', clog: 'shoes_sandals' }
+    },
+    socks: {
+      male:   { nwcSocks: 'socks_tall' },
+      female: { nwcSocks: 'socks_high' }
+    },
+    socksColor: { nwcSocks: '#DC2626' },
+    defaults: { top: 'pullover_hoodie', topColor: '#FF7A45', bottom: 'jeans', bottomColor: '#1E3A8A', shoe: 'sneakers', shoeColor: '#F8FAFC', hair: 'spiky' }
+  };
+  // Slots the 3D pilots do not have yet (Step 3): hats, eyewear / FPV goggles, packs / drone bags (+ raid bag skins),
+  // and small accessories (headphones, neck goggles, nose ring, foam finger, sweatband, raid forehead goggles).
+
+  function hex6(v) { return (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v)) ? v.toUpperCase() : null; }
+  function own(o, k) { return !!o && typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k); }
+
+  // Pure mapping: real avatar object -> 3D look. Never throws; missing / unknown values fall back to the game defaults.
+  function resolveAppearance(a) {
+    a = (a && typeof a === 'object') ? a : {};
+    var D = MAP.defaults;
+    var g = MAP.body[a.body] || 'male';
+    var notes = [];
+    var hairId = own(MAP.hair[g], a.hair) ? a.hair : D.hair;
+    var hair = MAP.hair[g][hairId];
+    var beard = (g === 'male' && own(MAP.beard, a.beard)) ? MAP.beard[a.beard] : 'none';
+
+    var topId = own(MAP.top, a.top) ? a.top : D.top;
+    if (topId !== a.top) notes.push('unknown top');
+    var T = MAP.top[topId];
+    var topColor = T[1] || hex6(a.topColor) || D.topColor;
+
+    var botId = own(MAP.bottom, a.bottom) ? a.bottom : D.bottom;
+    if (botId !== a.bottom) notes.push('unknown bottom');
+    var B = MAP.bottom[botId];
+    if (B[0] === 'skirt' && g === 'male') { botId = D.bottom; B = MAP.bottom[botId]; notes.push('skirt is female-only, jeans used'); }
+    var botColor = B[1] || hex6(a.bottomColor) || D.bottomColor;
+
+    var shoeId = own(MAP.shoe, a.shoe) ? a.shoe : D.shoe;
+    if (shoeId !== a.shoe) notes.push('unknown shoe');
+    var S = MAP.shoe[shoeId];
+    var shoeColor = S[1] || hex6(a.shoeColor) || D.shoeColor;
+
+    var socksOn = !!a.nwcSocks;
+    var items = { top: MAP.topMesh[g][T[0]], bottom: MAP.bottomMesh[g][B[0]], socks: socksOn ? MAP.socks[g].nwcSocks : 'none', shoes: MAP.shoeMesh[g][S[0]] };
+    var colors = { top: topColor, bottom: botColor, socks: socksOn ? MAP.socksColor.nwcSocks : 'orig', shoes: shoeColor };
+    if (g === 'male') { items.gloves = 'none'; items.neck = 'none'; colors.gloves = 'orig'; colors.neck = 'orig'; }
+    return {
+      gender: g, hair: hair, beard: beard, items: items, colors: colors,
+      source: { body: a.body, hair: a.hair, beard: a.beard, top: a.top, topColor: a.topColor, bottom: a.bottom, bottomColor: a.bottomColor,
+        shoe: a.shoe, shoeColor: a.shoeColor, nwcSocks: socksOn },
+      resolved: { hair: hairId, top: topId, bottom: botId, shoe: shoeId },
+      step2: { top: !!T[2], bottom: !!B[2], shoes: !!S[2] },
+      notes: notes
+    };
+  }
+
+  function realAvatar() {
+    try {
+      var ws = window.__ws;
+      var sv = ws && ws.save;
+      if (!sv) return null;
+      var P = window.WS_PLAYER;
+      if (P && typeof P.resolveAvatar === 'function') return P.resolveAvatar(sv.avatar, sv.gear);
+      return sv.avatar || null;
+    } catch (e) { return null; }
+  }
+  var closetLook = null, closetSig = null, closetTimer = 0;
+  function lookSig(L) { return L ? JSON.stringify([L.gender, L.hair, L.beard, L.items, L.colors]) : ''; }
+  function refreshCloset() {
+    var a = realAvatar();
+    if (!a && !closetLook) return false;
+    var L;
+    try { L = resolveAppearance(a || {}); } catch (e) { L = resolveAppearance({}); }
+    var sig = lookSig(L);
+    if (sig === closetSig) return false;
+    closetLook = L; closetSig = sig;
+    return true;
+  }
+  function following() { return !!state.followCloset; }
+  function curGender() {
+    if (following()) { if (!closetLook) refreshCloset(); if (closetLook) return closetLook.gender; }
+    return state.gender;
+  }
+  function curLook(g) {
+    if (following()) { if (!closetLook) refreshCloset(); if (closetLook && closetLook.gender === g) return closetLook; }
+    return state.looks[g];
+  }
+  // Leaving closet mode: copy what is on screen into the manual preview look, so nothing jumps.
+  function enterManual() {
+    if (!following()) return;
+    if (closetLook) {
+      var g = closetLook.gender;
+      var L = state.looks[g];
+      L.hair = closetLook.hair; L.beard = closetLook.beard;
+      SLOTS[g].forEach(function (s) { L.items[s] = closetLook.items[s]; L.colors[s] = closetLook.colors[s]; });
+      state.gender = g;
+    }
+    state.followCloset = false;
+  }
+  function setFollowCloset(on) {
+    on = !!on;
+    if (on === following()) { if (drawerOpen()) renderDrawer(); return; }
+    if (on) { state.followCloset = true; refreshCloset(); }
+    else enterManual();
+    saveState();
+    syncGenderToCloset();
+    applyCurrentLook();
+    if (drawerOpen()) { loadManifest(curGender()).then(renderDrawer, renderDrawer); renderDrawer(); }
+  }
+  // Switch the engine when the wanted pilot (closet body or manual choice) differs from the loaded one.
+  function syncGenderToCloset() {
+    var g = curGender();
+    if (!state.on || failed) return;
+    if (engine && engineGender !== g) swapGender(g);
+    else if (!engine && !loading) startEngine();
+  }
+  var applySeq = 0;
+  function applyCurrentLook() {
+    if (!engine || !active) { lookDirty = true; return Promise.resolve(); }
+    var api = engine, g = engineGender;
+    if (g !== curGender()) return Promise.resolve();
+    var L = curLook(g);
+    var seq = ++applySeq;
+    function live() { return seq === applySeq && engine === api; }
+    var chain = Promise.resolve();
+    chain = chain.then(function () { return live() ? api.setHair(L.hair) : null; });
+    if (g === 'male') chain = chain.then(function () { return live() ? api.setBeard(L.beard) : null; });
+    var spec = {};
+    SLOTS[g].forEach(function (s) { spec[s] = L.items[s] || 'none'; });
+    chain = chain.then(function () { return live() ? api.setOutfit(spec) : null; });
+    SLOTS[g].forEach(function (s) { chain = chain.then(function () { return live() ? api.setClothColor(s, L.colors[s] || 'orig') : null; }); });
+    return chain.catch(function (e) { console.warn('pilot3d', e); });
+  }
+  function closetTick() {
+    if (!following()) return;
+    var changed = refreshCloset();
+    if (!changed) return;
+    syncGenderToCloset();
+    applyCurrentLook();
+    if (drawerOpen()) renderDrawer();
+  }
+  // ======================= END CLOSET SYNC =======================
 
   // ---- runtime ----
   var app = null, hero = null, canvas = null, pill = null, drawer = null;
@@ -125,10 +385,13 @@
 
   function renderDrawer() {
     if (!drawer) return;
-    var g = state.gender, L = state.looks[g];
+    var g = curGender(), L = curLook(g);
     var h = '';
     h += '<div class="p3d-head"><b>3D Pilot <small>test</small></b><span class="p3d-fps" id="p3d-fps"></span><button type="button" class="p3d-x" data-act="close" aria-label="Close">&#10005;</button></div>';
     h += '<div class="p3d-row"><span class="p3d-lbl">3D Pilot</span>' + toggleHtml(state.on) + '</div>';
+    h += '<div class="p3d-row"><span class="p3d-lbl">Follow Closet</span><button type="button" class="toggle p3d-toggle' + (following() ? ' on' : '') + '" data-act="follow" aria-label="Follow Closet"></button>' +
+      (following() ? '<span class="p3d-hint">Matches your Customize Pilot look</span>' : '<button type="button" class="p3d-mini" data-act="follow-on">Sync from Closet</button>') + '</div>';
+    if (!following()) h += '<div class="p3d-note p3d-preview-note">Manual preview. Turn on Follow Closet to match your real look again.</div>';
     if (failed) h += '<div class="p3d-note">3D could not start on this device, showing the 2D pilot.</div>';
     h += '<div class="p3d-row"><span class="p3d-lbl">Pilot</span>' + seg('gender', [['male', 'Male'], ['female', 'Female']], g) + '</div>';
     var hairOpts = [];
@@ -165,7 +428,7 @@
     drawer.classList.toggle('open', open);
     pill.classList.toggle('open', open);
     if (canvas) canvas.classList.toggle('p3d-preview', open);
-    if (open) { loadManifest(state.gender).then(renderDrawer, renderDrawer); renderDrawer(); }
+    if (open) { if (following()) refreshCloset(); loadManifest(curGender()).then(renderDrawer, renderDrawer); renderDrawer(); }
   }
 
   function onDrawerClick(e) {
@@ -175,10 +438,13 @@
     var act = t.getAttribute('data-act');
     if (act === 'close') { toggleDrawer(false); return; }
     if (act === 'toggle') { setOn(!state.on); return; }
+    if (act === 'follow') { setFollowCloset(!following()); return; }
+    if (act === 'follow-on') { setFollowCloset(true); return; }
     if (act === 'reset-angle') { state.angle = 0; saveState(); renderDrawer(); return; }
     if (t.getAttribute('data-color')) {
       var slot = t.parentNode.getAttribute('data-swslot');
       setColor(slot, t.getAttribute('data-color'));
+      renderDrawer();
       return;
     }
     var segEl = t.parentNode;
@@ -237,12 +503,13 @@
   }
 
   function destroyEngine() {
+    applySeq++;   // drop any closet-sync look still being applied to the old engine
     if (engine) { try { engine.dispose(); } catch (e) { console.warn('pilot3d dispose', e); } }
     engine = null; engineGender = null; curAnim = null;
   }
 
   function applyLook(api, g) {
-    var L = state.looks[g];
+    var L = curLook(g);
     var chain = Promise.resolve();
     chain = chain.then(function () { return api.setHair(L.hair); });
     if (g === 'male') chain = chain.then(function () { return api.setBeard(L.beard); });
@@ -257,7 +524,7 @@
     if (engine || loading || failed || !state.on) return;
     loading = true;
     var gen = ++loadGen;
-    var g = state.gender;
+    var g = curGender();
     Promise.all([loadBundle(), loadManifest(g).catch(function () { return null; })]).then(function () {
       if (gen !== loadGen || !state.on) { loading = false; return; }
       var factory = window.Pilot3DEngine && window.Pilot3DEngine[g];
@@ -341,7 +608,8 @@
   }
   function setGender(g) {
     if (g !== 'male' && g !== 'female') return;
-    if (g === state.gender) return;
+    if (following()) { if (g === curGender()) return; enterManual(); }
+    if (g === state.gender) { saveState(); renderDrawer(); return; }
     state.gender = g; saveState();
     swapGender(g);
     loadManifest(g).then(renderDrawer, renderDrawer);
@@ -358,15 +626,18 @@
     }
     return Promise.resolve();
   }
-  function setHair(n) { if (!active) lookDirty = true; state.looks[state.gender].hair = n; saveState(); var p = withEngine(function (a) { return a.setHair(n); }); renderDrawer(); return p; }
-  function setBeard(b) { if (!active) lookDirty = true; state.looks.male.beard = b; saveState(); return withEngine(function (a) { return a.setBeard(b); }); }
+  function setHair(n) { if (!active) lookDirty = true; enterManual(); state.looks[state.gender].hair = n; saveState(); var p = withEngine(function (a) { return a.setHair(n); }); renderDrawer(); return p; }
+  function setBeard(b) { if (!active) lookDirty = true; enterManual(); state.looks.male.beard = b; saveState(); if (drawerOpen()) renderDrawer(); return withEngine(function (a) { return a.setBeard(b); }); }
   function setItem(slot, id) {
     if (!active) lookDirty = true;
+    enterManual();
     state.looks[state.gender].items[slot] = id; saveState();
+    if (drawerOpen()) renderDrawer();
     return withEngine(function (a) { return a.setSlot(slot, id); });
   }
   function setColor(slot, c) {
     if (!active) lookDirty = true;
+    enterManual();
     state.looks[state.gender].colors[slot] = c; saveState();
     var p = withEngine(function (a) { return a.setClothColor(slot, c); });
     renderDrawer();
@@ -513,7 +784,9 @@
     mo.observe(document.getElementById('layer') || document.body, { childList: true, subtree: true });
     window.addEventListener('resize', function () { if (engine) sizeCanvas(); });
     canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); failed = true; fallback2D(); });
+    if (following()) refreshCloset();
     if (state.on) startEngine();
+    if (!closetTimer) closetTimer = setInterval(closetTick, 300);
   }
 
   window.Pilot3D = {
@@ -532,7 +805,15 @@
         feetFrac: feetFracMeasured, memory: engine ? engine.memory() : null, outfit: engine ? engine.outfit() : null,
         heroOpacity: hero ? hero.style.opacity : null };
     },
-    engine: function () { return engine; }
+    engine: function () { return engine; },
+    closetMap: MAP,
+    resolveAppearance: resolveAppearance,
+    setFollowCloset: setFollowCloset,
+    syncCloset: function () { closetSig = null; closetTick(); },
+    closet: function () {
+      return { followCloset: following(), look: closetLook ? JSON.parse(JSON.stringify(closetLook)) : null, engineGender: engineGender,
+        outfit: engine ? engine.outfit() : null, hair: engine && engine.hair ? engine.hair() : null, beard: engine && engine.beard ? engine.beard() : null };
+    }
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

@@ -30,3 +30,5 @@
 .p3d-mini { border: 1px solid #CBD5E1; background: #F8FAFC; border-radius: 8px; padding: 4px 8px; font: 800 11px system-ui, sans-serif; color: #334155; }
 .p3d-note { margin-top: 6px; font-size: 12px; color: #B91C1C; }
 .p3d-drawer.p3d-off .p3d-row:not(:first-of-type), .p3d-drawer.p3d-off .p3d-slot { opacity: .55; }
+.p3d-hint { font-size: 11px; color: #64748B; font-weight: 700; }
+.p3d-note.p3d-preview-note { color: #475569; }

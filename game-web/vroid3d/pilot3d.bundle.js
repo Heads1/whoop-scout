@@ -1,5 +1,5 @@
 (() => {
-  // ca239-3dtest/src/lib/three.module.js
+  // three.module.js
   var REVISION = "160";
   var CullFaceNone = 0;
   var CullFaceBack = 1;
@@ -21883,7 +21883,7 @@
     }
   }
 
-  // ca239-3dtest/src/utils/BufferGeometryUtils.js
+  // utils/BufferGeometryUtils.js
   function toTrianglesDrawMode(geometry, drawMode) {
     if (drawMode === TrianglesDrawMode) {
       console.warn("THREE.BufferGeometryUtils.toTrianglesDrawMode(): Geometry already defined as triangles.");
@@ -21939,7 +21939,7 @@
     }
   }
 
-  // ca239-3dtest/src/lib/GLTFLoader.js
+  // lib/GLTFLoader.js
   var GLTFLoader = class extends Loader {
     constructor(manager) {
       super(manager);
@@ -24390,7 +24390,7 @@
     });
   }
 
-  // ca239-3dtest/src/engine_male.js
+  // engine_male.js
   function __mkEl() {
     var cl = { toggle: function() {
     }, add: function() {
@@ -25415,6 +25415,7 @@
     }
     function colorHex(id) {
       for (var i = 0; i < CLOTH_COLORS.length; i++) if (CLOTH_COLORS[i].id === id) return CLOTH_COLORS[i].hex;
+      if (typeof id === "string" && /^#[0-9a-fA-F]{6}$/.test(id)) return id;
       return null;
     }
     function linearFromHex(hex) {
@@ -25751,7 +25752,7 @@
       CLOTH_COLORS.forEach(function(c) {
         if (c.id === color) ok = true;
       });
-      if (!ok) color = "orig";
+      if (!ok && !(typeof color === "string" && /^#[0-9a-fA-F]{6}$/.test(color))) color = "orig";
       var slots = target === "all" ? WARDROBE_SLOTS.slice() : [target];
       var jobs = [];
       slots.forEach(function(s) {
@@ -26101,7 +26102,7 @@
     return api;
   }
 
-  // ca239-3dtest/src/engine_female.js
+  // engine_female.js
   function __mkEl2() {
     var cl = { toggle: function() {
     }, add: function() {
@@ -26999,6 +27000,7 @@
     }
     function swatchHex(id) {
       for (var i = 0; i < SWATCHES.length; i++) if (SWATCHES[i].id === id) return SWATCHES[i].hex;
+      if (typeof id === "string" && /^#[0-9a-fA-F]{6}$/.test(id)) return id;
       return null;
     }
     function applyMeshTint(st, slot) {
@@ -27619,7 +27621,7 @@
     return api;
   }
 
-  // ca239-3dtest/src/entry.js
+  // entry.js
   window.Pilot3DEngine = { male: create_male, female: create_female };
 })();
 /**
