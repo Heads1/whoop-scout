@@ -266,12 +266,16 @@
       engine = api; engineGender = g;
       api.__gen = gen;
       sizeCanvas();
+      function applyLookUntilClean() {
+        lookDirty = false;
+        return applyLook(api, g).then(function () {
+          if (gen !== loadGen || engine !== api) return;
+          if (lookDirty) return applyLookUntilClean();
+        });
+      }
       return api.ready().then(function () {
         if (gen !== loadGen || engine !== api) return;
-        return applyLook(api, g).then(function () {
-          // re-apply if the user changed the look while it was loading
-          if (lookDirty) { lookDirty = false; return applyLook(api, g); }
-        });
+        return applyLookUntilClean();
       }).then(function () {
         loading = false;
         if (gen !== loadGen || engine !== api || !state.on) return;
@@ -344,19 +348,29 @@
     renderDrawer();
   }
 
-  function withEngine(fn) { if (engine && active) { try { var p = fn(engine); if (p && p.catch) p.catch(function (e) { console.warn('pilot3d', e); }); } catch (e) { console.warn('pilot3d', e); } } }
-  function setHair(n) { if (!active) lookDirty = true; state.looks[state.gender].hair = n; saveState(); withEngine(function (a) { return a.setHair(n); }); renderDrawer(); }
-  function setBeard(b) { if (!active) lookDirty = true; state.looks.male.beard = b; saveState(); withEngine(function (a) { return a.setBeard(b); }); }
+  function withEngine(fn) {
+    if (engine && active) {
+      try {
+        var p = fn(engine);
+        if (p && p.catch) return p.catch(function (e) { console.warn('pilot3d', e); });
+        return Promise.resolve(p);
+      } catch (e) { console.warn('pilot3d', e); }
+    }
+    return Promise.resolve();
+  }
+  function setHair(n) { if (!active) lookDirty = true; state.looks[state.gender].hair = n; saveState(); var p = withEngine(function (a) { return a.setHair(n); }); renderDrawer(); return p; }
+  function setBeard(b) { if (!active) lookDirty = true; state.looks.male.beard = b; saveState(); return withEngine(function (a) { return a.setBeard(b); }); }
   function setItem(slot, id) {
     if (!active) lookDirty = true;
     state.looks[state.gender].items[slot] = id; saveState();
-    withEngine(function (a) { return a.setSlot(slot, id); });
+    return withEngine(function (a) { return a.setSlot(slot, id); });
   }
   function setColor(slot, c) {
     if (!active) lookDirty = true;
     state.looks[state.gender].colors[slot] = c; saveState();
-    withEngine(function (a) { return a.setClothColor(slot, c); });
+    var p = withEngine(function (a) { return a.setClothColor(slot, c); });
     renderDrawer();
+    return p;
   }
 
   // ---------- sizing / placement ----------

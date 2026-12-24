@@ -24486,6 +24486,13 @@
       var x = orbit.radius * s * Math.sin(orbit.theta);
       var y = orbit.radius * c;
       var z = orbit.radius * s * Math.cos(orbit.theta) * (FRONT_SIGN < 0 ? -1 : 1);
+      var nNear = Math.max(0.25, orbit.radius - 2.2);
+      var nFar = orbit.radius + 2.5;
+      if (Math.abs(camera.near - nNear) > 0.01 || Math.abs(camera.far - nFar) > 0.01) {
+        camera.near = nNear;
+        camera.far = nFar;
+        camera.updateProjectionMatrix();
+      }
       camera.position.set(orbit.target.x + x, orbit.target.y + y, orbit.target.z + z);
       camera.lookAt(orbit.target);
     }
@@ -24776,12 +24783,21 @@
       loadedHair = null;
       hairSync = [];
     }
+    var baseSkeletonBones = {};
+    var baseSkeletonRoot = null;
+    function captureBaseSkeleton() {
+      baseSkeletonBones = {};
+      baseSkeletonRoot = null;
+      modelRoot.traverse(function(o) {
+        if (o.isBone) {
+          if (!baseSkeletonBones[o.name]) baseSkeletonBones[o.name] = o;
+          if (o.name === "Root" && !baseSkeletonRoot) baseSkeletonRoot = o;
+        }
+      });
+    }
     function bindHair(gltf, index) {
       var root = gltf.scene;
-      var baseBones = {};
-      modelRoot.traverse(function(o) {
-        if (o.isBone) baseBones[o.name] = o;
-      });
+      var baseBones = baseSkeletonBones;
       var hairJoints = [];
       root.traverse(function(o) {
         if (o.isBone) hairJoints.push(o);
@@ -24792,7 +24808,7 @@
         var orig = ex.origName || b.name;
         if (ex.shared && baseBones[orig] && !isHairBoneName(orig)) sync.push({ dst: b, src: baseBones[orig] });
       });
-      var baseRoot = baseBones["Root"];
+      var baseRoot = baseSkeletonRoot || baseBones["Root"];
       var hairRoot = null;
       hairJoints.forEach(function(b) {
         if ((b.userData.origName || b.name) === "Root") hairRoot = b;
@@ -24803,6 +24819,7 @@
       });
       var container = new Group();
       container.name = "HairSwap";
+      container.visible = false;
       var armParent = baseRoot && baseRoot.parent ? baseRoot.parent : modelRoot;
       if (hairRoot) armParent.add(hairRoot);
       meshes.forEach(function(m) {
@@ -24817,6 +24834,11 @@
       });
       hairSync = sync;
       syncHairBones();
+      modelRoot.updateMatrixWorld(true);
+      loadedHair.meshes.forEach(function(m) {
+        if (m.isSkinnedMesh && m.skeleton) m.skeleton.update();
+      });
+      container.visible = true;
     }
     function syncHairBones() {
       for (var i = 0; i < hairSync.length; i++) {
@@ -24847,8 +24869,15 @@
         if (!r.ok) throw new Error("hair load failed " + r.status);
         return r.arrayBuffer();
       }).then(function(buf) {
+        if (disposed || req !== hairReq) {
+          if (cb) cb();
+          return;
+        }
         loader.parse(buf, "", function(gltf) {
-          if (req !== hairReq) return;
+          if (disposed || req !== hairReq) {
+            if (cb) cb();
+            return;
+          }
           var texIdx = {};
           gltf.parser.json.materials.forEach(function(mj) {
             var mt = mj.extras && mj.extras.mtoon;
@@ -24858,7 +24887,10 @@
           Promise.all(keys.map(function(k) {
             return gltf.parser.getDependency("texture", +k);
           })).then(function(texs) {
-            if (req !== hairReq) return;
+            if (disposed || req !== hairReq) {
+              if (cb) cb();
+              return;
+            }
             keys.forEach(function(k, i) {
               extraTex[k] = texs[i];
               if (extraTex[k]) extraTex[k].colorSpace = SRGBColorSpace;
@@ -24871,12 +24903,15 @@
             if (cb) cb();
           }).catch(function(e) {
             console.error("hair tex", e);
+            if (cb) cb();
           });
         }, function(err) {
           console.error("hair parse error", err);
+          if (cb) cb();
         });
       }).catch(function(e) {
         console.error(e);
+        if (cb) cb();
       });
     }
     var BEARD_STYLES = [
@@ -25166,6 +25201,7 @@
       });
       setAnim(params.get("anim") === "run" ? "Run" : "Idle");
       if (params.get("colorway")) applyColorway(params.get("colorway"));
+      captureBaseSkeleton();
       findBaseHairMeshes();
       findFaceSkinAndHead();
       var wantHair = parseInt(params.get("hair") || "1", 10);
@@ -25478,26 +25514,45 @@
       });
       return Promise.all(jobs);
     }
-    function attachMeshItem(slot, item) {
+    var slotReq = { top: 0, bottom: 0, socks: 0, shoes: 0, gloves: 0, neck: 0 };
+    function attachMeshItem(slot, item, req) {
       var file = TEX_KIND === "png" ? item.files.glbPng : item.files.glbWebp;
       return fetchBuffer(clothUrl(file)).then(parseGlb).then(function(gltf) {
+        if (disposed || req !== slotReq[slot]) {
+          gltf.scene.traverse(function(o) {
+            if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose();
+          });
+          return false;
+        }
         return loadExtraTextures(gltf).then(function() {
+          if (disposed || req !== slotReq[slot]) {
+            gltf.scene.traverse(function(o) {
+              if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose();
+            });
+            return false;
+          }
           disposeWorn(slot);
           var srcMeshes = [];
           gltf.scene.traverse(function(o) {
             if (o.isMesh) srcMeshes.push(o);
           });
           var w = { id: item.id, meshes: [], outlines: [], tris: 0, tintTexs: [] };
+          var layer = { bottom: 2, top: 3, gloves: 3, neck: 4, shoes: 4 }[slot] || 1;
           srcMeshes.forEach(function(m) {
             var sm = new SkinnedMesh(m.geometry, m.material);
             sm.name = "cloth_" + item.id;
             sm.frustumCulled = false;
+            sm.visible = false;
             bodyMeshRef.parent.add(sm);
             sm.bind(bodyMeshRef.skeleton, bodyMeshRef.bindMatrix);
             sm.bindMode = bodyMeshRef.bindMode;
             var src = m.material;
             var nm = makeMToon(src, false);
+            nm.polygonOffset = true;
+            nm.polygonOffsetFactor = -0.5;
+            nm.polygonOffsetUnits = -2 * layer;
             sm.material = nm;
+            sm.renderOrder = layer;
             sm.userData.origMap = nm.uniforms.map.value;
             var geo = m.geometry;
             w.tris += geo.index ? geo.index.count / 3 : geo.attributes.position.count / 3;
@@ -25508,6 +25563,8 @@
               var ol = new SkinnedMesh(m.geometry, om);
               ol.name = sm.name + "_outline";
               ol.frustumCulled = false;
+              ol.visible = false;
+              ol.renderOrder = layer;
               bodyMeshRef.parent.add(ol);
               ol.bind(bodyMeshRef.skeleton, bodyMeshRef.bindMatrix);
               ol.bindMode = bodyMeshRef.bindMode;
@@ -25520,7 +25577,18 @@
             if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose();
           });
           wornObj[slot] = w;
-          return applyMeshTint(slot);
+          return applyMeshTint(slot).then(function() {
+            if (disposed || req !== slotReq[slot] || wornObj[slot] !== w) return false;
+            modelRoot.updateMatrixWorld(true);
+            if (bodyMeshRef && bodyMeshRef.skeleton) bodyMeshRef.skeleton.update();
+            w.meshes.forEach(function(sm) {
+              sm.visible = true;
+            });
+            w.outlines.forEach(function(ol) {
+              if (ol) ol.visible = true;
+            });
+            return true;
+          });
         });
       });
     }
@@ -25630,7 +25698,8 @@
       }
       if (id === "none" || id === "" || id === void 0 || id === null) id = null;
       if (id && (!wardrobeItems[id] || wardrobeItems[id].slot !== slot)) id = null;
-      var req = ++wardrobeReq;
+      var req = ++slotReq[slot];
+      wardrobeReq++;
       var item = id ? wardrobeItems[id] : null;
       var p;
       if (slot === "socks") {
@@ -25641,12 +25710,17 @@
         worn[slot] = null;
         p = slot === "top" || slot === "shoes" ? composeBody() : Promise.resolve();
       } else {
-        p = attachMeshItem(slot, item).then(function() {
+        p = attachMeshItem(slot, item, req).then(function(ok) {
+          if (!ok || disposed || req !== slotReq[slot]) return;
           worn[slot] = id;
           if (slot === "top" || slot === "shoes") return composeBody();
         });
       }
       return p.then(function() {
+        if (disposed || req !== slotReq[slot]) {
+          if (cb) cb(false);
+          return false;
+        }
         wardrobeChanges++;
         updateWardrobeUI();
         if (cb) cb(true);
@@ -26122,6 +26196,13 @@
       var x = orbit.radius * s * Math.sin(orbit.theta);
       var y = orbit.radius * c;
       var z = orbit.radius * s * Math.cos(orbit.theta) * (FRONT_SIGN < 0 ? -1 : 1);
+      var nNear = Math.max(0.25, orbit.radius - 2.2);
+      var nFar = orbit.radius + 2.5;
+      if (Math.abs(camera.near - nNear) > 0.01 || Math.abs(camera.far - nFar) > 0.01) {
+        camera.near = nNear;
+        camera.far = nFar;
+        camera.updateProjectionMatrix();
+      }
       camera.position.set(orbit.target.x + x, orbit.target.y + y, orbit.target.z + z);
       camera.lookAt(orbit.target);
     }
@@ -26412,12 +26493,21 @@
       loadedHair = null;
       hairSync = [];
     }
+    var baseSkeletonBones = {};
+    var baseSkeletonRoot = null;
+    function captureBaseSkeleton() {
+      baseSkeletonBones = {};
+      baseSkeletonRoot = null;
+      modelRoot.traverse(function(o) {
+        if (o.isBone) {
+          if (!baseSkeletonBones[o.name]) baseSkeletonBones[o.name] = o;
+          if (o.name === "Root" && !baseSkeletonRoot) baseSkeletonRoot = o;
+        }
+      });
+    }
     function bindHair(gltf, index) {
       var root = gltf.scene;
-      var baseBones = {};
-      modelRoot.traverse(function(o) {
-        if (o.isBone) baseBones[o.name] = o;
-      });
+      var baseBones = baseSkeletonBones;
       var hairJoints = [];
       root.traverse(function(o) {
         if (o.isBone) hairJoints.push(o);
@@ -26428,7 +26518,7 @@
         var orig = ex.origName || b.name;
         if (ex.shared && baseBones[orig] && !isHairBoneName(orig)) sync.push({ dst: b, src: baseBones[orig] });
       });
-      var baseRoot = baseBones["Root"];
+      var baseRoot = baseSkeletonRoot || baseBones["Root"];
       var hairRoot = null;
       hairJoints.forEach(function(b) {
         if ((b.userData.origName || b.name) === "Root") hairRoot = b;
@@ -26439,6 +26529,7 @@
       });
       var container = new Group();
       container.name = "HairSwap";
+      container.visible = false;
       var armParent = baseRoot && baseRoot.parent ? baseRoot.parent : modelRoot;
       if (hairRoot) armParent.add(hairRoot);
       meshes.forEach(function(m) {
@@ -26453,6 +26544,11 @@
       });
       hairSync = sync;
       syncHairBones();
+      modelRoot.updateMatrixWorld(true);
+      loadedHair.meshes.forEach(function(m) {
+        if (m.isSkinnedMesh && m.skeleton) m.skeleton.update();
+      });
+      container.visible = true;
     }
     function syncHairBones() {
       for (var i = 0; i < hairSync.length; i++) {
@@ -26483,8 +26579,15 @@
         if (!r.ok) throw new Error("hair load failed " + r.status);
         return r.arrayBuffer();
       }).then(function(buf) {
+        if (disposed || req !== hairReq) {
+          if (cb) cb();
+          return;
+        }
         loader.parse(buf, "", function(gltf) {
-          if (req !== hairReq) return;
+          if (disposed || req !== hairReq) {
+            if (cb) cb();
+            return;
+          }
           var texIdx = {};
           gltf.parser.json.materials.forEach(function(mj) {
             var mt = mj.extras && mj.extras.mtoon;
@@ -26494,7 +26597,10 @@
           Promise.all(keys.map(function(k) {
             return gltf.parser.getDependency("texture", +k);
           })).then(function(texs) {
-            if (req !== hairReq) return;
+            if (disposed || req !== hairReq) {
+              if (cb) cb();
+              return;
+            }
             keys.forEach(function(k, i) {
               extraTex[k] = texs[i];
               if (extraTex[k]) extraTex[k].colorSpace = SRGBColorSpace;
@@ -26507,12 +26613,15 @@
             if (cb) cb();
           }).catch(function(e) {
             console.error("hair tex", e);
+            if (cb) cb();
           });
         }, function(err) {
           console.error("hair parse error", err);
+          if (cb) cb();
         });
       }).catch(function(e) {
         console.error(e);
+        if (cb) cb();
       });
     }
     var mixer = null, actions = {}, currentAction = null, paused = false, modelRoot = null;
@@ -26621,6 +26730,7 @@
       });
       setAnim(params.get("anim") === "run" ? "Run" : "Idle");
       if (params.get("colorway")) applyColorway(params.get("colorway"));
+      captureBaseSkeleton();
       findBaseHairMeshes();
       var wantHair = parseInt(params.get("hair") || "1", 10);
       if (wantHair >= 2 && wantHair <= HAIR_COUNT) {
@@ -26996,10 +27106,7 @@
     }
     function bindCloth(gltf, item, slot) {
       var root = gltf.scene;
-      var baseBones = {};
-      modelRoot.traverse(function(o) {
-        if (o.isBone) baseBones[o.name] = o;
-      });
+      var baseBones = baseSkeletonBones;
       var joints = [];
       root.traverse(function(o) {
         if (o.isBone) joints.push(o);
@@ -27010,7 +27117,7 @@
         var orig = ex.origName || b.name;
         if (ex.shared && baseBones[orig]) sync.push({ dst: b, src: baseBones[orig], slot });
       });
-      var baseRoot = baseBones["Root"];
+      var baseRoot = baseSkeletonRoot || baseBones["Root"];
       var clothRoot = null;
       joints.forEach(function(b) {
         if ((b.userData.origName || b.name) === "Root") clothRoot = b;
@@ -27021,6 +27128,7 @@
       });
       var container = new Group();
       container.name = "Cloth_" + slot;
+      container.visible = false;
       var armParent = baseRoot && baseRoot.parent ? baseRoot.parent : modelRoot;
       if (clothRoot) armParent.add(clothRoot);
       meshes.forEach(function(m) {
@@ -27036,6 +27144,11 @@
       var layer = { socks: 1, bottom: 2, top: 3, shoes: 4 }[slot] || 0;
       all.forEach(function(o) {
         o.renderOrder = layer;
+        if (!/_outline$/.test(o.name) && o.material) {
+          o.material.polygonOffset = true;
+          o.material.polygonOffsetFactor = -0.5;
+          o.material.polygonOffsetUnits = -2 * layer;
+        }
       });
       return { root: container, meshes: all, attached: clothRoot ? [clothRoot] : [], sync };
     }
@@ -27095,7 +27208,7 @@
         }
       }
       Promise.all(jobs).then(function() {
-        if (req !== slotReq[slot]) {
+        if (disposed || req !== slotReq[slot]) {
           if (cb) cb();
           return;
         }
@@ -27128,6 +27241,11 @@
           if (loaded.gltf) {
             syncClothBones();
             applyMeshTint(loaded, slot);
+            modelRoot.updateMatrixWorld(true);
+            loaded.meshes.forEach(function(m) {
+              if (m.isSkinnedMesh && m.skeleton) m.skeleton.update();
+            });
+            if (loaded.root) loaded.root.visible = true;
           }
         }
         refreshBody();
@@ -27362,6 +27480,7 @@
       },
       renderOnce: function() {
         if (hairSync.length) syncHairBones();
+        if (clothSync && clothSync.length) syncClothBones();
         updateLight();
         renderer.render(scene, camera);
       },
