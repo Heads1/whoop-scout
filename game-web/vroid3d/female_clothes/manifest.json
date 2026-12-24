@@ -1,0 +1,559 @@
+{
+  "model": "pilot_f_vroid",
+  "base": "../pilot_f_vroid_webp.glb",
+  "slots": [
+    "top",
+    "bottom",
+    "socks",
+    "shoes"
+  ],
+  "drawOrder": [
+    "body skin",
+    "socks (overlay)",
+    "bottoms",
+    "tops",
+    "shoes"
+  ],
+  "colorSwatches": [
+    "orig",
+    "white",
+    "black",
+    "red",
+    "blue",
+    "green",
+    "gold",
+    "purple",
+    "pink"
+  ],
+  "colorSwapModes": {
+    "tint": "single solid color; tint texture is a normalized luminance map multiplied by the swatch color",
+    "multi": "patterned/striped/two-tone; tint preview multiplies the same normalized luminance map (pattern kept), Original keeps the exported colors"
+  },
+  "items": [
+    {
+      "id": "top_button_up",
+      "name": "Button-up",
+      "slot": "top",
+      "files": {
+        "glbWebp": "top_button_up_webp.glb",
+        "glbPng": "top_button_up_png.glb",
+        "meshTint": {
+          "N00_007_02_Tops_01_CLOTH (Instance)": "top_button_up_tint.png"
+        }
+      },
+      "kind": "mesh",
+      "tris": 3241,
+      "sizeBytes": {
+        "glbWebp": 222648,
+        "glbPng": 577876,
+        "overlayPng": 0,
+        "overlayTint": 0,
+        "maskPng": 0,
+        "footMorph": 0,
+        "meshTint": 338136,
+        "total": 1138660
+      },
+      "colorSwap": "tint",
+      "hasAlphaMask": false
+    },
+    {
+      "id": "top_cropped_jacket",
+      "name": "Cropped Jacket",
+      "slot": "top",
+      "files": {
+        "glbWebp": "top_cropped_jacket_webp.glb",
+        "glbPng": "top_cropped_jacket_png.glb",
+        "meshTint": {
+          "N00_007_01_Tops_01_CLOTH (Instance)": "top_cropped_jacket_tint.png"
+        }
+      },
+      "kind": "mesh",
+      "tris": 1903,
+      "sizeBytes": {
+        "glbWebp": 162244,
+        "glbPng": 337628,
+        "overlayPng": 0,
+        "overlayTint": 0,
+        "maskPng": 0,
+        "footMorph": 0,
+        "meshTint": 208974,
+        "total": 708846
+      },
+      "colorSwap": "tint",
+      "hasAlphaMask": false
+    },
+    {
+      "id": "top_hoodie",
+      "name": "Hoodie",
+      "slot": "top",
+      "files": {
+        "glbWebp": "top_hoodie_webp.glb",
+        "glbPng": "top_hoodie_png.glb",
+        "meshTint": {
+          "N00_005_01_Tops_01_CLOTH (Instance)": "top_hoodie_tint.png"
+        }
+      },
+      "kind": "mesh",
+      "tris": 2984,
+      "sizeBytes": {
+        "glbWebp": 223104,
+        "glbPng": 371268,
+        "overlayPng": 0,
+        "overlayTint": 0,
+        "maskPng": 0,
+        "footMorph": 0,
+        "meshTint": 211093,
+        "total": 805465
+      },
+      "colorSwap": "tint",
+      "hasAlphaMask": false
+    },
+    {
+      "id": "top_t_shirt",
+      "name": "T-Shirt",
+      "slot": "top",
+      "files": {
+        "glbWebp": "top_t_shirt_webp.glb",
+        "glbPng": "top_t_shirt_png.glb",
+        "meshTint": {
+          "N00_004_01_Tops_01_CLOTH (Instance)": "top_t_shirt_tint.png"
+        }
+      },
+      "kind": "mesh",
+      "tris": 1226,
+      "sizeBytes": {
+        "glbWebp": 120944,
+        "glbPng": 214396,
+        "overlayPng": 0,
+        "overlayTint": 0,
+        "maskPng": 0,
+        "footMorph": 0,
+        "meshTint": 115515,
+        "total": 450855
+      },
+      "colorSwap": "tint",
+      "hasAlphaMask": false
+    },
+    {
+      "id": "top_turtleneck",
+      "name": "Turtleneck",
+      "slot": "top",
+      "files": {
+        "glbWebp": "top_turtleneck_webp.glb",
+        "glbPng": "top_turtleneck_png.glb",
+        "meshTint": {
+          "N00_007_03_Tops_01_CLOTH (Instance)": "top_turtleneck_tint.png"
+        }
+      },
+      "kind": "mesh",
+      "tris": 2936,
+      "sizeBytes": {
+        "glbWebp": 378356,
+        "glbPng": 2528924,
+        "overlayPng": 0,
+        "overlayTint": 0,
+        "maskPng": 0,
+        "footMorph": 0,
+        "meshTint": 1071022,
+        "total": 3978302
+      },
+      "colorSwap": "tint",
+      "hasAlphaMask": false
+    },
+    {
+      "id": "bottom_cuffed_pants",
+      "name": "Cuffed Pants",
+      "slot": "bottom",
+      "files": {
+        "glbWebp": "bottom_cuffed_pants_webp.glb",
+        "glbPng": "bottom_cuffed_pants_png.glb",
+        "meshTint": {
+          "N00_010_01_Onepiece_00_CLOTH_01 (Instance)": "bottom_cuffed_pants_tint.png",
+          "N00_010_01_Onepiece_00_CLOTH_02 (Instance)": "bottom_cuffed_pants_tint1.png"
+        }
+      },
+      "kind": "mesh",
+      "tris": 2941,
+      "sizeBytes": {
+        "glbWebp": 200400,
+        "glbPng": 459836,
+        "overlayPng": 0,
+        "overlayTint": 0,
+        "maskPng": 0,
+        "footMorph": 0,
+        "meshTint": 214262,
+        "total": 874498
+      },
+      "colorSwap": "multi",
+      "hasAlphaMask": false
+    },
+    {
+      "id": "bottom_jeans",
+      "name": "Jeans",
+      "slot": "bottom",
+      "files": {
+        "glbWebp": "bottom_jeans_webp.glb",
+        "glbPng": "bottom_jeans_png.glb",
+        "meshTint": {
+          "N00_001_01_Bottoms_01_CLOTH (Instance)": "bottom_jeans_tint.png"
+        }
+      },
+      "kind": "mesh",
+      "tris": 1624,
+      "sizeBytes": {
+        "glbWebp": 162512,
+        "glbPng": 1178316,
+        "overlayPng": 0,
+        "overlayTint": 0,
+        "maskPng": 0,
+        "footMorph": 0,
+        "meshTint": 1018309,
+        "total": 2359137
+      },
+      "colorSwap": "tint",
+      "hasAlphaMask": false
+    },
+    {
+      "id": "bottom_shorts",
+      "name": "Shorts",
+      "slot": "bottom",
+      "files": {
+        "glbWebp": "bottom_shorts_webp.glb",
+        "glbPng": "bottom_shorts_png.glb",
+        "meshTint": {
+          "N00_010_01_Onepiece_00_CLOTH (Instance)": "bottom_shorts_tint.png"
+        }
+      },
+      "kind": "mesh",
+      "tris": 732,
+      "sizeBytes": {
+        "glbWebp": 109688,
+        "glbPng": 207184,
+        "overlayPng": 0,
+        "overlayTint": 0,
+        "maskPng": 0,
+        "footMorph": 0,
+        "meshTint": 92919,
+        "total": 409791
+      },
+      "colorSwap": "tint",
+      "hasAlphaMask": false
+    },
+    {
+      "id": "bottom_skirt",
+      "name": "Skirt",
+      "slot": "bottom",
+      "files": {
+        "glbWebp": "bottom_skirt_webp.glb",
+        "glbPng": "bottom_skirt_png.glb",
+        "meshTint": {
+          "N00_001_03_Bottoms_01_CLOTH (Instance)": "bottom_skirt_tint.png"
+        }
+      },
+      "kind": "mesh",
+      "tris": 700,
+      "sizeBytes": {
+        "glbWebp": 112656,
+        "glbPng": 425548,
+        "overlayPng": 0,
+        "overlayTint": 0,
+        "maskPng": 0,
+        "footMorph": 0,
+        "meshTint": 150825,
+        "total": 689029
+      },
+      "colorSwap": "tint",
+      "hasAlphaMask": false
+    },
+    {
+      "id": "bottom_strappy_pants",
+      "name": "Strappy Pants",
+      "slot": "bottom",
+      "files": {
+        "glbWebp": "bottom_strappy_pants_webp.glb",
+        "glbPng": "bottom_strappy_pants_png.glb",
+        "meshTint": {
+          "N00_010_01_Onepiece_00_CLOTH_01 (Instance)": "bottom_strappy_pants_tint.png",
+          "N00_010_01_Onepiece_00_CLOTH_02 (Instance)": "bottom_strappy_pants_tint1.png",
+          "N00_003_01_Bottoms_01_CLOTH (Instance)": "bottom_strappy_pants_tint2.png",
+          "N00_007_03_Tops_01_CLOTH (Instance)": "bottom_strappy_pants_tint3.png"
+        }
+      },
+      "kind": "mesh",
+      "tris": 3024,
+      "sizeBytes": {
+        "glbWebp": 264952,
+        "glbPng": 483912,
+        "overlayPng": 0,
+        "overlayTint": 0,
+        "maskPng": 0,
+        "footMorph": 0,
+        "meshTint": 302423,
+        "total": 1051287
+      },
+      "colorSwap": "multi",
+      "hasAlphaMask": false
+    },
+    {
+      "id": "bottom_stripped_pants",
+      "name": "Stripped Pants",
+      "slot": "bottom",
+      "files": {
+        "glbWebp": "bottom_stripped_pants_webp.glb",
+        "glbPng": "bottom_stripped_pants_png.glb",
+        "meshTint": {
+          "N00_001_02_Bottoms_01_CLOTH (Instance)": "bottom_stripped_pants_tint.png"
+        }
+      },
+      "kind": "mesh",
+      "tris": 1536,
+      "sizeBytes": {
+        "glbWebp": 125820,
+        "glbPng": 216840,
+        "overlayPng": 0,
+        "overlayTint": 0,
+        "maskPng": 0,
+        "footMorph": 0,
+        "meshTint": 63125,
+        "total": 405785
+      },
+      "colorSwap": "multi",
+      "hasAlphaMask": false
+    },
+    {
+      "id": "socks_casino",
+      "name": "Casino Socks",
+      "slot": "socks",
+      "files": {
+        "glbWebp": "socks_casino_webp.glb",
+        "glbPng": "socks_casino_png.glb",
+        "overlayPng": "socks_casino_overlay.png",
+        "overlayTint": "socks_casino_overlay_tint.png",
+        "meshTint": {
+          "N00_010_01_Onepiece_00_CLOTH (Instance)": "socks_casino_tint.png"
+        }
+      },
+      "kind": "hybrid",
+      "tris": 34,
+      "sizeBytes": {
+        "glbWebp": 62188,
+        "glbPng": 81452,
+        "overlayPng": 393777,
+        "overlayTint": 203504,
+        "maskPng": 0,
+        "footMorph": 0,
+        "meshTint": 30634,
+        "total": 771555
+      },
+      "colorSwap": "multi",
+      "hasAlphaMask": false
+    },
+    {
+      "id": "socks_high",
+      "name": "High Socks",
+      "slot": "socks",
+      "files": {
+        "overlayPng": "socks_high_overlay.png",
+        "overlayTint": "socks_high_overlay_tint.png"
+      },
+      "kind": "overlay",
+      "tris": 0,
+      "sizeBytes": {
+        "glbWebp": 0,
+        "glbPng": 0,
+        "overlayPng": 293107,
+        "overlayTint": 181659,
+        "maskPng": 0,
+        "footMorph": 0,
+        "meshTint": 0,
+        "total": 474766
+      },
+      "colorSwap": "tint",
+      "hasAlphaMask": false
+    },
+    {
+      "id": "socks_plain",
+      "name": "Socks",
+      "slot": "socks",
+      "files": {
+        "overlayPng": "socks_plain_overlay.png",
+        "overlayTint": "socks_plain_overlay_tint.png"
+      },
+      "kind": "overlay",
+      "tris": 0,
+      "sizeBytes": {
+        "glbWebp": 0,
+        "glbPng": 0,
+        "overlayPng": 296847,
+        "overlayTint": 181763,
+        "maskPng": 0,
+        "footMorph": 0,
+        "meshTint": 0,
+        "total": 478610
+      },
+      "colorSwap": "tint",
+      "hasAlphaMask": false
+    },
+    {
+      "id": "socks_stripped",
+      "name": "Stripped Socks",
+      "slot": "socks",
+      "files": {
+        "overlayPng": "socks_stripped_overlay.png",
+        "overlayTint": "socks_stripped_overlay_tint.png"
+      },
+      "kind": "overlay",
+      "tris": 0,
+      "sizeBytes": {
+        "glbWebp": 0,
+        "glbPng": 0,
+        "overlayPng": 479113,
+        "overlayTint": 254901,
+        "maskPng": 0,
+        "footMorph": 0,
+        "meshTint": 0,
+        "total": 734014
+      },
+      "colorSwap": "multi",
+      "hasAlphaMask": false
+    },
+    {
+      "id": "shoes_air_yordens",
+      "name": "Air Yordens",
+      "slot": "shoes",
+      "files": {
+        "glbWebp": "shoes_air_yordens_webp.glb",
+        "glbPng": "shoes_air_yordens_png.glb",
+        "meshTint": {
+          "N00_005_01_Shoes_01_CLOTH (Instance)": "shoes_air_yordens_tint.png"
+        },
+        "maskPng": "shoes_air_yordens_mask.png"
+      },
+      "kind": "mesh",
+      "tris": 732,
+      "sizeBytes": {
+        "glbWebp": 101136,
+        "glbPng": 243608,
+        "overlayPng": 0,
+        "overlayTint": 0,
+        "maskPng": 30384,
+        "footMorph": 0,
+        "meshTint": 102892,
+        "total": 478020
+      },
+      "colorSwap": "multi",
+      "hasAlphaMask": true
+    },
+    {
+      "id": "shoes_boots",
+      "name": "Boots",
+      "slot": "shoes",
+      "files": {
+        "glbWebp": "shoes_boots_webp.glb",
+        "glbPng": "shoes_boots_png.glb",
+        "maskPng": "shoes_boots_mask.png",
+        "footMorph": "shoes_boots_footmorph.json",
+        "meshTint": {
+          "N00_008_01_Shoes_01_CLOTH_01 (Instance)": "shoes_boots_tint.png",
+          "N00_008_01_Shoes_01_CLOTH_02 (Instance)": "shoes_boots_tint1.png"
+        }
+      },
+      "kind": "mesh",
+      "tris": 994,
+      "sizeBytes": {
+        "glbWebp": 118412,
+        "glbPng": 223404,
+        "overlayPng": 0,
+        "overlayTint": 0,
+        "maskPng": 29411,
+        "footMorph": 29046,
+        "meshTint": 152245,
+        "total": 552518
+      },
+      "colorSwap": "tint",
+      "hasAlphaMask": true
+    },
+    {
+      "id": "shoes_chucks",
+      "name": "Chucks",
+      "slot": "shoes",
+      "files": {
+        "glbWebp": "shoes_chucks_webp.glb",
+        "glbPng": "shoes_chucks_png.glb",
+        "meshTint": {
+          "N00_006_01_Shoes_01_CLOTH (Instance)": "shoes_chucks_tint.png"
+        },
+        "maskPng": "shoes_chucks_mask.png"
+      },
+      "kind": "mesh",
+      "tris": 724,
+      "sizeBytes": {
+        "glbWebp": 100396,
+        "glbPng": 205800,
+        "overlayPng": 0,
+        "overlayTint": 0,
+        "maskPng": 30078,
+        "footMorph": 0,
+        "meshTint": 90142,
+        "total": 426416
+      },
+      "colorSwap": "multi",
+      "hasAlphaMask": true
+    },
+    {
+      "id": "shoes_sandals",
+      "name": "Sandals",
+      "slot": "shoes",
+      "files": {
+        "glbWebp": "shoes_sandals_webp.glb",
+        "glbPng": "shoes_sandals_png.glb",
+        "footMorph": "shoes_sandals_footmorph.json",
+        "meshTint": {
+          "N00_003_01_Shoes_01_CLOTH (Instance)": "shoes_sandals_tint.png",
+          "N00_002_01_Shoes_01_CLOTH (Instance)": "shoes_sandals_tint1.png"
+        }
+      },
+      "kind": "mesh",
+      "tris": 296,
+      "sizeBytes": {
+        "glbWebp": 84552,
+        "glbPng": 128064,
+        "overlayPng": 0,
+        "overlayTint": 0,
+        "maskPng": 0,
+        "footMorph": 29054,
+        "meshTint": 61557,
+        "total": 303227
+      },
+      "colorSwap": "multi",
+      "hasAlphaMask": false
+    },
+    {
+      "id": "shoes_sneakers",
+      "name": "Sneakers",
+      "slot": "shoes",
+      "files": {
+        "glbWebp": "shoes_sneakers_webp.glb",
+        "glbPng": "shoes_sneakers_png.glb",
+        "meshTint": {
+          "N00_004_01_Shoes_01_CLOTH (Instance)": "shoes_sneakers_tint.png"
+        },
+        "maskPng": "shoes_sneakers_mask.png"
+      },
+      "kind": "mesh",
+      "tris": 712,
+      "sizeBytes": {
+        "glbWebp": 100528,
+        "glbPng": 218072,
+        "overlayPng": 0,
+        "overlayTint": 0,
+        "maskPng": 30345,
+        "footMorph": 0,
+        "meshTint": 78836,
+        "total": 427781
+      },
+      "colorSwap": "tint",
+      "hasAlphaMask": true
+    }
+  ]
+}

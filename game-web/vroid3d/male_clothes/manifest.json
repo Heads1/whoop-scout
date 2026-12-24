@@ -1,0 +1,474 @@
+{
+  "model": "pilot_m_vroid",
+  "base": "../pilot_m_vroid_webp.glb",
+  "slots": [
+    "top",
+    "bottom",
+    "socks",
+    "shoes",
+    "gloves",
+    "neck"
+  ],
+  "drawOrder": [
+    "body skin",
+    "socks (overlay)",
+    "gloves",
+    "bottom",
+    "top",
+    "neck",
+    "shoes"
+  ],
+  "independentSlots": {
+    "gloves": "stacks over shirts/hoodies/jackets",
+    "neck": "stacks over Dress Shirt / T-Shirt etc."
+  },
+  "colorSwatches": [
+    "orig",
+    "white",
+    "black",
+    "red",
+    "blue",
+    "green",
+    "gold",
+    "purple",
+    "pink"
+  ],
+  "colorSwapModes": {
+    "tint": "single solid color; tint texture is a normalized luminance map multiplied by the swatch color",
+    "multi": "patterned/striped/two-tone; tint preview multiplies the same normalized luminance map (pattern kept), Original keeps the exported colors"
+  },
+  "items": [
+    {
+      "id": "top_dress_shirt",
+      "name": "Dress Shirt",
+      "slot": "top",
+      "kind": "hybrid",
+      "files": {
+        "glbWebp": "top_dress_shirt_webp.glb",
+        "glbPng": "top_dress_shirt_png.glb",
+        "tintTex": [
+          "top_dress_shirt_tint.png"
+        ],
+        "maskPng": "top_dress_shirt_mask.png"
+      },
+      "sizeBytes": {
+        "glbWebp": 182352,
+        "glbPng": 545332,
+        "overlayPng": 0,
+        "maskPng": 18682,
+        "tintTex": 338136,
+        "total": 1084502
+      },
+      "tris": 3241,
+      "colorSwap": "tint",
+      "hasAlphaMask": true,
+      "notes": "Long-sleeve button dress shirt; VRoid body alpha mask hides torso/arm skin under the shirt."
+    },
+    {
+      "id": "top_hawaiian_shirt",
+      "name": "Hawaiian Shirt",
+      "slot": "top",
+      "kind": "hybrid",
+      "files": {
+        "glbWebp": "top_hawaiian_shirt_webp.glb",
+        "glbPng": "top_hawaiian_shirt_png.glb",
+        "tintTex": [
+          "top_hawaiian_shirt_tint.png"
+        ],
+        "maskPng": "top_hawaiian_shirt_mask.png"
+      },
+      "sizeBytes": {
+        "glbWebp": 977284,
+        "glbPng": 2298904,
+        "overlayPng": 0,
+        "maskPng": 21470,
+        "tintTex": 1208021,
+        "total": 4505679
+      },
+      "tris": 1488,
+      "colorSwap": "multi",
+      "hasAlphaMask": true,
+      "notes": "Short-sleeve patterned Hawaiian shirt; body alpha mask hides skin under the shirt."
+    },
+    {
+      "id": "top_hoodie",
+      "name": "Hoodie",
+      "slot": "top",
+      "kind": "hybrid",
+      "files": {
+        "glbWebp": "top_hoodie_webp.glb",
+        "glbPng": "top_hoodie_png.glb",
+        "tintTex": [
+          "top_hoodie_tint.png"
+        ],
+        "maskPng": "top_hoodie_mask.png"
+      },
+      "sizeBytes": {
+        "glbWebp": 164740,
+        "glbPng": 342452,
+        "overlayPng": 0,
+        "maskPng": 23660,
+        "tintTex": 211093,
+        "total": 741945
+      },
+      "tris": 2984,
+      "colorSwap": "tint",
+      "hasAlphaMask": true,
+      "notes": "Hoodie with hood and drawstrings; body alpha mask hides skin under the hoodie."
+    },
+    {
+      "id": "top_jacket_stripe",
+      "name": "Jacket w/ Stripe",
+      "slot": "top",
+      "kind": "hybrid",
+      "files": {
+        "glbWebp": "top_jacket_stripe_webp.glb",
+        "glbPng": "top_jacket_stripe_png.glb",
+        "tintTex": [
+          "top_jacket_stripe_tint.png"
+        ],
+        "maskPng": "top_jacket_stripe_mask.png"
+      },
+      "sizeBytes": {
+        "glbWebp": 164860,
+        "glbPng": 405964,
+        "overlayPng": 0,
+        "maskPng": 23660,
+        "tintTex": 189165,
+        "total": 783649
+      },
+      "tris": 2776,
+      "colorSwap": "multi",
+      "hasAlphaMask": true,
+      "notes": "Navy jacket with light stripes; body alpha mask hides skin under the jacket."
+    },
+    {
+      "id": "top_tshirt",
+      "name": "T-Shirt",
+      "slot": "top",
+      "kind": "hybrid",
+      "files": {
+        "glbWebp": "top_tshirt_webp.glb",
+        "glbPng": "top_tshirt_png.glb",
+        "tintTex": [
+          "top_tshirt_tint.png"
+        ],
+        "maskPng": "top_tshirt_mask.png"
+      },
+      "sizeBytes": {
+        "glbWebp": 78860,
+        "glbPng": 180564,
+        "overlayPng": 0,
+        "maskPng": 21448,
+        "tintTex": 115515,
+        "total": 396387
+      },
+      "tris": 1226,
+      "colorSwap": "tint",
+      "hasAlphaMask": true,
+      "notes": "Short-sleeve T-shirt; body alpha mask hides skin under the shirt."
+    },
+    {
+      "id": "bottom_baggy_dress_pants",
+      "name": "Baggy Dress Pants",
+      "slot": "bottom",
+      "kind": "mesh",
+      "files": {
+        "glbWebp": "bottom_baggy_dress_pants_webp.glb",
+        "glbPng": "bottom_baggy_dress_pants_png.glb",
+        "tintTex": [
+          "bottom_baggy_dress_pants_tint.png"
+        ]
+      },
+      "sizeBytes": {
+        "glbWebp": 91044,
+        "glbPng": 127836,
+        "overlayPng": 0,
+        "maskPng": 0,
+        "tintTex": 37212,
+        "total": 256092
+      },
+      "tris": 1624,
+      "colorSwap": "tint",
+      "hasAlphaMask": false,
+      "notes": "Loose dark dress pants."
+    },
+    {
+      "id": "bottom_board_shorts",
+      "name": "Board Shorts",
+      "slot": "bottom",
+      "kind": "mesh",
+      "files": {
+        "glbWebp": "bottom_board_shorts_webp.glb",
+        "glbPng": "bottom_board_shorts_png.glb",
+        "tintTex": [
+          "bottom_board_shorts_tint.png",
+          "bottom_board_shorts_tint1.png"
+        ]
+      },
+      "sizeBytes": {
+        "glbWebp": 136888,
+        "glbPng": 298252,
+        "overlayPng": 0,
+        "maskPng": 0,
+        "tintTex": 187357,
+        "total": 622497
+      },
+      "tris": 1891,
+      "colorSwap": "multi",
+      "hasAlphaMask": false,
+      "notes": "Knee-length board shorts with light blue inner lining/hem."
+    },
+    {
+      "id": "bottom_dress_pants",
+      "name": "Dress Pants",
+      "slot": "bottom",
+      "kind": "mesh",
+      "files": {
+        "glbWebp": "bottom_dress_pants_webp.glb",
+        "glbPng": "bottom_dress_pants_png.glb",
+        "tintTex": [
+          "bottom_dress_pants_tint.png"
+        ]
+      },
+      "sizeBytes": {
+        "glbWebp": 83692,
+        "glbPng": 203168,
+        "overlayPng": 0,
+        "maskPng": 0,
+        "tintTex": 103200,
+        "total": 390060
+      },
+      "tris": 1616,
+      "colorSwap": "tint",
+      "hasAlphaMask": false,
+      "notes": "Dark grey dress pants."
+    },
+    {
+      "id": "bottom_jeans",
+      "name": "Jeans",
+      "slot": "bottom",
+      "kind": "mesh",
+      "files": {
+        "glbWebp": "bottom_jeans_webp.glb",
+        "glbPng": "bottom_jeans_png.glb",
+        "tintTex": [
+          "bottom_jeans_tint.png"
+        ]
+      },
+      "sizeBytes": {
+        "glbWebp": 137736,
+        "glbPng": 1152416,
+        "overlayPng": 0,
+        "maskPng": 0,
+        "tintTex": 1018309,
+        "total": 2308461
+      },
+      "tris": 1624,
+      "colorSwap": "tint",
+      "hasAlphaMask": false,
+      "notes": "Dark blue jeans."
+    },
+    {
+      "id": "bottom_shorts",
+      "name": "Shorts",
+      "slot": "bottom",
+      "kind": "mesh",
+      "files": {
+        "glbWebp": "bottom_shorts_webp.glb",
+        "glbPng": "bottom_shorts_png.glb",
+        "tintTex": [
+          "bottom_shorts_tint.png"
+        ]
+      },
+      "sizeBytes": {
+        "glbWebp": 58140,
+        "glbPng": 93292,
+        "overlayPng": 0,
+        "maskPng": 0,
+        "tintTex": 27334,
+        "total": 178766
+      },
+      "tris": 780,
+      "colorSwap": "multi",
+      "hasAlphaMask": false,
+      "notes": "Black shorts with white side stripes."
+    },
+    {
+      "id": "socks_stripe",
+      "name": "Stripe Socks",
+      "slot": "socks",
+      "kind": "overlay",
+      "files": {
+        "overlayPng": "socks_stripe_overlay.png",
+        "tintTex": [
+          "socks_stripe_tint.png"
+        ]
+      },
+      "sizeBytes": {
+        "glbWebp": 0,
+        "glbPng": 0,
+        "overlayPng": 174993,
+        "maskPng": 0,
+        "tintTex": 93194,
+        "total": 268187
+      },
+      "tris": 0,
+      "colorSwap": "multi",
+      "hasAlphaMask": false,
+      "notes": "Painted on the body texture in VRoid; extracted as RGBA overlay."
+    },
+    {
+      "id": "socks_tall",
+      "name": "Tall Socks",
+      "slot": "socks",
+      "kind": "overlay",
+      "files": {
+        "overlayPng": "socks_tall_overlay.png",
+        "tintTex": [
+          "socks_tall_tint.png"
+        ]
+      },
+      "sizeBytes": {
+        "glbWebp": 0,
+        "glbPng": 0,
+        "overlayPng": 174112,
+        "maskPng": 0,
+        "tintTex": 92492,
+        "total": 266604
+      },
+      "tris": 0,
+      "colorSwap": "tint",
+      "hasAlphaMask": false,
+      "notes": "Painted on the body texture in VRoid; extracted as RGBA overlay."
+    },
+    {
+      "id": "shoes_air_yordens",
+      "name": "Air Yordens",
+      "slot": "shoes",
+      "kind": "hybrid",
+      "files": {
+        "glbWebp": "shoes_air_yordens_webp.glb",
+        "glbPng": "shoes_air_yordens_png.glb",
+        "tintTex": [
+          "shoes_air_yordens_tint.png"
+        ],
+        "maskPng": "shoes_air_yordens_mask.png"
+      },
+      "sizeBytes": {
+        "glbWebp": 74308,
+        "glbPng": 218644,
+        "overlayPng": 0,
+        "maskPng": 24374,
+        "tintTex": 103505,
+        "total": 420831
+      },
+      "tris": 732,
+      "colorSwap": "multi",
+      "hasAlphaMask": true,
+      "notes": "High-top sneakers; per-item body mask hides foot skin that pokes through sole/sides."
+    },
+    {
+      "id": "shoes_chucks",
+      "name": "Chucks",
+      "slot": "shoes",
+      "kind": "hybrid",
+      "files": {
+        "glbWebp": "shoes_chucks_webp.glb",
+        "glbPng": "shoes_chucks_png.glb",
+        "tintTex": [
+          "shoes_chucks_tint.png"
+        ],
+        "maskPng": "shoes_chucks_mask.png"
+      },
+      "sizeBytes": {
+        "glbWebp": 72456,
+        "glbPng": 180100,
+        "overlayPng": 0,
+        "maskPng": 25462,
+        "tintTex": 90142,
+        "total": 368160
+      },
+      "tris": 724,
+      "colorSwap": "multi",
+      "hasAlphaMask": true,
+      "notes": "High-top canvas sneakers; per-item body mask hides foot skin that pokes through sole/sides."
+    },
+    {
+      "id": "shoes_sneakers",
+      "name": "Sneakers",
+      "slot": "shoes",
+      "kind": "hybrid",
+      "files": {
+        "glbWebp": "shoes_sneakers_webp.glb",
+        "glbPng": "shoes_sneakers_png.glb",
+        "tintTex": [
+          "shoes_sneakers_tint.png"
+        ],
+        "maskPng": "shoes_sneakers_mask.png"
+      },
+      "sizeBytes": {
+        "glbWebp": 68356,
+        "glbPng": 192268,
+        "overlayPng": 0,
+        "maskPng": 24322,
+        "tintTex": 78836,
+        "total": 363782
+      },
+      "tris": 712,
+      "colorSwap": "tint",
+      "hasAlphaMask": true,
+      "notes": "Low white sneakers; per-item body mask hides foot skin that pokes through sole/sides."
+    },
+    {
+      "id": "gloves_mechanic",
+      "name": "Mechanic Gloves",
+      "slot": "gloves",
+      "kind": "mesh",
+      "files": {
+        "glbWebp": "gloves_mechanic_webp.glb",
+        "glbPng": "gloves_mechanic_png.glb",
+        "tintTex": [
+          "gloves_mechanic_tint.png"
+        ]
+      },
+      "sizeBytes": {
+        "glbWebp": 136228,
+        "glbPng": 299836,
+        "overlayPng": 0,
+        "maskPng": 0,
+        "tintTex": 164618,
+        "total": 600682
+      },
+      "tris": 2036,
+      "colorSwap": "multi",
+      "hasAlphaMask": false,
+      "notes": "Fingerless-style mechanic gloves (tan palms); independent gloves slot, stacks over sleeves."
+    },
+    {
+      "id": "neck_necktie",
+      "name": "Necktie",
+      "slot": "neck",
+      "kind": "mesh",
+      "files": {
+        "glbWebp": "neck_necktie_webp.glb",
+        "glbPng": "neck_necktie_png.glb",
+        "tintTex": [
+          "neck_necktie_tint.png"
+        ]
+      },
+      "sizeBytes": {
+        "glbWebp": 36716,
+        "glbPng": 113200,
+        "overlayPng": 0,
+        "maskPng": 0,
+        "tintTex": 56152,
+        "total": 206068
+      },
+      "tris": 206,
+      "colorSwap": "multi",
+      "hasAlphaMask": false,
+      "notes": "Necktie with knot; independent neck slot, stacks over shirts."
+    }
+  ]
+}
