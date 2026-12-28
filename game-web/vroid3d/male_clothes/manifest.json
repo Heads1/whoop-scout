@@ -6,8 +6,7 @@
     "bottom",
     "socks",
     "shoes",
-    "gloves",
-    "neck"
+    "gloves"
   ],
   "drawOrder": [
     "body skin",
@@ -15,12 +14,10 @@
     "gloves",
     "bottom",
     "top",
-    "neck",
     "shoes"
   ],
   "independentSlots": {
-    "gloves": "stacks over shirts/hoodies/jackets",
-    "neck": "stacks over Dress Shirt / T-Shirt etc."
+    "gloves": "stacks over shirts/hoodies/jackets"
   },
   "colorSwatches": [
     "orig",
@@ -446,29 +443,58 @@
       "notes": "Fingerless-style mechanic gloves (tan palms); independent gloves slot, stacks over sleeves."
     },
     {
-      "id": "neck_necktie",
-      "name": "Necktie",
-      "slot": "neck",
-      "kind": "mesh",
+      "id": "shoes_boots",
+      "name": "Field Boots",
+      "slot": "shoes",
+      "kind": "hybrid",
       "files": {
-        "glbWebp": "neck_necktie_webp.glb",
-        "glbPng": "neck_necktie_png.glb",
+        "glbWebp": "shoes_boots_webp.glb",
+        "glbPng": "shoes_boots_webp.glb",
         "tintTex": [
-          "neck_necktie_tint.png"
-        ]
+          "shoes_boots_tint.png"
+        ],
+        "maskPng": "shoes_boots_mask.png"
       },
-      "sizeBytes": {
-        "glbWebp": 36716,
-        "glbPng": 113200,
-        "overlayPng": 0,
-        "maskPng": 0,
-        "tintTex": 56152,
-        "total": 206068
+      "tris": 724,
+      "colorSwap": "tint",
+      "hasAlphaMask": true,
+      "notes": "Male field boots with taller padded cuff, reinforced toe, thick treaded sole, and distinct heel."
+    },
+    {
+      "id": "shoes_slipons",
+      "name": "Slip-Ons",
+      "slot": "shoes",
+      "kind": "hybrid",
+      "files": {
+        "glbWebp": "shoes_slipons_webp.glb",
+        "glbPng": "shoes_slipons_webp.glb",
+        "tintTex": [
+          "shoes_slipons_tint.png"
+        ],
+        "maskPng": "shoes_slipons_mask.png"
       },
-      "tris": 206,
-      "colorSwap": "multi",
-      "hasAlphaMask": false,
-      "notes": "Necktie with knot; independent neck slot, stacks over shirts."
+      "tris": 544,
+      "colorSwap": "tint",
+      "hasAlphaMask": true,
+      "notes": "Laceless slip-on shoes with open top and elastic side panels."
+    },
+    {
+      "id": "shoes_clogs",
+      "name": "Clogs",
+      "slot": "shoes",
+      "kind": "hybrid",
+      "files": {
+        "glbWebp": "shoes_clogs_webp.glb",
+        "glbPng": "shoes_clogs_webp.glb",
+        "tintTex": [
+          "shoes_clogs_tint.png"
+        ],
+        "maskPng": "shoes_clogs_mask.png"
+      },
+      "tris": 544,
+      "colorSwap": "tint",
+      "hasAlphaMask": true,
+      "notes": "Laceless clogs for Red Crocs and Glow Alien Clogs."
     }
   ]
 }

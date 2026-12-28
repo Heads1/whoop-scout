@@ -259,7 +259,7 @@
   const RAID_CLOTHING = [];
   for (const rb of RAID_BOSSES) {
     const b = rb.boss, n = rb.name;
-    RAID_CLOTHING.push({ slot: 'top', id: `raid_${b}_hoodie`, label: `${n} Hoodie`, boss: b });
+    RAID_CLOTHING.push({ slot: 'top', id: `raid_${b}_hoodie`, label: `${n} Armor`, boss: b });
     RAID_CLOTHING.push({ slot: 'acc', id: `raid_${b}_goggles`, label: `${n} Goggles`, boss: b });
     RAID_CLOTHING.push({ slot: 'bottom', id: `raid_${b}_pants`, label: `${n} Pants`, boss: b });
     RAID_CLOTHING.push({ slot: 'shoe', id: `raid_${b}_boots`, label: `${n} Boots`, boss: b });

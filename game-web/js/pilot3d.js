@@ -11,10 +11,10 @@
   var BASE = 'vroid3d/';
   var SLOTS = {
     female: ['top', 'bottom', 'socks', 'shoes'],
-    male: ['top', 'bottom', 'socks', 'shoes', 'gloves', 'neck']
+    male: ['top', 'bottom', 'socks', 'shoes', 'gloves']
   };
-  var SLOT_LABEL = { top: 'Top', bottom: 'Bottom', socks: 'Socks', shoes: 'Shoes', gloves: 'Gloves', neck: 'Necktie' };
-  var BEARDS = [['none', 'None'], ['mustache', 'Mustache'], ['goatee', 'Goatee'], ['stubble', 'Stubble'], ['full', 'Full Beard'], ['long', 'Full Long Beard']];
+  var SLOT_LABEL = { top: 'Top', bottom: 'Bottom', socks: 'Socks', shoes: 'Shoes', gloves: 'Gloves' };
+  var BEARDS = [['none', 'None'], ['mustache', 'Mustache'], ['goatee', 'Goatee'], ['stubble', 'Stubble'], ['short', 'Short Beard'], ['full', 'Full Beard'], ['long', 'Full Long Beard']];
   var SWATCHES = [
     ['orig', 'Original', null], ['white', 'White', '#f4f4f4'], ['black', 'Black', '#1a1a1a'], ['red', 'Red', '#d8262c'],
     ['blue', 'Blue', '#2456d6'], ['green', 'Green', '#2fa84a'], ['gold', 'Gold', '#e0b030'], ['purple', 'Purple', '#7b3fd1'], ['pink', 'Pink', '#f08cc0']
@@ -65,21 +65,22 @@
     // Female 3D hair: 1 long straight + bangs, 2 long layered, 3 chin bob, 4 short layered, 5 twin tails, 6 bob + bangs,
     // 7 long braid, 8 long straight, 9 short bob, 10 ponytail, 11 long. There is no bald 3D hair.
     hair: {
-      male:   { bald: 1, buzz: 1, fade: 1, crop: 3, sidepart: 3, spiky: 2, curly: 2, wolf: 2, bob: 3,
-                long_straight: 2, long_wavy: 2, ponytail: 2, twintails: 2, bun: 1, hoodup: 3 },
-      female: { bald: 9, buzz: 9, fade: 4, crop: 9, sidepart: 6, spiky: 4, curly: 4, wolf: 4, bob: 3,
-                long_straight: 1, long_wavy: 2, ponytail: 10, twintails: 5, bun: 9, hoodup: 6 }
+      // Male closet styles are passed by id; src/male_closet_hair.js builds each one.
+      male:   { bald: 'bald', buzz: 'buzz', fade: 'fade', crop: 'crop', sidepart: 'sidepart', spiky: 'spiky', curly: 'curly', wolf: 'wolf', bob: 'bob',
+                long_straight: 'long_straight', long_wavy: 'long_wavy', ponytail: 'ponytail', twintails: 'twintails', bun: 'bun', hoodup: 'hoodup' },
+      female: { bald: 12, buzz: 13, fade: 16, crop: 14, sidepart: 20, spiky: 17, curly: 18, wolf: 19, bob: 3,
+                long_straight: 1, long_wavy: 2, ponytail: 10, twintails: 5, bun: 15, hoodup: 21 }
     },
-    // 2D facial hair -> 3D beard. 'short' (short beard) -> 3D 'full' (boxed full beard); 3D 'mustache' has no 2D match.
-    beard: { none: 'none', stubble: 'stubble', goatee: 'goatee', short: 'full', full: 'full', long: 'long' },
+    // 2D facial hair -> 3D beard. 'short' (short beard) -> 3D 'short' (trimmed short beard); 3D 'mustache' has no 2D match.
+    beard: { none: 'none', stubble: 'stubble', goatee: 'goatee', short: 'short', full: 'full', long: 'long' },
     top: {
-      pullover_hoodie: ['hoodie', null, false],
-      zip_hoodie:      ['hoodie', null, false],
-      varsity:         ['jacket', null, false],
-      windbreaker:     ['jacket', null, false],
-      flannel:         ['shirt', null, false],
-      jersey:          ['tee', null, false],
-      tee:             ['tee', null, false],
+      pullover_hoodie: ['hoodie', null, true],
+      zip_hoodie:      ['hoodie', null, true],
+      varsity:         ['jacket', null, true],
+      windbreaker:     ['jacket', null, true],
+      flannel:         ['shirt', null, true],
+      jersey:          ['longsleeve', null, true],
+      tee:             ['tee', null, true],
       leader_frog:            ['hoodie', '#84CC16', true],
       leader_og:              ['hoodie', '#991B1B', true],
       leader_gold:            ['hoodie', '#EAB308', true],
@@ -87,7 +88,7 @@
       leader_skittles_hoodie: ['hoodie', '#767C88', true],
       leader_carbon:          ['jacket', '#334155', true],
       leader_mist:            ['jacket', '#3B1F5C', true],
-      leader_vest:            ['tee', '#94A3B8', true],
+      leader_vest:            ['shirt', '#94A3B8', true],
       leader_flannel:         ['shirt', '#0D9488', true],
       merch_stickerbomb: ['hoodie', '#1F2937', true],
       merch_90_hoodie:   ['hoodie', '#18181B', true],
@@ -119,13 +120,13 @@
       cosmic_alien_tee:         ['tee', '#18181B', true]
     },
     topMesh: {
-      male:   { hoodie: 'top_hoodie', jacket: 'top_jacket_stripe', shirt: 'top_dress_shirt', tee: 'top_tshirt' },
-      female: { hoodie: 'top_hoodie', jacket: 'top_cropped_jacket', shirt: 'top_button_up', tee: 'top_t_shirt' }
+      male:   { hoodie: 'top_hoodie', jacket: 'top_jacket_stripe', shirt: 'top_dress_shirt', tee: 'top_tshirt', longsleeve: 'top_hoodie' },
+      female: { hoodie: 'top_hoodie', jacket: 'top_hoodie', shirt: 'top_button_up', tee: 'top_t_shirt', longsleeve: 'top_hoodie' }
     },
     bottom: {
       jeans: ['jeans', null, false],
       cargo: ['cargo', null, false],
-      joggers: ['joggers', null, false],
+      joggers: ['joggers', null, true],
       shorts: ['shorts', null, false],
       skirt_leggings: ['skirt', null, false],
       urban_camo_cargo: ['cargo', '#4B5563', true],
@@ -169,8 +170,8 @@
     },
     // male 3D has no boots / sandals: boots -> Chucks high-tops, crocs / clogs -> low Sneakers.
     shoeMesh: {
-      male:   { sneaker: 'shoes_sneakers', hightop: 'shoes_chucks', boot: 'shoes_chucks', slipon: 'shoes_sneakers', croc: 'shoes_sneakers', clog: 'shoes_sneakers' },
-      female: { sneaker: 'shoes_sneakers', hightop: 'shoes_chucks', boot: 'shoes_boots', slipon: 'shoes_sneakers', croc: 'shoes_sneakers', clog: 'shoes_sneakers' }
+      male:   { sneaker: 'shoes_sneakers', hightop: 'shoes_chucks', boot: 'shoes_boots', slipon: 'shoes_slipons', croc: 'shoes_clogs', clog: 'shoes_clogs' },
+      female: { sneaker: 'shoes_sneakers', hightop: 'shoes_chucks', boot: 'shoes_boots', slipon: 'shoes_slipons', croc: 'shoes_clogs', clog: 'shoes_clogs' }
     },
     socks: {
       male:   { nwcSocks: 'socks_tall' },
@@ -194,6 +195,8 @@
     var hairId = own(MAP.hair[g], a.hair) ? a.hair : D.hair;
     var hair = MAP.hair[g][hairId];
     var beard = (g === 'male' && own(MAP.beard, a.beard)) ? MAP.beard[a.beard] : 'none';
+    var faceNum = Number(a.face);
+    var face = (isFinite(faceNum) && Math.floor(faceNum) === faceNum && faceNum >= 0 && faceNum <= 7) ? faceNum : 0;
 
     var topId = own(MAP.top, a.top) ? a.top : D.top;
     if (topId !== a.top) notes.push('unknown top');
@@ -218,14 +221,14 @@
     var hairColor = hex6(a.hairColor) || '#1C1917';   // beard uses the same hairColor in player.js
     var skin = hex6(a.skin) || '#F5CBA7';
     return {
-      gender: g, hair: hair, beard: beard, hairColor: hairColor, skin: skin, items: items, colors: colors,
-      source: { body: a.body, hair: a.hair, beard: a.beard, hairColor: a.hairColor, skin: a.skin, top: a.top, topColor: a.topColor, bottom: a.bottom, bottomColor: a.bottomColor,
+      gender: g, hair: hair, beard: beard, face: face, hairColor: hairColor, skin: skin, items: items, colors: colors,
+      source: { body: a.body, hair: a.hair, beard: a.beard, face: a.face, hairColor: a.hairColor, skin: a.skin, top: a.top, topColor: a.topColor, bottom: a.bottom, bottomColor: a.bottomColor,
         shoe: a.shoe, shoeColor: a.shoeColor, nwcSocks: socksOn },
       resolved: { hair: hairId, top: topId, bottom: botId, shoe: shoeId },
       step2: { top: !!T[2], bottom: !!B[2], shoes: !!S[2] },
       // CA-243: exact catalog ids for printed / decal garments (null = plain proxy garment)
       fx: { top: T[2] ? topId : null, bottom: B[2] ? botId : null, shoes: S[2] ? shoeId : null,
-        topColor: topColor, full: raidFullSet(a, topId, botId, shoeId) },
+        topColor: topColor, bottomColor: botColor, full: raidFullSet(a, topId, botId, shoeId) },
       gear3d: {
         hat: (a && typeof a.hat === 'string') ? a.hat : 'none',
         hatColor: hex6(a && a.hatColor) || '#0EA5E9',
@@ -260,7 +263,7 @@
   function applyGarmentFx(api, L) {
     if (!api || typeof api.setGarmentFx !== 'function') return null;
     var fx = (L && L.fx) || { top: null, bottom: null, shoes: null, full: null };
-    return api.setGarmentFx({ top: fx.top || null, bottom: fx.bottom || null, shoes: fx.shoes || null, topColor: fx.topColor || null, full: fx.full || null });
+    return api.setGarmentFx({ top: fx.top || null, bottom: fx.bottom || null, shoes: fx.shoes || null, topColor: fx.topColor || null, bottomColor: fx.bottomColor || null, full: fx.full || null });
   }
   function applyStep3Gear(api, L) {
     if (!api || typeof api.setStep3Gear !== 'function') return null;
@@ -278,7 +281,7 @@
     } catch (e) { return null; }
   }
   var closetLook = null, closetSig = null, closetTimer = 0;
-  function lookSig(L) { return L ? JSON.stringify([L.gender, L.hair, L.beard, L.items, L.colors, L.hairColor, L.skin, L.fx || null, L.gear3d || null]) : ''; }
+  function lookSig(L) { return L ? JSON.stringify([L.gender, L.hair, L.beard, L.face, L.items, L.colors, L.hairColor, L.skin, L.fx || null, L.gear3d || null]) : ''; }
   function refreshCloset() {
     var a = realAvatar();
     if (!a && !closetLook) return false;
@@ -314,11 +317,11 @@
     if (closetLook) {
       var g = closetLook.gender;
       var L = state.looks[g];
-      L.hair = closetLook.hair; L.beard = closetLook.beard;
+      L.hair = closetLook.hair; L.beard = closetLook.beard; L.face = closetLook.face;
       L.hairColor = closetLook.hairColor; L.skin = closetLook.skin;
       SLOTS[g].forEach(function (s) { L.items[s] = closetLook.items[s]; L.colors[s] = closetLook.colors[s]; });
-      L.fx = closetLook.fx || null;
-      L.gear3d = closetLook.gear3d || null;
+      L.fx = closetLook.fx ? JSON.parse(JSON.stringify(closetLook.fx)) : null;
+      L.gear3d = closetLook.gear3d ? JSON.parse(JSON.stringify(closetLook.gear3d)) : null;
       state.gender = g;
     }
     state.followCloset = false;
@@ -351,6 +354,8 @@
     var curOut = api.outfit ? api.outfit() : null;
     var curItems = (curOut && curOut.items) || {};
     var curColors = (curOut && curOut.colors) || {};
+    var curFx = api.garmentFx ? api.garmentFx() : null;
+    var curFxWant = (curFx && curFx.want) || {};
     var chain = Promise.resolve().then(function () { return live() ? applyPilotColors(api, L) : null; });
     if (!api.hair || api.hair() !== L.hair) {
       chain = chain.then(function () { return live() ? api.setHair(L.hair) : null; });
@@ -358,6 +363,7 @@
     if (g === 'male' && (!api.beard || api.beard() !== L.beard)) {
       chain = chain.then(function () { return live() ? api.setBeard(L.beard) : null; });
     }
+    chain = chain.then(function () { return live() ? applyFace(api, L) : null; });
     var spec = {};
     var changedSlots = {};
     SLOTS[g].forEach(function (s) {
@@ -372,7 +378,9 @@
     SLOTS[g].forEach(function (s) {
       var wantCol = L.colors[s] || 'orig';
       var haveCol = curColors[s] || 'orig';
-      if (changedSlots[s] || wantCol !== haveCol) {
+      var hadFx = !!(curFxWant[s]);
+      var wantFx = !!(L.fx && L.fx[s]);
+      if (changedSlots[s] || wantCol !== haveCol || (hadFx && !wantFx)) {
         chain = chain.then(function () { return live() ? api.setClothColor(s, wantCol) : null; });
       }
     });
@@ -594,6 +602,7 @@
     var chain = Promise.resolve();
     chain = chain.then(function () { return api.setHair(L.hair); });
     if (g === 'male') chain = chain.then(function () { return api.setBeard(L.beard); });
+    chain = chain.then(function () { return applyFace(api, L); });
     var spec = {};
     SLOTS[g].forEach(function (s) { spec[s] = L.items[s] || 'none'; });
     chain = chain.then(function () { return applyGarmentFx(api, L); }).then(function () { return applyStep3Gear(api, L); });
@@ -602,6 +611,11 @@
     chain = chain.then(function () { return applyPilotColors(api, L); });
     chain = chain.then(function () { return applyGarmentFx(api, L); });
     return chain;
+  }
+  function applyFace(api, L) {
+    if (!api || typeof api.setFace !== 'function') return null;
+    var f = (L && typeof L.face === 'number') ? L.face : 0;
+    return api.setFace(f);
   }
   function applyPilotColors(api, L) {
     if (!api || typeof api.setHairColor !== 'function') return null;
@@ -735,8 +749,18 @@
   function setColor(slot, c) {
     if (!active) lookDirty = true;
     enterManual();
-    state.looks[state.gender].colors[slot] = c; saveState();
-    var p = withEngine(function (a) { return a.setClothColor(slot, c); });
+    var ML = state.looks[state.gender];
+    ML.colors[slot] = c; saveState();
+    var clearedFx = false;
+    if (ML.fx && (slot === 'top' || slot === 'bottom' || slot === 'shoes') && ML.fx[slot]) {
+      ML.fx[slot] = null;
+      ML.fx.full = null;
+      clearedFx = true;
+    }
+    var p = withEngine(function (a) {
+      var base = clearedFx ? Promise.resolve(applyGarmentFx(a, ML)) : Promise.resolve();
+      return base.then(function () { return a.setClothColor(slot, c); });
+    });
     renderDrawer();
     return p;
   }

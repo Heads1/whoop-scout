@@ -554,6 +554,40 @@
       },
       "colorSwap": "tint",
       "hasAlphaMask": true
+    },
+    {
+      "id": "shoes_slipons",
+      "name": "Slip-Ons",
+      "slot": "shoes",
+      "kind": "mesh",
+      "files": {
+        "glbWebp": "shoes_slipons_webp.glb",
+        "glbPng": "shoes_slipons_webp.glb",
+        "meshTint": {
+          "N00_004_01_Shoes_01_CLOTH (Instance)": "shoes_slipons_tint.png"
+        },
+        "maskPng": "shoes_slipons_mask.png"
+      },
+      "tris": 544,
+      "colorSwap": "tint",
+      "hasAlphaMask": true
+    },
+    {
+      "id": "shoes_clogs",
+      "name": "Clogs",
+      "slot": "shoes",
+      "kind": "mesh",
+      "files": {
+        "glbWebp": "shoes_clogs_webp.glb",
+        "glbPng": "shoes_clogs_webp.glb",
+        "meshTint": {
+          "N00_004_01_Shoes_01_CLOTH (Instance)": "shoes_clogs_tint.png"
+        },
+        "maskPng": "shoes_clogs_mask.png"
+      },
+      "tris": 544,
+      "colorSwap": "tint",
+      "hasAlphaMask": true
     }
   ]
 }
