@@ -1280,7 +1280,7 @@
       cosmicIntroSeen: false,
       friends: { code: "", handle: "", handleClaimed: false, seenRequestIds: [], appliedTradeIds: [], confirmedTradeIds: [], outgoingOffers: {} },
       tradeRevision: 0,
-      settings: { anyDistance: false, weatherFx: true, demoTime: "auto", demoWeather: "auto", radio: true, radioVol: 0.5, sfx: true, sfxVol: 0.7, screensaver: false, droneSort: "recent", units: "freedom" },
+      settings: { anyDistance: false, weatherFx: true, demoTime: "auto", demoWeather: "auto", radio: true, radioVol: 0.5, sfx: true, sfxVol: 0.7, screensaver: false, droneSort: "recent", units: "freedom", push: (window.WhoopPush ? WhoopPush.defaults() : { raid: true, friends: true, trades: true, gifts: true, daily: true, giftcard: true, battles: true }) },
       gear: { hatColor: "#0EA5E9", goggleColor: "#38BDF8", hoodieColor: "#FF7A45", packColor: "#14B8A6", packAccent: "#FACC15", bagTier: 0, worn: {} },
       pilotName: "",
       avatar: null,
@@ -1301,6 +1301,7 @@
     s.settings.screensaver = !!s.settings.screensaver;
     if (!["recent", "az", "dex", "rarity", "hp", "evolved", "canevolve"].includes(s.settings.droneSort)) s.settings.droneSort = "recent";
     if (!["freedom", "commie"].includes(s.settings.units)) s.settings.units = "freedom";
+    s.settings.push = window.WhoopPush ? WhoopPush.normalize(s.settings.push) : Object.assign({ raid: true, friends: true, trades: true, gifts: true, daily: true, giftcard: true, battles: true }, s.settings.push || {});
     s.gear = Object.assign(defaultSave().gear, s.gear || {});
     if (!s.gear.worn || typeof s.gear.worn !== "object") s.gear.worn = {};
     if (!Number.isFinite(s.walkXpM) || s.walkXpM < 0) s.walkXpM = 0;
@@ -2078,6 +2079,7 @@
     scheduleCloud();
     maybeSyncFriendsProfile();
     maybeSyncBattleTeam();
+    try { if (window.WhoopPush) WhoopPush.sync(save, trustedNow()); } catch (e) { }
   }
   const Cloud = (() => {
     if (NATIVE && window.Android.signIn) {
@@ -17249,6 +17251,10 @@
         <div class="card" id="st-sfx-card"><div class="card-title">\u{1F50A} Sound Effects</div>
           <div class="row" style="margin-top:8px;"><div class="grow"><div style="font-size:13px;font-weight:900;">Battle &amp; UI SFX</div><div class="muted">Prop buzz, launch whoosh, hits &amp; hurts, burns, Karen's siren, items, level-ups &amp; shiny chimes</div></div>${tg("st-sfx", save.settings.sfx)}</div>
           <div class="radio-ctrl"><span style="font-size:14px;">\u{1F508}</span><input type="range" id="st-sfx-vol" min="0" max="100" step="1" value="${Math.round(save.settings.sfxVol * 100)}"><span style="font-size:14px;">\u{1F50A}</span><button class="radio-btn" id="st-sfx-test" style="background:#F97316;">\u25B6 Test</button></div></div>
+        <div class="card" id="st-push-card"><div class="card-title">🔔 Push Notifications</div>
+          <div class="muted" id="st-push-status" style="margin-top:6px;line-height:1.4;">${window.WhoopPush ? esc(WhoopPush.statusText(WhoopPush.status(), save.settings.push)) : "Push notification controls load with the game."}</div>
+          ${(window.WhoopPush ? WhoopPush.cats : []).map((c, i) => `<div class="row" style="margin-top:${i ? 12 : 10}px;"><div class="grow"><div style="font-size:13px;font-weight:900;">${esc(c.title)}</div><div class="muted">${esc(c.desc)}</div></div>${tg("st-push-" + c.id, !!(save.settings.push && save.settings.push[c.id]))}</div>`).join("")}
+          <button class="btn-ghost" id="st-push-os" style="margin-top:10px;width:100%;">Open Android notification settings</button></div>
         <div class="card" id="st-map-card"><div class="card-title">Map &amp; Gameplay</div>
           <div class="row" style="margin-top:8px;"><div class="grow"><div style="font-size:13px;font-weight:900;">Screensaver button</div><div class="muted">Adds a sun button on the map to black out the screen while keeping GPS &amp; walking XP active</div></div>${tg("st-screensaver", save.settings.screensaver)}</div>
           <div class="row" style="margin-top:12px;" id="st-night-row"><div class="grow"><div style="font-size:13px;font-weight:900;">\u{1F319} Night mode</div><div class="muted">Dark screens, popups and menus. Art and the map stay the same. Saved on this phone.</div></div>${tg("st-night", nightModeOn())}</div>
@@ -17323,6 +17329,30 @@
       e.target.classList.toggle("on", save.settings.anyDistance);
       persist();
     };
+    const paintPushStatus = () => {
+      const stEl = $("#st-push-status", el);
+      if (stEl && window.WhoopPush) stEl.textContent = WhoopPush.statusText(WhoopPush.status(), save.settings.push);
+    };
+    window.__wsPushRefresh = paintPushStatus;
+    if (window.WhoopPush) {
+      save.settings.push = WhoopPush.normalize(save.settings.push);
+      WhoopPush.cats.forEach((c) => {
+        const btn = $("#st-push-" + c.id, el);
+        if (!btn) return;
+        btn.onclick = (e) => {
+          save.settings.push[c.id] = !save.settings.push[c.id];
+          e.currentTarget.classList.toggle("on", save.settings.push[c.id]);
+          persist();
+          if (save.settings.push[c.id]) WhoopPush.requestPermission();
+          paintPushStatus();
+        };
+      });
+      const osBtn = $("#st-push-os", el);
+      if (osBtn) osBtn.onclick = () => WhoopPush.openSystemSettings();
+      const stNow = WhoopPush.status();
+      if (WhoopPush.anyOn(save.settings.push) && stNow.supported && stNow.permission === "prompt") WhoopPush.requestPermission();
+      paintPushStatus();
+    }
     $("#st-screensaver", el).onclick = (e) => {
       save.settings.screensaver = !save.settings.screensaver;
       e.target.classList.toggle("on", save.settings.screensaver);
@@ -17812,6 +17842,7 @@
     } catch (e) {
       console.warn("friends start", e);
     }
+    try { if (window.WhoopPush) WhoopPush.sync(save, trustedNow()); } catch (e) { }
     setTimeout(() => {
       try {
         enableFriendsBanners();

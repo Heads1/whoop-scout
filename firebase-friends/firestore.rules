@@ -414,6 +414,21 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // FCM device token + per-category push prefs. Only the owner writes; clients cannot read
+    // anyone's token (Cloud Functions use the admin SDK). Missing prefs mean every category is on.
+    match /pushTokens/{uid} {
+      allow read: if false;
+      allow create, update: if isMe(uid)
+        && request.resource.data.keys().hasOnly(['token', 'platform', 'updatedAtMs', 'prefs'])
+        && request.resource.data.token is string
+        && request.resource.data.token.size() > 0
+        && request.resource.data.token.size() <= 4096
+        && request.resource.data.platform == 'android'
+        && request.resource.data.updatedAtMs is int
+        && (!('prefs' in request.resource.data) || request.resource.data.prefs is map);
+      allow delete: if isMe(uid);
+    }
+
     // Xmas event remote toggle. Public read (no auth). Writes only from the Firebase console (admin SDK).
     // Field: enabled (bool). Missing doc or missing field = "not set" (the app then uses the December window).
     match /config/{id} {
