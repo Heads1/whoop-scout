@@ -34,9 +34,25 @@ If the command asks you to log in or to enable an API, say yes, follow the promp
 
 A **new test APK** is still needed before Friends, Trading, and Gifting work on a phone. Older builds will open Friends but will show trading as unavailable, and will not crash. We can build that test APK when you are ready. Do not publish to the Play Store until you say so.
 
+## Push notifications (needed for alerts while the app is completely closed)
+
+Local timers (raid-run reset, daily reset, GoodBang 24-hour orders) use Android alarms and do **not** need a Cloud Function.
+
+Friend requests, trades, gifts/presents, and friend-battle results can notify while the app is only in the background, using the on-phone Firestore watch. Delivery after the app process is gone needs Firebase Cloud Messaging plus the Cloud Functions in `firebase-friends/functions`. That requires:
+
+1. Firebase Console → the **whoop-scout** project → upgrade to the **Blaze** plan (Cloud Functions are not available on Spark).
+2. Confirm Cloud Messaging is enabled for the Android app `com.heads.whoopscout` (Project settings → Cloud Messaging). The existing `google-services.json` is enough; no new app registration is required if that file already matches this package.
+3. Deploy rules and functions from this folder:
+
+```
+firebase deploy --only firestore:rules,functions
+```
+
+Until that deploy, category toggles, local timer notifications, and background social alerts still work. Closed-app social pushes start only after the functions are live and the phone has saved its FCM token in `pushTokens/{uid}`.
+
 ## Optional, later — not required
 
-Cloud Functions and a Blaze (pay-as-you-go) upgrade are **not** needed for this version. Trading is completed on the phone with one database write, under the rules you just deployed.
+Cloud Functions and a Blaze (pay-as-you-go) upgrade are **not** needed for Friends or Trading. Trading is completed on the phone with one database write, under the rules you just deployed.
 
 If we ever switch `D.TRADING.serverless` to `false` and use a `completeTrade` server function, that would need Blaze and a functions deploy. Leave that for later.
 

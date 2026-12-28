@@ -62,6 +62,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private static final String ASSET_HOST = "appassets.whoopscout.local";
     private static final String START_URL = "https://" + ASSET_HOST + "/index.html";
     private static final int REQ_LOCATION = 41;
+    private static final int REQ_NOTIFY = 42;
 
     private WebView web;
     private ImageView nativeSplash;
@@ -201,8 +202,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         // Identify the app to OpenFreeMap / Overpass per their usage policies.
         s.setUserAgentString(s.getUserAgentString() + " WhoopScoutDemo/0.9.4 (com.heads.whoopscout; FPV GPS game demo)");
 
+        PushNotify.init(this);
         cloud = new AuthCloud(this, new AuthCloud.Js() { @Override public void run(String code) { js(code); } });
         friends = new FriendsCloud(new AuthCloud.Js() { @Override public void run(String code) { js(code); } });
+        PushNotify.refreshToken(this);
         updater = new UpdateChecker();
         web.addJavascriptInterface(new Bridge(), "Android");
         web.setWebChromeClient(new WebChromeClient() {
@@ -538,6 +541,18 @@ public class MainActivity extends Activity implements SensorEventListener {
         @JavascriptInterface public void friendsRefreshProfiles() {
             main.post(new Runnable() { @Override public void run() { if (friends != null) friends.refreshFriendProfiles(); } });
         }
+        @JavascriptInterface public String notifyStatus() {
+            return PushNotify.statusJson(MainActivity.this);
+        }
+        @JavascriptInterface public void notifySync(final String json) {
+            PushNotify.sync(MainActivity.this, json);
+        }
+        @JavascriptInterface public void notifyRequestPermission() {
+            main.post(new Runnable() { @Override public void run() { askNotifyPermission(); } });
+        }
+        @JavascriptInterface public void notifyOpenSettings() {
+            main.post(new Runnable() { @Override public void run() { PushNotify.openSystemSettings(MainActivity.this); } });
+        }
         private Vibrator resolveVibrator() {
             if (Build.VERSION.SDK_INT >= 31) {
                 VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
@@ -601,10 +616,26 @@ public class MainActivity extends Activity implements SensorEventListener {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
+        if (code == REQ_NOTIFY) {
+            PushNotify.markAsked(this);
+            boolean granted = PushNotify.hasPermission(this) && PushNotify.notificationsEnabled(this);
+            js("window.onNativeNotifyPermission && window.onNativeNotifyPermission(" + granted + ")");
+            return;
+        }
         if (code != REQ_LOCATION) return;
         boolean ok = hasLocationPermission();
         if (ok) startLocation();
         js("window.onNativePermission && window.onNativePermission(" + ok + ")");
+    }
+
+    private void askNotifyPermission() {
+        PushNotify.markAsked(this);
+        if (Build.VERSION.SDK_INT >= 33 && !PushNotify.hasPermission(this)) {
+            requestPermissions(new String[]{ Manifest.permission.POST_NOTIFICATIONS }, REQ_NOTIFY);
+            return;
+        }
+        boolean granted = PushNotify.notificationsEnabled(this);
+        js("window.onNativeNotifyPermission && window.onNativeNotifyPermission(" + granted + ")");
     }
 
     @SuppressWarnings("MissingPermission")
@@ -733,10 +764,13 @@ public class MainActivity extends Activity implements SensorEventListener {
     protected void onResume() {
         super.onResume();
         activityPaused = false;
+        PushNotify.setForeground(true);
+        PushNotify.stopSocialWatch();
         applyLauncherIcon();
         if (web != null) { web.resumeTimers(); web.onResume(); }
         if (friends != null) friends.resume();
         if (cloud != null) cloud.resume();
+        PushNotify.refreshToken(this);
         Sensor rv = sensorManager == null ? null : sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
         if (rv != null) sensorManager.registerListener(this, rv, SensorManager.SENSOR_DELAY_UI);
         if (pageReady && hasLocationPermission()) startLocation();
@@ -772,6 +806,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
         if (friends != null) friends.pause();
         if (cloud != null) cloud.pause();
+        PushNotify.setForeground(false);
+        PushNotify.startSocialWatch();
         // Foreground-only location: stop GPS and sensors whenever the game is not visible.
         if (sensorManager != null) sensorManager.unregisterListener(this);
         if (screensaverOn) applyScreensaverBrightness(false);
