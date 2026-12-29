@@ -786,8 +786,8 @@
     if (!sv || !sv.droneBag || !sv.droneBag.owned) return null;
     const ladder = D.BAG_LADDER || [];
     const cap = Number(sv.droneBag.cap) || 0;
-    const firstPaid = (ladder[0] && ladder[0].cap) || 95;
-    // t342u: Beginner Bag (20 slots, 70 since Dec 2026) sits below the paid ladder and must not look like Tier 1
+    const firstPaid = (ladder[0] && ladder[0].cap) || 143;
+    // t342u: Beginner Bag (20 slots, 70 since Dec 2026, 105 after the 50% raise) sits below the paid ladder and must not look like Tier 1
     if (cap > 0 && cap < firstPaid && D.BEGINNER_BAG) return D.BEGINNER_BAG;
     if (!ladder.length) return null;
     let best = ladder[0];
@@ -1009,7 +1009,7 @@
       raidTokens: 0, raidAuras: [], profileAura: '', demonCores: 0, beastBeacons: 0, beastEnc: null,
       recentPilots: [], cleared: {}, spinCooldowns: {}, parkCooldowns: {}, gymCooldowns: {}, gymLastBeaten: {},
       lastMove: {},            // v0.7: remembered move index per drone id
-      starterPicked: false, dex: {}, dexShiny: {}, dexEvo: {}, dexEvoShiny: {}, dexXmas: {}, dexEvoXmas: {}, leadersMet: {}, walkXpM: 0, walkPartM: 0, parts: {}, bagMigratedV092: true, bagMigratedV095B35: true, bagPlus20T324: true, bagPlus50: true, lastRewardedLevel: 1, shopBought: {}, welcomed: false, beginnerBundleClaimed: false, tutorial: '', cosmicIntroSeen: false,
+      starterPicked: false, dex: {}, dexShiny: {}, dexEvo: {}, dexEvoShiny: {}, dexXmas: {}, dexEvoXmas: {}, leadersMet: {}, walkXpM: 0, walkPartM: 0, parts: {}, bagMigratedV092: true, bagMigratedV095B35: true, bagPlus20T324: true, bagPlus50: true, bagCap150Pct: true, lastRewardedLevel: 1, shopBought: {}, welcomed: false, beginnerBundleClaimed: false, tutorial: '', cosmicIntroSeen: false,
       friends: { code: '', handle: '', handleClaimed: false, seenRequestIds: [], appliedTradeIds: [], confirmedTradeIds: [], outgoingOffers: {} },
       tradeRevision: 0,
       settings: { anyDistance: false, weatherFx: true, demoTime: 'auto', demoWeather: 'auto', radio: true, radioVol: 0.5, sfx: true, sfxVol: 0.7, screensaver: false, droneSort: 'recent', units: 'freedom' },
@@ -1047,6 +1047,7 @@
     const hadV095B35Flag = !!(obj && obj.bagMigratedV095B35);
     const hadBagPlus20 = !!(obj && obj.bagPlus20T324);
     const hadBagPlus50 = !!(obj && obj.bagPlus50);
+    const hadBagCap150Pct = !!(obj && obj.bagCap150Pct);
     const hasLastRewarded = !!(obj && obj.lastRewardedLevel != null && Number.isFinite(Number(obj.lastRewardedLevel)));
     const hadBattleTeam = !!(obj && Array.isArray(obj.battleTeam));
     const s = Object.assign(d, obj || {});
@@ -1156,10 +1157,19 @@
     // (tier stays the same, never lowered). Runs after the +20 step, so very old saves get both, then are matched to the new ladder.
     if (s.droneBag.owned && !hadBagPlus50) s.droneBag.cap = Math.max(0, Number(s.droneBag.cap) || 0) + 50;
     s.bagPlus50 = true;
+    // Every bag then got +50% slots, halves rounded up (Beginner 70 -> 105, shop tiers 95..350 -> 143..525).
+    // Owned bags from before get that once (tier stays the same, drones stay, never lowered). Runs after +20 and +50 so
+    // older saves land on the pre-raise ladder first. New and old capacity ranges overlap (105 is both the new Beginner
+    // Bag and the old Green Field Bag), so this uses bagCap150Pct and never infers the raise from stored capacity.
+    if (s.droneBag.owned && !hadBagCap150Pct) {
+      const c = Math.max(0, Number(s.droneBag.cap) || 0);
+      s.droneBag.cap = Math.round(c * 1.5);
+    }
+    s.bagCap150Pct = true;
     if (s.droneBag.owned) {
       const oldCap = Math.max(0, Number(s.droneBag.cap) || 0);
-      const firstPaid = (D.BAG_LADDER && D.BAG_LADDER[0] && D.BAG_LADDER[0].cap) || 95;
-      // t342u: keep the Beginner Bag (20 slots, 70 since Dec 2026); never snap a below-ladder cap up to Tier 1
+      const firstPaid = (D.BAG_LADDER && D.BAG_LADDER[0] && D.BAG_LADDER[0].cap) || 143;
+      // t342u: keep the Beginner Bag (now 105); never snap a below-ladder cap up to Tier 1
       if (oldCap > 0 && oldCap < firstPaid) {
         s.droneBag.cap = oldCap;
       } else {
@@ -15756,7 +15766,7 @@
   }
   function grantBeginnerBundle() {
     if (!save || save.beginnerBundleClaimed) return false;
-    const bag = D.BEGINNER_BAG || { cap: 70, name: 'Beginner Bag' };
+    const bag = D.BEGINNER_BAG || { cap: 105, name: 'Beginner Bag' };
     save.droneBag = save.droneBag || { owned: false, cap: 0 };
     if (!save.droneBag.owned) {
       save.droneBag.owned = true;
@@ -15766,6 +15776,7 @@
     }
     save.bagPlus20T324 = true;
     save.bagPlus50 = true;
+    save.bagCap150Pct = true;
     syncBagGear(save);
     addItems(beginnerBundleItems());
     save.beginnerBundleClaimed = true;
@@ -15780,7 +15791,7 @@
     return true;
   }
   function welcomeLootHtml() {
-    const bag = D.BEGINNER_BAG || { cap: 70, name: 'Beginner Bag', packColor: '#94A3B8', packAccent: '#E2E8F0', fx: 'solid' };
+    const bag = D.BEGINNER_BAG || { cap: 105, name: 'Beginner Bag', packColor: '#94A3B8', packAccent: '#E2E8F0', fx: 'solid' };
     const items = beginnerBundleItems();
     const rows = [
       { icon: iconCanvas('dronebag', bag.packColor || '#94A3B8', bag.packAccent || '#E2E8F0', 34, bag.fx || ''), name: bag.name || 'Beginner Bag', qty: bag.cap + ' slots' }

@@ -53,16 +53,16 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
     const migr = oldCaps.map(c => __ws.normalizeSave({ level: 90, droneBag: { owned: true, cap: c } }).droneBag.cap);
     const once = __ws.normalizeSave(__ws.normalizeSave({ level: 20, droneBag: { owned: true, cap: 65 } })).droneBag.cap;
     const fresh = __ws.normalizeSave({ level: 3, droneBag: { owned: false, cap: 0 } }).droneBag.cap;
-    __ws.closeAll(); __ws.save.level = 22; __ws.save.droneBag = { owned: true, cap: 85 }; __ws.syncBagGear(__ws.save);
+    __ws.closeAll(); __ws.save.level = 22; __ws.save.droneBag = { owned: true, cap: 120 }; __ws.syncBagGear(__ws.save);
     __ws.openBagUpgrades(); await new Promise(r => setTimeout(r, 700));
     const t = document.querySelector('#layer > :last-child').innerText;
-    return { caps, migr, once, fresh, has45: /95 slots/.test(t), has300: /350 slots/.test(t), now: /85 drones stored|\/85/.test(t) };
+    return { caps, migr, once, fresh, has45: /143 slots/.test(t), has300: /525 slots/.test(t), now: /120 drones stored|\/120/.test(t) };
   });
   await p.evaluate(() => document.querySelectorAll('#toasts .toast').forEach(e => e.remove()));
   await p.screenshot({ path: path.join(DEX, 't324_bag_sizes.png') });
-  const exp = [95, 105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270, 285, 300, 315, 330, 350];
-  check('3. Every bag tier +50 (95..350); each old tier cap migrates to its +50 cap once; Bag Tiers screen shows new sizes',
-    JSON.stringify(bag.caps) === JSON.stringify(exp) && JSON.stringify(bag.migr) === JSON.stringify(exp) && bag.once === 135 && bag.fresh === 0 && bag.has45 && bag.has300 && bag.now, JSON.stringify(bag));
+  const exp = [143, 158, 180, 203, 225, 248, 270, 293, 315, 338, 360, 383, 405, 428, 450, 473, 495, 525];
+  check('3. Every bag tier +50% (143..525); each old tier cap migrates to its new cap once; Bag Tiers screen shows new sizes',
+    JSON.stringify(bag.caps) === JSON.stringify(exp) && JSON.stringify(bag.migr) === JSON.stringify(exp) && bag.once === 203 && bag.fresh === 0 && bag.has45 && bag.has300 && bag.now, JSON.stringify(bag));
   check('4. No page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
   await b.close(); srv.close();
   const passed = results.filter(r => r[1]).length;

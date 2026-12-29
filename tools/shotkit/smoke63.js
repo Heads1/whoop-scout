@@ -59,7 +59,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   let s0 = await st();
   check('Claiming the Beginner Bundle marks the tutorial pending (not started yet, receipt still showing)', s0.saved === 'pending' && !s0.tut && !!(await p.evaluate(() => document.getElementById('welcome-bundle'))), JSON.stringify(s0));
   const bundle = await p.evaluate(() => ({ owned: __ws.save.droneBag.owned, cap: __ws.save.droneBag.cap, beacon: __ws.save.items.beacon, claimed: __ws.save.beginnerBundleClaimed }));
-  check('Beginner Bundle still granted exactly as before', bundle.owned && bundle.cap === 70 && bundle.claimed && bundle.beacon >= 1, JSON.stringify(bundle));
+  check('Beginner Bundle still granted exactly as before', bundle.owned && bundle.cap === 105 && bundle.claimed && bundle.beacon >= 1, JSON.stringify(bundle));
   await click('#wl-continue');
   await p.waitForFunction(() => document.getElementById('tut'), { timeout: 20000 });
   await w(900);
@@ -172,7 +172,7 @@ const check = (name, ok, info = '') => { results.push([name, !!ok]); console.log
   await click('#tut-skip'); await w(500);
   s2 = await st();
   const kept = await p.evaluate(() => ({ starter: __ws.save.starterPicked, bag: __ws.save.droneBag.cap, bundle: __ws.save.beginnerBundleClaimed }));
-  check('New pilot skipping on step 1: state skipped, starter + bundle intact, no screens left open', !s2.tut && s2.saved === 'skipped' && kept.starter && kept.bag === 70 && kept.bundle && s2.stack === 0, JSON.stringify({ s2, kept }));
+  check('New pilot skipping on step 1: state skipped, starter + bundle intact, no screens left open', !s2.tut && s2.saved === 'skipped' && kept.starter && kept.bag === 105 && kept.bundle && s2.stack === 0, JSON.stringify({ s2, kept }));
 
   check('No page errors', errs.length === 0, errs.join(' | '));
   await b.close(); srv.close();
