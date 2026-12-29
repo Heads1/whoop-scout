@@ -122,14 +122,14 @@ const check = (name, ok, detail = '') => { results.push([name, !!ok, detail]); c
       await new Promise(r => setTimeout(r, 250));
     }
     const ladder = WS_DATA.BAG_LADDER.map(x => [x.level, x.cap, x.packColor]);
-    const salHas25 = WS_DATA.CLERK_LINES.some(l => /forty-five/i.test(l));
+    const salHas25 = WS_DATA.CLERK_LINES.some(l => /one hundred forty-three/i.test(l));
     // Migration checks on legacy saves (no bagMigratedV092 flag)
-    const m10 = __ws.normalizeSave({ level: 10, droneBag: { owned: true, cap: 25 } }).droneBag.cap;     // old tier 1 -> 45
-    const m15 = __ws.normalizeSave({ level: 15, droneBag: { owned: true, cap: 50 } }).droneBag.cap;     // old tier 3 -> 70
-    const m20 = __ws.normalizeSave({ level: 90, droneBag: { owned: true, cap: 280 } }).droneBag.cap;    // old tier 18 -> 300
-    const mOdd = __ws.normalizeSave({ level: 10, droneBag: { owned: true, cap: 20 } }).droneBag.cap;    // pre-ladder legacy 20 -> 45
-    const mAgain = __ws.normalizeSave({ level: 10, bagPlus20T324: true, droneBag: { owned: true, cap: 45 } }).droneBag.cap; // already migrated: stays
-    const mTwice = __ws.normalizeSave(__ws.normalizeSave({ level: 10, droneBag: { owned: true, cap: 35 } })).droneBag.cap;   // idempotent: 55
+    const m10 = __ws.normalizeSave({ level: 10, droneBag: { owned: true, cap: 25 } }).droneBag.cap;     // old tier 1 -> 143
+    const m15 = __ws.normalizeSave({ level: 15, droneBag: { owned: true, cap: 50 } }).droneBag.cap;     // old tier 3 -> 180
+    const m20 = __ws.normalizeSave({ level: 90, droneBag: { owned: true, cap: 280 } }).droneBag.cap;    // old tier 18 -> 525
+    const mOdd = __ws.normalizeSave({ level: 10, droneBag: { owned: true, cap: 20 } }).droneBag.cap;    // pre-ladder legacy 20 -> 135
+    const mAgain = __ws.normalizeSave({ level: 10, bagPlus20T324: true, droneBag: { owned: true, cap: 45 } }).droneBag.cap; // +50 then +50%
+    const mTwice = __ws.normalizeSave(__ws.normalizeSave({ level: 10, droneBag: { owned: true, cap: 35 } })).droneBag.cap;   // idempotent: 158
     // Check backpack color renders distinctly per tier on Pilot Portrait, Overworld Walk, and Front Pilot
     const snapGear = tierCap => {
       __ws.save.droneBag = { owned: true, cap: tierCap };
@@ -148,9 +148,9 @@ const check = (name, ok, detail = '') => { results.push([name, !!ok, detail]); c
       };
       return { port: hash(cPort), walk: hash(cWalk), front: hash(cFront) };
     };
-    const t1 = snapGear(45), t2 = snapGear(70), t3 = snapGear(100);
+    const t1 = snapGear(143), t2 = snapGear(180), t3 = snapGear(225);
     // Restore Lv10 25-slot and check Lv15 shop upgrade row
-    __ws.save.level = 15; __ws.save.droneBag = { owned: true, cap: 45 }; __ws.syncBagGear();
+    __ws.save.level = 15; __ws.save.droneBag = { owned: true, cap: 143 }; __ws.syncBagGear();
     const shop = __ws.spots.find(x => x.kind === 'shop');
     __ws.openShop(shop);
     const shopRow = document.getElementById('shop-bag-row')?.innerText.replace(/\s+/g, ' ').trim();
@@ -163,11 +163,11 @@ const check = (name, ok, detail = '') => { results.push([name, !!ok, detail]); c
     };
   });
   check('3. Bag tiers (t324u +20 each: Lv5=45 ... Lv90=300), distinct backpack colors (walk/portrait/front), +20 save migration (once) & shop text',
-    JSON.stringify(bagRes.ladder.map(x => x[1])) === JSON.stringify([45, 55, 70, 85, 100, 115, 130, 145, 160, 175, 190, 205, 220, 235, 250, 265, 280, 300]) &&
+    JSON.stringify(bagRes.ladder.map(x => x[1])) === JSON.stringify([143, 158, 180, 203, 225, 248, 270, 293, 315, 338, 360, 383, 405, 428, 450, 473, 495, 525]) &&
     bagRes.ladder[0][0] === 5 && bagRes.ladder[17][0] === 90 &&
-    bagRes.salHas25 && bagRes.m10 === 45 && bagRes.m15 === 70 && bagRes.m20 === 300 && bagRes.mOdd === 45 && bagRes.mAgain === 45 && bagRes.mTwice === 55 &&
+    bagRes.salHas25 && bagRes.m10 === 143 && bagRes.m15 === 180 && bagRes.m20 === 525 && bagRes.mOdd === 135 && bagRes.mAgain === 143 && bagRes.mTwice === 158 &&
     bagRes.distinctPort && bagRes.distinctWalk && bagRes.distinctFront &&
-    /55 slots/.test(bagRes.shopRow || '') && /Now \d+\/45/.test(bagRes.shopRow || ''),
+    /158 slots/.test(bagRes.shopRow || '') && /Now \d+\/143/.test(bagRes.shopRow || ''),
     JSON.stringify(bagRes));
 
   // ---------------------------------------------------------------- 4. Move Audit (25 species, Cine Puff buffed, Special 2 locked until evolved)
