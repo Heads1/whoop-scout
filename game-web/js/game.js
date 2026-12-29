@@ -2660,6 +2660,9 @@
       if (fight.mode === 'menu' || fight.mode === 'items' || fight.mode === 'float') setMode('target'); else toast('Use Flee to leave the fight');
       return true;
     }
+    // Drone Bag teardown multi-select: Back matches Cancel (leave select, keep the bag). A confirm on top is dismissed first.
+    const top = stack[stack.length - 1];
+    if (top && top.el && typeof top.el._onNativeBack === 'function' && top.el._onNativeBack()) return true;
     return closeTop();
   };
   function refreshBagBar() {
@@ -11707,7 +11710,20 @@
       });
     };
     el._refresh = renderTiles;
-    $('#db-sel-cancel', el).onclick = () => { selectMode = false; selected.clear(); renderTiles(); };
+    const exitSelectMode = () => { selectMode = false; selected.clear(); renderTiles(); };
+    $('#db-sel-cancel', el).onclick = exitSelectMode;
+    el._onNativeBack = () => {
+      if (!selectMode) return false;
+      const confirm = document.getElementById('ws-confirm-modal');
+      if (confirm) {
+        const cancelBtn = confirm.querySelector('#ws-modal-cancel');
+        if (cancelBtn) cancelBtn.click();
+        else confirm.remove();
+        return true;
+      }
+      exitSelectMode();
+      return true;
+    };
     $('#db-sel-all', el).onclick = () => {
       const eligible = save.drones.filter(canTearDownDrone);
       const allPicked = eligible.length > 0 && eligible.every(d => selected.has(d.id));
