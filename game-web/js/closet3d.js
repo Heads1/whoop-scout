@@ -164,7 +164,7 @@
   } catch (e) {}
   function waitQuiet() {
     var wait = quietUntil - performance.now();
-    return new Promise(function (res) { setTimeout(res, wait > 0 ? Math.min(220, Math.ceil(wait)) : 0); });
+    return new Promise(function (res) { setTimeout(res, wait > 0 ? Math.min(220, Math.ceil(wait)) : 16); });
   }
 
   // ---------------- offscreen portrait renderers (one per gender, kept warm, serialized) ----------------
@@ -232,11 +232,12 @@
         return snapWith(R.api, R.canvas);
       });
     };
-    // Serialize across genders, pause during scroll/touch, and yield between jobs.
+    // Defer first live render past initial paint (48ms) so opening Friends/Board paints instantly,
+    // serialize across genders, pause during scroll/touch, and yield between jobs.
     var p = renderQueue.then(function () {
-      return waitQuiet().then(job);
+      return new Promise(function (res) { setTimeout(res, 48); }).then(waitQuiet).then(job);
     }, function () {
-      return waitQuiet().then(job);
+      return new Promise(function (res) { setTimeout(res, 48); }).then(waitQuiet).then(job);
     });
     renderQueue = p.catch(function () {});
     return p;
