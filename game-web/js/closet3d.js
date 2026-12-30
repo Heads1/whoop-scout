@@ -1,14 +1,15 @@
-/* Whoop Scout 3D closet + 3D pilot portraits (b149 fast path).
-   - Warm closet engine pool (never disposes/reloads on reopen).
+/* Whoop Scout 3D closet + 3D pilot portraits (b159 shared warm engine + grouped queue).
+   - One warm 3D engine per gender shared safely between Closet preview and offscreen Portraits.
+   - Defers live portrait engine startup until the map pilot's first frame clears the boot splash.
+   - Groups queued portrait renders by gender and similar outfit without reordering DOM rows.
    - Latest-wins coalescing for outfit changes (drops stale queued taps).
-   - Persistent localStorage + memory cache for 3D portraits (instant paint, zero 2D flash).
+   - Persistent IndexedDB + memory cache for 3D portraits (instant paint, zero 2D flash).
    - No live 3D renders for closet tiles (Hair/Face/Beard use pre-rendered static 3D images).
    Falls back to 2D only if WebGL / the 3D engine genuinely fails to start. */
 (function () {
   'use strict';
   var BASE = 'vroid3d/';
   var LS_KEY = 'ws.p3d.portraits.v1';
-  var LS_MAX = 64;
   var MEM_MAX = 180;
   var globalFailed = false;
 
@@ -24,7 +25,7 @@
     return p.resolveAppearance(avatarOf(avatar, gear));
   }
   function lookSig(L) {
-    return L ? 'v156:' + JSON.stringify([L.gender, L.hair, L.beard, L.face, L.items, L.colors, L.hairColor, L.skin, L.fx || null, L.gear3d || null]) : '';
+    return L ? 'v159:' + JSON.stringify([L.gender, L.hair, L.beard, L.face, L.items, L.colors, L.hairColor, L.skin, L.fx || null, L.gear3d || null]) : '';
   }
   function myLook() {
     var ws = window.__ws;
@@ -47,6 +48,18 @@
     return bundleP;
   }
 
+  function waitBootReady() {
+    var p = P3();
+    if (!p || !p.bootStatus || !p.onBootFrame) return Promise.resolve();
+    if (p.bootStatus() !== 'loading') return Promise.resolve();
+    return new Promise(function (resolve) {
+      var done = false;
+      var finish = function () { if (done) return; done = true; resolve(); };
+      p.onBootFrame(finish);
+      setTimeout(finish, 15000);
+    });
+  }
+
   // ---------------- persistent portrait cache (IndexedDB, never touches localStorage) ----------------
   var IDB_NAME = 'ws_portraits_v1';
   var IDB_STORE = 'portraits';
@@ -56,7 +69,6 @@
   var memOrder = [];
   var idbP = null;
 
-  // Clean up any legacy localStorage portrait keys so game saves always have full quota.
   try {
     localStorage.removeItem(LS_KEY);
     var rm = [];
@@ -72,7 +84,7 @@
     if (typeof indexedDB === 'undefined') return (idbP = Promise.resolve(null));
     idbP = new Promise(function (resolve) {
       try {
-        var req = indexedDB.open(IDB_NAME, 2);
+        var req = indexedDB.open(IDB_NAME, 3);
         req.onupgradeneeded = function () {
           var db = req.result;
           if (req.transaction && db.objectStoreNames.contains(IDB_STORE)) req.transaction.objectStore(IDB_STORE).clear();
@@ -169,75 +181,180 @@
     return new Promise(function (res) { setTimeout(function () { res(waitQuiet()); }, Math.ceil(wait)); });
   }
 
-  // ---------------- offscreen portrait renderers (one per gender, kept warm, serialized) ----------------
-  var rends = {};
-  var renderQueue = Promise.resolve();
-  function ensureRenderer(g) {
-    if (rends[g]) return rends[g];
-    var R = { canvas: document.createElement('canvas'), api: null, failed: false, ready: null };
-    R.canvas.width = 4; R.canvas.height = 4;
-    rends[g] = R;
-    R.ready = loadBundle().then(function () {
+  // ---------------- shared warm 3D engine pool (one per gender, shared by Closet + Portraits) ----------------
+  var sharedEng = {};
+  var closetActiveGender = null;
+  var closetFreeWaiters = [];
+  var activePortraitP = Promise.resolve();
+
+  function notifyClosetFree() {
+    var ws = closetFreeWaiters;
+    closetFreeWaiters = [];
+    for (var i = 0; i < ws.length; i++) {
+      try { ws[i](); } catch (e) {}
+    }
+  }
+
+  function ensureSharedEngine(g) {
+    if (sharedEng[g] && !sharedEng[g].failed) return sharedEng[g];
+    var cv = document.createElement('canvas');
+    cv.width = 4; cv.height = 4;
+    var entry = { canvas: cv, api: null, ready: false, failed: false, readyP: null, boundRotate: false };
+    sharedEng[g] = entry;
+    entry.readyP = loadBundle().then(function () {
       var f = window.Pilot3DEngine && window.Pilot3DEngine[g];
       if (!f) throw new Error('3D engine missing');
-      R.api = f({ canvas: R.canvas, base: BASE });
-      return R.api.ready();
-    }).then(function () {
-      R.api.setAnim('Idle');
-      return R;
-    }).catch(function (e) { R.failed = true; globalFailed = true; console.warn('3D portrait renderer', e); return R; });
-    return R;
+      var api = f({ canvas: cv, base: BASE });
+      entry.api = api;
+      return api.ready().then(function () {
+        api.setAnim('Idle');
+        entry.ready = true;
+        return entry;
+      });
+    }).catch(function (e) {
+      entry.failed = true;
+      globalFailed = true;
+      console.warn('3D shared engine', e);
+      return entry;
+    });
+    return entry;
+  }
+
+  // ---------------- grouped portrait render queue ----------------
+  var pendingJobs = [];
+  var draining = false;
+  var lastRendered = null;
+
+  function scoreJob(job) {
+    var s = job.lazy ? 0 : 100;
+    if (!lastRendered || !job.L) return s;
+    var L = job.L;
+    if (L.gender === lastRendered.gender) s += 16;
+    var top = L.items && L.items.top;
+    if (top && top === lastRendered.top) s += 8;
+    if (L.hair === lastRendered.hair) s += 4;
+    if (L.skin === lastRendered.skin) s += 2;
+    return s;
+  }
+
+  function pickNextJob() {
+    var bestIdx = -1, bestScore = -1;
+    for (var i = pendingJobs.length - 1; i >= 0; i--) {
+      var j = pendingJobs[i];
+      if (j.isStillWanted && !j.isStillWanted()) {
+        pendingJobs.splice(i, 1);
+        j.resolve(null);
+        continue;
+      }
+      if (memCache[j.key]) {
+        pendingJobs.splice(i, 1);
+        j.resolve(memCache[j.key]);
+        continue;
+      }
+      if (closetActiveGender && j.L && j.L.gender === closetActiveGender) continue;
+      var sc = scoreJob(j);
+      if (sc > bestScore || (sc === bestScore && i < bestIdx)) {
+        bestScore = sc;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx < 0) return null;
+    return pendingJobs.splice(bestIdx, 1)[0];
+  }
+
+  function runOnePortrait(j) {
+    var L = j.L, mode = j.mode, w = j.w, h = j.h, key = j.key, persist = j.persist, isStillWanted = j.isStillWanted;
+    if (isStillWanted && !isStillWanted()) return Promise.resolve(null);
+    if (memCache[key]) return Promise.resolve(memCache[key]);
+    var bustOnly = (mode === 'bust' || mode === 'head');
+    return waitBootReady().then(function () {
+      if (isStillWanted && !isStillWanted()) return null;
+      if (memCache[key]) return memCache[key];
+      if (closetActiveGender === L.gender) {
+        // Closet opened while waiting; re-queue until closet closes.
+        pendingJobs.push(j);
+        return '__requeued__';
+      }
+      var R = ensureSharedEngine(L.gender);
+      return R.readyP.then(function () {
+        if (R.failed || !R.api) return null;
+        if (isStillWanted && !isStillWanted()) return null;
+        if (memCache[key]) return memCache[key];
+        if (closetActiveGender === L.gender) {
+          pendingJobs.push(j);
+          return '__requeued__';
+        }
+        var api = R.api, srcCanvas = R.canvas;
+        api.resize(w, h, 1);
+        if (mode === 'head') api.setFraming(1.35, L.gender === 'female' ? 1.36 : 1.40, 2);
+        else if (mode === 'bust') api.setFraming(1.55, L.gender === 'female' ? 1.33 : 1.36, 4);
+        else api.setFraming(4.5, L.gender === 'female' ? 0.78 : 0.82, 5);
+        api.setYaw(mode === 'back' ? Math.PI : 0);
+        return Promise.resolve(P3().applyLookTo(api, L, { bustOnly: bustOnly })).then(function () {
+          if (isStillWanted && !isStillWanted()) return null;
+          if (closetActiveGender === L.gender) {
+            pendingJobs.push(j);
+            return '__requeued__';
+          }
+          return waitQuiet().then(function () {
+            if (isStillWanted && !isStillWanted()) return null;
+            if (closetActiveGender === L.gender) {
+              pendingJobs.push(j);
+              return '__requeued__';
+            }
+            api.tick(0.016);
+            api.renderOnce();
+            var out = document.createElement('canvas');
+            out.width = w; out.height = h;
+            out.getContext('2d').drawImage(srcCanvas, 0, 0, w, h);
+            putCache(key, out, !!persist);
+            lastRendered = { gender: L.gender, top: L.items && L.items.top, hair: L.hair, skin: L.skin };
+            return out;
+          });
+        });
+      });
+    });
+  }
+
+  function drainQueue() {
+    if (draining) return;
+    var next = pickNextJob();
+    if (!next) {
+      if (pendingJobs.length && closetActiveGender) {
+        closetFreeWaiters.push(drainQueue);
+      }
+      return;
+    }
+    draining = true;
+    var p = new Promise(function (res) { setTimeout(res, 12); })
+      .then(waitQuiet)
+      .then(function () { return runOnePortrait(next); })
+      .then(function (img) {
+        if (img !== '__requeued__') next.resolve(img);
+      }, function (err) {
+        console.warn('3D portrait job', err);
+        next.resolve(null);
+      })
+      .then(function () {
+        draining = false;
+        drainQueue();
+      });
+    activePortraitP = p;
   }
 
   function renderLook(L, mode, w, h, persist, isStillWanted) {
     var key = mode + '|' + w + 'x' + h + '|' + lookSig(L);
     if (memCache[key]) return Promise.resolve(memCache[key]);
     var lsP = getLsImage(key);
-    if (lsP) return lsP.then(function (im) { return im || renderLookLive(L, mode, w, h, key, persist, isStillWanted); });
-    return renderLookLive(L, mode, w, h, key, persist, isStillWanted);
+    if (lsP) return lsP.then(function (im) { return im || renderLookLive(L, mode, w, h, key, persist, isStillWanted, false); });
+    return renderLookLive(L, mode, w, h, key, persist, isStillWanted, false);
   }
-  function renderLookLive(L, mode, w, h, key, persist, isStillWanted) {
-    var bustOnly = (mode === 'bust' || mode === 'head');
-    function snapWith(api, srcCanvas) {
-      if (isStillWanted && !isStillWanted()) return Promise.resolve(null);
-      if (memCache[key]) return Promise.resolve(memCache[key]);
-      api.resize(w, h, 1);
-      if (mode === 'head') api.setFraming(1.35, L.gender === 'female' ? 1.36 : 1.40, 2);
-      else if (mode === 'bust') api.setFraming(1.55, L.gender === 'female' ? 1.33 : 1.36, 4);
-      else api.setFraming(4.5, L.gender === 'female' ? 0.78 : 0.82, 5);
-      api.setYaw(mode === 'back' ? Math.PI : 0);
-      return Promise.resolve(P3().applyLookTo(api, L, { bustOnly: bustOnly })).then(function () {
-        if (isStillWanted && !isStillWanted()) return null;
-        return waitQuiet().then(function () {
-          if (isStillWanted && !isStillWanted()) return null;
-          api.tick(0.016);
-          api.renderOnce();
-          var out = document.createElement('canvas');
-          out.width = w; out.height = h;
-          out.getContext('2d').drawImage(srcCanvas, 0, 0, w, h);
-          putCache(key, out, !!persist);
-          return out;
-        });
-      });
-    }
-    var job = function () {
-      if (isStillWanted && !isStillWanted()) return Promise.resolve(null);
-      if (memCache[key]) return Promise.resolve(memCache[key]);
-      var R = ensureRenderer(L.gender);
-      return R.ready.then(function () {
-        if (R.failed || !R.api) return null;
-        return snapWith(R.api, R.canvas);
-      });
-    };
-    // Yield once per portrait so the page can paint,
-    // serialize across genders, pause during scroll/touch, and yield between jobs.
-    var p = renderQueue.then(function () {
-      return new Promise(function (res) { setTimeout(res, 16); }).then(waitQuiet).then(job);
-    }, function () {
-      return new Promise(function (res) { setTimeout(res, 16); }).then(waitQuiet).then(job);
+  function renderLookLive(L, mode, w, h, key, persist, isStillWanted, lazy) {
+    if (memCache[key]) return Promise.resolve(memCache[key]);
+    return new Promise(function (resolve) {
+      pendingJobs.push({ L: L, mode: mode, w: w, h: h, key: key, persist: !!persist, isStillWanted: isStillWanted, lazy: !!lazy, resolve: resolve });
+      drainQueue();
     });
-    renderQueue = p.catch(function () {});
-    return p;
   }
 
   // ---------------- neutral placeholder (never flashes 2D character) ----------------
@@ -275,8 +392,7 @@
     c._p3dDone = true;
   }
 
-  // Lazy viewport observer for scrollable lists (Friends, Pilot Board):
-  // opens instantly with cached portraits or placeholders and renders only visible rows off the critical path.
+  // Lazy viewport observer for scrollable lists (Friends, Pilot Board)
   var lazyObs = null;
   function nearViewport(c) {
     try {
@@ -294,13 +410,12 @@
     renderLookLive(p.L, p.mode, p.w, p.h, p.key, p.persist, function () {
       if (c._p3dSig !== p.sig || !document.body.contains(c)) return false;
       if (!nearViewport(c)) {
-        // Scrolled out of view before its turn: re-observe instead of wasting a render off-screen.
         c._p3dPending = p;
         if (lazyObs) lazyObs.observe(c);
         return false;
       }
       return true;
-    }).then(function (img) {
+    }, true).then(function (img) {
       if (img && c._p3dSig === p.sig && document.body.contains(c)) paint(c, img);
     }).catch(function (e) { console.warn('3D portrait', e); });
   }
@@ -333,7 +448,7 @@
         if (c._p3dSig !== sig || !document.body.contains(c)) return;
         if (im) { paint(c, im); return; }
         if (lazy && ensureLazyObs()) { c._p3dPending = { L: L, mode: mode, w: w, h: h, key: key, persist: !!persist, sig: sig }; lazyObs.observe(c); }
-        else renderLookLive(L, mode, w, h, key, !!persist, function () { return c._p3dSig === sig && document.body.contains(c); }).then(function (img) {
+        else renderLookLive(L, mode, w, h, key, !!persist, function () { return c._p3dSig === sig && document.body.contains(c); }, false).then(function (img) {
           if (img && c._p3dSig === sig && document.body.contains(c)) paint(c, img);
         }).catch(function (e) { console.warn('3D portrait', e); });
       });
@@ -346,7 +461,7 @@
     }
     renderLookLive(L, mode, w, h, key, !!persist, function () {
       return c._p3dSig === sig && document.body.contains(c);
-    }).then(function (img) {
+    }, false).then(function (img) {
       if (img && c._p3dSig === sig && document.body.contains(c)) paint(c, img);
     }).catch(function (e) { console.warn('3D portrait', e); });
     return true;
@@ -360,8 +475,7 @@
     return request(c, L, mode, !!persist, !!lazy);
   }
 
-  // ---------------- warm closet preview pool (one per gender, never disposed on close) ----------------
-  var closetPool = {};
+  // ---------------- closet preview (reuses sharedEng[g], never spawns duplicate engine) ----------------
   var C = {
     stage: null, full: null, bust: null, g: null, api: null, canvas: null,
     yaw: 0, sig: '', gen: 0, raf: 0, last: 0, ready: false, failed: false,
@@ -374,32 +488,15 @@
   }
 
   function getClosetEntry(g) {
-    if (closetPool[g] && !closetPool[g].failed) return closetPool[g];
-    var cv = document.createElement('canvas');
+    var entry = ensureSharedEngine(g);
+    var cv = entry.canvas;
     cv.id = 'cust-3d';
-    cv.className = 'cust-3d loading';
-    cv.style.visibility = 'hidden'; // stay invisible until this pilot's own look is applied (never show the bare base model)
+    cv.className = entry.ready ? 'cust-3d' : 'cust-3d loading';
     cv.setAttribute('aria-label', 'Your 3D pilot. Hold and slide left or right to turn around.');
-    bindRotate(cv);
-    var entry = { canvas: cv, api: null, ready: false, failed: false, readyP: null };
-    closetPool[g] = entry;
-    entry.readyP = loadBundle().then(function () {
-      var f = window.Pilot3DEngine && window.Pilot3DEngine[g];
-      if (!f) throw new Error('3D engine missing');
-      var api = f({ canvas: cv, base: BASE });
-      entry.api = api;
-      sizeEntry(entry, g);
-      return api.ready().then(function () {
-        api.setAnim('Idle');
-        entry.ready = true;
-        return entry;
-      });
-    }).catch(function (e) {
-      entry.failed = true;
-      globalFailed = true;
-      console.warn('3D closet unavailable, showing 2D preview', e);
-      return entry;
-    });
+    if (!entry.boundRotate) {
+      entry.boundRotate = true;
+      bindRotate(cv);
+    }
     return entry;
   }
 
@@ -418,15 +515,18 @@
   function mountClosetGender(g) {
     var gen = ++C.gen;
     C.g = g;
+    closetActiveGender = g;
     C.applying = false;
     C.pendingLook = null;
     C.pendingSig = '';
+    C.sig = '';
     var entry = getClosetEntry(g);
     if (C.canvas && C.canvas !== entry.canvas && C.canvas.parentNode) {
       C.canvas.parentNode.removeChild(C.canvas);
     }
     C.canvas = entry.canvas;
     C.canvas.id = 'cust-3d';
+    C.canvas.style.visibility = 'hidden';
     C.api = entry.api;
     C.ready = entry.ready;
     C.failed = entry.failed;
@@ -434,30 +534,25 @@
       C.full.parentNode.insertBefore(C.canvas, C.full.nextSibling);
     }
     C.canvas.style.display = 'block';
-    if (entry.ready && entry.api) {
+    C.canvas.classList.add('loading');
+
+    // Wait for any in-flight portrait job to finish AND the shared engine to be ready.
+    Promise.all([activePortraitP, entry.readyP]).then(function () {
+      if (gen !== C.gen || !closetOpen()) return;
+      if (entry.failed || !entry.api) {
+        C.failed = true;
+        C.canvas.style.display = 'none';
+        if (C.full) { C.full.style.display = ''; C.full.style.visibility = ''; }
+        if (C.bust) { C.bust.style.display = ''; C.bust.style.visibility = ''; }
+        return;
+      }
+      C.api = entry.api;
+      C.ready = true;
+      C.failed = false;
       sizeEntry(entry, g);
-      C.canvas.classList.remove('loading');
       syncCloset(true);
       loop();
-    } else {
-      C.canvas.classList.add('loading');
-      entry.readyP.then(function (e) {
-        if (gen !== C.gen || !closetOpen()) return;
-        if (e.failed || !e.api) {
-          C.failed = true;
-          C.canvas.style.display = 'none';
-          if (C.full) { C.full.style.display = ''; C.full.style.visibility = ''; }
-          if (C.bust) { C.bust.style.display = ''; C.bust.style.visibility = ''; }
-          return;
-        }
-        C.api = e.api;
-        C.ready = true;
-        C.failed = false;
-        sizeEntry(e, g);
-        syncCloset(true);
-        loop();
-      });
-    }
+    });
   }
 
   function syncCloset(force) {
@@ -487,8 +582,13 @@
     C.pendingLook = null;
     C.pendingSig = '';
     Promise.resolve(P3().applyLookTo(api, L)).then(function () {
-      if (api === C.api && C.canvas) { C.canvas.classList.remove('loading'); C.canvas.style.visibility = 'visible'; }
       if (gen !== C.gen) return;
+      if (api === C.api && C.canvas) {
+        api.setYaw(C.yaw);
+        api.tick(0.016);
+        C.canvas.classList.remove('loading');
+        C.canvas.style.visibility = 'visible';
+      }
       C.applying = false;
       if (C.pendingLook && C.pendingSig !== C.sig) {
         var nextL = C.pendingLook, nextS = C.pendingSig;
@@ -524,6 +624,9 @@
     if (C.canvas && C.canvas.parentNode) C.canvas.parentNode.removeChild(C.canvas);
     C.stage = null; C.full = null; C.bust = null; C.canvas = null;
     C.applying = false; C.pendingLook = null; C.pendingSig = '';
+    closetActiveGender = null;
+    notifyClosetFree();
+    drainQueue();
   }
 
   function bindRotate(cv) {
@@ -615,8 +718,9 @@
   }
 
   function boot() {
+    var layer = document.getElementById('layer') || document.body;
     var mo = new MutationObserver(schedule);
-    mo.observe(document.body, { childList: true, subtree: true });
+    mo.observe(layer, { childList: true, subtree: true });
     schedule();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

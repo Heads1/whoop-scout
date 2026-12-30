@@ -33545,7 +33545,58 @@
 
   // garment_fx.js
   var RAID_GLOW = { kraken: "#22D3EE", behemoth: "#FBBF24", moth: "#A3E635", hydra: "#FB923C", hammerhead: "#F472B6", cobra: "#C084FC" };
-  function createGarmentFx(THREE_, opts) {
+  var __P3D_SHARED = (typeof window !== "undefined" && (window.__p3dSharedCache || (window.__p3dSharedCache = {
+  buf: {}, bufOrder: [],
+  gfxComp: {}, gfxCompOrder: [],
+  gfxSrc: {}, gfxSrcOrder: [],
+  pcOut: {}, pcOutOrder: [],
+  pcSrcMap: typeof WeakMap !== "undefined" ? new WeakMap() : null,
+  yrefMap: typeof WeakMap !== "undefined" ? new WeakMap() : null,
+  pcImgIds: typeof WeakMap !== "undefined" ? new WeakMap() : null,
+  pcImgNext: 1,
+  fTint: {}, fTintOrder: [],
+  fTintSrc: typeof WeakMap !== "undefined" ? new WeakMap() : null
+}))) || null;
+function __p3dFetchBuf(url) {
+  var sc = __P3D_SHARED;
+  if (sc && sc.buf[url]) return sc.buf[url];
+  var p = fetch(url).then(function(r) {
+    if (!r.ok) throw new Error("load failed " + r.status + " " + url);
+    return r.arrayBuffer();
+  }).catch(function(e) {
+    if (sc && sc.buf[url] === p) delete sc.buf[url];
+    throw e;
+  });
+  if (sc) {
+    sc.buf[url] = p;
+    sc.bufOrder.push(url);
+    while (sc.bufOrder.length > 56) {
+      var old = sc.bufOrder.shift();
+      delete sc.buf[old];
+    }
+  }
+  return p;
+}
+function __p3dLruPut(map, order, key, val, max) {
+  if (!map[key]) order.push(key);
+  map[key] = val;
+  while (order.length > max) {
+    var old = order.shift();
+    delete map[old];
+  }
+}
+function __p3dImgKey(img) {
+  if (!img) return "0";
+  if (img.src && img.src.length < 240) return img.src;
+  var sc = __P3D_SHARED;
+  if (sc && sc.pcImgIds) {
+    var id = sc.pcImgIds.get(img);
+    if (!id) { id = "w" + (sc.pcImgNext++); sc.pcImgIds.set(img, id); }
+    return id;
+  }
+  return String(img.width || 0) + "x" + (img.height || 0);
+}
+function createGarmentFx(THREE_, opts) {
     var gender = opts.gender;
     var base = opts.base;
     var getMeshes = opts.getMeshes;
@@ -33605,7 +33656,7 @@
       return c;
     }
     function makeTex(canvas, like) {
-      var t = new CanvasTexture(canvas);
+      var t = (canvas && canvas.tagName === "CANVAS") ? new CanvasTexture(canvas) : new Texture(canvas);
       t.flipY = like ? like.flipY : false;
       t.colorSpace = SRGBColorSpace;
       t.wrapS = like ? like.wrapS : ClampToEdgeWrapping;
@@ -33618,22 +33669,51 @@
       return t;
     }
     function compose(img, o) {
+      var tint = o.tint || null;
+      var sc = __P3D_SHARED;
+      var imgKey = __p3dImgKey(img);
+      var cKey = imgKey + "|" + (tint || "") + "|" + (o.baseColor || "") + "|" + (o.noGlow ? 1 : 0) + "|" + (o.glowThr || 0.42) + "|" + (o.overlay ? __p3dImgKey(o.overlay) : "") + "|" + (o.print ? __p3dImgKey(o.print) : "");
+      if (sc && sc.gfxComp[cKey]) return sc.gfxComp[cKey];
+      if (o.noGlow && !tint) {
+        var fastRes = { diffuse: img, emissive: null, gpuTint: null };
+        if (sc) __p3dLruPut(sc.gfxComp, sc.gfxCompOrder, cKey, fastRes, 48);
+        return fastRes;
+      }
+      if (o.noGlow && tint && !o.print && !o.overlay) {
+        var gtc = hexRgb(tint), gbc = hexRgb(o.baseColor || "#38BDF8");
+        var gbl = Math.max(1, 0.2126 * gbc[0] + 0.7152 * gbc[1] + 0.0722 * gbc[2]);
+        var gpuRes = { diffuse: img, emissive: null, gpuTint: [gtc[0] / gbl, gtc[1] / gbl, gtc[2] / gbl] };
+        if (sc) __p3dLruPut(sc.gfxComp, sc.gfxCompOrder, cKey, gpuRes, 48);
+        return gpuRes;
+      }
       var W = img.width, H = img.height;
+      var srcEntry = sc && sc.gfxSrc[imgKey];
+      if (!srcEntry) {
+        var scv = document.createElement("canvas");
+        scv.width = W; scv.height = H;
+        var sg = scv.getContext("2d", { willReadFrequently: true });
+        sg.drawImage(img, 0, 0);
+        srcEntry = { w: W, h: H, data: sg.getImageData(0, 0, W, H).data };
+        if (sc) __p3dLruPut(sc.gfxSrc, sc.gfxSrcOrder, imgKey, srcEntry, 24);
+      }
       var cv = document.createElement("canvas");
       cv.width = W;
       cv.height = H;
-      var g = cv.getContext("2d");
-      g.drawImage(img, 0, 0);
-      var id = g.getImageData(0, 0, W, H), d = id.data;
-      var tint = o.tint || null;
+      var g = cv.getContext("2d", { willReadFrequently: true });
+      var sd = srcEntry.data;
+      var d;
       if (tint) {
+        var id = g.createImageData(W, H);
+        d = id.data;
         var tc = hexRgb(tint), bc = hexRgb(o.baseColor || "#38BDF8");
-        var bl = Math.max(1, 0.2126 * bc[0] + 0.7152 * bc[1] + 0.0722 * bc[2]);
-        for (var i = 0; i < d.length; i += 4) {
-          var l = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / bl;
-          d[i] = Math.min(255, tc[0] * l);
-          d[i + 1] = Math.min(255, tc[1] * l);
-          d[i + 2] = Math.min(255, tc[2] * l);
+        var invBl = 1 / Math.max(1, 0.2126 * bc[0] + 0.7152 * bc[1] + 0.0722 * bc[2]);
+        var t0 = tc[0] * invBl, t1 = tc[1] * invBl, t2 = tc[2] * invBl;
+        for (var i = 0, len = sd.length; i < len; i += 4) {
+          var l = 0.2126 * sd[i] + 0.7152 * sd[i + 1] + 0.0722 * sd[i + 2];
+          d[i] = t0 * l;
+          d[i + 1] = t1 * l;
+          d[i + 2] = t2 * l;
+          d[i + 3] = sd[i + 3];
         }
         g.putImageData(id, 0, 0);
         if (o.print) {
@@ -33643,11 +33723,20 @@
         if (o.overlay) {
           g.drawImage(o.overlay, 0, 0, W, H);
         }
-        id = g.getImageData(0, 0, W, H);
-        d = id.data;
-      }
-      if (o.noGlow) {
-        return { diffuse: cv, emissive: null };
+        if (o.noGlow) {
+          var resNoGlow = { diffuse: cv, emissive: null };
+          if (sc) __p3dLruPut(sc.gfxComp, sc.gfxCompOrder, cKey, resNoGlow, 48);
+          return resNoGlow;
+        }
+        if (o.print || o.overlay) d = g.getImageData(0, 0, W, H).data;
+      } else {
+        if (o.noGlow) {
+          var resNg = { diffuse: img, emissive: null };
+          if (sc) __p3dLruPut(sc.gfxComp, sc.gfxCompOrder, cKey, resNg, 48);
+          return resNg;
+        }
+        cv = img;
+        d = sd;
       }
       var ec = document.createElement("canvas");
       ec.width = W;
@@ -33656,25 +33745,32 @@
       var eid = eg.createImageData(W, H), e = eid.data;
       var any = false;
       var thr = o.glowThr || 0.42;
-      for (var j = 0; j < d.length; j += 4) {
+      var thrByte = thr * 255;
+      var invRange = 1 / (255 - thrByte);
+      for (var j = 0, jlen = d.length; j < jlen; j += 4) {
         var r = d[j], gg = d[j + 1], b = d[j + 2];
-        var mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
-        var sat = mx > 0 ? (mx - mn) / mx : 0;
-        var v = mx / 255;
-        var k = 0;
-        if (sat > 0.45 && v > thr) {
-          k = (v - thr) / (1 - thr) * Math.min(1, (sat - 0.45) / 0.3);
-        }
-        if (k > 0.02) {
-          any = true;
-          e[j] = r * k;
-          e[j + 1] = gg * k;
-          e[j + 2] = b * k;
+        var mx = r > gg ? (r > b ? r : b) : (gg > b ? gg : b);
+        if (mx > thrByte) {
+          var mn = r < gg ? (r < b ? r : b) : (gg < b ? gg : b);
+          var sat = (mx - mn) / mx;
+          if (sat > 0.45) {
+            var sFactor = (sat - 0.45) / 0.3;
+            if (sFactor > 1) sFactor = 1;
+            var k = (mx - thrByte) * invRange * sFactor;
+            if (k > 0.02) {
+              any = true;
+              e[j] = r * k;
+              e[j + 1] = gg * k;
+              e[j + 2] = b * k;
+            }
+          }
         }
         e[j + 3] = 255;
       }
-      eg.putImageData(eid, 0, 0);
-      return { diffuse: cv, emissive: any ? ec : null };
+      if (any) eg.putImageData(eid, 0, 0);
+      var outRes = { diffuse: cv, emissive: any ? ec : null };
+      if (sc) __p3dLruPut(sc.gfxComp, sc.gfxCompOrder, cKey, outRes, 48);
+      return outRes;
     }
     function matsOf(m) {
       var arr = [m.material];
@@ -33694,6 +33790,7 @@
             if (en.prevMap !== void 0 && mt.uniforms.map) mt.uniforms.map.value = en.prevMap;
             if (mt.uniforms.litFactor && en.prevLit) mt.uniforms.litFactor.value.copy(en.prevLit);
             if (mt.uniforms.uGalaxyMode) mt.uniforms.uGalaxyMode.value = 0;
+          if (mt.uniforms.uRecolorMode) mt.uniforms.uRecolorMode.value = 0;
           }
           if (en.glow) {
             if (mt.uniforms.emissive && en.prevEmis) mt.uniforms.emissive.value.copy(en.prevEmis);
@@ -33829,6 +33926,14 @@
             }
             if (mt.uniforms.map) mt.uniforms.map.value = tex;
             if (mt.uniforms.litFactor) mt.uniforms.litFactor.value.set(1, 1, 1);
+            if (mt.uniforms.uRecolorMode) {
+              if (comp.gpuTint) {
+                mt.uniforms.uRecolorMode.value = 3;
+                mt.uniforms.uRecolorVec.value.set(comp.gpuTint[0], comp.gpuTint[1], comp.gpuTint[2]);
+              } else {
+                mt.uniforms.uRecolorMode.value = 0;
+              }
+            }
             if (etex && mt.uniforms.emissive && mi === 0) {
               en.glow = true;
               en.prevEmis = mt.uniforms.emissive.value.clone();
@@ -40188,6 +40293,13 @@
         return fallback;
       }
       try {
+        if (bestMat.uniforms.uRecolorMode && bestMat.uniforms.uRecolorMode.value > 1.5 && bestMat.uniforms.uRecolorMode.value < 2.5 && bestMat.uniforms.uRecolorVec) {
+          var rv = bestMat.uniforms.uRecolorVec.value;
+          var gc = new Color();
+          gc.setRGB(rv.x, rv.y, rv.z, LinearSRGBColorSpace);
+          hairSampleCache = { root: root, hc: hcKey, meshes: meshes, parents: parents, vis: vis, mats: mats, best: bestMat, tex: bestMat.uniforms.map && bestMat.uniforms.map.value, texVer: 0, img: null, lf: null, color: gc.clone() };
+          return gc;
+        }
         var tex = bestMat.uniforms.map && bestMat.uniforms.map.value;
         var img = tex && tex.image;
         if (img && (img.width || img.naturalWidth)) {
@@ -41967,6 +42079,9 @@
       "uniform float uGalaxyMode;",
       "uniform float uGalaxyTime;",
       "uniform float uGalaxyGender;",
+      "uniform float uRecolorMode;",
+      "uniform vec3 uRecolorVec;",
+      "uniform vec2 uRecolorParams;",
       GALAXY_GLSL,
       RAINBOW_GLSL,
       "varying vec2 vUvM;",
@@ -41976,6 +42091,20 @@
       "void main() {",
       "  vec4 diffuseColor = vec4(litFactor, opacity);",
       "  vec4 texel = texture2D(map, vUvM);",
+      "  if (uRecolorMode > 0.5) {",
+      "    if (uRecolorMode < 1.5) {",
+      "      if (texel.r >= 0.06125 || texel.g >= 0.06125 || texel.b >= 0.06125) texel.rgb *= uRecolorVec;",
+      "    } else if (uRecolorMode < 2.5) {",
+      "      float rcY = dot(texel.rgb, vec3(0.2126, 0.7152, 0.0722));",
+      "      float rcRatio = rcY * uRecolorParams.x;",
+      "      float rcHi = (uRecolorParams.y > 0.0 && rcRatio > 1.15) ? clamp((rcRatio - 1.15) / 0.45, 0.0, 1.0) : 0.0;",
+      "      texel.rgb = clamp(uRecolorVec * rcRatio + vec3(uRecolorParams.y * rcHi), 0.0, 1.0);",
+      "    } else {",
+      "      vec3 rcS = pow(max(texel.rgb, vec3(0.0)), vec3(0.45454545));",
+      "      float rcL = dot(rcS, vec3(0.2126, 0.7152, 0.0722));",
+      "      texel.rgb = pow(clamp(uRecolorVec * rcL, vec3(0.0), vec3(1.0)), vec3(2.2));",
+      "    }",
+      "  }",
       "  float galMask = 0.0;",
       "  vec4 galVal = vec4(0.0);",
       "  if (uGalaxyMode > 2.5) {",
@@ -42050,6 +42179,9 @@
         map: { value: src.map },
         uGalaxyMode: { value: 0 },
         uGalaxyTime: { value: 0 },
+        uRecolorMode: { value: 0 },
+        uRecolorVec: { value: new Vector3(1, 1, 1) },
+        uRecolorParams: { value: new Vector2(1, 0) },
         uGalaxyGender: { value: 0 },
         emissiveMap: { value: emisMap },
         litFactor: { value: new Vector3(1, 1, 1) },
@@ -42202,71 +42334,115 @@
       return null;
     }
     function pcReadPixels(img) {
+      var sc = __P3D_SHARED;
+      var cached = sc && sc.pcSrcMap ? sc.pcSrcMap.get(img) : null;
+      if (cached) return cached;
       var w = img.width || img.naturalWidth, h = img.height || img.naturalHeight;
       var c = document.createElement("canvas");
       c.width = w;
       c.height = h;
-      var g = c.getContext("2d");
+      var g = c.getContext("2d", { willReadFrequently: true });
       g.drawImage(img, 0, 0, w, h);
-      return { canvas: c, data: g.getImageData(0, 0, w, h), w, h };
+      var entry = { data: g.getImageData(0, 0, w, h).data, w: w, h: h, ratios: null };
+      if (sc && sc.pcSrcMap) sc.pcSrcMap.set(img, entry);
+      return entry;
     }
     function pcMedianLum(d) {
       var hist = new Float64Array(1024), n = 0;
-      for (var i = 0; i < d.length; i += 4) {
+      for (var i = 0, len = d.length; i < len; i += 4) {
         if (d[i + 3] < 128) continue;
         var Y = 0.2126 * PC_SRGB2LIN[d[i]] + 0.7152 * PC_SRGB2LIN[d[i + 1]] + 0.0722 * PC_SRGB2LIN[d[i + 2]];
-        hist[Math.min(1023, Math.floor(Y * 1023))]++;
+        hist[Math.min(1023, (Y * 1023) | 0)]++;
         n++;
       }
       if (!n) return 0.08;
-      var acc = 0;
+      var acc = 0, half = n * 0.5;
       for (var b = 0; b < 1024; b++) {
         acc += hist[b];
-        if (acc >= n / 2) return Math.max(2e-3, (b + 0.5) / 1023);
+        if (acc >= half) return Math.max(2e-3, (b + 0.5) / 1023);
       }
       return 0.08;
     }
     function pcRecolorCanvas(srcTex, kind, hex, overlayImg) {
-      var key = kind + "|" + pcTexId(srcTex) + "|" + hex + (overlayImg ? "|ov" + pcImgId(overlayImg) : "");
-      if (pcCanvasCache[key]) return pcCanvasCache[key];
       var img = srcTex && srcTex.pcImage ? srcTex.pcImage : pcImageOf(srcTex);
       if (!img) return null;
-      var px2 = pcReadPixels(img);
-      var d = px2.data.data;
+      var sc = __P3D_SHARED;
+      var gKey = kind + "|" + __p3dImgKey(img) + "|" + hex + (overlayImg ? "|ov" + __p3dImgKey(overlayImg) : "");
+      if (sc && sc.pcOut[gKey]) return sc.pcOut[gKey];
+      var key = kind + "|" + pcTexId(srcTex) + "|" + hex + (overlayImg ? "|ov" + pcImgId(overlayImg) : "");
+      if (pcCanvasCache[key]) return pcCanvasCache[key];
+      var src = pcReadPixels(img);
+      var sd = src.data, w = src.w, h = src.h;
+      var outC = document.createElement("canvas");
+      outC.width = w; outC.height = h;
+      var og = outC.getContext("2d");
+      var outId = og.createImageData(w, h);
+      var d = outId.data;
       var rgb = pcHexRgb(hex);
-      var i, r, gg, b;
+      var i, len = sd.length;
       if (kind === "skin") {
-        var ref = [PC_SRGB2LIN[249], PC_SRGB2LIN[231], PC_SRGB2LIN[217]];
-        var tgt = [PC_SRGB2LIN[rgb[0]], PC_SRGB2LIN[rgb[1]], PC_SRGB2LIN[rgb[2]]];
-        var kr = tgt[0] / ref[0], kg = tgt[1] / ref[1], kb = tgt[2] / ref[2];
-        for (i = 0; i < d.length; i += 4) {
-          r = d[i];
-          gg = d[i + 1];
-          b = d[i + 2];
-          if (r < 70 && gg < 70 && b < 70) continue;
-          d[i] = pcLin2SrgbByte(PC_SRGB2LIN[r] * kr);
-          d[i + 1] = pcLin2SrgbByte(PC_SRGB2LIN[gg] * kg);
-          d[i + 2] = pcLin2SrgbByte(PC_SRGB2LIN[b] * kb);
+        var ref0 = PC_SRGB2LIN[249], ref1 = PC_SRGB2LIN[231], ref2 = PC_SRGB2LIN[217];
+        var kr = PC_SRGB2LIN[rgb[0]] / ref0, kg = PC_SRGB2LIN[rgb[1]] / ref1, kb = PC_SRGB2LIN[rgb[2]] / ref2;
+        var lutR = new Uint8Array(256), lutG = new Uint8Array(256), lutB = new Uint8Array(256);
+        for (var v = 0; v < 256; v++) {
+          var lv = PC_SRGB2LIN[v];
+          lutR[v] = pcLin2SrgbByte(lv * kr);
+          lutG[v] = pcLin2SrgbByte(lv * kg);
+          lutB[v] = pcLin2SrgbByte(lv * kb);
+        }
+        for (i = 0; i < len; i += 4) {
+          var r = sd[i], gg = sd[i + 1], b = sd[i + 2];
+          if (r < 70 && gg < 70 && b < 70) {
+            d[i] = r; d[i + 1] = gg; d[i + 2] = b;
+          } else {
+            d[i] = lutR[r]; d[i + 1] = lutG[gg]; d[i + 2] = lutB[b];
+          }
+          d[i + 3] = sd[i + 3];
         }
       } else {
-        var T = [PC_SRGB2LIN[rgb[0]], PC_SRGB2LIN[rgb[1]], PC_SRGB2LIN[rgb[2]]];
-        var Yt = 0.2126 * T[0] + 0.7152 * T[1] + 0.0722 * T[2];
+        var T0 = PC_SRGB2LIN[rgb[0]], T1 = PC_SRGB2LIN[rgb[1]], T2 = PC_SRGB2LIN[rgb[2]];
+        var Yt = 0.2126 * T0 + 0.7152 * T1 + 0.0722 * T2;
         var darkLift = Yt < 0.022 ? 6e-3 * ((0.022 - Yt) / 0.022) : 0;
-        var Yref = pcMedianLum(d);
-        for (i = 0; i < d.length; i += 4) {
-          if (d[i + 3] === 0) continue;
-          var Y = 0.2126 * PC_SRGB2LIN[d[i]] + 0.7152 * PC_SRGB2LIN[d[i + 1]] + 0.0722 * PC_SRGB2LIN[d[i + 2]];
-          var ratio = Y / Yref;
-          var hi = darkLift > 0 && ratio > 1.15 ? Math.min(1, (ratio - 1.15) / 0.45) : 0;
-          for (var ch = 0; ch < 3; ch++) {
-            var v = T[ch] * ratio + darkLift * hi;
-            d[i + ch] = pcLin2SrgbByte(v);
+        var ratios = src.ratios;
+        if (!ratios) {
+          var Yref = pcMedianLum(sd);
+          var invYref = 1 / Yref;
+          ratios = new Float32Array(len >> 2);
+          for (var p = 0, pi = 0; p < len; p += 4, pi++) {
+            if (sd[p + 3] === 0) { ratios[pi] = -1; continue; }
+            ratios[pi] = (0.2126 * PC_SRGB2LIN[sd[p]] + 0.7152 * PC_SRGB2LIN[sd[p + 1]] + 0.0722 * PC_SRGB2LIN[sd[p + 2]]) * invYref;
+          }
+          src.ratios = ratios;
+        }
+        if (darkLift > 0) {
+          for (var p2 = 0, pi2 = 0; p2 < len; p2 += 4, pi2++) {
+            var rt = ratios[pi2];
+            if (rt < 0) continue;
+            var hi = rt > 1.15 ? (rt - 1.15) / 0.45 : 0;
+            if (hi > 1) hi = 1;
+            var dl = darkLift * hi;
+            var c0 = T0 * rt + dl, c1 = T1 * rt + dl, c2 = T2 * rt + dl;
+            d[p2] = c0 <= 0 ? 0 : c0 >= 1 ? 255 : PC_LIN2SRGB[(c0 * 4095 + 0.5) | 0];
+            d[p2 + 1] = c1 <= 0 ? 0 : c1 >= 1 ? 255 : PC_LIN2SRGB[(c1 * 4095 + 0.5) | 0];
+            d[p2 + 2] = c2 <= 0 ? 0 : c2 >= 1 ? 255 : PC_LIN2SRGB[(c2 * 4095 + 0.5) | 0];
+            d[p2 + 3] = sd[p2 + 3];
+          }
+        } else {
+          for (var p3 = 0, pi3 = 0; p3 < len; p3 += 4, pi3++) {
+            var rt3 = ratios[pi3];
+            if (rt3 < 0) continue;
+            var k0 = T0 * rt3, k1 = T1 * rt3, k2 = T2 * rt3;
+            d[p3] = k0 <= 0 ? 0 : k0 >= 1 ? 255 : PC_LIN2SRGB[(k0 * 4095 + 0.5) | 0];
+            d[p3 + 1] = k1 <= 0 ? 0 : k1 >= 1 ? 255 : PC_LIN2SRGB[(k1 * 4095 + 0.5) | 0];
+            d[p3 + 2] = k2 <= 0 ? 0 : k2 >= 1 ? 255 : PC_LIN2SRGB[(k2 * 4095 + 0.5) | 0];
+            d[p3 + 3] = sd[p3 + 3];
           }
         }
       }
-      px2.canvas.getContext("2d").putImageData(px2.data, 0, 0);
-      pcCachePut(key, px2.canvas);
-      return px2.canvas;
+      og.putImageData(outId, 0, 0);
+      pcCachePut(key, outC);
+      if (sc) __p3dLruPut(sc.pcOut, sc.pcOutOrder, gKey, outC, 16);
+      return outC;
     }
     var pcImgs = [];
     function pcImgId(im) {
@@ -42302,6 +42478,45 @@
       if (i >= 0) pcOwned.splice(i, 1);
       t.dispose();
     }
+    function pcFastYref(img) {
+      if (!img) return 0.08;
+      var sc = __P3D_SHARED;
+      if (sc && sc.yrefMap && sc.yrefMap.has(img)) return sc.yrefMap.get(img);
+      var c = document.createElement("canvas");
+      c.width = 64; c.height = 64;
+      var g = c.getContext("2d", { willReadFrequently: true });
+      g.drawImage(img, 0, 0, 64, 64);
+      var yref = pcMedianLum(g.getImageData(0, 0, 64, 64).data);
+      if (sc && sc.yrefMap) sc.yrefMap.set(img, yref);
+      return yref;
+    }
+    function pcApplyGpuRecolor(mat, kind, hex, origTex) {
+      if (!mat || !mat.uniforms || !mat.uniforms.uRecolorMode) return false;
+      if (!hex) {
+        mat.uniforms.uRecolorMode.value = 0;
+        return true;
+      }
+      var rgb = pcHexRgb(hex);
+      if (kind === "skin") {
+        mat.uniforms.uRecolorMode.value = 1;
+        mat.uniforms.uRecolorVec.value.set(
+          PC_SRGB2LIN[rgb[0]] / PC_SRGB2LIN[249],
+          PC_SRGB2LIN[rgb[1]] / PC_SRGB2LIN[231],
+          PC_SRGB2LIN[rgb[2]] / PC_SRGB2LIN[217]
+        );
+        return true;
+      }
+      var img = origTex && origTex.pcImage ? origTex.pcImage : pcImageOf(origTex);
+      if (!img) return false;
+      var T0 = PC_SRGB2LIN[rgb[0]], T1 = PC_SRGB2LIN[rgb[1]], T2 = PC_SRGB2LIN[rgb[2]];
+      var Yt = 0.2126 * T0 + 0.7152 * T1 + 0.0722 * T2;
+      var darkLift = Yt < 0.022 ? 6e-3 * ((0.022 - Yt) / 0.022) : 0;
+      var yref = pcFastYref(img);
+      mat.uniforms.uRecolorMode.value = 2;
+      mat.uniforms.uRecolorVec.value.set(T0, T1, T2);
+      mat.uniforms.uRecolorParams.value.set(1 / yref, darkLift);
+      return true;
+    }
     function pcApplyMap(mat, kind, hex) {
       if (!mat || !mat.uniforms || !mat.uniforms.map) return;
       if (!mat.userData.pcOrigMap) mat.userData.pcOrigMap = mat.uniforms.map.value;
@@ -42309,8 +42524,15 @@
       var prev = mat.userData.pcDynMap || null;
       if (!hex || !orig) {
         mat.uniforms.map.value = orig;
+        if (mat.uniforms.uRecolorMode) mat.uniforms.uRecolorMode.value = 0;
         mat.userData.pcDynMap = null;
         if (prev) pcDrop(prev);
+        return;
+      }
+      if (pcApplyGpuRecolor(mat, kind, hex, orig)) {
+        mat.uniforms.map.value = orig;
+        mat.userData.pcDynHex = hex;
+        if (prev) { mat.userData.pcDynMap = null; pcDrop(prev); }
         return;
       }
       if (mat.userData.pcDynHex === hex && prev) {
@@ -42392,7 +42614,7 @@
         pcApplyMap(m, "hair", pcHairHex);
         if (pcIsHairMat(m)) pcApplyEmissive(m, pcHairHex);
       });
-      pcComposeFace();
+      if (pcFaceOverlayImg) pcComposeFace();
     }
     function pcSetHairColor(hex) {
       pcHairHex = pcNormHex(hex);
@@ -42437,9 +42659,11 @@
       var baseImg = pcImageOf(origFaceMap);
       if (!baseImg) return;
       var overlay = pcFaceOverlayImg;
-      if (!pcSkinHex && !overlay) {
-        faceSkinMats.concat(pcFaceOutlineMats()).forEach(function(m) {
+      if (!overlay) {
+        var allF = faceSkinMats.concat(pcFaceOutlineMats());
+        allF.forEach(function(m) {
           if (m.uniforms && m.uniforms.map) m.uniforms.map.value = origFaceMap;
+          pcApplyGpuRecolor(m, "skin", pcSkinHex, origFaceMap);
         });
         if (pcFaceTex) {
           pcDrop(pcFaceTex);
@@ -42448,19 +42672,28 @@
         faceCompTex = null;
         return;
       }
-      var w = baseImg.width || baseImg.naturalWidth || 1024;
-      var h = baseImg.height || baseImg.naturalHeight || 1024;
-      var c = document.createElement("canvas");
-      c.width = w;
-      c.height = h;
-      var ctx = c.getContext("2d");
+      faceSkinMats.concat(pcFaceOutlineMats()).forEach(function(m) {
+        if (m.uniforms && m.uniforms.uRecolorMode) m.uniforms.uRecolorMode.value = 0;
+      });
       var skinC = pcSkinHex ? pcRecolorCanvas(origFaceMap, "skin", pcSkinHex) : null;
-      ctx.drawImage(skinC || baseImg, 0, 0, w, h);
-      if (overlay) {
-        var ovC = pcHairHex ? pcRecolorCanvas({ pcImage: overlay }, "hair", pcHairHex) : null;
-        ctx.drawImage(ovC || overlay, 0, 0, w, h);
+      var outFace;
+      if (!overlay && skinC) {
+        outFace = skinC;
+      } else {
+        var w = baseImg.width || baseImg.naturalWidth || 1024;
+        var h = baseImg.height || baseImg.naturalHeight || 1024;
+        var c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        var ctx = c.getContext("2d");
+        ctx.drawImage(skinC || baseImg, 0, 0, w, h);
+        if (overlay) {
+          var ovC = pcHairHex ? pcRecolorCanvas({ pcImage: overlay }, "hair", pcHairHex) : null;
+          ctx.drawImage(ovC || overlay, 0, 0, w, h);
+        }
+        outFace = c;
       }
-      var tex = pcTrack(pcCanvasTexture(c, origFaceMap));
+      var tex = pcTrack(pcCanvasTexture(outFace, origFaceMap));
       var old = pcFaceTex;
       pcFaceTex = tex;
       faceCompTex = tex;
@@ -42521,13 +42754,19 @@
     function pcRefreshBodySkin() {
       if (!bodySkinMat || !origBodyMap) return;
       if (bodyCompTex) {
+        if (bodySkinMat.uniforms && bodySkinMat.uniforms.uRecolorMode) bodySkinMat.uniforms.uRecolorMode.value = 0;
+        var om0 = pcBodyOutlineMat();
+        if (om0 && om0.uniforms && om0.uniforms.uRecolorMode) om0.uniforms.uRecolorMode.value = 0;
         composeBody();
         return;
       }
-      var t = pcBodyBaseTex();
-      bodySkinMat.uniforms.map.value = t;
+      bodySkinMat.uniforms.map.value = origBodyMap;
+      pcApplyGpuRecolor(bodySkinMat, "skin", pcSkinHex, origBodyMap);
       var om = pcBodyOutlineMat();
-      if (om && om.uniforms && om.uniforms.map) om.uniforms.map.value = t;
+      if (om && om.uniforms && om.uniforms.map) {
+        om.uniforms.map.value = origBodyMap;
+        pcApplyGpuRecolor(om, "skin", pcSkinHex, origBodyMap);
+      }
     }
     var HAIR_COUNT = 3;
     var TEX_KIND = params.get("tex") === "png" ? "png" : "webp";
@@ -42670,6 +42909,11 @@
       if (!(n >= 1 && n <= HAIR_COUNT)) n = 1;
       var req = ++hairReq;
       if (n === 1) {
+        if (hairSel === 1 && !loadedHair) {
+          setBaseHairVisible(true);
+          if (cb) cb();
+          return;
+        }
         disposeHair();
         setBaseHairVisible(true);
         hairSel = 1;
@@ -42677,11 +42921,13 @@
         if (cb) cb();
         return;
       }
+      if (n === hairSel && loadedHair) {
+        setBaseHairVisible(false);
+        if (cb) cb();
+        return;
+      }
       var loader = new GLTFLoader();
-      fetch(hairUrl(n)).then(function(r) {
-        if (!r.ok) throw new Error("hair load failed " + r.status);
-        return r.arrayBuffer();
-      }).then(function(buf) {
+      __p3dFetchBuf(hairUrl(n)).then(function(buf) {
         if (disposed || req !== hairReq) {
           if (cb) cb();
           return;
@@ -43170,10 +43416,7 @@
       return imageCache[url];
     }
     function fetchBuffer(url) {
-      return fetch(url).then(function(r) {
-        if (!r.ok) throw new Error("load failed " + r.status + " " + url);
-        return r.arrayBuffer();
-      });
+      return __p3dFetchBuf(url);
     }
     function parseGlb(buf) {
       return new Promise(function(res, rej) {
@@ -43947,10 +44190,11 @@
     api.setOutfit = function(spec) {
       return setOutfit(spec);
     };
-    api.setClothColor = function(slot, color) {
+    api.setClothColor = function(slot, color, skipFx) {
       if (slot === "top" || slot === "all") garmentCollar.sync(modelRoot, void 0, color);
       if (slot === "bottom" || slot === "all") cargoPockets.sync(modelRoot, worn.bottom, void 0, color);
       return setClothColor(slot, color).then(function(r) {
+        if (skipFx) return r;
         return garmentFx.refresh(slot === "all" ? null : slot).then(function() {
           return r;
         });
@@ -44205,6 +44449,9 @@
       "uniform float uGalaxyMode;",
       "uniform float uGalaxyTime;",
       "uniform float uGalaxyGender;",
+      "uniform float uRecolorMode;",
+      "uniform vec3 uRecolorVec;",
+      "uniform vec2 uRecolorParams;",
       "uniform vec4 uVarsityShirt;",
       "uniform vec3 uVarsityBodyCol;",
       GALAXY_GLSL,
@@ -44217,6 +44464,20 @@
       "void main() {",
       "  vec4 diffuseColor = vec4(litFactor, opacity);",
       "  vec4 texel = texture2D(map, vUvM);",
+      "  if (uRecolorMode > 0.5) {",
+      "    if (uRecolorMode < 1.5) {",
+      "      if (texel.r >= 0.06125 || texel.g >= 0.06125 || texel.b >= 0.06125) texel.rgb *= uRecolorVec;",
+      "    } else if (uRecolorMode < 2.5) {",
+      "      float rcY = dot(texel.rgb, vec3(0.2126, 0.7152, 0.0722));",
+      "      float rcRatio = rcY * uRecolorParams.x;",
+      "      float rcHi = (uRecolorParams.y > 0.0 && rcRatio > 1.15) ? clamp((rcRatio - 1.15) / 0.45, 0.0, 1.0) : 0.0;",
+      "      texel.rgb = clamp(uRecolorVec * rcRatio + vec3(uRecolorParams.y * rcHi), 0.0, 1.0);",
+      "    } else {",
+      "      vec3 rcS = pow(max(texel.rgb, vec3(0.0)), vec3(0.45454545));",
+      "      float rcL = dot(rcS, vec3(0.2126, 0.7152, 0.0722));",
+      "      texel.rgb = pow(clamp(uRecolorVec * rcL, vec3(0.0), vec3(1.0)), vec3(2.2));",
+      "    }",
+      "  }",
       "  float galMask = 0.0;",
       "  vec4 galVal = vec4(0.0);",
       "  if (uGalaxyMode > 2.5 && uGalaxyMode < 3.5) {",
@@ -44311,6 +44572,9 @@
         map: { value: src.map },
         uGalaxyMode: { value: 0 },
         uGalaxyTime: { value: 0 },
+        uRecolorMode: { value: 0 },
+        uRecolorVec: { value: new Vector3(1, 1, 1) },
+        uRecolorParams: { value: new Vector2(1, 0) },
         uGalaxyGender: { value: 1 },
         uVarsityShirt: { value: new Vector4(0.041, 0, 0, 0) },
         uVarsityBodyCol: { value: new Color(0, 0, 0) },
@@ -44465,71 +44729,115 @@
       return null;
     }
     function pcReadPixels(img) {
+      var sc = __P3D_SHARED;
+      var cached = sc && sc.pcSrcMap ? sc.pcSrcMap.get(img) : null;
+      if (cached) return cached;
       var w = img.width || img.naturalWidth, h = img.height || img.naturalHeight;
       var c = document.createElement("canvas");
       c.width = w;
       c.height = h;
-      var g = c.getContext("2d");
+      var g = c.getContext("2d", { willReadFrequently: true });
       g.drawImage(img, 0, 0, w, h);
-      return { canvas: c, data: g.getImageData(0, 0, w, h), w, h };
+      var entry = { data: g.getImageData(0, 0, w, h).data, w: w, h: h, ratios: null };
+      if (sc && sc.pcSrcMap) sc.pcSrcMap.set(img, entry);
+      return entry;
     }
     function pcMedianLum(d) {
       var hist = new Float64Array(1024), n = 0;
-      for (var i = 0; i < d.length; i += 4) {
+      for (var i = 0, len = d.length; i < len; i += 4) {
         if (d[i + 3] < 128) continue;
         var Y = 0.2126 * PC_SRGB2LIN[d[i]] + 0.7152 * PC_SRGB2LIN[d[i + 1]] + 0.0722 * PC_SRGB2LIN[d[i + 2]];
-        hist[Math.min(1023, Math.floor(Y * 1023))]++;
+        hist[Math.min(1023, (Y * 1023) | 0)]++;
         n++;
       }
       if (!n) return 0.08;
-      var acc = 0;
+      var acc = 0, half = n * 0.5;
       for (var b = 0; b < 1024; b++) {
         acc += hist[b];
-        if (acc >= n / 2) return Math.max(2e-3, (b + 0.5) / 1023);
+        if (acc >= half) return Math.max(2e-3, (b + 0.5) / 1023);
       }
       return 0.08;
     }
     function pcRecolorCanvas(srcTex, kind, hex, overlayImg) {
-      var key = kind + "|" + pcTexId(srcTex) + "|" + hex + (overlayImg ? "|ov" + pcImgId(overlayImg) : "");
-      if (pcCanvasCache[key]) return pcCanvasCache[key];
       var img = srcTex && srcTex.pcImage ? srcTex.pcImage : pcImageOf(srcTex);
       if (!img) return null;
-      var px2 = pcReadPixels(img);
-      var d = px2.data.data;
+      var sc = __P3D_SHARED;
+      var gKey = kind + "|" + __p3dImgKey(img) + "|" + hex + (overlayImg ? "|ov" + __p3dImgKey(overlayImg) : "");
+      if (sc && sc.pcOut[gKey]) return sc.pcOut[gKey];
+      var key = kind + "|" + pcTexId(srcTex) + "|" + hex + (overlayImg ? "|ov" + pcImgId(overlayImg) : "");
+      if (pcCanvasCache[key]) return pcCanvasCache[key];
+      var src = pcReadPixels(img);
+      var sd = src.data, w = src.w, h = src.h;
+      var outC = document.createElement("canvas");
+      outC.width = w; outC.height = h;
+      var og = outC.getContext("2d");
+      var outId = og.createImageData(w, h);
+      var d = outId.data;
       var rgb = pcHexRgb(hex);
-      var i, r, gg, b;
+      var i, len = sd.length;
       if (kind === "skin") {
-        var ref = [PC_SRGB2LIN[249], PC_SRGB2LIN[231], PC_SRGB2LIN[217]];
-        var tgt = [PC_SRGB2LIN[rgb[0]], PC_SRGB2LIN[rgb[1]], PC_SRGB2LIN[rgb[2]]];
-        var kr = tgt[0] / ref[0], kg = tgt[1] / ref[1], kb = tgt[2] / ref[2];
-        for (i = 0; i < d.length; i += 4) {
-          r = d[i];
-          gg = d[i + 1];
-          b = d[i + 2];
-          if (r < 70 && gg < 70 && b < 70) continue;
-          d[i] = pcLin2SrgbByte(PC_SRGB2LIN[r] * kr);
-          d[i + 1] = pcLin2SrgbByte(PC_SRGB2LIN[gg] * kg);
-          d[i + 2] = pcLin2SrgbByte(PC_SRGB2LIN[b] * kb);
+        var ref0 = PC_SRGB2LIN[249], ref1 = PC_SRGB2LIN[231], ref2 = PC_SRGB2LIN[217];
+        var kr = PC_SRGB2LIN[rgb[0]] / ref0, kg = PC_SRGB2LIN[rgb[1]] / ref1, kb = PC_SRGB2LIN[rgb[2]] / ref2;
+        var lutR = new Uint8Array(256), lutG = new Uint8Array(256), lutB = new Uint8Array(256);
+        for (var v = 0; v < 256; v++) {
+          var lv = PC_SRGB2LIN[v];
+          lutR[v] = pcLin2SrgbByte(lv * kr);
+          lutG[v] = pcLin2SrgbByte(lv * kg);
+          lutB[v] = pcLin2SrgbByte(lv * kb);
+        }
+        for (i = 0; i < len; i += 4) {
+          var r = sd[i], gg = sd[i + 1], b = sd[i + 2];
+          if (r < 70 && gg < 70 && b < 70) {
+            d[i] = r; d[i + 1] = gg; d[i + 2] = b;
+          } else {
+            d[i] = lutR[r]; d[i + 1] = lutG[gg]; d[i + 2] = lutB[b];
+          }
+          d[i + 3] = sd[i + 3];
         }
       } else {
-        var T = [PC_SRGB2LIN[rgb[0]], PC_SRGB2LIN[rgb[1]], PC_SRGB2LIN[rgb[2]]];
-        var Yt = 0.2126 * T[0] + 0.7152 * T[1] + 0.0722 * T[2];
+        var T0 = PC_SRGB2LIN[rgb[0]], T1 = PC_SRGB2LIN[rgb[1]], T2 = PC_SRGB2LIN[rgb[2]];
+        var Yt = 0.2126 * T0 + 0.7152 * T1 + 0.0722 * T2;
         var darkLift = Yt < 0.022 ? 6e-3 * ((0.022 - Yt) / 0.022) : 0;
-        var Yref = pcMedianLum(d);
-        for (i = 0; i < d.length; i += 4) {
-          if (d[i + 3] === 0) continue;
-          var Y = 0.2126 * PC_SRGB2LIN[d[i]] + 0.7152 * PC_SRGB2LIN[d[i + 1]] + 0.0722 * PC_SRGB2LIN[d[i + 2]];
-          var ratio = Y / Yref;
-          var hi = darkLift > 0 && ratio > 1.15 ? Math.min(1, (ratio - 1.15) / 0.45) : 0;
-          for (var ch = 0; ch < 3; ch++) {
-            var v = T[ch] * ratio + darkLift * hi;
-            d[i + ch] = pcLin2SrgbByte(v);
+        var ratios = src.ratios;
+        if (!ratios) {
+          var Yref = pcMedianLum(sd);
+          var invYref = 1 / Yref;
+          ratios = new Float32Array(len >> 2);
+          for (var p = 0, pi = 0; p < len; p += 4, pi++) {
+            if (sd[p + 3] === 0) { ratios[pi] = -1; continue; }
+            ratios[pi] = (0.2126 * PC_SRGB2LIN[sd[p]] + 0.7152 * PC_SRGB2LIN[sd[p + 1]] + 0.0722 * PC_SRGB2LIN[sd[p + 2]]) * invYref;
+          }
+          src.ratios = ratios;
+        }
+        if (darkLift > 0) {
+          for (var p2 = 0, pi2 = 0; p2 < len; p2 += 4, pi2++) {
+            var rt = ratios[pi2];
+            if (rt < 0) continue;
+            var hi = rt > 1.15 ? (rt - 1.15) / 0.45 : 0;
+            if (hi > 1) hi = 1;
+            var dl = darkLift * hi;
+            var c0 = T0 * rt + dl, c1 = T1 * rt + dl, c2 = T2 * rt + dl;
+            d[p2] = c0 <= 0 ? 0 : c0 >= 1 ? 255 : PC_LIN2SRGB[(c0 * 4095 + 0.5) | 0];
+            d[p2 + 1] = c1 <= 0 ? 0 : c1 >= 1 ? 255 : PC_LIN2SRGB[(c1 * 4095 + 0.5) | 0];
+            d[p2 + 2] = c2 <= 0 ? 0 : c2 >= 1 ? 255 : PC_LIN2SRGB[(c2 * 4095 + 0.5) | 0];
+            d[p2 + 3] = sd[p2 + 3];
+          }
+        } else {
+          for (var p3 = 0, pi3 = 0; p3 < len; p3 += 4, pi3++) {
+            var rt3 = ratios[pi3];
+            if (rt3 < 0) continue;
+            var k0 = T0 * rt3, k1 = T1 * rt3, k2 = T2 * rt3;
+            d[p3] = k0 <= 0 ? 0 : k0 >= 1 ? 255 : PC_LIN2SRGB[(k0 * 4095 + 0.5) | 0];
+            d[p3 + 1] = k1 <= 0 ? 0 : k1 >= 1 ? 255 : PC_LIN2SRGB[(k1 * 4095 + 0.5) | 0];
+            d[p3 + 2] = k2 <= 0 ? 0 : k2 >= 1 ? 255 : PC_LIN2SRGB[(k2 * 4095 + 0.5) | 0];
+            d[p3 + 3] = sd[p3 + 3];
           }
         }
       }
-      px2.canvas.getContext("2d").putImageData(px2.data, 0, 0);
-      pcCachePut(key, px2.canvas);
-      return px2.canvas;
+      og.putImageData(outId, 0, 0);
+      pcCachePut(key, outC);
+      if (sc) __p3dLruPut(sc.pcOut, sc.pcOutOrder, gKey, outC, 16);
+      return outC;
     }
     var pcImgs = [];
     function pcImgId(im) {
@@ -44565,6 +44873,45 @@
       if (i >= 0) pcOwned.splice(i, 1);
       t.dispose();
     }
+    function pcFastYref(img) {
+      if (!img) return 0.08;
+      var sc = __P3D_SHARED;
+      if (sc && sc.yrefMap && sc.yrefMap.has(img)) return sc.yrefMap.get(img);
+      var c = document.createElement("canvas");
+      c.width = 64; c.height = 64;
+      var g = c.getContext("2d", { willReadFrequently: true });
+      g.drawImage(img, 0, 0, 64, 64);
+      var yref = pcMedianLum(g.getImageData(0, 0, 64, 64).data);
+      if (sc && sc.yrefMap) sc.yrefMap.set(img, yref);
+      return yref;
+    }
+    function pcApplyGpuRecolor(mat, kind, hex, origTex) {
+      if (!mat || !mat.uniforms || !mat.uniforms.uRecolorMode) return false;
+      if (!hex) {
+        mat.uniforms.uRecolorMode.value = 0;
+        return true;
+      }
+      var rgb = pcHexRgb(hex);
+      if (kind === "skin") {
+        mat.uniforms.uRecolorMode.value = 1;
+        mat.uniforms.uRecolorVec.value.set(
+          PC_SRGB2LIN[rgb[0]] / PC_SRGB2LIN[249],
+          PC_SRGB2LIN[rgb[1]] / PC_SRGB2LIN[231],
+          PC_SRGB2LIN[rgb[2]] / PC_SRGB2LIN[217]
+        );
+        return true;
+      }
+      var img = origTex && origTex.pcImage ? origTex.pcImage : pcImageOf(origTex);
+      if (!img) return false;
+      var T0 = PC_SRGB2LIN[rgb[0]], T1 = PC_SRGB2LIN[rgb[1]], T2 = PC_SRGB2LIN[rgb[2]];
+      var Yt = 0.2126 * T0 + 0.7152 * T1 + 0.0722 * T2;
+      var darkLift = Yt < 0.022 ? 6e-3 * ((0.022 - Yt) / 0.022) : 0;
+      var yref = pcFastYref(img);
+      mat.uniforms.uRecolorMode.value = 2;
+      mat.uniforms.uRecolorVec.value.set(T0, T1, T2);
+      mat.uniforms.uRecolorParams.value.set(1 / yref, darkLift);
+      return true;
+    }
     function pcApplyMap(mat, kind, hex) {
       if (!mat || !mat.uniforms || !mat.uniforms.map) return;
       if (!mat.userData.pcOrigMap) mat.userData.pcOrigMap = mat.uniforms.map.value;
@@ -44572,8 +44919,15 @@
       var prev = mat.userData.pcDynMap || null;
       if (!hex || !orig) {
         mat.uniforms.map.value = orig;
+        if (mat.uniforms.uRecolorMode) mat.uniforms.uRecolorMode.value = 0;
         mat.userData.pcDynMap = null;
         if (prev) pcDrop(prev);
+        return;
+      }
+      if (pcApplyGpuRecolor(mat, kind, hex, orig)) {
+        mat.uniforms.map.value = orig;
+        mat.userData.pcDynHex = hex;
+        if (prev) { mat.userData.pcDynMap = null; pcDrop(prev); }
         return;
       }
       if (mat.userData.pcDynHex === hex && prev) {
@@ -44655,7 +45009,6 @@
         pcApplyMap(m, "hair", pcHairHex);
         if (pcIsHairMat(m)) pcApplyEmissive(m, pcHairHex);
       });
-      pcComposeFace();
     }
     function pcSetHairColor(hex) {
       pcHairHex = pcNormHex(hex);
@@ -44688,25 +45041,14 @@
     function pcComposeFace() {
       if (!pcOrigFaceMapF || !pcFaceMats.length) return;
       var all = pcFaceMats.concat(pcFaceOutlineMatsF);
-      if (!pcSkinHex) {
-        all.forEach(function(m) {
-          if (m.uniforms && m.uniforms.map) m.uniforms.map.value = pcOrigFaceMapF;
-        });
-        if (pcFaceTex) {
-          pcDrop(pcFaceTex);
-          pcFaceTex = null;
-        }
-        return;
-      }
-      var c = pcRecolorCanvas(pcOrigFaceMapF, "skin", pcSkinHex);
-      if (!c) return;
-      var t = pcTrack(pcCanvasTexture(c, pcOrigFaceMapF));
-      var old = pcFaceTex;
-      pcFaceTex = t;
       all.forEach(function(m) {
-        if (m.uniforms && m.uniforms.map) m.uniforms.map.value = t;
+        if (m.uniforms && m.uniforms.map) m.uniforms.map.value = pcOrigFaceMapF;
+        pcApplyGpuRecolor(m, "skin", pcSkinHex, pcOrigFaceMapF);
       });
-      if (old) pcDrop(old);
+      if (pcFaceTex) {
+        pcDrop(pcFaceTex);
+        pcFaceTex = null;
+      }
     }
     var pcBodySkinTex = null;
     var pcBodySkinImg = null;
@@ -44725,7 +45067,6 @@
     }
     function pcRefreshBodySkin() {
       if (!bodyMesh || !baseBodyImage) return;
-      pcBodyBaseTex();
       refreshBody();
     }
     var HAIR_COUNT = 11;
@@ -44869,6 +45210,11 @@
       if (!(n >= 1 && n <= HAIR_COUNT)) n = 1;
       var req = ++hairReq;
       if (n === 1) {
+        if (hairSel === 1 && !loadedHair) {
+          setBaseHairVisible(true);
+          if (cb) cb();
+          return;
+        }
         disposeHair();
         setBaseHairVisible(true);
         hairSel = 1;
@@ -44876,11 +45222,13 @@
         if (cb) cb();
         return;
       }
+      if (n === hairSel && loadedHair) {
+        setBaseHairVisible(false);
+        if (cb) cb();
+        return;
+      }
       var loader = new GLTFLoader();
-      fetch(hairUrl(n)).then(function(r) {
-        if (!r.ok) throw new Error("hair load failed " + r.status);
-        return r.arrayBuffer();
-      }).then(function(buf) {
+      __p3dFetchBuf(hairUrl(n)).then(function(buf) {
         if (disposed || req !== hairReq) {
           if (cb) cb();
           return;
@@ -45787,29 +46135,42 @@
       return imgCache[url];
     }
     function imageDataOf(img) {
+      var sc = __P3D_SHARED;
+      var cached = sc && sc.fTintSrc ? sc.fTintSrc.get(img) : null;
+      if (cached) return cached;
       var c = document.createElement("canvas");
       c.width = img.naturalWidth || img.width;
       c.height = img.naturalHeight || img.height;
-      var g = c.getContext("2d");
+      var g = c.getContext("2d", { willReadFrequently: true });
       g.drawImage(img, 0, 0);
-      return g.getImageData(0, 0, c.width, c.height);
+      var res = { data: g.getImageData(0, 0, c.width, c.height).data, width: c.width, height: c.height };
+      if (sc && sc.fTintSrc) sc.fTintSrc.set(img, res);
+      return res;
     }
     function tintedCanvas(key, tintImg, hex) {
       var ck = key + "|" + hex;
+      var sc = __P3D_SHARED;
+      if (sc && sc.fTint[ck]) return sc.fTint[ck];
       if (tintCache[ck]) return tintCache[ck];
-      var td = imageDataOf(tintImg);
-      var d = td.data, col = hexRGB(hex);
-      for (var i = 0; i < d.length; i += 4) {
-        var s = d[i] / 255;
-        d[i] = Math.round(col[0] * s);
-        d[i + 1] = Math.round(col[1] * s);
-        d[i + 2] = Math.round(col[2] * s);
-      }
+      var src = imageDataOf(tintImg);
+      var sd = src.data, col = hexRGB(hex);
       var c = document.createElement("canvas");
-      c.width = td.width;
-      c.height = td.height;
-      c.getContext("2d").putImageData(td, 0, 0);
+      c.width = src.width;
+      c.height = src.height;
+      var g = c.getContext("2d");
+      var out = g.createImageData(src.width, src.height);
+      var d = out.data;
+      var r0 = col[0] / 255, g0 = col[1] / 255, b0 = col[2] / 255;
+      for (var i = 0, len = sd.length; i < len; i += 4) {
+        var s = sd[i];
+        d[i] = (r0 * s + 0.5) | 0;
+        d[i + 1] = (g0 * s + 0.5) | 0;
+        d[i + 2] = (b0 * s + 0.5) | 0;
+        d[i + 3] = sd[i + 3];
+      }
+      g.putImageData(out, 0, 0);
       tintCache[ck] = c;
+      if (sc) __p3dLruPut(sc.fTint, sc.fTintOrder, ck, c, 48);
       return c;
     }
     function canvasTextureLike(c, like) {
@@ -45844,6 +46205,26 @@
     function refreshBody() {
       applyFootMorph(slotState.shoes ? slotState.shoes.item : null);
       if (!bodyMesh || !baseBodyImage) return;
+      var wornBotMesh = slotState.bottom && slotState.bottom.item ? slotState.bottom.item.id : null;
+      var wornBotFx = modelRoot && modelRoot.userData ? modelRoot.userData._wornBottomId : null;
+      var isStarlightSkirt = wornBotMesh === "bottom_skirt" && wornBotFx === "cosmic_starlight_skirt";
+      var isPlainSkirt = wornBotMesh === "bottom_skirt" && !isStarlightSkirt;
+      var hasBodyFx = isPlainSkirt || isStarlightSkirt;
+      if (!hasBodyFx) {
+        eachSlotItem(function(st0) { if (st0.overlayImg || st0.maskImg) hasBodyFx = true; });
+      }
+      if (!hasBodyFx) {
+        if (bodyMat && bodyMat.uniforms && bodyMat.uniforms.uGalaxyMode) bodyMat.uniforms.uGalaxyMode.value = 0;
+        bodyMat.uniforms.map.value = baseBodyTex;
+        pcApplyGpuRecolor(bodyMat, "skin", pcSkinHex, baseBodyTex);
+        if (bodyOutlineMat && bodyOutlineMat.uniforms && bodyOutlineMat.uniforms.map) {
+          bodyOutlineMat.uniforms.map.value = baseBodyTex;
+          pcApplyGpuRecolor(bodyOutlineMat, "skin", pcSkinHex, baseBodyTex);
+        }
+        return;
+      }
+      if (bodyMat && bodyMat.uniforms && bodyMat.uniforms.uRecolorMode) bodyMat.uniforms.uRecolorMode.value = 0;
+      if (bodyOutlineMat && bodyOutlineMat.uniforms && bodyOutlineMat.uniforms.uRecolorMode) bodyOutlineMat.uniforms.uRecolorMode.value = 0;
       if (pcSkinHex) pcBodyBaseTex();
       var W = baseBodyImage.width, H = baseBodyImage.height;
       if (!bodyCanvas) {
@@ -45855,10 +46236,6 @@
       g.globalCompositeOperation = "source-over";
       g.clearRect(0, 0, W, H);
       g.drawImage(pcSkinHex && pcBodySkinImg ? pcBodySkinImg : baseBodyImage, 0, 0, W, H);
-      var wornBotMesh = slotState.bottom && slotState.bottom.item ? slotState.bottom.item.id : null;
-      var wornBotFx = modelRoot && modelRoot.userData ? modelRoot.userData._wornBottomId : null;
-      var isStarlightSkirt = wornBotMesh === "bottom_skirt" && wornBotFx === "cosmic_starlight_skirt";
-      var isPlainSkirt = wornBotMesh === "bottom_skirt" && !isStarlightSkirt;
       if (isPlainSkirt || isStarlightSkirt) {
         var legCol = "#111827";
         if (isPlainSkirt) {
@@ -45947,18 +46324,25 @@
           }
           var ti = mat.userData.tintImg;
           if (col === "orig" || !ti) {
-            if (mat.userData.tintTex) {
-              mat.uniforms.map.value = orig;
-            }
+            mat.uniforms.map.value = orig;
+            if (mat.uniforms.litFactor) mat.uniforms.litFactor.value.set(1, 1, 1);
             return;
           }
-          if (mat.userData.tintTex) {
-            mat.userData.tintTex.dispose();
-            mat.userData.tintTex = null;
+          if (!mat.userData.tintTex) {
+            var t = new Texture(ti);
+            t.flipY = orig ? orig.flipY : false;
+            t.colorSpace = SRGBColorSpace;
+            t.wrapS = orig ? orig.wrapS : RepeatWrapping;
+            t.wrapT = orig ? orig.wrapT : RepeatWrapping;
+            t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+            t.needsUpdate = true;
+            mat.userData.tintTex = t;
           }
-          var t = canvasTextureLike(tintedCanvas(mat.userData.tintKey, ti, swatchHex(col)), orig);
-          mat.userData.tintTex = t;
-          mat.uniforms.map.value = t;
+          mat.uniforms.map.value = mat.userData.tintTex;
+          if (mat.uniforms.litFactor) {
+            var lc = new Color(swatchHex(col));
+            mat.uniforms.litFactor.value.set(lc.r, lc.g, lc.b);
+          }
         });
       });
     }
@@ -46119,10 +46503,7 @@
         }));
         var glb = TEX_KIND === "png" ? f.glbPng : f.glbWebp;
         if (glb) {
-          jobs.push(fetch(fileUrl(glb)).then(function(r) {
-            if (!r.ok) throw new Error("cloth load failed " + r.status);
-            return r.arrayBuffer();
-          }).then(function(buf) {
+          jobs.push(__p3dFetchBuf(fileUrl(glb)).then(function(buf) {
             return new Promise(function(res, rej) {
               new GLTFLoader().parse(buf, "", res, rej);
             });
@@ -46619,7 +47000,7 @@
       });
       return chain;
     };
-    api.setClothColor = function(slot, color) {
+    api.setClothColor = function(slot, color, skipFx) {
       if (slot === "all") SLOTS.forEach(function(s) {
         setSlotColor(s, color);
       });
@@ -46630,6 +47011,7 @@
         garmentCollar.sync(modelRoot, void 0, color);
       }
       if (slot === "bottom" || slot === "all") cargoPockets.sync(modelRoot, slotState.bottom && slotState.bottom.item ? slotState.bottom.item.id : null, void 0, color);
+      if (skipFx) return Promise.resolve();
       return garmentFx.refresh(slot === "all" ? null : slot);
     };
     var FEMALE_JACKET_TOPS = { varsity: 1, windbreaker: 1, leader_carbon: 1, leader_mist: 1, hivis_windbreaker: 1, loops_varsity: 1, cosmic_rocket_varsity: 1, cosmic_comet_windbreaker: 1, jersey: 1, raid_kraken_hoodie: 1, raid_behemoth_hoodie: 1, raid_moth_hoodie: 1, raid_hydra_hoodie: 1, raid_hammerhead_hoodie: 1, raid_cobra_hoodie: 1 };
@@ -48048,10 +48430,10 @@
       hoodSys.syncFromTop(root(), hoodHex || topHex());
     }
     if (origSetClothColor) {
-      api.setClothColor = function(slot, c) {
-        var r = origSetClothColor(slot, c);
+      api.setClothColor = function(slot, c, skipFx) {
+        var r = origSetClothColor(slot, c, skipFx);
         return Promise.resolve(r).then(function(v) {
-          refreshHood();
+          if (!skipFx) refreshHood();
           return v;
         });
       };
@@ -49957,10 +50339,10 @@
       if (current === "hoodup") paintHood();
     }
     if (origSetClothColor) {
-      api.setClothColor = function(slot, color) {
+      api.setClothColor = function(slot, color, skipFx) {
         if (slot === "top") lastTopHex = color && color !== "orig" ? color : null;
-        return Promise.resolve(origSetClothColor(slot, color)).then(function(r) {
-          refreshHood();
+        return Promise.resolve(origSetClothColor(slot, color, skipFx)).then(function(r) {
+          if (!skipFx) refreshHood();
           return r;
         });
       };

@@ -187,8 +187,25 @@
   <link rel="stylesheet" href="css/pilot3d.css" />
   <!-- Start fetching the 3D engine and pilot models while the game scripts load. -->
   <link rel="preload" href="vroid3d/pilot3d.bundle.js" as="script" />
-  <link rel="preload" href="vroid3d/pilot_m_vroid_webp.glb" as="fetch" crossorigin />
-  <link rel="preload" href="vroid3d/pilot_f_vroid_webp.glb" as="fetch" crossorigin />
+  <script>
+  (function () {
+    try {
+      var g = 'm';
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (!k || k.indexOf('whoopscout.save') !== 0) continue;
+        var o = JSON.parse(localStorage.getItem(k) || 'null');
+        var b = o && o.avatar && o.avatar.body;
+        if (b === 'f' || b === 'female') { g = 'f'; break; }
+        if (b === 'm' || b === 'male') { g = 'm'; break; }
+      }
+      var l = document.createElement('link');
+      l.rel = 'preload'; l.as = 'fetch'; l.crossOrigin = 'anonymous';
+      l.href = 'vroid3d/pilot_' + g + '_vroid_webp.glb';
+      document.head.appendChild(l);
+    } catch (e) {}
+  })();
+  </script>
   <link rel="stylesheet" href="css/compat.css" />
 </head>
 <body>
