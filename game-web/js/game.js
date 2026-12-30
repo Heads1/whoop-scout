@@ -2297,8 +2297,11 @@
   }
   function cnPlace(pill) {
     const d = document.getElementById('hud-daily');
+    const cb = document.getElementById('hud-crew');
     let bottom = 88;
     if (d && !d.classList.contains('hidden')) { const r = d.getBoundingClientRect(); if (r.height) bottom = window.innerHeight - r.top + 10; }
+    // Keep the challenge notice above the Crew button when it sits over Robot Lady's button.
+    if (cb && !cb.classList.contains('hidden')) { const rc = cb.getBoundingClientRect(); if (rc.height) bottom = Math.max(bottom, window.innerHeight - rc.top + 10); }
     pill.style.bottom = bottom + 'px';
   }
   function showChallengeNotif(text) { cnQueue.push(text); cnNext(); }
@@ -6872,9 +6875,19 @@
       const dot = document.getElementById('hud-daily-dot');
       if (dot) dot.hidden = !(dcClaimable() > 0 || dcEncList(dcState()).length > 0);
     }
+    crewRefreshBtn();
     // Repaint every open Challenges screen, not only the top layer: a claim happens inside Robot Lady's cutscene,
     // which sits on top of the Challenges screen, so the claimed card's button must update underneath it.
     for (const it of stack) if (it && it.el && it.el._dailyRefresh) it.el._dailyRefresh();
+  }
+  // Crew map button: shown on the map once the pilot is in the game (same rule as Robot Lady's button).
+  // If Robot Lady's button is hidden, the Crew button drops into her spot so there is no gap.
+  function crewRefreshBtn() {
+    const c = document.getElementById('hud-crew');
+    if (!c) return;
+    c.classList.toggle('hidden', !(gameStarted && save && save.starterPicked));
+    const d = document.getElementById('hud-daily');
+    c.classList.toggle('hud-crew-low', !d || d.classList.contains('hidden'));
   }
   function dcRewardChips(def, entry) {
     const rw = def.reward || {};
@@ -14185,6 +14198,45 @@
   }
 
 
+  // Standalone Crew screen opened from the map Crew button: the same Weekly Challenge / Raid Boss content as
+  // Pilot > Friends > Crew (which stays as it is), opening on Raid Boss.
+  function openCrew(opts) {
+    opts = opts || {};
+    startFriendsService();
+    sweepFriendsOnce(true);
+    refreshFriendLooks();
+    refreshCrewFriends();
+    let crewSub = opts.crewSub === 'challenge' ? 'challenge' : 'raid';
+    const html = header('', 'Crew', '', '', '') +
+      '<div class="screen-pad" style="gap:10px;" id="crew-pad"></div>';
+    const el = openLayer(html);
+    const pad = $('#crew-pad', el);
+    const paint = () => {
+      if (pad._painting) return;
+      pad._painting = true;
+      try { applyFriendsSnapshot(); } catch (e) { console.warn('friends snapshot', e); }
+      const body = renderCrewTabHtml(crewSub) + '<button type="button" class="btn-ghost" data-close>Back</button>';
+      const same = morphFriendsPad(pad, body);
+      if (!same) try {
+        hydrate(pad);
+        wireClose(el);
+        wireCrewTab(pad, (nextSub) => { if (nextSub) crewSub = nextSub; pad._lastHtml = null; paint(); });
+      } catch (e) { console.warn('crew wire', e); try { wireClose(el); } catch (e2) {} }
+      pad._painting = false;
+    };
+    pad._paint = paint;
+    paint();
+    el._isCrewLayer = true;
+    el._refresh = () => { pad._lastHtml = null; paint(); };
+    el._showCrewRaid = () => { crewSub = 'raid'; pad._lastHtml = null; paint(); };
+    if (friendsApi && friendsApi.onChange) {
+      const off = friendsApi.onChange(() => { if (pad.isConnected && !pad._painting) paint(); });
+      const prev = el._onClose;
+      el._onClose = () => { try { if (off) off(); } catch (e) {} if (prev) prev(); };
+    }
+    return el;
+  }
+
   function openAddFriend(onDone) {
     if (document.getElementById('friends-add-modal')) return;
     const wrap = document.createElement('div');
@@ -15554,6 +15606,8 @@
     $('#btn-pilot').onclick = () => openPilot();
     const hdBtn = $('#hud-daily');
     if (hdBtn) hdBtn.onclick = ev => { if (ev) ev.stopPropagation(); if (!stack.length) openChallenges(); };
+    const crewBtn = $('#hud-crew');
+    if (crewBtn) crewBtn.onclick = ev => { if (ev) ev.stopPropagation(); if (!stack.length) openCrew(); };
     const hb = $('#hud-beacon');
     if (hb) hb.onclick = () => {
       const rem = beaconRemainingMs();
@@ -17417,14 +17471,14 @@
     $('#raid-done-btn', el).onclick = () => {
       closeTop();
       const top = stack[stack.length - 1];
-      if (top && top.el && top.el._isFriendsLayer) top.el._showCrewRaid();
+      if (top && top.el && (top.el._isFriendsLayer || top.el._isCrewLayer)) top.el._showCrewRaid();
       else openFriends({ tab: 'crew', crewSub: 'raid' });
     };
   }
   function refreshOpenFriendsLayers(forceCrewRaid) {
     for (let i = 0; i < stack.length; i++) {
       const item = stack[i];
-      if (!item || !item.el || !item.el._isFriendsLayer) continue;
+      if (!item || !item.el || !(item.el._isFriendsLayer || item.el._isCrewLayer)) continue;
       try {
         if (forceCrewRaid && typeof item.el._showCrewRaid === 'function') item.el._showCrewRaid();
         else if (typeof item.el._refresh === 'function') item.el._refresh();
