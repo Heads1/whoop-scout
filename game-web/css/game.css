@@ -3545,6 +3545,9 @@ html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-
 #dex-reveal.dd .dd-tile.hl { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,.55), 0 0 18px rgba(255,255,255,.7); }
 #dex-reveal.dd .dd-tile.hl span { position: absolute; top: 4px; font-size: 12px; }
 #dex-reveal.dd.placed .dd-tile img { opacity: 1; -webkit-transform: none; transform: none; }
+#dex-reveal.dd .dd-tile.owned span, #dex-reveal.dd .dd-tile.seen span { position: absolute; top: 4px; font-size: 12px; }
+#dex-reveal.dd .dd-tile.owned img, #dex-reveal.dd .dd-tile.seen img { opacity: 1; -webkit-transform: none; transform: none; transition: none; }
+#dex-reveal.dd .dd-tile.seen img { -webkit-filter: brightness(0) opacity(.72); filter: brightness(0) opacity(.72); }
 #dex-reveal.dd .dd-tap { position: absolute; left: 0; right: 0; bottom: calc(22px + env(safe-area-inset-bottom)); text-align: center; font-size: 12px; font-weight: 900; color: #0f3d5c; opacity: 0; transition: opacity .35s; }
 #dex-reveal.dd .dd-tap i { font-style: normal; background: rgba(255,255,255,.85); padding: 5px 14px; border-radius: 999px; }
 #dex-reveal.dd.placed .dd-tap { opacity: 1; }
@@ -3817,6 +3820,7 @@ html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-
 html.ws-night .dex-reveal-wrap.dd { filter: none; }
 html.ws-night .dex-reveal-wrap.dd img, html.ws-night .dex-reveal-wrap.dd canvas,
 html.ws-night #dex-reveal.dd .dd-tile img.mon-img, html.ws-night #dex-reveal.dd .dd-tile img { filter: none; }
+html.ws-night #dex-reveal.dd .dd-tile.seen img.mon-img, html.ws-night #dex-reveal.dd .dd-tile.seen img { -webkit-filter: brightness(0) opacity(.72); filter: brightness(0) opacity(.72); }
 html.ws-night .dex-reveal-wrap.dd .gold-wrap::after, html.ws-night .dex-reveal-wrap.dd .gold-wrap::before { filter: none; }
 
 /* CA-225: reveal text fit and contrast: title sized to fit narrow phones, name on a light pill, and the name block

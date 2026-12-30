@@ -8746,7 +8746,19 @@
     const tileArt = monImg({ mon: e.mon, sex: e.sex, shiny: e.shiny, golden: e.golden, evolved: e.evolved, name: e.name }, 80);
     const grid = around.map(x => {
       const me = x.key === key;
-      return '<div class="dd-tile' + (me ? ' hl' : '') + '"><span>' + pad3(x.dexNo) + '</span>' + (me ? tileArt : '') + '</div>';
+      if (me) return '<div class="dd-tile hl"><span>' + pad3(x.dexNo) + '</span>' + tileArt + '</div>';
+      const st = dexStateOf(x.key);
+      if (st >= 2) {
+        const hasX = dexXmasOf(x.key) >= 1;
+        const img = monImg({ mon: x.num, sex: 'm', shiny: false, evolved: x.evo, name: dexNameOf(x), xmasVariant: hasX }, 80);
+        return '<div class="dd-tile owned"><span>' + pad3(x.dexNo) + '</span>' + img + '</div>';
+      }
+      if (st === 1) {
+        const hasX = dexXmasOf(x.key) >= 1;
+        const img = monImg({ mon: x.num, sex: 'm', shiny: false, evolved: x.evo, name: '', xmasVariant: hasX }, 80);
+        return '<div class="dd-tile seen"><span>' + pad3(x.dexNo) + '</span>' + img + '</div>';
+      }
+      return '<div class="dd-tile"><span>' + pad3(x.dexNo) + '</span></div>';
     }).join('');
     wrap.innerHTML =
       '<div class="dd-bg"></div><div class="dd-ring dd-r3"></div><div class="dd-ring dd-r2"></div><div class="dd-ring dd-r1"></div><div class="dd-scan"></div>' +
