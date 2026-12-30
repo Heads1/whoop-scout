@@ -41813,6 +41813,7 @@
     var OUTLINE = params.get("outline") !== "0";
     var canvas = OPTS.canvas;
     var renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false });
+    renderer.debug.checkShaderErrors = false;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = SRGBColorSpace;
     renderer.toneMapping = NoToneMapping;
@@ -44043,6 +44044,7 @@
     var OUTLINE = params.get("outline") !== "0";
     var canvas = OPTS.canvas;
     var renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false });
+    renderer.debug.checkShaderErrors = false;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = SRGBColorSpace;
     renderer.toneMapping = NoToneMapping;
