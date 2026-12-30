@@ -195,7 +195,7 @@ const CLUSTER_ELEMENTS = [
     // Set pilot to Lv.45 with Tier 4 Purple Pro Bag owned (Tier 5 Blaze Orange unlocked to buy) for Bag Tiers screenshot
     __ws.save.level = 45;
     __ws.save.bux = 2450;
-    __ws.save.droneBag = { owned: true, cap: 85 };
+    __ws.save.droneBag = { owned: true, cap: 203 };
     __ws.syncBagGear(__ws.save);
     __ws.openBagUpgrades();
     return {
@@ -217,9 +217,9 @@ const CLUSTER_ELEMENTS = [
   await w(150);
   check('2. 18-tier Drone Bag (Lv5..90), escalating $H prices, distinct colors & finishes, fair non-lowering save migration, & Bag Tiers UI (t324u: +20 every tier, old saves +20 once)',
     bagCheck.levelsOk && bagCheck.capsAsc && bagCheck.pricesAsc && bagCheck.colorsDistinct && bagCheck.hasFinishes &&
-    bagCheck.mig.mig20 === 45 && bagCheck.mig.mig25 === 45 && bagCheck.mig.mig50 === 70 && bagCheck.mig.mig80 === 100 && bagCheck.mig.mig90 === 115 && !bagCheck.mig.migNone.owned &&
+    bagCheck.mig.mig20 === 135 && bagCheck.mig.mig25 === 143 && bagCheck.mig.mig50 === 180 && bagCheck.mig.mig80 === 225 && bagCheck.mig.mig90 === 248 && !bagCheck.mig.migNone.owned &&
     bagCheck.lockedAt4 && bagCheck.unlockedAt5 && bagCheck.boughtT1 && bagCheck.btnColorT1 === '#F8FAFC' &&
-    bagCheck.tier18Cap === 300 && bagCheck.maxNextIsNull && bagCheck.t11Metallic && bagCheck.t14Neon && bagCheck.t18Rainbow,
+    bagCheck.tier18Cap === 525 && bagCheck.maxNextIsNull && bagCheck.t11Metallic && bagCheck.t14Neon && bagCheck.t18Rainbow,
     JSON.stringify(bagCheck));
 
   // 3. Level-Up Rewards: non-retroactive existing-save migration, Lv4 commons, Lv5 rare mix + popup, multi-level jump & reload idempotency

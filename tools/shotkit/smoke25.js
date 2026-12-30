@@ -253,7 +253,7 @@ const check = (name, ok, info = '') => {
   const shopMid = await p.evaluate(() => {
     __ws.save.level = 30;
     __ws.save.bux = 25000;
-    __ws.save.droneBag = { owned: true, cap: 70 };
+    __ws.save.droneBag = { owned: true, cap: 105 };
     __ws.syncBagGear(__ws.save);
     const shop = __ws.spots.find(s => s.kind === 'shop') || __ws.spots[0];
     __ws.openShop(shop);
@@ -269,7 +269,7 @@ const check = (name, ok, info = '') => {
 
   const shopMax = await p.evaluate(() => {
     __ws.save.level = 90;
-    __ws.save.droneBag = { owned: true, cap: 300 };
+    __ws.save.droneBag = { owned: true, cap: 525 };
     __ws.syncBagGear(__ws.save);
     const shop = __ws.spots.find(s => s.kind === 'shop') || __ws.spots[0];
     __ws.openShop(shop);
