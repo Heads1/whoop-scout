@@ -24,7 +24,7 @@
     return p.resolveAppearance(avatarOf(avatar, gear));
   }
   function lookSig(L) {
-    return L ? JSON.stringify([L.gender, L.hair, L.beard, L.face, L.items, L.colors, L.hairColor, L.skin, L.fx || null, L.gear3d || null]) : '';
+    return L ? 'v156:' + JSON.stringify([L.gender, L.hair, L.beard, L.face, L.items, L.colors, L.hairColor, L.skin, L.fx || null, L.gear3d || null]) : '';
   }
   function myLook() {
     var ws = window.__ws;
@@ -72,9 +72,10 @@
     if (typeof indexedDB === 'undefined') return (idbP = Promise.resolve(null));
     idbP = new Promise(function (resolve) {
       try {
-        var req = indexedDB.open(IDB_NAME, 1);
+        var req = indexedDB.open(IDB_NAME, 2);
         req.onupgradeneeded = function () {
           var db = req.result;
+          if (req.transaction && db.objectStoreNames.contains(IDB_STORE)) req.transaction.objectStore(IDB_STORE).clear();
           if (!db.objectStoreNames.contains(IDB_STORE)) {
             var st = db.createObjectStore(IDB_STORE, { keyPath: 'k' });
             st.createIndex('t', 't', { unique: false });
@@ -164,7 +165,8 @@
   } catch (e) {}
   function waitQuiet() {
     var wait = quietUntil - performance.now();
-    return new Promise(function (res) { setTimeout(res, wait > 0 ? Math.min(220, Math.ceil(wait)) : 16); });
+    if (wait <= 0) return Promise.resolve();
+    return new Promise(function (res) { setTimeout(function () { res(waitQuiet()); }, Math.ceil(wait)); });
   }
 
   // ---------------- offscreen portrait renderers (one per gender, kept warm, serialized) ----------------
@@ -204,7 +206,7 @@
       else if (mode === 'bust') api.setFraming(1.55, L.gender === 'female' ? 1.33 : 1.36, 4);
       else api.setFraming(4.5, L.gender === 'female' ? 0.78 : 0.82, 5);
       api.setYaw(mode === 'back' ? Math.PI : 0);
-      return Promise.resolve(P3().applyLookTo(api, L, { bustOnly: bustOnly, yieldStep: waitQuiet })).then(function () {
+      return Promise.resolve(P3().applyLookTo(api, L, { bustOnly: bustOnly })).then(function () {
         if (isStillWanted && !isStillWanted()) return null;
         return waitQuiet().then(function () {
           if (isStillWanted && !isStillWanted()) return null;
@@ -221,23 +223,18 @@
     var job = function () {
       if (isStillWanted && !isStillWanted()) return Promise.resolve(null);
       if (memCache[key]) return Promise.resolve(memCache[key]);
-      // Reuse the already-warm map engine for the same gender while #layer covers the map (zero GLB reload / shader compile).
-      var borrowed = (P3() && typeof P3().borrowMapEngine === 'function')
-        ? P3().borrowMapEngine(L.gender, function (api, srcCanvas) { return snapWith(api, srcCanvas); })
-        : null;
-      if (borrowed) return borrowed;
       var R = ensureRenderer(L.gender);
       return R.ready.then(function () {
         if (R.failed || !R.api) return null;
         return snapWith(R.api, R.canvas);
       });
     };
-    // Defer first live render past initial paint (48ms) so opening Friends/Board paints instantly,
+    // Yield once per portrait so the page can paint,
     // serialize across genders, pause during scroll/touch, and yield between jobs.
     var p = renderQueue.then(function () {
-      return new Promise(function (res) { setTimeout(res, 48); }).then(waitQuiet).then(job);
+      return new Promise(function (res) { setTimeout(res, 16); }).then(waitQuiet).then(job);
     }, function () {
-      return new Promise(function (res) { setTimeout(res, 48); }).then(waitQuiet).then(job);
+      return new Promise(function (res) { setTimeout(res, 16); }).then(waitQuiet).then(job);
     });
     renderQueue = p.catch(function () {});
     return p;
@@ -326,7 +323,7 @@
     if (c._p3dSig === sig && c._p3dDone) return true;
     c._p3dSig = sig; c._p3dDone = false; c._p3dPending = null;
     var w = Math.max(64, Math.min(512, c.width || 128)), h = Math.max(64, Math.min(768, c.height || 128));
-    if (mode === 'bust') { w = h = lazy ? 96 : Math.max(96, Math.min(192, Math.max(c.width, c.height) || 128)); }
+    if (mode === 'bust') { w = h = lazy ? 96 : Math.max(96, Math.min(256, Math.max(c.width, c.height) || 128)); }
     var key = mode + '|' + w + 'x' + h + '|' + lookSig(L);
     if (memCache[key]) { paint(c, memCache[key]); return true; }
     paintPlaceholder(c, mode);
