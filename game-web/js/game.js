@@ -15864,15 +15864,14 @@
   }
 
 
-  // ------------------------------------------------------------------ Cosmic Invasion intro (Gen 2 cutscene)
-  // Plays once per pilot: save.cosmicIntroSeen. The flag is saved BEFORE the scene starts, so a crash or force-close mid-scene can never loop it.
-  // Waits until nothing else is on screen (welcome, patch notes, Beacon gift, starter/look setup, Robot Lady's tour, fights, popups), then covers
-  // the game in a locked layer: no close button, Back does nothing. The only failsafe is the stuck-scene watchdog inside cutscene_cosmic.js (it never closes
-  // the scene while a dialog waits for a tap). Pauses while the app is in the background.
-  // Test builds only: ?cosmicintro=1 lets it run in tests that suppress popups; ?cosmicspeed=N plays faster; ?cosmicfs=MS shortens the watchdog's stuck time.
-  let cosmicEl = null, cosmicHandle = null, cosmicIdle = 0, cosmicPollTimer = 0;
+  // ------------------------------------------------------------------ Gen 2 intro video
+  // Replaces the old 2D Cosmic Invasion scene. Plays once per pilot: save.cosmicIntroSeen.
+  // The flag is saved BEFORE the video starts, so a crash or force-close mid-video can never loop it.
+  // Same trigger as before: only once Gen 2 is live, and only after the 3D splash hold and other screens are clear.
+  // Test builds only: ?cosmicintro=1 lets it run in tests that suppress popups.
+  let cosmicEl = null, cosmicVideo = null, cosmicIdle = 0, cosmicPollTimer = 0, cosmicBlobUrl = '', cosmicWatch = 0, cosmicBgPaused = false, cosmicRadioPaused = false;
   function cosmicBlocked() {
-    if (boot3dHold || !save || !gameStarted || !window.WhoopCosmic || cosmicEl) return true;
+    if (boot3dHold || !save || !gameStarted || cosmicEl) return true;
     if (save.cosmicIntroSeen) return true;
     if (!gen2LiveState) return true;                                                     // GEN2-LOCK: only once Gen 2 is live
     const suppressed = params.get('shot') || params.get('starter') || params.get('fresh') || params.get('seedlegacy') || params.get('autologin');
@@ -15883,6 +15882,7 @@
     if (tutorialEl || tutorialQueued || save.tutorial === 'pending') return true;      // new pilots: after Robot Lady's tour
     if (levelUpShowing || levelQueue.length || achShowing || achQueue.length || shinyIntroEl || goldIntroBusy || xdBusy || giftArrivalEl) return true;
     if (document.getElementById('levelup-rewards') || document.getElementById('dex-reveal') || document.getElementById('shiny-intro') || document.getElementById('encounter-intro')) return true;
+    if (spiritEl) return true;
     return false;
   }
   // Called once a second. Needs 2 quiet checks in a row so it never slips into the short gap between two popups.
@@ -15892,37 +15892,72 @@
     cosmicIdle = 0;
     return openCosmicIntro();
   }
+  function cosmicRadioPause() {
+    try { const R = window.WhoopRadio; if (R && !cosmicRadioPaused) { cosmicRadioPaused = true; R.nativePause(); } } catch (e) { /* ignore */ }
+  }
+  function cosmicRadioResume() {
+    try { const R = window.WhoopRadio; if (R && cosmicRadioPaused) { cosmicRadioPaused = false; R.nativeResume(); } } catch (e) { /* ignore */ }
+  }
   function cosmicPause() {
-    if (!cosmicEl) return;
-    if (cosmicHandle) cosmicHandle.pause();
+    if (!cosmicEl || !cosmicVideo) return;
+    if (!cosmicVideo.paused) { cosmicBgPaused = true; try { cosmicVideo.pause(); } catch (e) { /* ignore */ } }
   }
   function cosmicResume() {
-    if (!cosmicEl) return;
-    if (cosmicHandle) cosmicHandle.resume();
+    if (!cosmicEl || !cosmicVideo || !cosmicBgPaused) return;
+    cosmicBgPaused = false;
+    try { const pr = cosmicVideo.play(); if (pr && pr.catch) pr.catch(() => { }); } catch (e) { /* ignore */ }
   }
   function endCosmicIntro() {
     const el = cosmicEl; if (!el) return false;
     cosmicEl = null;
-    const h = cosmicHandle; cosmicHandle = null;
-    try { if (h) h.destroy(); } catch (e) { /* ignore */ }
+    const v = cosmicVideo; cosmicVideo = null;
+    if (cosmicWatch) { clearInterval(cosmicWatch); cosmicWatch = 0; }
+    try { if (v) v.pause(); } catch (e) { /* ignore */ }
+    if (cosmicBlobUrl) { try { URL.revokeObjectURL(cosmicBlobUrl); } catch (e) { /* ignore */ } cosmicBlobUrl = ''; }
+    cosmicBgPaused = false;
     closeLayerEl(el);
+    cosmicRadioResume();
     return true;
   }
   function openCosmicIntro() {
-    if (!save || cosmicEl || !window.WhoopCosmic) return false;
+    if (!save || cosmicEl) return false;
     save.cosmicIntroSeen = true; persist(); persistLocal();             // flag first: even a crash right now can't replay it
-    const el = openLayer('<div class="cc-root"></div>', { locked: true, onClose: () => { if (cosmicEl === el) { cosmicEl = null; try { if (cosmicHandle) cosmicHandle.destroy(); } catch (e) { } cosmicHandle = null; } } });
-    el.classList.add('cc-layer');
+    const el = openLayer('<div class="g2v-root"></div>', { locked: true, onClose: () => { if (cosmicEl === el) endCosmicIntro(); } });
+    el.classList.add('g2v-layer');
     cosmicEl = el;
-    const testMs = testHooksAllowed() ? Number(params.get('cosmicfs')) : 0;
-    try {
-      const sp = testHooksAllowed() ? Number(params.get('cosmicspeed')) : 0;
-      cosmicHandle = window.WhoopCosmic.play({ root: el.querySelector('.cc-root'), speed: sp > 0 ? sp : 1, stuckMs: testMs > 0 ? testMs : 0, onDone: () => endCosmicIntro() });
-    } catch (e) { console.warn('cosmic intro', e); endCosmicIntro(); return false; }
+    cosmicRadioPause();
+    const root = el.querySelector('.g2v-root');
+    const v = document.createElement('video');
+    v.className = 'g2v-video'; v.id = 'gen2-intro-video';
+    v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+    v.preload = 'auto'; v.controls = false; v.muted = false; v.volume = 1;
+    root.appendChild(v);
+    cosmicVideo = v;
+    let finished = false;
+    const finish = () => {
+      if (finished) return; finished = true;
+      if (cosmicEl === el) endCosmicIntro();
+    };
+    v.addEventListener('ended', finish);
+    v.addEventListener('error', finish);
+    fetch('video/gen2_intro.mp4').then(r => { if (!r.ok) throw new Error('gen2 intro ' + r.status); return r.blob(); }).then(b => {
+      if (cosmicVideo !== v || finished) return;
+      cosmicBlobUrl = URL.createObjectURL(new Blob([b], { type: 'video/mp4' }));
+      v.src = cosmicBlobUrl; v.muted = false; v.volume = 1;
+      const pr = v.play();
+      if (pr && pr.catch) pr.catch(() => { /* stall watchdog ends it if it never plays */ });
+      let lastT = -1, stalled = 0;
+      cosmicWatch = setInterval(() => {
+        if (cosmicVideo !== v || finished) { clearInterval(cosmicWatch); cosmicWatch = 0; return; }
+        if (cosmicBgPaused || document.visibilityState === 'hidden') return;
+        if (v.currentTime > lastT + 0.05) { lastT = v.currentTime; stalled = 0; } else stalled += 1;
+        if (stalled >= 20) { clearInterval(cosmicWatch); cosmicWatch = 0; finish(); }
+      }, 1000);
+    }).catch(() => finish());
     return true;
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') cosmicPause(); else cosmicResume(); });
-  function startCosmicPoll() { if (!cosmicPollTimer) cosmicPollTimer = setInterval(() => { try { maybePlayCosmicIntro(); } catch (e) { console.warn('cosmic poll', e); } }, 1000); }
+  function startCosmicPoll() { if (!cosmicPollTimer) cosmicPollTimer = setInterval(() => { try { maybePlayCosmicIntro(); } catch (e) { console.warn('gen2 intro poll', e); } }, 1000); }
 
   // t342u: first-run Robot Lady welcome + Beginner Bundle (once). ?welcome=1 forces the screen for tests.
   function beginnerBundleItems() {

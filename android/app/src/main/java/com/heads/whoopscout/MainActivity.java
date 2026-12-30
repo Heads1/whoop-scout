@@ -152,13 +152,21 @@ public class MainActivity extends Activity implements SensorEventListener {
         try {
             ComponentName normal = new ComponentName(this, "com.heads.whoopscout.LauncherNormal");
             ComponentName golden = new ComponentName(this, "com.heads.whoopscout.LauncherGolden");
+            ComponentName gen2 = new ComponentName(this, "com.heads.whoopscout.LauncherGen2");
             boolean wantGold = goldenDayNow();
-            boolean gOn = aliasEnabled(golden, false), nOn = aliasEnabled(normal, true);
-            if (wantGold == gOn && wantGold == !nOn) return;
+            boolean wantGen2 = !wantGold && gen2SplashNow();
+            boolean gOn = aliasEnabled(golden, false), nOn = aliasEnabled(normal, true), xOn = aliasEnabled(gen2, false);
+            if (wantGold) {
+                if (gOn && !nOn && !xOn) return;
+            } else if (wantGen2) {
+                if (xOn && !nOn && !gOn) return;
+            } else if (nOn && !gOn && !xOn) return;
             PackageManager pm = getPackageManager();
-            ComponentName on = wantGold ? golden : normal, off = wantGold ? normal : golden;
+            ComponentName on = wantGold ? golden : (wantGen2 ? gen2 : normal);
             pm.setComponentEnabledSetting(on, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
-            pm.setComponentEnabledSetting(off, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+            if (!on.equals(normal)) pm.setComponentEnabledSetting(normal, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+            if (!on.equals(golden)) pm.setComponentEnabledSetting(golden, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+            if (!on.equals(gen2)) pm.setComponentEnabledSetting(gen2, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
         } catch (Exception e) { Log.w("WhoopScout", "applyLauncherIcon", e); }
     }
 
@@ -391,6 +399,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         // Gen 2 launch art: the game's trusted-time answer (on = Gen 2 is live).
         @JavascriptInterface public void gen2SplashReport(final boolean on) {
             try { getSharedPreferences(GEN2_PREFS, MODE_PRIVATE).edit().putBoolean("on", on).apply(); } catch (Exception e) { Log.w("WhoopScout", "gen2SplashReport", e); }
+            main.post(new Runnable() { @Override public void run() { applyLauncherIcon(); } });
         }
         @JavascriptInterface public String xmasEventFlag() {
             return cloud == null ? "" : cloud.xmasEventFlag();

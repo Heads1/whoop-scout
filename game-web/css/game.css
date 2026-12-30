@@ -2257,7 +2257,7 @@ html.ws-xmas .title-screen { background-image: url('../img/splash_xmas.webp'); }
    the same specificity, so it replaces Xmas art but Golden Day still wins. html.ws-gen2 is set by an early script in index.html
    and kept honest by game.js syncGen2Splash(). */
 html.ws-gen2, html.ws-gen2 body { background: #0B0614; }
-html.ws-gen2 .title-screen { background-image: url('../img/splash_gen2.webp'); }
+html.ws-gen2 .title-screen { background-image: url('../img/splash_gen2_v2.webp'); }
 /* Golden Day (Jan 1): loading + sign-in art. Declared after the Xmas rule at the same specificity, so it wins.
    html.ws-golden is set by an early script in index.html and kept honest by game.js syncGoldenClass(). */
 html.ws-golden, html.ws-golden body { background: #0B0614; }
@@ -3220,14 +3220,6 @@ html.ws-night .spot-marker.kind-nwcgym.cooldown canvas {
 .tut.at-top .tut-card { padding-left: 120px; min-height: 140px; }
 .tut-card .wl-who { letter-spacing: .6px; }
 
-/* Cosmic Invasion intro (cutscene_cosmic.js): full-screen locked layer; its dialogue card is the tutorial card with a portrait on the left */
-.cc-layer .gscreen { background: #080B26; overflow: hidden; animation: none; }
-.cc-root { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
-.cc-cv { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
-.cc-card { position: absolute; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); min-height: 140px; padding-left: 120px; opacity: 0; pointer-events: none; }
-.cc-card .tut-line { font-size: 15px; }
-.cc-portrait { position: absolute; left: 10px; top: 10px; width: 86px; height: 112px; box-sizing: border-box; object-fit: cover; object-position: 50% 0%; border-radius: 16px; border: 2px solid #8B5CF6; background: #EDE9FE; }
-.cc-portrait.drone { object-fit: contain; object-position: 50% 50%; padding: 4px; background: radial-gradient(circle at 50% 45%, #CFFAFE, #EDE9FE 72%); }
 .tut-line { font-size: 14px; font-weight: 800; color: #1E293B; line-height: 1.38; margin-top: 3px; }
 .tut-foot { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
 .tut-bar { flex: 1; height: 6px; border-radius: 999px; background: #EDE9FE; overflow: hidden; }
@@ -3413,6 +3405,9 @@ html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-
 .sv-tap { margin-top: 22px; font-size: 12px; font-weight: 900; color: #0F172A; background: rgba(255,255,255,.85); padding: 5px 14px; border-radius: 999px; animation: svTapPulse 1.6s ease-in-out infinite; }
 @keyframes svTapPulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 .sv-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+.g2v-layer .gscreen { background: #000; overflow: hidden; animation: none; }
+.g2v-root { position: absolute; inset: 0; overflow: hidden; background: #000; }
+.g2v-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
 
 /* 1.0.9d: What's New pop-up body shows only alien glyphs (same shapes as the news video); header is an empty gradient band */
 .pn-head-alien { padding: 0; height: 26px; }
