@@ -15207,6 +15207,54 @@
     const el = document.getElementById('boot-splash');
     if (el) el.classList.add('hidden');
   }
+  // Keep the loading screen up over the map until the 3D map pilot has drawn its first frame, so the map
+  // never appears with the pilot still loading. Never traps the player: 3D off, 3D failed, no WebGL, or the
+  // safety timeout releases it, and the 2D pilot is used as before.
+  const BOOT_3D_TIMEOUT_MS = 30000;
+  let boot3dHold = false, boot3dDone = false, boot3dTimer = 0;
+  function boot3dStatus() {
+    try {
+      const P = window.Pilot3D;
+      if (!P || typeof P.bootStatus !== 'function') return 'none';
+      return P.bootStatus();
+    } catch (e) { return 'failed'; }
+  }
+  function releaseBoot3dHold() {
+    if (!boot3dHold) return;
+    boot3dHold = false;
+    boot3dDone = true;
+    clearTimeout(boot3dTimer);
+    try { if (window.Pilot3D && Pilot3D.bootHold) Pilot3D.bootHold(false); } catch (e) { }
+    const el = document.getElementById('boot-splash');
+    if (el) { el.classList.add('hidden'); el.style.pointerEvents = ''; }
+    if (loginEl && !gameStarted) hideBootSplash();
+  }
+  function holdBootSplashFor3d() {
+    if (boot3dDone || boot3dHold) return;
+    const st = boot3dStatus();
+    if (st === 'off' || st === 'failed' || st === 'none' || st === 'drawn') { boot3dDone = true; return; }
+    if (!hasWebGL()) { boot3dDone = true; return; }
+    const el = document.getElementById('boot-splash');
+    if (!el) { boot3dDone = true; return; }
+    boot3dHold = true;
+    try { Pilot3D.bootHold(true); } catch (e) { }
+    el.classList.remove('hidden');
+    el.style.pointerEvents = 'auto';   // taps during the hold must not reach the map or pop-ups underneath
+    boot3dTimer = setTimeout(releaseBoot3dHold, BOOT_3D_TIMEOUT_MS);
+    const check = () => {
+      if (!boot3dHold) return;
+      const s = boot3dStatus();
+      if (s === 'drawn') {
+        // Let the drawn frame reach the screen before uncovering the map.
+        requestAnimationFrame(() => requestAnimationFrame(releaseBoot3dHold));
+        return;
+      }
+      if (s !== 'loading') { releaseBoot3dHold(); return; }
+      setTimeout(check, 80);
+    };
+    try { Pilot3D.onBootFrame(() => check()); } catch (e) { }
+    check();
+  }
   function showLogin(statusText) {
     const ver = NATIVE ? window.Android.appVersion() : 'web';
     const html = `<div class="title-screen">
@@ -15364,6 +15412,7 @@
     if (cloudReady) { cloudRetryN = 0; clearTimeout(cloudRetryTimer); setCloudStatus('synced', o.msg); }
     else { setCloudStatus(o.status === 'offline' ? 'offline' : (o.status === 'denied' ? 'denied' : 'error'), o.msg); scheduleCloudRetry(); }
     if (o.push) flushCloud('force');
+    holdBootSplashFor3d();
     if (loginEl) closeTop();
     drawHudPortrait();
     startGame();
@@ -15476,7 +15525,7 @@
     }
   }
   function startGame() {
-    hideBootSplash();
+    if (!boot3dHold) hideBootSplash();
     gameStarted = true;
     achSchedule();
     try { startFriendsService(); } catch (e) { console.warn('friends start', e); }

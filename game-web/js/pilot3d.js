@@ -295,8 +295,27 @@
     return true;
   }
   function following() { return !!state.followCloset; }
+  function savedAvatarGender() {
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (!k || k.indexOf('whoopscout.save') !== 0) continue;
+        var o = JSON.parse(localStorage.getItem(k) || 'null');
+        var b = o && o.avatar && o.avatar.body;
+        if (b === 'f' || b === 'female') return 'female';
+        if (b === 'm' || b === 'male') return 'male';
+      }
+    } catch (e) { /* ignore */ }
+    return null;
+  }
   function curGender() {
-    if (following()) { if (!closetLook) refreshCloset(); if (closetLook) return closetLook.gender; }
+    if (following()) {
+      if (!closetLook) refreshCloset();
+      if (closetLook) return closetLook.gender;
+      // Save not loaded yet: use the pilot saved on this phone so the right body loads first time.
+      var g = savedAvatarGender();
+      if (g) return g;
+    }
     return state.gender;
   }
   function manualLook(g) {
@@ -392,7 +411,7 @@
     return chain.catch(function (e) { console.warn('pilot3d', e); });
   }
   function closetTick() {
-    if (!following() || covered()) return;
+    if (!following() || (covered() && !bootSplashUp())) return;
     var changed = refreshCloset();
     if (!changed) return;
     syncGenderToCloset();
@@ -819,7 +838,14 @@
   }
 
   // ---------- loop ----------
+  // Boot hold: while the loading screen is kept up for the 3D pilot, render even though the HUD is still hidden.
+  var bootHold = false, bootFrameDrawn = false, bootFrameWaiters = [];
+  function bootSplashUp() {
+    var bs = document.getElementById('boot-splash');
+    return bootHold && !!bs && !bs.classList.contains('hidden');
+  }
   function covered() {
+    if (bootSplashUp()) return false;
     var layer = document.getElementById('layer');
     if (layer && layer.children.length) {
       for (var i = 0; i < layer.children.length; i++) {
@@ -891,6 +917,11 @@
     if (a !== curAnim) { engine.setAnim(a); curAnim = a; }
     engine.setYaw(yaw);
     engine.tick(dt);
+    if (!bootFrameDrawn) {
+      bootFrameDrawn = true;
+      var ws = bootFrameWaiters; bootFrameWaiters = [];
+      ws.forEach(function (fn) { try { fn(); } catch (e) { /* ignore */ } });
+    }
     fpsFrames++;
     if (!fpsT) fpsT = now;
     if (now - fpsT >= 500) {
@@ -1022,6 +1053,15 @@
       return applyLookDirect(api, L);
     },
     loadBundle: loadBundle,
+    // Boot hold (loading screen stays up until the map pilot's first 3D frame).
+    bootHold: function (on) { bootHold = !!on; },
+    bootStatus: function () {
+      if (!state.on) return 'off';
+      if (failed) return 'failed';
+      if (bootFrameDrawn && active) return 'drawn';
+      return 'loading';
+    },
+    onBootFrame: function (fn) { if (bootFrameDrawn && active) fn(); else bootFrameWaiters.push(fn); },
     resolveAppearance: resolveAppearance,
     setFollowCloset: setFollowCloset,
     syncCloset: function () { closetSig = null; closetTick(); },
