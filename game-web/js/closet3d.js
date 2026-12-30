@@ -47,36 +47,77 @@
     return bundleP;
   }
 
-  // ---------------- persistent portrait cache (memory + localStorage) ----------------
-  var memCache = {};
+  // ---------------- persistent portrait cache (IndexedDB, never touches localStorage) ----------------
+  var IDB_NAME = 'ws_portraits_v1';
+  var IDB_STORE = 'portraits';
+  var IDB_MAX_ENTRIES = 64;
+  var IDB_MAX_BYTES = 2 * 1024 * 1024; // 2 MB hard cap
+  var memCache = Object.create(null);
   var memOrder = [];
-  var lsStore = null;
+  var idbP = null;
 
-  function loadLs() {
-    if (lsStore) return lsStore;
-    lsStore = { order: [], map: {} };
+  // Clean up any legacy localStorage portrait keys so game saves always have full quota.
+  try {
+    localStorage.removeItem(LS_KEY);
+    var rm = [];
+    for (var li = 0; li < localStorage.length; li++) {
+      var lk = localStorage.key(li);
+      if (lk && lk.indexOf('p3d_pc_') === 0) rm.push(lk);
+    }
+    for (var ri = 0; ri < rm.length; ri++) localStorage.removeItem(rm[ri]);
+  } catch (e) {}
+
+  function openIdb() {
+    if (idbP) return idbP;
+    if (typeof indexedDB === 'undefined') return (idbP = Promise.resolve(null));
+    idbP = new Promise(function (resolve) {
+      try {
+        var req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = function () {
+          var db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            var st = db.createObjectStore(IDB_STORE, { keyPath: 'k' });
+            st.createIndex('t', 't', { unique: false });
+          }
+        };
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { resolve(null); };
+      } catch (e) { resolve(null); }
+    });
+    return idbP;
+  }
+
+  function idbPrune(db) {
     try {
-      var raw = localStorage.getItem(LS_KEY);
-      if (raw) {
-        var parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.order) && parsed.map && typeof parsed.map === 'object') lsStore = parsed;
-      }
-    } catch (e) { }
-    return lsStore;
+      var tx = db.transaction(IDB_STORE, 'readwrite');
+      var st = tx.objectStore(IDB_STORE);
+      var req = st.getAll();
+      req.onsuccess = function () {
+        var rows = req.result || [];
+        rows.sort(function (a, b) { return (a.t || 0) - (b.t || 0); });
+        var total = 0;
+        for (var i = 0; i < rows.length; i++) total += (rows[i].sz || 0);
+        while (rows.length > IDB_MAX_ENTRIES || total > IDB_MAX_BYTES) {
+          var old = rows.shift();
+          if (!old) break;
+          total -= (old.sz || 0);
+          try { st.delete(old.k); } catch (e) {}
+        }
+      };
+    } catch (e) {}
   }
-  var lsSaveTimer = 0;
-  function saveLsSoon() {
-    if (lsSaveTimer) return;
-    lsSaveTimer = setTimeout(function () {
-      lsSaveTimer = 0;
-      try { localStorage.setItem(LS_KEY, JSON.stringify(lsStore)); } catch (e) {
-        try {
-          while (lsStore.order.length > 6) { delete lsStore.map[lsStore.order.shift()]; }
-          localStorage.setItem(LS_KEY, JSON.stringify(lsStore));
-        } catch (e2) { }
-      }
-    }, 300);
+
+  function idbPut(key, dataUrl) {
+    openIdb().then(function (db) {
+      if (!db) return;
+      try {
+        var tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put({ k: key, d: dataUrl, t: Date.now(), sz: dataUrl.length });
+        tx.oncomplete = function () { idbPrune(db); };
+      } catch (e) {}
+    });
   }
+
   function putCache(key, cv, persist) {
     if (!memCache[key]) memOrder.push(key);
     memCache[key] = cv;
@@ -84,31 +125,46 @@
     if (persist) {
       setTimeout(function () {
         try {
-          if (memCache[key] !== cv) return;
-          var st = loadLs();
-          var url = cv.toDataURL('image/webp', 0.82);
-          if (url && url.length < 48000) {
-            var ix = st.order.indexOf(key);
-            if (ix >= 0) st.order.splice(ix, 1);
-            st.order.push(key);
-            st.map[key] = url;
-            while (st.order.length > LS_MAX) delete st.map[st.order.shift()];
-            saveLsSoon();
-          }
-        } catch (e) { }
+          var url = cv.toDataURL('image/webp', 0.80);
+          if (url && url.length < 180000) idbPut(key, url);
+        } catch (e) {}
       }, 120);
     }
   }
+
   function getLsImage(key) {
-    var st = loadLs();
-    var url = st.map[key];
-    if (!url) return null;
-    return new Promise(function (res) {
-      var im = new Image();
-      im.onload = function () { putCache(key, im, false); res(im); };
-      im.onerror = function () { res(null); };
-      im.src = url;
+    return openIdb().then(function (db) {
+      if (!db) return null;
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(IDB_STORE, 'readonly');
+          var req = tx.objectStore(IDB_STORE).get(key);
+          req.onsuccess = function () {
+            var row = req.result;
+            if (!row || !row.d) { resolve(null); return; }
+            var im = new Image();
+            im.onload = function () { putCache(key, im, false); resolve(im); };
+            im.onerror = function () { resolve(null); };
+            im.src = row.d;
+          };
+          req.onerror = function () { resolve(null); };
+        } catch (e) { resolve(null); }
+      });
     });
+  }
+
+  // ---------------- scroll / touch quiet window ----------------
+  var quietUntil = 0;
+  function bumpQuiet() { quietUntil = performance.now() + 180; }
+  try {
+    window.addEventListener('scroll', bumpQuiet, { capture: true, passive: true });
+    window.addEventListener('touchstart', bumpQuiet, { capture: true, passive: true });
+    window.addEventListener('touchmove', bumpQuiet, { capture: true, passive: true });
+    window.addEventListener('wheel', bumpQuiet, { capture: true, passive: true });
+  } catch (e) {}
+  function waitQuiet() {
+    var wait = quietUntil - performance.now();
+    return new Promise(function (res) { setTimeout(res, wait > 0 ? Math.min(220, Math.ceil(wait)) : 0); });
   }
 
   // ---------------- offscreen portrait renderers (one per gender, kept warm, serialized) ----------------
@@ -139,37 +195,48 @@
     return renderLookLive(L, mode, w, h, key, persist, isStillWanted);
   }
   function renderLookLive(L, mode, w, h, key, persist, isStillWanted) {
-    var job = function () {
+    var bustOnly = (mode === 'bust' || mode === 'head');
+    function snapWith(api, srcCanvas) {
       if (isStillWanted && !isStillWanted()) return Promise.resolve(null);
       if (memCache[key]) return Promise.resolve(memCache[key]);
-      var R = ensureRenderer(L.gender);
-      return R.ready.then(function () {
-        if (R.failed || !R.api) return null;
+      api.resize(w, h, 1);
+      if (mode === 'head') api.setFraming(1.35, L.gender === 'female' ? 1.36 : 1.40, 2);
+      else if (mode === 'bust') api.setFraming(1.55, L.gender === 'female' ? 1.33 : 1.36, 4);
+      else api.setFraming(4.5, L.gender === 'female' ? 0.78 : 0.82, 5);
+      api.setYaw(mode === 'back' ? Math.PI : 0);
+      return Promise.resolve(P3().applyLookTo(api, L, { bustOnly: bustOnly, yieldStep: waitQuiet })).then(function () {
         if (isStillWanted && !isStillWanted()) return null;
-        if (memCache[key]) return memCache[key];
-        var api = R.api;
-        api.resize(w, h, 1);
-        if (mode === 'head') api.setFraming(1.35, L.gender === 'female' ? 1.36 : 1.40, 2);
-        else if (mode === 'bust') api.setFraming(1.55, L.gender === 'female' ? 1.33 : 1.36, 4);
-        else api.setFraming(4.5, L.gender === 'female' ? 0.78 : 0.82, 5);
-        api.setYaw(mode === 'back' ? Math.PI : 0);
-        return Promise.resolve(P3().applyLookTo(api, L)).then(function () {
+        return waitQuiet().then(function () {
+          if (isStillWanted && !isStillWanted()) return null;
           api.tick(0.016);
           api.renderOnce();
           var out = document.createElement('canvas');
           out.width = w; out.height = h;
-          out.getContext('2d').drawImage(R.canvas, 0, 0, w, h);
+          out.getContext('2d').drawImage(srcCanvas, 0, 0, w, h);
           putCache(key, out, !!persist);
           return out;
         });
       });
+    }
+    var job = function () {
+      if (isStillWanted && !isStillWanted()) return Promise.resolve(null);
+      if (memCache[key]) return Promise.resolve(memCache[key]);
+      // Reuse the already-warm map engine for the same gender while #layer covers the map (zero GLB reload / shader compile).
+      var borrowed = (P3() && typeof P3().borrowMapEngine === 'function')
+        ? P3().borrowMapEngine(L.gender, function (api, srcCanvas) { return snapWith(api, srcCanvas); })
+        : null;
+      if (borrowed) return borrowed;
+      var R = ensureRenderer(L.gender);
+      return R.ready.then(function () {
+        if (R.failed || !R.api) return null;
+        return snapWith(R.api, R.canvas);
+      });
     };
-    // Serialize across genders and yield between renders so two 18MB GLBs never decode simultaneously
-    // and scrolling/taps stay responsive while visible portraits fill in.
+    // Serialize across genders, pause during scroll/touch, and yield between jobs.
     var p = renderQueue.then(function () {
-      return new Promise(function (res) { setTimeout(function () { res(job()); }, 24); });
+      return waitQuiet().then(job);
     }, function () {
-      return new Promise(function (res) { setTimeout(function () { res(job()); }, 24); });
+      return waitQuiet().then(job);
     });
     renderQueue = p.catch(function () {});
     return p;
@@ -258,7 +325,7 @@
     if (c._p3dSig === sig && c._p3dDone) return true;
     c._p3dSig = sig; c._p3dDone = false; c._p3dPending = null;
     var w = Math.max(64, Math.min(512, c.width || 128)), h = Math.max(64, Math.min(768, c.height || 128));
-    if (mode === 'bust') { w = h = Math.max(96, Math.min(256, Math.max(c.width, c.height) || 128)); }
+    if (mode === 'bust') { w = h = lazy ? 96 : Math.max(96, Math.min(192, Math.max(c.width, c.height) || 128)); }
     var key = mode + '|' + w + 'x' + h + '|' + lookSig(L);
     if (memCache[key]) { paint(c, memCache[key]); return true; }
     paintPlaceholder(c, mode);
