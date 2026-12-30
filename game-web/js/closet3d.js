@@ -111,11 +111,12 @@
     });
   }
 
-  // ---------------- offscreen portrait renderers (one per gender, kept warm) ----------------
+  // ---------------- offscreen portrait renderers (one per gender, kept warm, serialized) ----------------
   var rends = {};
-  function renderer(g) {
+  var renderQueue = Promise.resolve();
+  function ensureRenderer(g) {
     if (rends[g]) return rends[g];
-    var R = { canvas: document.createElement('canvas'), api: null, failed: false, chain: Promise.resolve() };
+    var R = { canvas: document.createElement('canvas'), api: null, failed: false, ready: null };
     R.canvas.width = 4; R.canvas.height = 4;
     rends[g] = R;
     R.ready = loadBundle().then(function () {
@@ -138,10 +139,10 @@
     return renderLookLive(L, mode, w, h, key, persist, isStillWanted);
   }
   function renderLookLive(L, mode, w, h, key, persist, isStillWanted) {
-    var R = renderer(L.gender);
     var job = function () {
       if (isStillWanted && !isStillWanted()) return Promise.resolve(null);
       if (memCache[key]) return Promise.resolve(memCache[key]);
+      var R = ensureRenderer(L.gender);
       return R.ready.then(function () {
         if (R.failed || !R.api) return null;
         if (isStillWanted && !isStillWanted()) return null;
@@ -163,12 +164,15 @@
         });
       });
     };
-    // Yield a frame between live renders so lists stay scrollable and responsive while portraits fill in.
-    var yielded = function () {
-      return new Promise(function (res) { setTimeout(function () { res(job()); }, 16); });
-    };
-    R.chain = R.chain.then(yielded, yielded);
-    return R.chain;
+    // Serialize across genders and yield between renders so two 18MB GLBs never decode simultaneously
+    // and scrolling/taps stay responsive while visible portraits fill in.
+    var p = renderQueue.then(function () {
+      return new Promise(function (res) { setTimeout(function () { res(job()); }, 24); });
+    }, function () {
+      return new Promise(function (res) { setTimeout(function () { res(job()); }, 24); });
+    });
+    renderQueue = p.catch(function () {});
+    return p;
   }
 
   // ---------------- neutral placeholder (never flashes 2D character) ----------------
