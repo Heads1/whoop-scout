@@ -5,7 +5,7 @@
    Choices are saved only in localStorage key ws_pilot3d_v1 (never in the cloud save). */
 (function () {
   'use strict';
-  if (!window.WS_CHANNEL || window.WS_CHANNEL === 'live') return;
+  // 3D pilots are the real pilot in every channel (release candidate).
 
   var KEY = 'ws_pilot3d_v1';
   var BASE = 'vroid3d/';
@@ -263,7 +263,9 @@
   function applyGarmentFx(api, L) {
     if (!api || typeof api.setGarmentFx !== 'function') return null;
     var fx = (L && L.fx) || { top: null, bottom: null, shoes: null, full: null };
-    return api.setGarmentFx({ top: fx.top || null, bottom: fx.bottom || null, shoes: fx.shoes || null, topColor: fx.topColor || null, bottomColor: fx.bottomColor || null, full: fx.full || null });
+    // Pass the real closet top id (plain proxy tops included) so the engine's Hood Up gate knows the exact top.
+    var realTop = (L && L.resolved && L.resolved.top) ? L.resolved.top : (fx.top || null);
+    return api.setGarmentFx({ top: realTop, bottom: fx.bottom || null, shoes: fx.shoes || null, topColor: fx.topColor || null, bottomColor: fx.bottomColor || null, full: fx.full || null });
   }
   function applyStep3Gear(api, L) {
     if (!api || typeof api.setStep3Gear !== 'function') return null;
@@ -911,6 +913,27 @@
     if (!closetTimer) closetTimer = setInterval(closetTick, 300);
   }
 
+
+  // Apply a resolved closet look (resolveAppearance output) to any engine instance (closet preview, portraits, icons).
+  function applyLookDirect(api, L) {
+    if (!api || !L) return Promise.resolve();
+    var g = L.gender;
+    var chain = Promise.resolve();
+    var spec = {};
+    SLOTS[g].forEach(function (s) { spec[s] = (L.items && L.items[s]) || 'none'; });
+    chain = chain.then(function () { return applyGarmentFx(api, L); });
+    chain = chain.then(function () { return api.setOutfit(spec); });
+    SLOTS[g].forEach(function (s) { chain = chain.then(function () { return api.setClothColor(s, (L.colors && L.colors[s]) || 'orig'); }); });
+    chain = chain.then(function () { return applyPilotColors(api, L); });
+    chain = chain.then(function () { return applyGarmentFx(api, L); });
+    chain = chain.then(function () { return applyStep3Gear(api, L); });
+    chain = chain.then(function () { return api.setHair(L.hair); });
+    if (g === 'male') chain = chain.then(function () { return api.setBeard(L.beard || 'none'); });
+    chain = chain.then(function () { return applyFace(api, L); });
+    chain = chain.then(function () { return applyGarmentFx(api, L); });
+    return chain;
+  }
+
   window.Pilot3D = {
     state: function () { return JSON.parse(JSON.stringify(state)); },
     setOn: setOn,
@@ -929,6 +952,11 @@
     },
     engine: function () { return engine; },
     closetMap: MAP,
+    applyLookTo: function (api, L) {
+      // Outfit + garment FX first, then hair again so Hood Up sees the final top.
+      return applyLookDirect(api, L);
+    },
+    loadBundle: loadBundle,
     resolveAppearance: resolveAppearance,
     setFollowCloset: setFollowCloset,
     syncCloset: function () { closetSig = null; closetTick(); },

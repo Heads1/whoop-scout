@@ -33815,7 +33815,7 @@
           var like = m.userData.origMap || (m.material.uniforms.map ? m.material.uniforms.map.value : null);
           var tex = makeTex(comp.diffuse, like);
           var etex = comp.emissive ? makeTex(comp.emissive, like) : null;
-          var gMode = slot === "top" && want[slot] === "cosmic_nebula_hoodie" || slot === "bottom" && want[slot] === "cosmic_galaxy_jeans" ? 1 : slot === "top" && want[slot] === "cosmic_rocket_varsity" ? 2 : slot === "top" && want[slot] === "leader_skittles_hoodie" ? 3 : 0;
+          var gMode = slot === "top" && want[slot] === "cosmic_nebula_hoodie" || slot === "bottom" && want[slot] === "cosmic_galaxy_jeans" || slot === "shoes" && want[slot] === "cosmic_nebula_hightops" ? 1 : slot === "top" && want[slot] === "cosmic_rocket_varsity" ? 2 : slot === "top" && want[slot] === "leader_skittles_hoodie" ? 3 : 0;
           var en = { mesh: m, tex, etex, glow: false, galaxyMode: gMode };
           var emisBase = raidBoss ? full ? 0.75 : 0.26 : String(want[slot]).indexOf("cosmic_") === 0 ? 0.3 : 0.22;
           matsOf(m).forEach(function(mt, mi) {
@@ -33943,6 +33943,7 @@
     var vis = new Uint8Array(vCount);
     var hoodVert = new Uint8Array(vCount);
     var drawVert = new Uint8Array(vCount);
+    var cordVerts = [];
     var foundHood = 0;
     var queue = new Int32Array(vCount);
     for (var s = 0; s < vCount; s++) {
@@ -33971,7 +33972,19 @@
         for (var j = 0; j < qt; j++) hoodVert[queue[j]] = 1;
         foundHood += qt;
       } else if (qt >= 8 && qt <= 80 && uMin >= 0.3 && uMax <= 0.7 && vMin >= 0.4 && vMax <= 0.65) {
-        for (var dj = 0; dj < qt; dj++) drawVert[queue[dj]] = 1;
+        var posAttrH = geom.attributes && geom.attributes.position;
+        var yMinI = 9;
+        if (posAttrH) {
+          for (var yj = 0; yj < qt; yj++) {
+            var yy = posAttrH.getY(queue[yj]);
+            if (yy < yMinI) yMinI = yy;
+          }
+        }
+        var isCord = qt >= 10 && qt <= 40 && yMinI > 1.14;
+        for (var dj = 0; dj < qt; dj++) {
+          drawVert[queue[dj]] = 1;
+          if (isCord) cordVerts.push(queue[dj]);
+        }
       }
     }
     if (!foundHood) return null;
@@ -33987,8 +34000,109 @@
     var OutArr = arr instanceof Uint32Array ? Uint32Array : Uint16Array;
     return {
       noHood: new BufferAttribute(new OutArr(keptNoHood), 1),
-      noHoodNoDraw: new BufferAttribute(new OutArr(keptNoHoodNoDraw), 1)
+      noHoodNoDraw: new BufferAttribute(new OutArr(keptNoHoodNoDraw), 1),
+      cordVerts
     };
+  }
+  function syncDrawstringPose(geom, hoodUpActive) {
+    if (!geom || !geom.attributes || !geom.attributes.position) return;
+    var ud = geom.userData || (geom.userData = {});
+    var verts = ud._drawCordVerts;
+    if (!verts || !verts.length) return;
+    var mode = hoodUpActive ? "hoodup" : "orig";
+    if (ud._drawPoseMode === mode) return;
+    var pos = geom.attributes.position;
+    if (!ud._drawOrigPos) {
+      var orig = new Float32Array(verts.length * 3);
+      var topY = -9, botY = 9;
+      for (var i = 0; i < verts.length; i++) {
+        var vi = verts[i];
+        var x = pos.getX(vi), y = pos.getY(vi), z = pos.getZ(vi);
+        orig[i * 3] = x;
+        orig[i * 3 + 1] = y;
+        orig[i * 3 + 2] = z;
+        if (y > topY) topY = y;
+        if (y < botY) botY = y;
+      }
+      ud._drawOrigPos = orig;
+      ud._drawTopY = topY;
+      ud._drawBotY = botY;
+    }
+    var oArr = ud._drawOrigPos;
+    if (!hoodUpActive) {
+      for (var r = 0; r < verts.length; r++) {
+        pos.setXYZ(verts[r], oArr[r * 3], oArr[r * 3 + 1], oArr[r * 3 + 2]);
+      }
+    } else {
+      let sampleTorsoZ = function(sx, sy) {
+        var bestZ = 0, found = false;
+        for (var si = 0; si < tfArr.length; si += 3) {
+          var dx = tfArr[si] - sx, dy = tfArr[si + 1] - sy;
+          if (dx * dx + dy * dy < 625e-6) {
+            if (!found || tfArr[si + 2] < bestZ) {
+              bestZ = tfArr[si + 2];
+              found = true;
+            }
+          }
+        }
+        if (!found) {
+          var bestD = 99;
+          for (var si2 = 0; si2 < tfArr.length; si2 += 3) {
+            var dx2 = tfArr[si2] - sx, dy2 = tfArr[si2 + 1] - sy;
+            var d2 = dx2 * dx2 + dy2 * dy2;
+            if (d2 < bestD) {
+              bestD = d2;
+              bestZ = tfArr[si2 + 2];
+              found = true;
+            }
+          }
+        }
+        return found ? bestZ : -0.06;
+      };
+      var tY = ud._drawTopY, bY = ud._drawBotY, spanY = Math.max(1e-3, tY - bY);
+      var isFem = tY < 1.35;
+      if (!ud._drawTorsoFront) {
+        var cordMask = new Uint8Array(pos.count);
+        for (var cm = 0; cm < verts.length; cm++) cordMask[verts[cm]] = 1;
+        var tf = [];
+        var yMinT = isFem ? 1.1 : 1.22, yMaxT = isFem ? 1.34 : 1.48;
+        for (var ti = 0; ti < pos.count; ti++) {
+          if (cordMask[ti]) continue;
+          var tx = pos.getX(ti), ty = pos.getY(ti), tz = pos.getZ(ti);
+          if (tz < -0.015 && ty >= yMinT && ty <= yMaxT && Math.abs(tx) < 0.16) {
+            tf.push(tx, ty, tz);
+          }
+        }
+        ud._drawTorsoFront = tf;
+      }
+      var tfArr = ud._drawTorsoFront;
+      for (var k = 0; k < verts.length; k++) {
+        var x0 = oArr[k * 3], y0 = oArr[k * 3 + 1], z0 = oArr[k * 3 + 2];
+        var sgn = x0 < 0 ? -1 : 1;
+        var t = Math.max(0, Math.min(1, (y0 - bY) / spanY));
+        var nx, ny, nz;
+        if (isFem) {
+          nx = x0 + sgn * (0.015 + 0.015 * t);
+          ny = y0 - 0.018;
+          var surfF = sampleTorsoZ(nx, ny);
+          var clearF = surfF - (45e-4 + 3e-3 * (1 - t));
+          var hoodTuckF = -0.055;
+          var topW = Math.max(0, Math.min(1, (t - 0.8) / 0.2));
+          nz = Math.min(z0 - 2e-3 * (1 - t), clearF) * (1 - topW) + Math.min(hoodTuckF, surfF - 25e-4) * topW;
+        } else {
+          nx = x0 + sgn * (0.028 + 0.025 * t);
+          ny = y0 - 0.021;
+          var surfM = sampleTorsoZ(nx, ny);
+          var clearM = surfM - (65e-4 + 35e-4 * (1 - t));
+          var hoodTuckM = -0.0485;
+          var topWM = Math.max(0, Math.min(1, (t - 0.82) / 0.18));
+          nz = Math.min(z0 - 4e-3 * (1 - t), clearM) * (1 - topWM) + Math.min(hoodTuckM, surfM - 3e-3) * topWM;
+        }
+        pos.setXYZ(verts[k], nx, ny, nz);
+      }
+    }
+    pos.needsUpdate = true;
+    ud._drawPoseMode = mode;
   }
   function isHoodieMesh(mesh) {
     if (!mesh || !mesh.isMesh || !mesh.geometry) return false;
@@ -33996,14 +34110,17 @@
     if (!uv || uv.count < 1650 || uv.count > 1800) return false;
     var idx = mesh.geometry.index;
     if (!idx) return false;
-    if (mesh.userData && mesh.userData._hoodToggleChecked) return !!mesh.userData._noHoodIdx;
+    var gud = mesh.geometry.userData || (mesh.geometry.userData = {});
+    if (gud._hoodToggleChecked) return !!gud._noHoodIdx;
     var built = buildHoodIndices(mesh.geometry);
-    mesh.userData = mesh.userData || {};
-    mesh.userData._hoodToggleChecked = true;
+    gud._hoodToggleChecked = true;
     if (built) {
+      gud._origHoodIdx = idx;
+      gud._noHoodIdx = built.noHood;
+      gud._noHoodNoDrawIdx = built.noHoodNoDraw;
+      gud._drawCordVerts = built.cordVerts;
+      mesh.userData = mesh.userData || {};
       mesh.userData._origHoodIdx = idx;
-      mesh.userData._noHoodIdx = built.noHood;
-      mesh.userData._noHoodNoDrawIdx = built.noHoodNoDraw;
       return true;
     }
     return false;
@@ -34020,11 +34137,13 @@
     root.traverse(function(o) {
       if (!o.isMesh || !o.geometry) return;
       if (!isHoodieMesh(o)) return;
-      var target = hideForJacket ? o.userData._noHoodNoDrawIdx : hideForHoodUp ? o.userData._noHoodIdx : o.userData._origHoodIdx;
+      var gud2 = o.geometry.userData || {};
+      var target = hideForJacket ? gud2._noHoodNoDrawIdx : hideForHoodUp ? gud2._noHoodIdx : gud2._origHoodIdx;
       if (target && o.geometry.index !== target) {
         o.geometry.setIndex(target);
         o.geometry.index.needsUpdate = true;
       }
+      syncDrawstringPose(o.geometry, hideForHoodUp && !hideForJacket);
     });
   }
   function buildJacketNoCollar(geom) {
@@ -34548,23 +34667,41 @@
     "uniform float shadingToony;",
     "uniform vec3 lightDirView;",
     "uniform vec3 lightColor;",
+    "uniform vec3 litFactor;",
     "uniform float uVarsityUndershirt;",
     "uniform float uUndershirtHalfW;",
     "uniform vec3 uUndershirtColor;",
+    "uniform vec4 uCrewNeck;",
     "varying vec3 vNormalV;",
     "varying vec2 vUv;",
     "varying vec3 vLocalPos;",
     "float linearstep(float a, float b, float t) { return clamp((t - a) / (b - a), 0.0, 1.0); }",
     "void main() {",
     "  vec4 tex = texture2D(uMap, vUv);",
-    "  if (uVarsityUndershirt > 0.5 && vUv.y < 0.425 && vLocalPos.z < 0.005) {",
-    "    float wMask = 1.0 - smoothstep(uUndershirtHalfW - 0.0012, uUndershirtHalfW + 0.0012, abs(vLocalPos.x));",
+    "  bool isFemYoke = (uCrewNeck.x > 0.5 && vUv.y < 0.355);",
+    "  if (isFemYoke) {",
+    "    float tintBoost = (uCrewNeck.x > 1.5) ? 1.21 : 1.0;",
+    "    tex.rgb *= litFactor * tintBoost;",
+    "  }",
+    "  if (uVarsityUndershirt > 0.5 && vUv.y < 0.355 && vLocalPos.z < 0.008) {",
+    "    float ax = abs(vLocalPos.x);",
+    "    float hwEff = uUndershirtHalfW * (isFemYoke ? (uCrewNeck.w > 0.5 ? 1.055 : 1.078) : 1.0) + (isFemYoke ? 0.0010 * clamp(vUv.y / 0.34, 0.0, 1.0) : 0.0);",
+    "    if (uCrewNeck.x > 0.5 && ax < hwEff + 0.0004) {",
+    "      float yCut = uCrewNeck.y + uCrewNeck.z * ax * ax;",
+    "      if (vLocalPos.y > yCut) discard;",
+    "    }",
+    "    if (uCrewNeck.w > 0.5) {",
+    "      float gMask = smoothstep(hwEff - 0.0006, hwEff + 0.0006, ax) * (1.0 - smoothstep(hwEff + 0.0022, hwEff + 0.0032, ax));",
+    "      tex.rgb = mix(tex.rgb, vec3(0.360, 0.295, 0.130), gMask);",
+    "    }",
+    "    float wMask = 1.0 - smoothstep(hwEff - 0.0012, hwEff + 0.0012, ax);",
     "    tex.rgb = mix(tex.rgb, uUndershirtColor, wMask);",
     "  }",
     "  vec3 normal = normalize(vNormalV);",
     "  normal *= gl_FrontFacing ? 1.0 : -1.0;",
     "  float dotNL = clamp(dot(normal, lightDirView), -1.0, 1.0);",
     "  float shading = linearstep(-1.0 + shadingToony, 1.0 - shadingToony, dotNL + shadingShift);",
+    "  if (isFemYoke && vLocalPos.z < 0.025) { shading = 1.0; }",
     "  vec3 col = lightColor * (1.0 / 3.141592653589793) * mix(shadeColor * tex.rgb, tex.rgb, shading);",
     "  gl_FragColor = vec4(col, tex.a);",
     "  #include <tonemapping_fragment>",
@@ -34578,18 +34715,18 @@
       m: { style: "varsity", tintable: true, color: "#FF7A45", stripe: "#F8FAFC", undershirt: "#F8FAFC" }
     },
     loops_varsity: {
-      f: { style: "varsity", tintable: false, color: "#111827", stripe: "#A855F7", undershirt: "#F8FAFC" },
+      f: { style: "varsity", tintable: false, color: "#0F121F", stripe: "#A855F7", undershirt: "#F8FAFC" },
       m: { style: "varsity", tintable: false, color: "#111827", stripe: "#A855F7", undershirt: "#F8FAFC" }
     },
     cosmic_rocket_varsity: {
-      f: { style: "varsity", tintable: false, color: "#0F172A", stripe: "#FACC15", undershirt: "#F8FAFC" },
+      f: { style: "varsity", tintable: false, color: "#101628", stripe: "#FACC15", undershirt: "#F8FAFC" },
       m: { style: "varsity", tintable: false, color: "#0F172A", stripe: "#FACC15", undershirt: "#F8FAFC" }
     },
     windbreaker: { f: { style: "standing", tintable: true, color: "#FF7A45", zipper: true } },
     hivis_windbreaker: { f: { style: "standing", tintable: false, color: "#1E2430", zipper: true } },
     cosmic_comet_windbreaker: { f: { style: "standing", tintable: false, color: "#161B29", zipper: true } },
     leader_carbon: { f: { style: "standing", tintable: false, color: "#22272F", accent: "#22D3EE", carbon: true, zipper: true } },
-    leader_mist: { f: { style: "standing", tintable: false, color: "#1E1B26", accent: "#A855F7", zipper: true } },
+    leader_mist: { f: { style: "standing", tintable: false, color: "#302D35", accent: "#A855F7", carbon: true, zipper: true } },
     raid_kraken_hoodie: {
       f: { style: "standing", tintable: false, color: "#161E2E", accent: "#22D3EE" },
       m: { style: "standing", tintable: false, color: "#161E2E", accent: "#22D3EE" }
@@ -34789,7 +34926,7 @@
     }
     return -1;
   }
-  function buildSkinnedCollarGeometry(hoodieMesh, gender, style) {
+  function buildSkinnedCollarGeometry(hoodieMesh, gender, style, carbonFit) {
     var loop = extractNeckLoop(hoodieMesh);
     if (!loop || loop.length < 8) return null;
     var isF = gender === "f";
@@ -34838,44 +34975,206 @@
     }
     ringPts[N].u = 1;
     ringPts[0].u = 0;
-    var R = 4;
-    var vCoords = [0, 0.42, 0.86, 1];
+    var isVarsity = style === "varsity";
+    var isCarbon = !!carbonFit && isF && style === "standing";
+    var R = isVarsity ? 5 : isCarbon ? 6 : 4;
+    var vCoords = isVarsity ? [0, 0.34, 0.62, 0.88, 1] : isCarbon ? [0, 0.26, 0.46, 0.7, 0.9, 1] : [0, 0.42, 0.86, 1];
     var positions = [];
     var uvs = [];
     var skinIndices = [];
     var skinWeights = [];
     var indices = [];
+    function ss3(a2, b2, x) {
+      var tt = Math.max(0, Math.min(1, (x - a2) / (b2 - a2)));
+      return tt * tt * (3 - 2 * tt);
+    }
     for (var ri = 0; ri < R; ri++) {
       for (var si = 0; si <= N; si++) {
         var rp = ringPts[si];
         var ca = Math.cos(rp.ang);
         var sa = Math.sin(rp.ang);
+        var absA = Math.abs(rp.ang);
         var yBase = ca >= 0 ? yBaseS + (yBaseF - yBaseS) * ca * ca : yBaseS + (yBaseB - yBaseS) * ca * ca;
         var hCol = ca >= 0 ? hSide + (hFront - hSide) * ca * ca : hSide + (hBack - hSide) * ca * ca;
         var nx = rxBase * sa;
         var nz = cz - rzBase * ca;
         var px2, py2, pz2, sIdx, sWgt;
-        if (ri === 0) {
-          if (style === "varsity") {
-            if (!isF && ca > 0.3) {
-              var fT = Math.min(1, (ca - 0.3) / 0.5);
-              px2 = rp.x + sa * 75e-4;
-              py2 = rp.y - (4e-3 + 0.016 * fT);
-              pz2 = rp.z - ca * (45e-4 + 6e-3 * fT);
+        if (isCarbon) {
+          var tiltC = -8e-3 * ca;
+          var yC = Math.max(rp.y + 4e-3, yBase - 2e-3 + tiltC);
+          var bx = 0.06 * sa, bz = cz - 0.056 * ca - (ca > 0 ? ca * 6e-3 : 0);
+          if (ri === 0) {
+            px2 = rp.x * 0.996;
+            py2 = rp.y - 0.011;
+            pz2 = rp.z - (ca > 0 ? ca * 55e-4 : 0);
+            sIdx = rp.si;
+            sWgt = rp.sw;
+          } else if (ri === 1) {
+            px2 = rp.x + (bx - rp.x) * 0.55;
+            pz2 = rp.z + (bz - rp.z) * 0.55 - (ca > 0 ? ca * 4e-3 : 0);
+            py2 = rp.y + (yC - rp.y) * 0.6 + 4e-3;
+            sIdx = collarSI;
+            sWgt = collarSW_base;
+          } else if (ri === 2) {
+            px2 = bx;
+            py2 = yC;
+            pz2 = bz;
+            sIdx = collarSI;
+            sWgt = collarSW_base;
+          } else if (ri === 3) {
+            px2 = 0.057 * sa;
+            py2 = yC + 0.018;
+            pz2 = cz - 0.053 * ca - (ca > 0 ? ca * 3e-3 : 0);
+            sIdx = collarSI;
+            sWgt = collarSW_base;
+          } else if (ri === 4) {
+            px2 = 0.054 * sa;
+            py2 = yC + hCol + 2e-3;
+            pz2 = cz - 0.05 * ca;
+            sIdx = collarSI;
+            sWgt = collarSW_top;
+          } else {
+            px2 = 0.044 * sa;
+            py2 = yC + hCol - 8e-3;
+            pz2 = cz - 0.041 * ca;
+            sIdx = collarSI;
+            sWgt = collarSW_top;
+          }
+        } else if (isVarsity) {
+          var openAngV = isF ? 0.6 : 0.38;
+          var frontSweep = ss3(openAngV, isF ? 1.22 : 1.2, absA);
+          var vTap = (isF ? 0.42 : 0.52) + (isF ? 0.58 : 0.48) * frontSweep;
+          var hVar = (isF ? 0.021 : 0.028) * (0.86 + 0.14 * Math.max(0, -ca));
+          var frontDip = ss3(0.25, 1, Math.max(0, ca));
+          var yColBase = yBase + (isF ? 1e-3 : 0.023) - frontDip * (isF ? 0.018 : 0.022);
+          var rOutX = rxBase * (isF ? 1.24 - 0.06 * frontDip : 1.26 - 0.1 * frontDip);
+          var rOutZ = rzBase * (isF ? 1.16 - 0.06 * frontDip : 1.2 - 0.08 * frontDip);
+          var rMidX = rxBase * (isF ? 1.1 - 0.06 * frontDip : 1.14 - 0.07 * frontDip);
+          var rMidZ = rzBase * (isF ? 1.06 - 0.05 * frontDip : 1.1 - 0.06 * frontDip);
+          var rTopX = rxBase * 0.95;
+          var rTopZ = rzBase * 0.94;
+          var rInX = rxBase * 0.84;
+          var rInZ = rzBase * 0.84;
+          if (ri === 0) {
+            var frontW = ss3(-0.15, 0.75, ca);
+            var backW = ss3(0.15, -0.75, ca);
+            var sideW = Math.abs(sa);
+            if (isF) {
+              px2 = rp.x;
+              py2 = rp.y - 55e-4 - frontW * 45e-4 + sideW * 2e-3;
+              pz2 = rp.z - Math.max(0, ca) * 8e-4 + backW * 2e-3;
+              var frontChestW = 1 - ss3(0.75, 1.25, absA);
+              if (ucIdx >= 0 && frontChestW > 1e-3) {
+                var bMap0 = {};
+                for (var bi0 = 0; bi0 < 4; bi0++) {
+                  var w0a = rp.sw[bi0] * (1 - frontChestW);
+                  if (w0a > 0) bMap0[rp.si[bi0]] = (bMap0[rp.si[bi0]] || 0) + w0a;
+                }
+                bMap0[ucIdx] = (bMap0[ucIdx] || 0) + frontChestW;
+                var p0s = Object.keys(bMap0).map(function(k) {
+                  return [parseInt(k, 10), bMap0[k]];
+                });
+                p0s.sort(function(a2, b2) {
+                  return b2[1] - a2[1];
+                });
+                sIdx = [0, 0, 0, 0];
+                sWgt = [0, 0, 0, 0];
+                var ws0 = 0;
+                for (var bj0 = 0; bj0 < Math.min(4, p0s.length); bj0++) {
+                  sIdx[bj0] = p0s[bj0][0];
+                  sWgt[bj0] = p0s[bj0][1];
+                  ws0 += p0s[bj0][1];
+                }
+                if (ws0 > 0) for (var bk0 = 0; bk0 < 4; bk0++) sWgt[bk0] /= ws0;
+              } else {
+                sIdx = rp.si;
+                sWgt = rp.sw;
+              }
             } else {
-              px2 = rp.x + sa * 0.011;
-              py2 = rp.y + 22e-4;
-              pz2 = rp.z + (ca < 0 ? -ca * 85e-4 : -ca * 35e-4);
+              var sealW = ss3(0.55, 0.95, absA) * (1 - ss3(1.85, 2.35, absA)) * ss3(0.05, 0.25, sa);
+              var pxF = rp.x + sa * 0.017 * (0.65 + 0.35 * sideW);
+              var pyF = rp.y - 5e-3 - frontW * 0.016 + sideW * 3e-3;
+              var pzF = rp.z - Math.max(0, ca) * (6e-3 + 7e-3 * frontW) + backW * 0.011;
+              var pxS = (rOutX + 0.026 + 0.012 * sideW) * sa;
+              var pyS = yColBase - 0.024 + 2e-3 * sideW;
+              var pzS = cz - (rOutZ + 0.016 * sideW + 4e-3 * backW) * ca;
+              px2 = pxF + (pxS - pxF) * sealW;
+              py2 = pyF + (pyS - pyF) * sealW;
+              pz2 = pzF + (pzS - pzF) * sealW;
+              if (sealW <= 1e-4) {
+                sIdx = rp.si;
+                sWgt = rp.sw;
+              } else if (sealW >= 0.9999) {
+                sIdx = collarSI;
+                sWgt = collarSW_base;
+              } else {
+                var bMap = {};
+                for (var bi = 0; bi < 4; bi++) {
+                  var w0 = rp.sw[bi] * (1 - sealW);
+                  if (w0 > 0) bMap[rp.si[bi]] = (bMap[rp.si[bi]] || 0) + w0;
+                  var w1 = collarSW_base[bi] * sealW;
+                  if (w1 > 0) bMap[collarSI[bi]] = (bMap[collarSI[bi]] || 0) + w1;
+                }
+                var pairs = Object.keys(bMap).map(function(k) {
+                  return [parseInt(k, 10), bMap[k]];
+                });
+                pairs.sort(function(a2, b2) {
+                  return b2[1] - a2[1];
+                });
+                sIdx = [0, 0, 0, 0];
+                sWgt = [0, 0, 0, 0];
+                var wSum = 0;
+                for (var bj = 0; bj < Math.min(4, pairs.length); bj++) {
+                  sIdx[bj] = pairs[bj][0];
+                  sWgt[bj] = pairs[bj][1];
+                  wSum += pairs[bj][1];
+                }
+                if (wSum > 0) {
+                  for (var bk = 0; bk < 4; bk++) sWgt[bk] /= wSum;
+                }
+              }
             }
-          } else if (style === "standing") {
+          } else if (ri === 1) {
+            var shirtZoneF = isF ? 1 - ss3(openAngV - 0.14, openAngV + 0.14, absA) : 0;
+            px2 = rOutX * sa;
+            py2 = yColBase + (isF ? shirtZoneF * 0.024 : 0);
+            pz2 = cz - rOutZ * ca - frontDip * (isF ? 55e-4 : 4e-3) - shirtZoneF * 35e-4;
+            sIdx = collarSI;
+            if (isF && nkIdx >= 0 && ucIdx >= 0) {
+              var nkW1 = 0.35 * ss3(0.65, 1.35, absA);
+              sWgt = [1 - nkW1, nkW1, 0, 0];
+            } else {
+              sWgt = collarSW_base;
+            }
+          } else if (ri === 2) {
+            px2 = rMidX * sa;
+            py2 = yColBase + hVar * 0.56 * vTap;
+            pz2 = cz - rMidZ * ca - frontDip * (isF ? 3e-3 : 3e-3);
+            sIdx = collarSI;
+            sWgt = collarSW_base;
+          } else if (ri === 3) {
+            px2 = rTopX * sa;
+            py2 = yColBase + hVar * vTap;
+            pz2 = cz - rTopZ * ca;
+            sIdx = collarSI;
+            sWgt = collarSW_top;
+          } else {
+            px2 = rInX * sa;
+            py2 = yColBase + Math.max(-2e-3, hVar * vTap - 0.011);
+            pz2 = cz - rInZ * ca;
+            sIdx = collarSI;
+            sWgt = collarSW_top;
+          }
+        } else if (ri === 0) {
+          if (style === "standing") {
             if (!isF && ca < 0.15) {
               px2 = rp.x * 1.16;
               py2 = rp.y - 8e-3;
               pz2 = rp.z + 0.014;
             } else if (isF) {
-              px2 = rp.x + sa * 6e-3;
-              py2 = rp.y - 8e-3;
-              pz2 = rp.z - (ca > 0 ? ca * 0.014 : ca * 4e-3);
+              px2 = rp.x * 0.996;
+              py2 = rp.y - 0.011;
+              pz2 = rp.z - (ca > 0 ? ca * 55e-4 : 0);
             } else {
               px2 = rp.x + sa * 5e-3;
               py2 = rp.y - 0.012;
@@ -34890,21 +35189,19 @@
           sWgt = rp.sw;
         } else if (ri === 1) {
           px2 = nx;
-          py2 = Math.max(rp.y + 4e-3, yBase) + (isF && style === "standing" && ca > 0 ? 5e-3 * ca : 0);
-          pz2 = style === "varsity" && ca > 0 ? nz - ca * 45e-4 : isF && style === "standing" && ca > 0 ? nz - ca * 9e-3 : nz;
+          py2 = Math.max(rp.y + 1e-3, yBase);
+          pz2 = isF && style === "standing" && ca > 0 ? nz - ca * 45e-4 : nz;
           sIdx = collarSI;
           sWgt = collarSW_base;
         } else if (ri === 2) {
-          var vTap = style === "varsity" ? Math.max(0.18, Math.min(1, (Math.abs(rp.ang) - 0.44) / 0.52)) : 1;
-          px2 = nx * (style === "varsity" ? 0.96 : 0.92);
-          py2 = Math.max(rp.y + 4e-3, yBase) + hCol * vTap;
-          pz2 = cz - rzBase * (style === "varsity" ? 0.96 : 0.92) * ca;
+          px2 = nx * 0.92;
+          py2 = Math.max(rp.y + 4e-3, yBase) + hCol;
+          pz2 = cz - rzBase * 0.92 * ca;
           sIdx = collarSI;
           sWgt = collarSW_top;
         } else {
-          var vTap3 = style === "varsity" ? Math.max(0.12, Math.min(1, (Math.abs(rp.ang) - 0.44) / 0.52)) : 1;
           px2 = nx * 0.86;
-          py2 = Math.max(rp.y + 4e-3, yBase) + Math.max(2e-3, hCol * vTap3 - 9e-3);
+          py2 = Math.max(rp.y + 4e-3, yBase) + Math.max(2e-3, hCol - 9e-3);
           pz2 = cz - rzBase * 0.86 * ca;
           sIdx = collarSI;
           sWgt = collarSW_top;
@@ -34918,9 +35215,10 @@
     var stride = N + 1;
     for (var ri2 = 0; ri2 < R - 1; ri2++) {
       for (var si2 = 0; si2 < N; si2++) {
-        if (style === "varsity" && ri2 >= 1) {
+        if (isVarsity && ri2 >= 1) {
           var angMid = 0.5 * (ringPts[si2].ang + ringPts[si2 + 1].ang);
-          if (Math.abs(angMid) < 0.46 && Math.abs(ringPts[si2].ang - ringPts[si2 + 1].ang) < 1) {
+          var openAngCut = isF ? 0.6 : 0.38;
+          if (Math.abs(angMid) < openAngCut && Math.abs(ringPts[si2].ang - ringPts[si2 + 1].ang) < 1) {
             continue;
           }
         }
@@ -34940,7 +35238,7 @@
     geo.computeVertexNormals();
     return geo;
   }
-  function buildCollarTexture(cfg, topColor) {
+  function buildCollarTexture(cfg, topColor, carbonFit) {
     var W = 256, H = 128;
     var cv = document.createElement("canvas");
     cv.width = W;
@@ -34958,7 +35256,7 @@
       }
     }
     var yWallTop = Math.round((1 - 0.88) * H);
-    var yWallBot = Math.round((1 - 0.42) * H);
+    var yWallBot = Math.round((1 - (cfg.style === "varsity" ? 0.34 : 0.42)) * H);
     for (var rx = 0; rx < W; rx += 3) {
       g.fillStyle = rx % 6 === 0 ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.04)";
       g.fillRect(rx, yWallTop, 1, yWallBot - yWallTop);
@@ -34971,12 +35269,12 @@
     }
     if (cfg.style === "varsity") {
       g.fillStyle = "rgba(0,0,0,0.18)";
-      var openU = Math.round(0.46 / (2 * Math.PI) * W);
+      var openU = Math.round(0.38 / (2 * Math.PI) * W);
       g.fillRect(0, yWallBot - 1, Math.round(W * 0.5) - openU, 2);
       g.fillRect(Math.round(W * 0.5) + openU, yWallBot - 1, W - (Math.round(W * 0.5) + openU), 2);
       g.fillStyle = cfg.stripe || "#F8FAFC";
-      g.fillRect(0, Math.round((1 - 0.81) * H), W, Math.round(0.085 * H));
-      g.fillRect(0, Math.round((1 - 0.63) * H), W, Math.round(0.085 * H));
+      g.fillRect(0, Math.round((1 - 0.79) * H), W, Math.round(0.105 * H));
+      g.fillRect(0, Math.round((1 - 0.56) * H), W, Math.round(0.105 * H));
     } else if (cfg.style === "standing") {
       if (cfg.accent) {
         g.fillStyle = cfg.accent;
@@ -34996,6 +35294,29 @@
             g.fillStyle = zy % 8 === 0 ? "#E2E8F0" : "#94A3B8";
             g.fillRect(zx - 2, zy, 4, 2);
           }
+        }
+      }
+      if (carbonFit && cfg.accent) {
+        g.fillStyle = baseHex;
+        g.fillRect(0, Math.round((1 - 0.89) * H), W, Math.round(0.095 * H));
+        var ty0 = Math.round((1 - 0.56) * H);
+        var th = Math.max(2, Math.round(0.055 * H));
+        for (var tx = 0; tx < W; tx++) {
+          var uu = tx / W;
+          var frontD = Math.abs(uu - 0.5);
+          var aTrim = Math.max(0, Math.min(1, (0.4 - frontD) / 0.16));
+          if (aTrim <= 0) continue;
+          g.globalAlpha = aTrim;
+          g.fillStyle = cfg.accent;
+          g.fillRect(tx, ty0, 1, th);
+        }
+        g.globalAlpha = 1;
+        if (cfg.zipper) {
+          var zxc = Math.round(W * 0.5);
+          g.fillStyle = "#0F1318";
+          g.fillRect(zxc - 3, Math.round(0.12 * H), 6, Math.round(0.88 * H));
+          g.fillStyle = "#64748B";
+          g.fillRect(zxc - 2, Math.round(0.12 * H), 3, Math.round(0.88 * H));
         }
       }
     } else if (cfg.style === "crew") {
@@ -35024,6 +35345,7 @@
     var mesh = null;
     var curKey = null;
     var curStyle = null;
+    var curCarbonFit = false;
     var curHoodie = null;
     var curTex = null;
     var curGeo = null;
@@ -35073,20 +35395,23 @@
           if (hu.shadeColor) curMat.uniforms.shadeColor = hu.shadeColor;
           if (hu.shadingShift) curMat.uniforms.shadingShift = hu.shadingShift;
           if (hu.shadingToony) curMat.uniforms.shadingToony = hu.shadingToony;
+          if (hu.litFactor) curMat.uniforms.litFactor = hu.litFactor;
         }
         return;
       }
-      if (curStyle !== entry.style || curHoodie !== hoodie || !curGeo) {
+      var wantCarbonFit = gender === "f" && !!(entry.carbon || lastTopId === "leader_mist");
+      if (curStyle !== entry.style || curHoodie !== hoodie || !curGeo || curCarbonFit !== wantCarbonFit) {
         disposeMesh();
-        curGeo = buildSkinnedCollarGeometry(hoodie, gender, entry.style);
+        curGeo = buildSkinnedCollarGeometry(hoodie, gender, entry.style, wantCarbonFit);
         if (!curGeo) return;
         curStyle = entry.style;
+        curCarbonFit = wantCarbonFit;
         curHoodie = hoodie;
       } else if (curTex) {
         curTex.dispose();
         curTex = null;
       }
-      curTex = buildCollarTexture(entry, lastTopColor);
+      curTex = buildCollarTexture(entry, lastTopColor, wantCarbonFit);
       var defShade = new Color().setRGB(0.64, 0.64, 0.72, LinearSRGBColorSpace);
       var defLDir = new Vector3(0, 0.22, -1).normalize();
       var defLCol = new Vector3(Math.PI, Math.PI, Math.PI);
@@ -35103,23 +35428,30 @@
             shadingToony: hu && hu.shadingToony ? hu.shadingToony : { value: 0.9 },
             lightDirView: hu && hu.lightDirView ? hu.lightDirView : { value: defLDir },
             lightColor: hu && hu.lightColor ? hu.lightColor : { value: defLCol },
+            litFactor: hu && hu.litFactor ? hu.litFactor : { value: new Vector3(1, 1, 1) },
             uVarsityUndershirt: { value: isVarsityU },
-            uUndershirtHalfW: { value: 0.0416 },
-            uUndershirtColor: { value: uCol }
+            uUndershirtHalfW: { value: gender === "f" || gender === "female" ? lastTopId === "cosmic_rocket_varsity" ? 0.0345 : 0.041 : 0.0416 },
+            uUndershirtColor: { value: uCol },
+            uCrewNeck: { value: new Vector4(isVarsityU > 0.5 && (gender === "f" || gender === "female") ? entry.tintable ? 2 : 1 : 0, 1.292, 6.2, lastTopId === "cosmic_rocket_varsity" && (gender === "f" || gender === "female") ? 1 : 0) }
           },
           side: DoubleSide
         });
       } else {
+        var isFemV = gender === "f" || gender === "female";
         curMat.uniforms.uMap.value = curTex;
         curMat.uniforms.uVarsityUndershirt.value = isVarsityU;
-        curMat.uniforms.uUndershirtHalfW.value = 0.0416;
+        curMat.uniforms.uUndershirtHalfW.value = isFemV ? lastTopId === "cosmic_rocket_varsity" ? 0.0345 : 0.041 : 0.0416;
         curMat.uniforms.uUndershirtColor.value.copy(uCol);
+        if (curMat.uniforms.uCrewNeck) {
+          curMat.uniforms.uCrewNeck.value.set(isVarsityU > 0.5 && isFemV ? entry.tintable ? 2 : 1 : 0, 1.292, 6.2, lastTopId === "cosmic_rocket_varsity" && isFemV ? 1 : 0);
+        }
         if (hu) {
           if (hu.shadeColor) curMat.uniforms.shadeColor = hu.shadeColor;
           if (hu.shadingShift) curMat.uniforms.shadingShift = hu.shadingShift;
           if (hu.shadingToony) curMat.uniforms.shadingToony = hu.shadingToony;
           if (hu.lightDirView) curMat.uniforms.lightDirView = hu.lightDirView;
           if (hu.lightColor) curMat.uniforms.lightColor = hu.lightColor;
+          if (hu.litFactor) curMat.uniforms.litFactor = hu.litFactor;
         }
         curMat.needsUpdate = true;
       }
@@ -35187,15 +35519,15 @@
         var jt = smooth(0.54, 1, au);
         fxMag = lerp2(fxMag, 0.072 * scaleX, jt * 0.88);
       }
-      var fyBot = isFemale ? -0.138 : -0.134;
+      var fyBot = isFemale ? -0.184 : -0.176;
       var fyTop = 0.214;
       var fy = lerp2(fyTop, fyBot, cosCurve) * scaleY + yOff;
       var cheekRecess = Math.sin(clamp2((au - 0.08) / 0.74, 0, 1) * Math.PI);
-      var fz = 0.088 - 0.014 * cheekRecess - (isFemale ? 0.032 : 0.054) * drapeT;
-      var by = (0.226 - 0.358 * Math.pow(cosCurve, 0.88)) * scaleY + yOff;
+      var fz = 0.088 - 0.014 * cheekRecess - (isFemale ? 0.016 : 0.036) * drapeT;
+      var by = (0.226 - (isFemale ? 0.438 : 0.43) * Math.pow(cosCurve, 0.88)) * scaleY + yOff;
       var skullBack = Math.pow(Math.sin(Math.min(1, au / 0.42) * Math.PI * 0.5), 0.78);
       var napeCurve = smooth(0.46, 1, au);
-      var bz = -0.014 - 0.13 * skullBack + 0.054 * Math.pow(napeCurve, 1.35);
+      var bz = -0.014 - (isFemale ? 0.13 : 0.138) * skullBack + (isFemale ? 0.094 : 0.09) * Math.pow(napeCurve, 1.08);
       var domeW = Math.pow(Math.sin(Math.min(1, au / 0.45) * Math.PI * 0.5), 0.68) * 0.128 * scaleX;
       var sideEnv = domeW - 8e-3 * neckDip * scaleX + (isFemale ? 0.01 : 0.028) * Math.pow(drapeT, 1.15) * scaleX;
       var sideMix = smooth(0, 0.24, v);
@@ -35207,10 +35539,10 @@
       var x = su * xMag;
       var y = fy * (1 - sv) + by * sv;
       y += midBell * 0.014 * Math.max(0, ca + 0.25) * (1 - drapeT) * scaleY;
-      y -= drapeT * (0.01 * midBell) * scaleY;
+      y -= drapeT * ((isFemale ? 0.024 : 0.02) * midBell) * scaleY;
       var z = fz * (1 - sv) + bz * sv;
       z -= midBell * 0.01 * (1 - 0.55 * drapeT) * (0.35 + 0.65 * Math.sin(au * Math.PI));
-      z += collarEdge * (8e-3 * midBell);
+      z += collarEdge * ((isFemale ? 0.022 : 0.018) * midBell) + drapeT * (1 - sv) * (isFemale ? 0.016 : 0.012);
       var clothFold = Math.sin(au * Math.PI * 3) * 18e-4 * neckDip * sv;
       if (inset !== 0 || clothFold !== 0) {
         var dx = x - C2[0], dy = y - C2[1], dz = z - C2[2];
@@ -35777,13 +36109,13 @@
     var geoWhite = new SphereGeometry(0.025, 20, 16);
     var geoPupil = new SphereGeometry(0.0145, 16, 12);
     var geoHi = new SphereGeometry(46e-4, 10, 8);
-    var xOff = isFem ? 0.056 : 0.066;
-    var yOff = isFem ? 0.132 : 0.146;
-    var zOff = isFem ? -0.132 : -0.148;
+    var xOff = isFem ? 0.052 : 0.06;
+    var yOff = isFem ? 0.128 : 0.142;
+    var zOff = isFem ? -0.086 : -0.094;
     [-1, 1].forEach(function(side) {
       var eye = new Group();
       eye.position.set(side * xOff, yOff, zOff);
-      eye.rotation.set(0.3, Math.PI - side * 0.24, side * 0.12);
+      eye.rotation.set(0.24, Math.PI - side * 0.22, side * 0.1);
       var sock = new Mesh(geoSocket, greenMat);
       sock.scale.set(1.08, 1.04, 0.92);
       eye.add(sock);
@@ -37247,11 +37579,17 @@
     if (!m || !m.isShaderMaterial) return false;
     var n = m.name || "";
     if (/Beard|Brow|Eye|Face/i.test(n)) return false;
-    return m.userData && m.userData.slot === "hair" || /HAIR/.test(n);
+    return m.userData && (m.userData.slot === "hair" || m.userData.slot === "hair_tie") || /HAIR/.test(n);
+  }
+  function isHeadSkin(o, m) {
+    if (!o || !m || !m.isShaderMaterial) return false;
+    if (/_outline$/.test(o.name || "")) return false;
+    return /(?:Face|Body)_00_SKIN/.test(m.name || "");
   }
   function createHatHair(getModelRoot, F, female) {
     var hat = null;
     var saved = /* @__PURE__ */ new Map();
+    var savedSkin = /* @__PURE__ */ new Map();
     var hookedScene = null;
     var previousSceneHook = null;
     var disposed = false;
@@ -37260,6 +37598,9 @@
     var shape = { value: new Vector3(0.13, 0.13, 0.04) };
     var toMesh = { value: new Matrix4() };
     var taper = { value: new Vector3(0, 0, 0.08) };
+    var scalpMode = { value: 0 };
+    var scalpColor = { value: new Color(0.08, 0.07, 0.06) };
+    var scalpInfo = { bald: false, kind: "bare" };
     var hookedMeshes = /* @__PURE__ */ new Map();
     function hookMesh(o) {
       if (hookedMeshes.has(o)) return;
@@ -37281,29 +37622,144 @@
       delete m.uniforms.uHatHairTaper;
       m.needsUpdate = true;
     }
+    function restoreSkinMaterial(m, s) {
+      m.vertexShader = s.vertexShader;
+      m.fragmentShader = s.fragmentShader;
+      delete m.uniforms.uHatHairMatrix;
+      delete m.uniforms.uHatScalpMode;
+      delete m.uniforms.uHatScalpColor;
+      m.needsUpdate = true;
+    }
     function restore() {
       saved.forEach(function(s, m) {
         restoreMaterial(m, s);
       });
       saved.clear();
+      savedSkin.forEach(function(s, m) {
+        restoreSkinMaterial(m, s);
+      });
+      savedSkin.clear();
       hookedMeshes.forEach(function(s, o) {
         if (o.onBeforeRender === s.hook) o.onBeforeRender = s.previous;
       });
       hookedMeshes.clear();
+    }
+    function patchHeadSkin(m) {
+      if (savedSkin.has(m)) return;
+      var vs = m.vertexShader, fs = m.fragmentShader;
+      if (vs.indexOf("#include <project_vertex>") < 0 || fs.indexOf("gl_FragColor = vec4(col,") < 0) return;
+      savedSkin.set(m, { vertexShader: vs, fragmentShader: fs });
+      m.vertexShader = "uniform mat4 uHatHairMatrix;\nvarying vec3 vHatScalpP;\n" + vs.replace("#include <project_vertex>", "vHatScalpP = (uHatHairMatrix * modelMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_vertex>");
+      var scalpCode = [
+        "if (uHatScalpMode > 0.5) {",
+        "  float _sZ = vHatScalpP.z;",
+        "  float _sX = abs(vHatScalpP.x);",
+        "  float _yCut = 1.0;",
+        "  if (uHatScalpMode < 1.5) {",
+        "    // Field hat (non-fade): tucked cleanly under field brim (-0.024..-0.040), deeper at temples & rear brim",
+        "    float _backW = smoothstep(-0.02, 0.06, _sZ);",
+        "    float _sideW = smoothstep(0.03, 0.085, _sX) * (1.0 - _backW);",
+        "    _yCut = mix(-0.022, -0.042, _backW) - 0.008 * _sideW;",
+        "  } else if (uHatScalpMode < 2.5) {",
+        "    // Bucket hat (non-fade): tucked cleanly under lower bucket brim (-0.032..-0.056), sealing bun rear brim & curly temple",
+        "    float _backW = smoothstep(-0.02, 0.06, _sZ);",
+        "    float _sideW = smoothstep(0.03, 0.085, _sX) * (1.0 - _backW);",
+        "    _yCut = mix(-0.032, -0.056, _backW) - 0.010 * _sideW;",
+        "  } else if (uHatScalpMode < 3.5) {",
+        "    // Field hat High Fade: keep approved fade gradient & forehead clean; only seal right at/above rim",
+        "    float _frontW = smoothstep(0.0, -0.06, _sZ);",
+        "    _yCut = mix(-0.070, -0.011, _frontW);",
+        "  } else {",
+        "    // Bucket hat High Fade: seal only right at/above bucket rim, preserving fade sides/forehead",
+        "    float _frontW = smoothstep(0.0, -0.06, _sZ);",
+        "    _yCut = mix(-0.080, -0.018, _frontW);",
+        "  }",
+        "  float _sCov = (length(vHatScalpP.xz) < 0.16) ? smoothstep(_yCut - 0.002, _yCut + 0.003, vHatScalpP.y) : 0.0;",
+        "  if (uHatScalpMode > 2.5) {",
+        "    // Fade: soft darkening toward the brim, no solid band and no hard edge.",
+        "    float _fFrontW = smoothstep(0.0, -0.06, _sZ);",
+        "    float _fBrim = (uHatScalpMode < 3.5) ? mix(-0.018, -0.011, _fFrontW) : mix(-0.025, -0.018, _fFrontW);",
+        "    float _fGrad = smoothstep(_fBrim - 0.070, _fBrim - 0.018, vHatScalpP.y);",
+        "    float _fBack = smoothstep(-0.055, 0.015, _sZ);",
+        "    _sCov = (length(vHatScalpP.xz) < 0.16) ? 0.80 * _fGrad * _fBack : 0.0;",
+        "  }",
+        "  col = mix(col, uHatScalpColor, _sCov);",
+        "}",
+        "gl_FragColor = vec4(col,"
+      ].join("\n");
+      m.fragmentShader = "uniform float uHatScalpMode;\nuniform vec3 uHatScalpColor;\nvarying vec3 vHatScalpP;\n" + fs.replace("gl_FragColor = vec4(col,", scalpCode);
+      m.uniforms.uHatHairMatrix = matrix;
+      m.uniforms.uHatScalpMode = scalpMode;
+      m.uniforms.uHatScalpColor = scalpColor;
+      m.needsUpdate = true;
     }
     function patch(m) {
       if (saved.has(m)) return;
       var vs = m.vertexShader, fs = m.fragmentShader;
       if (vs.indexOf("#include <project_vertex>") < 0 || fs.indexOf("void main() {") < 0) return;
       saved.set(m, { vertexShader: vs, fragmentShader: fs });
+      var isScalpBuzz = !!(m.userData && m.userData.isScalpHair) || !female && /HairBack_00_HAIR/.test(m.name || "");
+      var isFadeHair = !!(m.userData && m.userData.isFadeHair);
+      if (isScalpBuzz) {
+        var buzzVert = [
+          "vec3 hatHairP = (uHatHairMatrix * modelMatrix * vec4(transformed, 1.0)).xyz;",
+          "vHatHairY = hatHairP.y;",
+          "vHatHairP = hatHairP;",
+          "bool buzzIsField = (uHatHairShape.z > 0.001 && uHatHairShape.z < 0.005);",
+          "float buzzInFwdOpen = (uHatHairShape.z > 0.010) ? smoothstep(0.02, 0.05, hatHairP.z) * (1.0 - smoothstep(0.056, 0.072, abs(hatHairP.x))) : 0.0;",
+          "float buzzTuck = buzzIsField ? smoothstep(-0.008, 0.012, hatHairP.y) : smoothstep(-0.058, -0.034, hatHairP.y);",
+          "float buzzLim = buzzIsField ? 0.995 : mix(0.945, 1.005, buzzInFwdOpen);",
+          "vec2 buzzRad = hatHairP.xz / uHatHairShape.xy;",
+          "float buzzR = length(buzzRad);",
+          "if (buzzTuck > 0.0 && buzzR > buzzLim) {",
+          "  float buzzScale = mix(1.0, buzzLim / buzzR, buzzTuck);",
+          "  vec3 buzzDelta = vec3(hatHairP.x * (buzzScale - 1.0), 0.0, hatHairP.z * (buzzScale - 1.0));",
+          "  transformed += (uHatHairToMesh * vec4(buzzDelta, 0.0)).xyz;",
+          "}",
+          "#include <project_vertex>"
+        ].join("\n");
+        m.vertexShader = "uniform mat4 uHatHairMatrix;\nuniform mat4 uHatHairToMesh;\nuniform float uHatHairCut;\nuniform vec3 uHatHairShape;\nvarying float vHatHairY;\nvarying vec3 vHatHairP;\n" + vs.replace("#include <project_vertex>", buzzVert);
+        var buzzCutGuard = "void main() {\n  float _inFwdOpen = (uHatHairShape.z > 0.010) ? smoothstep(0.02, 0.05, vHatHairP.z) * (1.0 - smoothstep(0.056, 0.072, abs(vHatHairP.x))) : 0.0;\n  if (vHatHairY > uHatHairCut + " + (female ? "0.001" : "0.006") + " + _inFwdOpen * 0.065) discard;";
+        var newFs = "uniform float uHatHairCut;\nuniform vec3 uHatHairShape;\nvarying float vHatHairY;\nvarying vec3 vHatHairP;\n" + fs.replace("void main() {", buzzCutGuard);
+        if (isFadeHair && newFs.indexOf("gl_FragColor = vec4(col, diffuseColor.a);") >= 0) {
+          var fadeRimBoost = [
+            "{",
+            "  bool _isFieldRim = (uHatHairShape.z > 0.001 && uHatHairShape.z < 0.005);",
+            "  float _zFade = _isFieldRim ? smoothstep(0.018, 0.068, vHatHairP.z) : smoothstep(-0.012, 0.036, vHatHairP.z);",
+            "  float _rimZone = smoothstep(-0.082, -0.036, vHatHairY) * _zFade;",
+            "  float _hasHair = smoothstep(0.12, 0.36, diffuseColor.a);",
+            "  float _exp = _isFieldRim ? 0.58 : 0.38;",
+            "  diffuseColor.a = mix(diffuseColor.a, max(diffuseColor.a, pow(max(diffuseColor.a, 0.0001), _exp)), _rimZone * _hasHair);",
+            "}",
+            "gl_FragColor = vec4(col, diffuseColor.a);"
+          ].join("\n  ");
+          newFs = newFs.replace("gl_FragColor = vec4(col, diffuseColor.a);", fadeRimBoost);
+        }
+        m.fragmentShader = newFs;
+        m.uniforms.uHatHairMatrix = matrix;
+        m.uniforms.uHatHairCut = cut;
+        m.uniforms.uHatHairShape = shape;
+        m.uniforms.uHatHairToMesh = toMesh;
+        m.needsUpdate = true;
+        return;
+      }
+      var isFemaleHairBack = female && /HairBack_00_HAIR/.test(m.name || "");
       var tuck = [
         "vec3 hatHairP = (uHatHairMatrix * modelMatrix * vec4(transformed, 1.0)).xyz;",
-        "vHatHairY = hatHairP.y;",
-        "float hatHairTuck = smoothstep(-0.024, 0.001, hatHairP.y);",
+        "vHatHairY = hatHairP.y - smoothstep(-0.01, 0.06, hatHairP.z) * 0.024 - ((uHatHairShape.z < -0.010) ? smoothstep(-0.02, -0.05, hatHairP.z) * (1.0 - smoothstep(0.042, 0.056, abs(hatHairP.x))) * 0.042 : 0.0);",
+        "bool isCapRim = (abs(uHatHairShape.z) > 0.010);",
+        "bool isFieldRim = (uHatHairShape.z > 0.001 && uHatHairShape.z < 0.005);",
         "vec2 hatHairRadial = hatHairP.xz / uHatHairShape.xy;",
         "float hatHairR = length(hatHairRadial);",
-        "if (hatHairTuck > 0.0 && hatHairR > 0.72) {",
-        "  float hatHairLimit = 0.72 + 0.08 * (1.0 - exp(-(hatHairR - 0.72) / 0.08));",
+        "float hatHairSide = abs(hatHairRadial.x) / max(hatHairR, 0.0001);",
+        "float capRimDrop = isCapRim ? (0.007 * smoothstep(-0.015, 0.035, hatHairP.z)) : 0.0;",
+        "float backCapFrontOpen = (uHatHairShape.z < -0.010) ? smoothstep(-0.02, -0.05, hatHairP.z) * (1.0 - smoothstep(0.042, 0.056, abs(hatHairP.x))) : 0.0;",
+        "float fieldFrontLift = isFieldRim ? (0.008 * (1.0 - hatHairSide * hatHairSide) * smoothstep(-0.02, 0.04, -hatHairP.z)) : 0.0;",
+        isFemaleHairBack ? "float hatHairTuck = smoothstep(uHatHairCut - 0.032 + fieldFrontLift + backCapFrontOpen * 0.014, uHatHairCut - 0.012 + fieldFrontLift + backCapFrontOpen * 0.014, hatHairP.y);" : "float hatHairTuck = smoothstep(uHatHairCut - 0.050 - capRimDrop + fieldFrontLift + backCapFrontOpen * 0.014, uHatHairCut - 0.024 - capRimDrop + fieldFrontLift + backCapFrontOpen * 0.014, hatHairP.y);",
+        isFemaleHairBack ? "float hatHairBase = 0.96;" : "float hatHairBase = mix(isFieldRim ? 0.75 : 0.72, 0.84, hatHairSide * hatHairSide);",
+        "float hatHairSpan = 0.04;",
+        "if (hatHairTuck > 0.0 && hatHairR > hatHairBase) {",
+        "  float hatHairLimit = hatHairBase + hatHairSpan * (1.0 - exp(-(hatHairR - hatHairBase) / hatHairSpan));",
         "  float hatHairScale = mix(1.0, hatHairLimit / hatHairR, hatHairTuck);",
         "  vec3 hatHairDelta = vec3(hatHairP.x * (hatHairScale - 1.0), 0.0, hatHairP.z * (hatHairScale - 1.0));",
         "  transformed += (uHatHairToMesh * vec4(hatHairDelta, 0.0)).xyz;",
@@ -37336,54 +37792,46 @@
       var rx = F ? F.headRx : 0.124, rz = F ? F.headRz : 0.124;
       var isField = FIELD_HATS.indexOf(id) >= 0;
       taper.value.set(0, 0, 0.08);
-      shape.value.set(100, 100, 0.035);
+      shape.value.set(100, 100, 0);
       if (female) {
         if (CAPS.indexOf(id) >= 0) {
-          shape.value.set(rx * 1.005, rz * 1.015, 0.045);
+          var capOpenSignF = id === "cap_back" || id === "cosmic_planet_backcap" ? -0.016 : 0.016;
+          shape.value.set(rx * 1.005, rz * 1.015, capOpenSignF);
           taper.value.set(rx * 1.02, rz * 1.025, 0.1);
         }
         if (/beanie/.test(id)) {
-          shape.value.set(rx * 1, rz * 1.01, 0.045);
+          shape.value.set(rx * 1, rz * 1.01, 0);
           taper.value.set(rx * 1.015, rz * 1.02, 0.1);
         } else if (isField) {
-          shape.value.set(rx * 1.06, rx * 1.06, 0.045);
+          shape.value.set(rx * 1, rz * 1.01, 2e-3);
+          taper.value.set(rx * 1.015, rz * 1.02, 0.1);
         } else if (id === "nwc_bucket" || id === "cosmic_moon_bucket") {
-          shape.value.set(rx * 1.06, rx * 1.06, 0.05);
+          shape.value.set(rx * 0.988, rz * 0.992, 0);
+          taper.value.set(rx * 1.008, rz * 1.012, 0.1);
+        } else if (id === "santa_hat") {
+          shape.value.set(rx * 0.96, rz * 0.98, 0);
+          taper.value.set(rx * 0.98, rz * 1, 0.1);
         }
       } else {
         if (isField) {
-          taper.value.set(0, 0, 0.08);
-          shape.value.set(100, 100, 0.045);
+          shape.value.set(rx * 0.96, rz * 0.96, 2e-3);
+          taper.value.set(rx * 0.98, rz * 0.98, 0.11);
         } else if (CAPS.indexOf(id) >= 0) {
-          shape.value.set(rx * 0.995, rz * 1, 0.048);
+          var capOpenSignM = id === "cap_back" || id === "cosmic_planet_backcap" ? -0.016 : 0.016;
+          shape.value.set(rx * 0.995, rz * 1, capOpenSignM);
           taper.value.set(rx * 1.005, rz * 1.01, 0.12);
         } else if (/beanie/.test(id)) {
-          shape.value.set(rx * 0.995, rz * 1, 0.048);
+          shape.value.set(rx * 0.995, rz * 1, 0);
           taper.value.set(rx * 1.005, rz * 1.01, 0.12);
         } else if (id === "nwc_bucket" || id === "cosmic_moon_bucket") {
-          shape.value.set(rx * 1, rx * 1, 0.05);
-          taper.value.set(rx * 1.02, rz * 1.02, 0.11);
+          shape.value.set(rx * 0.96, rz * 0.96, 0);
+          taper.value.set(rx * 0.98, rz * 0.98, 0.11);
         } else if (id === "santa_hat") {
-          taper.value.set(rx * 0.98, rz * 1, 0.11);
+          shape.value.set(rx * 0.96, rz * 0.98, 0);
+          taper.value.set(rx * 0.98, rz * 1, 0.1);
         } else {
-          shape.value.set(rx * 0.98, rz * 1, 0.045);
+          shape.value.set(rx * 0.98, rz * 1, 0);
           taper.value.set(rx * 1, rz * 1.02, 0.11);
-        }
-      }
-      if (id === "santa_hat" && h.children.length) {
-        var group = h.children[0];
-        var band = group.children && group.children[0];
-        if (band && band.isMesh && band.geometry) {
-          if (!band.geometry.boundingBox) band.geometry.computeBoundingBox();
-          group.updateMatrix();
-          band.updateMatrix();
-          var box = band.geometry.boundingBox.clone();
-          box.applyMatrix4(new Matrix4().multiplyMatrices(group.matrix, band.matrix));
-          shape.value.set(
-            (box.max.x - box.min.x) * 0.5 * 0.9,
-            (box.max.z - box.min.z) * 0.5 * 0.9,
-            0.04
-          );
         }
       }
       if (h.userData && h.userData.hairRadii) {
@@ -37393,10 +37841,11 @@
     }
     function measureCut(h) {
       var id = h.name.replace(/^Step3Hat_/, "");
-      if (/beanie/.test(id)) return 8e-3;
-      if (CAPS.indexOf(id) >= 0) return 6e-3;
-      if (id === "nwc_bucket" || id === "cosmic_moon_bucket") return 6e-3;
-      if (FIELD_HATS.indexOf(id) >= 0) return 4e-3;
+      if (/beanie/.test(id)) return 4e-3;
+      if (CAPS.indexOf(id) >= 0) return 1e-3;
+      if (id === "nwc_bucket" || id === "cosmic_moon_bucket") return 4e-3;
+      if (FIELD_HATS.indexOf(id) >= 0) return 0.018;
+      if (id === "santa_hat") return 0.016;
       if (h.userData && typeof h.userData.hairCutY === "number") return Math.max(0.012, h.userData.hairCutY + 0.036);
       if (!female) {
         if (FIELD_HATS.indexOf(id) >= 0) return 6e-3;
@@ -37443,7 +37892,13 @@
         if (saved.size) restore();
         return;
       }
+      var idNow = hat.name.replace(/^Step3Hat_/, "");
+      var isFieldNow = FIELD_HATS.indexOf(idNow) >= 0;
+      var isBucketNow = idNow === "nwc_bucket" || idNow === "cosmic_moon_bucket";
+      var wantScalp = !scalpInfo.bald && (isFieldNow || isBucketNow);
+      scalpMode.value = !wantScalp ? 0 : scalpInfo.kind === "fade" ? isBucketNow ? 4 : 3 : isBucketNow ? 2 : 1;
       var present = /* @__PURE__ */ new Set();
+      var presentSkin = /* @__PURE__ */ new Set();
       root.traverse(function(o) {
         if (!o.isMesh || !o.material) return;
         var mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -37453,6 +37908,9 @@
             present.add(m);
             patch(m);
             hookMesh(o);
+          } else if (wantScalp && isHeadSkin(o, m)) {
+            presentSkin.add(m);
+            patchHeadSkin(m);
           }
         }
       });
@@ -37460,6 +37918,12 @@
         if (!present.has(m)) {
           restoreMaterial(m, s);
           saved.delete(m);
+        }
+      });
+      savedSkin.forEach(function(s, m) {
+        if (!presentSkin.has(m)) {
+          restoreSkinMaterial(m, s);
+          savedSkin.delete(m);
         }
       });
       hookedMeshes.forEach(function(s, o) {
@@ -37496,6 +37960,11 @@
       setHat: function(h) {
         hat = h || null;
         sync();
+      },
+      setScalpInfo: function(color, bald, kind) {
+        if (color) scalpColor.value.copy(color);
+        scalpInfo.bald = !!bald;
+        scalpInfo.kind = kind || "bare";
       },
       tick: sync,
       dispose: function() {
@@ -37751,6 +38220,8 @@
       var a = u * TAU;
       var p = crownPoint(P, v, a, P.thick);
       return [p[0], p[1], p[2], u, 1 - v];
+    }, function(u, v) {
+      return inOpening(P, u * TAU, v);
     });
     return g;
   }
@@ -37760,6 +38231,8 @@
       var a = u * TAU;
       var p = crownPoint(P, 1, a, v * P.thick);
       return [p[0], p[1], p[2], u, v];
+    }, function(u) {
+      return inOpening(P, u * TAU, 1);
     });
   }
   function openingWallGeo(P) {
@@ -38055,6 +38528,18 @@
     g.scale(1, 0.55, 1);
     return g;
   }
+  function openingBackGeo(P, isBack) {
+    var NA = 24, NT = 12;
+    var top = Math.max(0.05, P.openTop - 0.03);
+    var bot = 1;
+    return buildGrid(NA, NT, function(u, v) {
+      var t = top + (bot - top) * v;
+      var hw = openingHalfWidth(P, Math.min(1, t + 0.02)) + 0.12;
+      var a = Math.PI + (u * 2 - 1) * hw;
+      var p = crownPoint(P, t, a, P.thick + (isBack ? 6e-3 : 3e-3));
+      return [p[0], p[1], p[2], u, 1 - v];
+    });
+  }
   function buildCap(THREE_, ctx) {
     var P = ctx.P;
     var addMesh = ctx.addMesh;
@@ -38064,6 +38549,11 @@
     addMesh("hat", parent, crownInnerGeo(P), mats.inner);
     addMesh("hat", parent, rimEdgeGeo(P), mats.crown);
     addMesh("hat", parent, openingWallGeo(P), mats.crown);
+    if (mats.openBack) {
+      var obMesh = addMesh("hat", parent, openingBackGeo(P, !!ctx.isBack), mats.openBack);
+      obMesh.userData.isCapOpenBack = true;
+      if (ctx.onOpenBack) ctx.onOpenBack(obMesh);
+    }
     for (var s = 0; s < 6; s++) {
       var a = s * Math.PI / 3;
       var t1 = 0.985;
@@ -38422,7 +38912,7 @@
     "}"
   ].join("\n");
   var WHITE_TEX = null;
-  function getWhiteTex2() {
+  function getWhiteTex() {
     if (WHITE_TEX) return WHITE_TEX;
     var d = new Uint8Array([255, 255, 255, 255]);
     WHITE_TEX = new DataTexture(d, 1, 1, RGBAFormat);
@@ -39623,30 +40113,203 @@
     var pulseMats = [];
     var galaxyMats = [];
     var hairLinerMats = [];
+    var capOpenBackMeshes = [];
+    var hairLinerMeshes = [];
+    function isPilotBald() {
+      var root = getModelRoot();
+      if (!root) return false;
+      var hasHair = false;
+      root.traverse(function(o) {
+        if (hasHair || !o.isMesh || !o.material) return;
+        for (var p = o; p; p = p.parent) {
+          if (!p.visible) return;
+        }
+        var ms = Array.isArray(o.material) ? o.material : [o.material];
+        for (var i = 0; i < ms.length; i++) {
+          var m = ms[i];
+          if (!m || !m.isShaderMaterial) continue;
+          var n = m.name || "";
+          if (/Beard|Brow|Eye|Face/i.test(n)) continue;
+          if (m.userData && m.userData.slot === "hair" || /HAIR/.test(n)) {
+            hasHair = true;
+            return;
+          }
+        }
+      });
+      return !hasHair;
+    }
+    var hairSampleCanvas = null;
+    function sampleRenderedHairColor() {
+      var fallback = linColor(getHairColor() || "#1A1512");
+      var root = getModelRoot();
+      if (!root || typeof document === "undefined") return fallback;
+      var bestMat = null;
+      root.traverse(function(o) {
+        if (!o.isMesh || !o.material) return;
+        for (var p = o; p; p = p.parent) {
+          if (!p.visible) return;
+        }
+        var ms = Array.isArray(o.material) ? o.material : [o.material];
+        for (var i = 0; i < ms.length; i++) {
+          var m = ms[i];
+          if (!m || !m.isShaderMaterial) continue;
+          var n = m.name || "";
+          if (/Beard|Brow|Eye|Face|Tie/i.test(n)) continue;
+          if (m.userData && m.userData.slot === "hair_tie") continue;
+          if (m.userData && m.userData.slot === "hair" || /HAIR/.test(n)) {
+            if (!bestMat || bestMat.transparent && !m.transparent) bestMat = m;
+          }
+        }
+      });
+      if (!bestMat || !bestMat.uniforms) return fallback;
+      try {
+        var tex = bestMat.uniforms.map && bestMat.uniforms.map.value;
+        var img = tex && tex.image;
+        if (img && (img.width || img.naturalWidth)) {
+          if (!hairSampleCanvas) {
+            hairSampleCanvas = document.createElement("canvas");
+            hairSampleCanvas.width = 8;
+            hairSampleCanvas.height = 8;
+          }
+          var ctx2 = hairSampleCanvas.getContext("2d");
+          ctx2.clearRect(0, 0, 8, 8);
+          ctx2.drawImage(img, 0, 0, 8, 8);
+          var d = ctx2.getImageData(0, 0, 8, 8).data;
+          var sr = 0, sg = 0, sb = 0, cnt = 0;
+          for (var k = 0; k < d.length; k += 4) {
+            if (d[k + 3] > 200) {
+              sr += d[k];
+              sg += d[k + 1];
+              sb += d[k + 2];
+              cnt++;
+            }
+          }
+          if (cnt > 0) {
+            var c = new Color();
+            c.setRGB(sr / cnt / 255, sg / cnt / 255, sb / cnt / 255, SRGBColorSpace);
+            var lf = bestMat.uniforms.litFactor && bestMat.uniforms.litFactor.value;
+            if (lf && lf.isColor) c.multiply(lf);
+            else if (lf && typeof lf.x === "number") {
+              c.r *= lf.x;
+              c.g *= lf.y;
+              c.b *= lf.z;
+            }
+            return c;
+          }
+        }
+      } catch (e) {
+      }
+      return fallback;
+    }
+    function classifyCapHair() {
+      var root = getModelRoot();
+      if (!root) return "bare";
+      var names = [];
+      var maleCustomStyle = null;
+      var femaleCustomStyle = null;
+      root.traverse(function(o) {
+        if (!o.isMesh || !o.material) return;
+        for (var p = o; p; p = p.parent) {
+          if (!p.visible) return;
+          if (p.name === "MaleClosetHair" && p.userData && p.userData.hairStyle) maleCustomStyle = p.userData.hairStyle;
+          if (/^FemaleHairStyle_/.test(p.name || "")) femaleCustomStyle = p.name.slice("FemaleHairStyle_".length);
+        }
+        var ms = Array.isArray(o.material) ? o.material : [o.material];
+        var hair = false;
+        for (var i = 0; i < ms.length; i++) {
+          var m = ms[i];
+          if (!m) continue;
+          var n = m.name || "";
+          if (/Beard|Brow|Eye|Face|Tie/i.test(n)) continue;
+          if (m.userData && m.userData.slot === "hair" || /HAIR/.test(n)) hair = true;
+        }
+        if (hair) names.push((o.name || "") + "<" + (o.parent && o.parent.name || "") + ">");
+      });
+      if (!names.length) return "bald";
+      if (maleCustomStyle) {
+        if (maleCustomStyle === "fade") return "fade";
+        if (maleCustomStyle === "spiky" || maleCustomStyle === "long_straight" || maleCustomStyle === "long_wavy" || maleCustomStyle === "twintails") return "full_bangs";
+        return "bare";
+      }
+      if (femaleCustomStyle) {
+        if (femaleCustomStyle === "fade") return "fade";
+        if (femaleCustomStyle === "spiky" || femaleCustomStyle === "wolf") return "full_bangs";
+        return "bare";
+      }
+      var all = names.join("|");
+      if (/fade_sides|strand_top/.test(all)) return "fade";
+      if (/Hair01_|Hair02_|Hair05_/.test(all)) return "full_bangs";
+      return "bare";
+    }
     function syncHairLinerColor() {
-      if (!hairLinerMats.length) return;
-      var hc = linColor(getHairColor() || "#1A1512");
-      for (var i = 0; i < hairLinerMats.length; i++) {
-        var hm = hairLinerMats[i];
-        if (hm && hm.uniforms && hm.uniforms.uColor) hm.uniforms.uColor.value.copy(hc);
+      if (hairLinerMats.length) {
+        var hc = sampleRenderedHairColor();
+        for (var i = 0; i < hairLinerMats.length; i++) {
+          var hm = hairLinerMats[i];
+          if (hm && hm.uniforms && hm.uniforms.uColor) hm.uniforms.uColor.value.copy(hc);
+        }
+      }
+      var baldNow = capOpenBackMeshes.length || hairLinerMeshes.length || slotGroups.hat ? isPilotBald() : false;
+      var capHairKind = capOpenBackMeshes.length || hairLinerMeshes.length || slotGroups.hat ? classifyCapHair() : "bare";
+      if (hatHair && hatHair.setScalpInfo) {
+        hatHair.setScalpInfo(sampleRenderedHairColor(), baldNow, capHairKind);
+      }
+      if (hairLinerMeshes.length) {
+        for (var k = 0; k < hairLinerMeshes.length; k++) {
+          var lm = hairLinerMeshes[k];
+          lm.visible = !baldNow;
+          if (lm.userData && typeof lm.userData.baseY === "number") {
+            lm.position.y = lm.userData.baseY;
+          }
+        }
+      }
+      if (capOpenBackMeshes.length) {
+        var kind = classifyCapHair();
+        for (var j = 0; j < capOpenBackMeshes.length; j++) {
+          var ob = capOpenBackMeshes[j];
+          var om = ob.material;
+          var isBackCap = !!(om && om.userData && om.userData.isBackCap);
+          ob.visible = !baldNow;
+          if (om && om.uniforms && om.uniforms.uOpenShort) {
+            om.uniforms.uOpenShort.value = isBackCap && kind !== "full_bangs" ? 1 : 0;
+          }
+          var isFadeFwd = !isBackCap && kind === "fade";
+          if (om && om.uniforms && om.uniforms.uOpenFade) {
+            om.uniforms.uOpenFade.value = isFadeFwd ? 1 : 0;
+          }
+          ob.scale.set(isFadeFwd ? 0.93 : 1, 1, isFadeFwd ? 0.93 : 1);
+        }
       }
     }
-    function addHatHairLiner(parent, isBeanie) {
-      var rX = F.headRx * 1.028;
-      var rZ = F.headRz * 1.032;
-      var rY = isBeanie ? 0.084 : 0.078;
-      var geo = new SphereGeometry(1, 28, 16, 0, Math.PI * 2, 0.18, Math.PI * 0.48);
+    function addHatHairLiner(parent, mode) {
+      var isBeanie = mode === true || mode === "beanie";
+      var isField = mode === "field";
+      var isBucket = mode === "bucket";
+      var rX = F.headRx * (isField || isBucket ? 0.935 : isBeanie ? 0.975 : 0.945);
+      var rZ = F.headRz * (isField || isBucket ? 0.945 : isBeanie ? 0.985 : 0.955);
+      var rY = isBeanie ? 0.08 : isField || isBucket ? 0.068 : 0.072;
+      var phiLen = isField || isBucket ? Math.PI * 0.5 : Math.PI * 0.54;
+      var geo = new SphereGeometry(1, 28, 16, 0, Math.PI * 2, 0.18, phiLen);
       var p = geo.attributes.position;
       for (var i = 0; i < p.count; i++) {
         var x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-        p.setXYZ(i, x * rX, y * rY, z * rZ);
+        var yy = y * rY;
+        if ((isField || isBucket) && y < 0 && z < 0) {
+          var frontAmt = Math.min(1, Math.max(0, (-z - 0.5) / 0.5));
+          var centerAmt = Math.max(0, 1 - x * x * 3);
+          yy += -y * (isBucket ? 5e-3 : 3e-3) * frontAmt * centerAmt;
+        }
+        p.setXYZ(i, x * rX, yy, z * rZ);
       }
       geo.computeVertexNormals();
       var mat = makeMat2("hat", { color: getHairColor() || "#1A1512", rim: 0.04, spec: 0, doubleSide: true });
       hairLinerMats.push(mat);
-      var yOff = isBeanie ? gender === "m" ? -0.016 : -0.012 : gender === "m" ? -0.012 : -0.01;
-      var zOff = isBeanie ? 2e-3 : 3e-3;
-      addMesh("hat", parent, geo, mat, [0, yOff, zOff]);
+      var yOff = isBeanie ? gender === "m" ? -0.02 : -0.014 : isBucket ? gender === "m" ? -0.012 : -0.01 : isField ? gender === "m" ? -0.01 : -8e-3 : gender === "m" ? -0.017 : -0.012;
+      var zOff = 0;
+      var lm = addMesh("hat", parent, geo, mat, [0, yOff, zOff]);
+      lm.userData.baseY = yOff;
+      lm.visible = !isPilotBald();
+      hairLinerMeshes.push(lm);
     }
     var curSpec = null;
     var curSig = "";
@@ -39675,8 +40338,8 @@
       var col = linColor(o.color || "#ffffff");
       var shade = o.shade ? linColor(o.shade) : new Color(0.68, 0.7, 0.76);
       var em = o.emissive ? linColor(o.emissive) : new Color(0, 0, 0);
-      var mapTex = o.map || getWhiteTex2();
-      var emTex = o.emissiveMap || getWhiteTex2();
+      var mapTex = o.map || getWhiteTex();
+      var emTex = o.emissiveMap || getWhiteTex();
       if (o.map) track(slot, o.map);
       if (o.emissiveMap && o.emissiveMap !== o.map) track(slot, o.emissiveMap);
       var m = new ShaderMaterial({
@@ -39851,6 +40514,10 @@
           if (gi >= 0) galaxyMats.splice(gi, 1);
           var hi = hairLinerMats.indexOf(o);
           if (hi >= 0) hairLinerMats.splice(hi, 1);
+          var oi = capOpenBackMeshes.indexOf(o);
+          if (oi >= 0) capOpenBackMeshes.splice(oi, 1);
+          var li = hairLinerMeshes.indexOf(o);
+          if (li >= 0) hairLinerMeshes.splice(li, 1);
           try {
             if (o && typeof o.dispose === "function") o.dispose();
           } catch (e) {
@@ -40285,7 +40952,18 @@
           chk.magFilter = NearestFilter;
           band = makeMat2("hat", { color: "#ffffff", map: chk, doubleSide: false, spec: 0, rim: 0 });
         }
-        buildCap(three_module_exports, { P, addMesh, parent: capGrp, mats, decal, band });
+        mats.openBack = makeMat2("hat", { color: getHairColor() || "#1A1512", rim: 0.04, spec: 0, doubleSide: true });
+        mats.openBack.uniforms.uColor.value.copy(sampleRenderedHairColor());
+        mats.openBack.uniforms.uOpenShort = { value: 0 };
+        mats.openBack.uniforms.uOpenFade = { value: 0 };
+        mats.openBack.fragmentShader = mats.openBack.fragmentShader.replace("void main() {", "uniform float uOpenShort;\nuniform float uOpenFade;\nvarying vec3 vLocalPosG;\nvoid main() {\n  if (uOpenShort > 0.5 && vUvG.y < 0.45) discard;\n  if (uOpenFade > 0.5 && vUvG.y < 0.34) discard;").replace("gl_FragColor = vec4(col, alpha);", "if (uOpenFade > 0.5) { float _fl = dot(col, vec3(0.299, 0.587, 0.114)); col = mix(col, vec3(_fl), 0.22) * 0.74; }\n  gl_FragColor = vec4(col, alpha);");
+        mats.openBack.needsUpdate = true;
+        mats.openBack.userData.isBackCap = isCapBack;
+        hairLinerMats.push(mats.openBack);
+        buildCap(three_module_exports, { P, addMesh, parent: capGrp, mats, decal, band, isBack: isCapBack, onOpenBack: function(ob) {
+          capOpenBackMeshes.push(ob);
+          ob.visible = !isPilotBald();
+        } });
         addHatHairLiner(root, false);
         if (gender !== "m") root.userData.hairCutY = -0.018;
         else root.userData.hairCutY = -0.015;
@@ -40348,6 +41026,7 @@
         addMesh("hat", root, new CylinderGeometry(rx * 1.085, rx * 1.095, 0.02, 24), bMat, [0, -2e-3, 0]);
         var wideBrim = new CylinderGeometry(rx * 1.06, rx * 1.72, 0.032, 28, 1, true);
         addMesh("hat", root, wideBrim, fMat, [0, -0.024, 0]);
+        addHatHairLiner(root, "field");
         return;
       }
       if (hatId === "nwc_bucket" || hatId === "cosmic_moon_bucket") {
@@ -40358,6 +41037,7 @@
         var bkBrim = new CylinderGeometry(rx * 1.06, rx * 1.46, 0.048, 28, 1, true);
         addMesh("hat", root, bkBrim, bkMat, [0, -0.032, 0]);
         if (hatId === "cosmic_moon_bucket") addFrontPatch("moon", 0.034, -(rx * 1.06), 0.072, 0.072);
+        addHatHairLiner(root, "bucket");
         return;
       }
       if (hatId === "santa_hat") {
@@ -40394,6 +41074,8 @@
         ];
         addMesh("hat", sg, santaBodyGeo(bodyKeys, 72, 48), redMat, [0, 0, 0], null, [fitX, fitY, fitZ]);
         addMesh("hat", sg, santaPomGeo(0.305 * R), furMat, [0, (bandTopY - 0.35 * R) * fitY, 1.25 * R * fitZ], null, [fitX, fitY, fitZ]);
+        addHatHairLiner(root, false);
+        if (hairLinerMeshes.length) hairLinerMeshes[hairLinerMeshes.length - 1].position.y += 0.015;
         return;
       }
     }
@@ -40938,7 +41620,7 @@
         addMesh("acc", ffGrp, new PlaneGeometry(0.072, 0.095), oneMat, [0, 0.05, -0.026], [0, Math.PI, 0]);
         addMesh("acc", ffGrp, new PlaneGeometry(0.072, 0.095), oneMat, [0, 0.05, 0.026], [0, 0, 0]);
       }
-      if (spec.nwcSocks && anchors.legL && anchors.legR) {
+      if (spec.nwcSocks && gender === "m" && anchors.legL && anchors.legR) {
         var sRed = makeMat2("acc", { color: "#EF232A", rim: 0.14 });
         var sGold = makeMat2("acc", { color: "#FACC15", rim: 0.16 });
         var prof = F.sockProf;
@@ -43428,6 +44110,7 @@
     var LIGHT_COL = new Vector3(Math.PI, Math.PI, Math.PI);
     var VERT = [
       "varying vec2 vUvM;",
+      "varying vec3 vObjPos;",
       "varying vec3 vNormalV;",
       "varying vec3 vViewPosition;",
       "#include <common>",
@@ -43439,6 +44122,7 @@
       "uniform float outlineWidth;",
       "void main() {",
       "  vUvM = uv;",
+      "  vObjPos = position;",
       "  #include <beginnormal_vertex>",
       "  #include <morphnormal_vertex>",
       "  #include <skinbase_vertex>",
@@ -43484,9 +44168,12 @@
       "uniform float uGalaxyMode;",
       "uniform float uGalaxyTime;",
       "uniform float uGalaxyGender;",
+      "uniform vec4 uVarsityShirt;",
+      "uniform vec3 uVarsityBodyCol;",
       GALAXY_GLSL,
       RAINBOW_GLSL,
       "varying vec2 vUvM;",
+      "varying vec3 vObjPos;",
       "varying vec3 vNormalV;",
       "varying vec3 vViewPosition;",
       "float linearstep(float a, float b, float t) { return clamp((t - a) / (b - a), 0.0, 1.0); }",
@@ -43495,10 +44182,13 @@
       "  vec4 texel = texture2D(map, vUvM);",
       "  float galMask = 0.0;",
       "  vec4 galVal = vec4(0.0);",
-      "  if (uGalaxyMode > 2.5) {",
+      "  if (uGalaxyMode > 2.5 && uGalaxyMode < 3.5) {",
       "    texel.rgb = evalSkittlesRainbow(texel.rgb, vUvM, uGalaxyTime);",
       "  } else if (uGalaxyMode > 0.5) {",
-      "    if (uGalaxyMode < 1.5) {",
+      "    if (uGalaxyMode > 3.5) {",
+      "      bool isLegUv = ((vUvM.x < 0.240 || vUvM.x > 0.760) && vUvM.y >= 0.545) || (vUvM.x >= 0.240 && vUvM.x <= 0.760 && vUvM.y >= 0.575 && vUvM.y <= 0.695);",
+      "      if (isLegUv) galMask = 1.0;",
+      "    } else if (uGalaxyMode < 1.5) {",
       "      galMask = 1.0;",
       "    } else {",
       "      // Rocket Club Varsity: sleeves ONLY (exclude cuffs/stripes)",
@@ -43516,6 +44206,23 @@
       "    }",
       "  }",
       "  diffuseColor *= texel;",
+      "  #ifndef OUTLINE",
+      "  if (uVarsityShirt.y > 0.5 && vObjPos.z < -0.012 && vObjPos.y > 0.805 && vObjPos.y < 1.32) {",
+      "    float axV = abs(vObjPos.x);",
+      "    float hwV = uVarsityShirt.x;",
+      "    if (vObjPos.y > 1.250 && axV >= hwV && axV < 0.085) {",
+      "      float minChV = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));",
+      "      float maxChV = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));",
+      "      if (minChV > 0.55 && (maxChV - minChV) < 0.16) diffuseColor.rgb = uVarsityBodyCol;",
+      "    }",
+      "    if (uVarsityShirt.z > 0.5) {",
+      "      float gMaskV = smoothstep(hwV - 0.0006, hwV + 0.0006, axV) * (1.0 - smoothstep(hwV + 0.0022, hwV + 0.0032, axV));",
+      "      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.360, 0.295, 0.130), gMaskV);",
+      "    }",
+      "    float sMaskV = 1.0 - smoothstep(hwV - 0.0012, hwV + 0.0012, axV);",
+      "    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.940, 0.960, 0.975), sMaskV);",
+      "  }",
+      "  #endif",
       "  #ifdef USE_ALPHATEST",
       "    if (diffuseColor.a < ALPHATEST_CUTOFF) discard;",
       "  #endif",
@@ -43568,6 +44275,8 @@
         uGalaxyMode: { value: 0 },
         uGalaxyTime: { value: 0 },
         uGalaxyGender: { value: 1 },
+        uVarsityShirt: { value: new Vector4(0.041, 0, 0, 0) },
+        uVarsityBodyCol: { value: new Color(0, 0, 0) },
         emissiveMap: { value: emisMap },
         litFactor: { value: new Vector3(1, 1, 1) },
         opacity: { value: src.opacity },
@@ -44378,19 +45087,574 @@
     }
     var LIGHT_MODE = params.get("light") || "world";
     var _lv = new Vector3();
+    var SKIRT_HEM_PROFILES = { "top_button_up": [0.137, 0.1386, 0.1418, 0.1464, 0.1523, 0.1587, 0.1646, 0.1691, 0.1712, 0.1704, 0.1659, 0.1584, 0.1501, 0.1427, 0.1375, 0.135, 0.135, 0.1375, 0.1427, 0.1501, 0.1584, 0.1659, 0.1704, 0.1712, 0.1691, 0.1646, 0.1587, 0.1523, 0.1464, 0.1418, 0.1386, 0.137], "top_hoodie": [0.1329, 0.1355, 0.1414, 0.1495, 0.1555, 0.1599, 0.1666, 0.1738, 0.1782, 0.1791, 0.1758, 0.1656, 0.1498, 0.1351, 0.1259, 0.1217, 0.1217, 0.1259, 0.1351, 0.1498, 0.1656, 0.1758, 0.1791, 0.1782, 0.1738, 0.1666, 0.1599, 0.1555, 0.1495, 0.1414, 0.1355, 0.1329], "top_t_shirt": [0.1319, 0.1359, 0.1419, 0.1473, 0.1556, 0.1665, 0.1745, 0.1777, 0.1771, 0.1728, 0.1651, 0.1575, 0.1492, 0.1388, 0.1321, 0.13, 0.13, 0.1321, 0.1388, 0.1492, 0.1575, 0.1651, 0.1728, 0.1771, 0.1777, 0.1745, 0.1665, 0.1556, 0.1473, 0.1419, 0.1359, 0.1319] };
+    var SKIRT_HEM_HEIGHTS = {
+      top_button_up: [0.783, 0.812],
+      top_hoodie: [0.805, 0.818],
+      top_t_shirt: [0.82, 0.824]
+    };
+    var skirtFit = { value: 0 };
+    var skirtHem = { value: new Vector2(0.82, 0.824) };
+    var skirtProfileData = new Uint8Array(32 * 4);
+    var skirtProfileTex = new DataTexture(skirtProfileData, 32, 1, RGBAFormat, UnsignedByteType);
+    skirtProfileTex.magFilter = NearestFilter;
+    skirtProfileTex.minFilter = NearestFilter;
+    skirtProfileTex.generateMipmaps = false;
+    var skirtProfileUniform = { value: skirtProfileTex };
+    var skirtProfileTop = null;
+    function updateSkirtFit(id) {
+      skirtFit.value = id ? 1 : 0;
+      if (!id || skirtProfileTop === id) return;
+      var pr = SKIRT_HEM_PROFILES[id];
+      for (var i = 0; i < 32; i++) {
+        var n = Math.round(pr[i] / 0.3 * 65535);
+        skirtProfileData[i * 4] = Math.floor(n / 256);
+        skirtProfileData[i * 4 + 1] = n % 256;
+      }
+      skirtProfileTex.needsUpdate = true;
+      skirtHem.value.set(SKIRT_HEM_HEIGHTS[id][0], SKIRT_HEM_HEIGHTS[id][1]);
+      skirtProfileTop = id;
+    }
+    function patchSkirtFit(m) {
+      if (m.uniforms.uSkirtFit) return;
+      m.uniforms.uSkirtFit = skirtFit;
+      m.uniforms.uSkirtHem = skirtHem;
+      m.uniforms.uSkirtProfile = skirtProfileUniform;
+      var decl = [
+        "uniform float uSkirtFit;",
+        "uniform vec2 uSkirtHem;",
+        "uniform sampler2D uSkirtProfile;",
+        "varying float vSkirtY;",
+        "float skirtRadiusAt(float i) {",
+        "  vec4 t = texture2D(uSkirtProfile, vec2((mod(i + 32.0, 32.0) + 0.5) / 32.0, 0.5));",
+        "  return (floor(t.r * 255.0 + 0.5) * 256.0 + floor(t.g * 255.0 + 0.5)) / 65535.0 * 0.3;",
+        "}"
+      ].join("\n");
+      var fit = [
+        "vSkirtY = position.y;",
+        "if (uSkirtFit > 0.5) {",
+        "  float sr = length(position.xz);",
+        "  float sa = atan(position.x, -position.z);",
+        "  float sf = mod((sa / 6.283185307 + 0.5) * 32.0 - 0.5 + 64.0, 32.0);",
+        "  float si0 = floor(sf);",
+        "  float targetR = mix(skirtRadiusAt(si0), skirtRadiusAt(si0 + 1.0), fract(sf));",
+        "  float fw = smoothstep(uSkirtHem.x - 0.065, uSkirtHem.x - 0.006, position.y);",
+        "  if (sr > 0.001 && fw > 0.0) {",
+        "    float fittedR = max(sr, targetR + 0.0005);",
+        "    float above = smoothstep(uSkirtHem.x - 0.012, uSkirtHem.x + 0.004, position.y);",
+        "    fittedR = mix(fittedR, targetR - 0.001, above);",
+        "    float finalR = mix(sr, fittedR, fw);",
+        "    transformed.xz += position.xz * (finalR / sr - 1.0);",
+        "  }",
+        "}",
+        "#include <skinning_vertex>"
+      ].join("\n");
+      m.vertexShader = decl + "\n" + m.vertexShader.replace("#include <skinning_vertex>", fit);
+      m.fragmentShader = "uniform float uSkirtFit;\nuniform vec2 uSkirtHem;\nvarying float vSkirtY;\n" + m.fragmentShader.replace("void main() {", "void main() {\n  if (uSkirtFit > 0.5 && vSkirtY > uSkirtHem.y) discard;");
+      m.needsUpdate = true;
+    }
+    function subdivideSkirt(g) {
+      if (g.userData._skirtSubdivided || !g.index) return;
+      for (var level = 0; level < 2; level++) {
+        let midpoint = function(a, b) {
+          var pa = [pos.getX(a), pos.getY(a), pos.getZ(a)];
+          var pb = [pos.getX(b), pos.getY(b), pos.getZ(b)];
+          var key = a < b ? a + "_" + b : b + "_" + a;
+          if (mid[key] !== void 0) return mid[key];
+          var idx = count++;
+          names.forEach(function(n) {
+            var at = attrs[n];
+            for (var k2 = 0; k2 < at.itemSize; k2++) data[n].push((at.getComponent(a, k2) + at.getComponent(b, k2)) * 0.5);
+          });
+          if (attrs.skinIndex && attrs.skinWeight) {
+            var weights = {};
+            [a, b].forEach(function(v2) {
+              for (var k2 = 0; k2 < 4; k2++) {
+                var j = attrs.skinIndex.getComponent(v2, k2);
+                var w = attrs.skinWeight.getComponent(v2, k2) * 0.5;
+                if (w > 0) weights[j] = (weights[j] || 0) + w;
+              }
+            });
+            var pairs = Object.keys(weights).map(function(j) {
+              return [Number(j), weights[j]];
+            });
+            pairs.sort(function(x, y) {
+              return y[1] - x[1];
+            });
+            pairs = pairs.slice(0, 4);
+            var sum = pairs.reduce(function(t2, x) {
+              return t2 + x[1];
+            }, 0) || 1;
+            for (var k = 0; k < 4; k++) {
+              data.skinIndex[idx * 4 + k] = pairs[k] ? pairs[k][0] : 0;
+              data.skinWeight[idx * 4 + k] = pairs[k] ? pairs[k][1] / sum : 0;
+            }
+          }
+          mid[key] = idx;
+          return idx;
+        }, splitEdge = function(a, b) {
+          var ya = pos.getY(a), yb = pos.getY(b);
+          return Math.max(ya, yb) > 0.725 && Math.min(ya, yb) < 0.86;
+        };
+        var names = Object.keys(g.attributes);
+        var attrs = g.attributes;
+        var count = attrs.position.count;
+        var data = {};
+        names.forEach(function(n) {
+          var a = attrs[n], out2 = [];
+          for (var i = 0; i < count; i++) for (var k = 0; k < a.itemSize; k++) out2.push(a.getComponent(i, k));
+          data[n] = out2;
+        });
+        var pos = attrs.position;
+        var mid = {};
+        var ix = g.index.array, out = [];
+        for (var t = 0; t < ix.length; t += 3) {
+          var v = [ix[t], ix[t + 1], ix[t + 2]];
+          var e = [
+            splitEdge(v[0], v[1]) ? midpoint(v[0], v[1]) : -1,
+            splitEdge(v[1], v[2]) ? midpoint(v[1], v[2]) : -1,
+            splitEdge(v[2], v[0]) ? midpoint(v[2], v[0]) : -1
+          ];
+          var nsplit = e.filter(function(x) {
+            return x >= 0;
+          }).length;
+          if (nsplit === 0) {
+            out.push(v[0], v[1], v[2]);
+            continue;
+          }
+          if (nsplit === 3) {
+            out.push(v[0], e[0], e[2], e[0], v[1], e[1], e[2], e[1], v[2], e[0], e[1], e[2]);
+            continue;
+          }
+          var rot = 0;
+          if (nsplit === 1) {
+            while (e[rot] < 0) rot++;
+            var A = v[rot], B = v[(rot + 1) % 3], C2 = v[(rot + 2) % 3], M = e[rot];
+            out.push(A, M, C2, M, B, C2);
+          } else {
+            while (e[(rot + 2) % 3] >= 0) rot++;
+            var a0 = v[rot], b0 = v[(rot + 1) % 3], c0 = v[(rot + 2) % 3];
+            var ab = e[rot], bc = e[(rot + 1) % 3];
+            out.push(ab, b0, bc, a0, ab, bc, a0, bc, c0);
+          }
+        }
+        names.forEach(function(n) {
+          var at = attrs[n];
+          var arr = new at.array.constructor(data[n]);
+          g.setAttribute(n, new BufferAttribute(arr, at.itemSize, at.normalized));
+        });
+        g.setIndex(out);
+        g.clearGroups();
+      }
+      g.userData._skirtSubdivided = true;
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
+    }
+    var skirtBodyHide = { value: 0 };
+    var carbonBodyCover = { value: new Vector4(0, 0, 0, 0) };
+    var skirtBodyBand = { value: new Vector2(0.735, 0.872) };
+    function patchSkirtBodyHide(m, bones, isOutline) {
+      if (!m || m.uniforms.uSkirtBodyHide) return;
+      var torso = [], arm = [];
+      bones.forEach(function(b, i) {
+        if (/^J_Bip_(C_Hips|L_UpperLeg|R_UpperLeg)$/.test(b.name)) torso.push(i);
+        if (/Arm|Hand|Thumb|Index|Middle|Ring|Little|Shoulder/.test(b.name)) arm.push(i);
+      });
+      function isIn(list, expr) {
+        return list.length ? list.map(function(i) {
+          return expr + " == " + i;
+        }).join(" || ") : "false";
+      }
+      var tw = ["x", "y", "z", "w"].map(function(c) {
+        return "skinWeight." + c + " * ((" + isIn(torso, "int(skinIndex." + c + ")") + ") ? 1.0 : 0.0)";
+      }).join(" + ");
+      var aw = ["x", "y", "z", "w"].map(function(c) {
+        return "skinWeight." + c + " * ((" + isIn(arm, "int(skinIndex." + c + ")") + ") ? 1.0 : 0.0)";
+      }).join(" + ");
+      m.uniforms.uSkirtBodyHide = skirtBodyHide;
+      m.uniforms.uSkirtBodyBand = skirtBodyBand;
+      m.uniforms.uCarbonCover = carbonBodyCover;
+      m.vertexShader = "varying vec3 vCarbonP;\nvarying float vSkirtBodyY;\nvarying float vSkirtBodyTorso;\n" + m.vertexShader.replace(
+        "#include <skinning_vertex>",
+        "#include <skinning_vertex>\n  vSkirtBodyY = position.y;\n  vCarbonP = position;\n  vSkirtBodyTorso = (" + tw + ") - (" + aw + ");"
+      );
+      m.fragmentShader = "uniform vec4 uCarbonCover;\nvarying vec3 vCarbonP;\nuniform float uSkirtBodyHide;\nuniform vec2 uSkirtBodyBand;\nvarying float vSkirtBodyY;\nvarying float vSkirtBodyTorso;\n" + m.fragmentShader.replace(
+        "void main() {",
+        "void main() {\n  if (uSkirtBodyHide > 0.5 && vSkirtBodyTorso > 0.5 && vSkirtBodyY > uSkirtBodyBand.x && vSkirtBodyY < uSkirtBodyBand.y) discard;" + (isOutline ? "\n  if (uCarbonCover.w > 0.5 && vCarbonP.y > 0.86 && vCarbonP.y < 1.32 && abs(vCarbonP.x) < 0.48 && length(vec2(vCarbonP.x, vCarbonP.z - 0.026)) > (uCarbonCover.w > 2.5 ? 0.10 : 0.062)) discard;" : "")
+      ).replace(
+        "gl_FragColor = vec4(col, diffuseColor.a);",
+        "if (uCarbonCover.w > 0.5 && vCarbonP.y > 0.86 && vCarbonP.y < 1.32 && abs(vCarbonP.x) < 0.48 && length(vec2(vCarbonP.x, vCarbonP.z - 0.026)) > (uCarbonCover.w > 2.5 ? 0.10 : 0.062)) col = (uCarbonCover.w > 1.5) ? (lightColor * (1.0 / 3.141592653589793) * mix(shadeColor * uCarbonCover.rgb, uCarbonCover.rgb, shading)) : uCarbonCover.rgb;\n  gl_FragColor = vec4(col, diffuseColor.a);"
+      );
+      m.needsUpdate = true;
+    }
+    function syncMoonwalkCuff() {
+      var st = slotState.shoes;
+      if (!st || !st.item || st.item.id !== "shoes_boots") return;
+      var want = !!(modelRoot && modelRoot.userData && modelRoot.userData._wornShoeDesign === "cosmic_moonwalk_boots");
+      var list = (st.meshes || []).slice();
+      if (st.root) st.root.traverse(function(o) {
+        if (o.isMesh && list.indexOf(o) < 0) list.push(o);
+      });
+      list.forEach(function(m) {
+        var g = m && m.geometry;
+        if (!g || !g.index || !g.attributes.position) return;
+        var ud = g.userData;
+        if (!ud._moonIdx) {
+          if (!want) return;
+          var pos = g.attributes.position, src = g.index.array, keep = [];
+          for (var i = 0; i < src.length; i += 3) {
+            if (pos.getY(src[i]) > 0.228 || pos.getY(src[i + 1]) > 0.228 || pos.getY(src[i + 2]) > 0.228) continue;
+            keep.push(src[i], src[i + 1], src[i + 2]);
+          }
+          if (keep.length === src.length) return;
+          ud._moonIdx = { full: g.index, flat: new BufferAttribute(new src.constructor(keep), 1) };
+        }
+        g.setIndex(want ? ud._moonIdx.flat : ud._moonIdx.full);
+      });
+    }
+    function syncCarbonRim() {
+      var st = slotState.top;
+      if (!st || !st.meshes) return;
+      var d = modelRoot && modelRoot.userData ? modelRoot.userData._wornTopDesign : null;
+      var isCarb = d === "leader_carbon" || d === "leader_mist";
+      st.meshes.forEach(function(m) {
+        var u = m && m.material && m.material.uniforms;
+        if (!u || !u.rimColor || !u.rimColor.value) return;
+        if (!u.rimColor._orig) u.rimColor._orig = u.rimColor.value.clone();
+        if (isCarb) u.rimColor.value.setRGB(0, 0, 0);
+        else u.rimColor.value.copy(u.rimColor._orig);
+      });
+    }
+    var FEMALE_WINDBREAKER_TOPS = { windbreaker: 1, hivis_windbreaker: 1, cosmic_comet_windbreaker: 1 };
+    var FEMALE_VARSITY_TOPS = { varsity: 1, loops_varsity: 1, cosmic_rocket_varsity: 1 };
+    function fSmoothstep(a, b, x) {
+      var t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    }
+    function buildWindbreakerGeo(origGeo) {
+      var g = origGeo.clone();
+      var pos = g.attributes.position;
+      for (var i = 0; i < pos.count; i++) {
+        var x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        var ax = Math.abs(x);
+        if (y > 1.135 && y < 1.36 && ax > 0.035 && ax < 0.255 && z < 0.06) {
+          var wy = fSmoothstep(1.135, 1.205, y) * (1 - fSmoothstep(1.325, 1.36, y));
+          var wx = fSmoothstep(0.038, 0.072, ax) * (1 - fSmoothstep(0.195, 0.252, ax));
+          var wz = 1 - fSmoothstep(0.02, 0.058, z);
+          var w = wy * wx * wz;
+          if (w > 1e-4) {
+            var sgnX = x < 0 ? -1 : 1;
+            pos.setXYZ(i, x + sgnX * 6e-3 * w, y + 0.015 * w, z - 0.024 * w);
+          }
+        }
+      }
+      pos.needsUpdate = true;
+      g.computeVertexNormals();
+      return g;
+    }
+    function buildVarsitySmoothGeo(origGeo) {
+      var g = origGeo.clone();
+      var pos = g.attributes.position;
+      var idxAttr = origGeo.userData && origGeo.userData._origHoodIdx || origGeo.index;
+      if (!pos || !idxAttr) return g;
+      var n = pos.count;
+      var arr = idxAttr.array;
+      var keyMap = /* @__PURE__ */ Object.create(null);
+      var v2k = new Int32Array(n);
+      var kVerts = [];
+      for (var i = 0; i < n; i++) {
+        var key = Math.round(pos.getX(i) * 1e4) + "," + Math.round(pos.getY(i) * 1e4) + "," + Math.round(pos.getZ(i) * 1e4);
+        var k = keyMap[key];
+        if (k === void 0) {
+          k = kVerts.length;
+          keyMap[key] = k;
+          kVerts.push([]);
+        }
+        v2k[i] = k;
+        kVerts[k].push(i);
+      }
+      var K = kVerts.length;
+      var kx = new Float32Array(K), ky = new Float32Array(K), kz = new Float32Array(K);
+      var ox = new Float32Array(K), oy = new Float32Array(K), oz = new Float32Array(K);
+      for (var ki = 0; ki < K; ki++) {
+        var rep = kVerts[ki][0];
+        ox[ki] = kx[ki] = pos.getX(rep);
+        oy[ki] = ky[ki] = pos.getY(rep);
+        oz[ki] = kz[ki] = pos.getZ(rep);
+      }
+      var adjSet = new Array(K);
+      for (var ai = 0; ai < K; ai++) adjSet[ai] = [];
+      var edgeCount = /* @__PURE__ */ Object.create(null);
+      var edgePairs = /* @__PURE__ */ Object.create(null);
+      for (var t = 0; t < arr.length; t += 3) {
+        var a = v2k[arr[t]], b = v2k[arr[t + 1]], c = v2k[arr[t + 2]];
+        var ps = [[a, b], [b, c], [c, a]];
+        for (var pi = 0; pi < 3; pi++) {
+          var u0 = ps[pi][0], v0 = ps[pi][1];
+          if (u0 === v0) continue;
+          if (adjSet[u0].indexOf(v0) < 0) adjSet[u0].push(v0);
+          if (adjSet[v0].indexOf(u0) < 0) adjSet[v0].push(u0);
+          var ek = u0 < v0 ? u0 + "_" + v0 : v0 + "_" + u0;
+          edgeCount[ek] = (edgeCount[ek] || 0) + 1;
+          edgePairs[ek] = [u0, v0];
+        }
+      }
+      var pinned = new Uint8Array(K);
+      var eKeys = Object.keys(edgeCount);
+      for (var ei = 0; ei < eKeys.length; ei++) {
+        if (edgeCount[eKeys[ei]] === 1) {
+          var ep = edgePairs[eKeys[ei]];
+          pinned[ep[0]] = 1;
+          pinned[ep[1]] = 1;
+        }
+      }
+      for (var pk = 0; pk < K; pk++) {
+        if (ky[pk] < 0.825) pinned[pk] = 1;
+        if (ky[pk] < 0.995 && Math.abs(kx[pk]) < 0.185 && kz[pk] < 0.03) pinned[pk] = 1;
+        if (ky[pk] > 1.275 && Math.abs(kx[pk]) < 0.095) pinned[pk] = 1;
+      }
+      var tx = new Float32Array(K), ty = new Float32Array(K), tz = new Float32Array(K);
+      function taubinStep(w) {
+        for (var j = 0; j < K; j++) {
+          if (pinned[j] || adjSet[j].length === 0) {
+            tx[j] = kx[j];
+            ty[j] = ky[j];
+            tz[j] = kz[j];
+            continue;
+          }
+          var nbs = adjSet[j], sx = 0, sy = 0, sz = 0;
+          for (var m = 0; m < nbs.length; m++) {
+            var nb = nbs[m];
+            sx += kx[nb];
+            sy += ky[nb];
+            sz += kz[nb];
+          }
+          var inv = 1 / nbs.length;
+          tx[j] = kx[j] + w * (sx * inv - kx[j]);
+          ty[j] = ky[j] + w * (sy * inv - ky[j]);
+          tz[j] = kz[j] + w * (sz * inv - kz[j]);
+        }
+        kx.set(tx);
+        ky.set(ty);
+        kz.set(tz);
+      }
+      for (var it = 0; it < 40; it++) {
+        taubinStep(0.5);
+        taubinStep(-0.525);
+      }
+      for (var wi = 0; wi < K; wi++) {
+        var x = kx[wi], y = ky[wi], z = kz[wi];
+        var x0 = ox[wi], y0 = oy[wi], z0 = oz[wi];
+        var ax = Math.abs(x);
+        if (y0 < 1.13 && Math.abs(x0) < 0.185) {
+          var lowW = 1 - fSmoothstep(0.97, 1.13, y0);
+          var czT = 0.015;
+          var r0 = Math.hypot(x0, z0 - czT);
+          var r1 = Math.hypot(x, z - czT);
+          var rMin = r0 + 0.0115 * lowW;
+          if (r1 < rMin && r1 > 1e-3) {
+            var scR = rMin / r1;
+            x *= scR;
+            z = czT + (z - czT) * scR;
+          }
+          if (z0 < -5e-3 && Math.abs(x0) < 0.165) {
+            var zMaxFront = z0 - 95e-4 * lowW;
+            if (z > zMaxFront) z = zMaxFront;
+          }
+          if (y0 < 1.02 && Math.abs(x0) > 0.055) {
+            var sgnX0 = x0 < 0 ? -1 : 1;
+            var axMin = Math.abs(x0) + 95e-4 * lowW;
+            if (Math.abs(x) < axMin) x = sgnX0 * axMin;
+          }
+          if (y0 < 1.005 && Math.abs(x0) > 0.05 && Math.abs(x0) < 0.19 && z0 < 0.035) {
+            var slW = (1 - fSmoothstep(0.955, 1.005, y0)) * fSmoothstep(0.05, 0.085, Math.abs(x0));
+            var sgnS = x < 0 ? -1 : 1;
+            x += sgnS * 9e-3 * slW;
+            z -= 0.011 * slW;
+          }
+        }
+        if (y > 1.21 && y < 1.35 && ax > 0.045 && ax < 0.21 && z < 0.05) {
+          var wy = fSmoothstep(1.21, 1.255, y) * (1 - fSmoothstep(1.315, 1.348, y));
+          var wx = fSmoothstep(0.045, 0.085, ax) * (1 - fSmoothstep(0.155, 0.205, ax));
+          var wz = 1 - fSmoothstep(0.012, 0.048, z);
+          var ww = wy * wx * wz;
+          if (ww > 1e-4) {
+            y += 8e-3 * ww;
+            z -= 0.01 * ww;
+          }
+        }
+        var vs = kVerts[wi];
+        for (var vi2 = 0; vi2 < vs.length; vi2++) pos.setXYZ(vs[vi2], x, y, z);
+      }
+      pos.needsUpdate = true;
+      g.computeVertexNormals();
+      var nrm = g.attributes.normal;
+      if (nrm) {
+        for (var ni = 0; ni < K; ni++) {
+          var vs2 = kVerts[ni];
+          if (vs2.length <= 1) continue;
+          var nx = 0, ny = 0, nz = 0;
+          for (var vj = 0; vj < vs2.length; vj++) {
+            nx += nrm.getX(vs2[vj]);
+            ny += nrm.getY(vs2[vj]);
+            nz += nrm.getZ(vs2[vj]);
+          }
+          var nl = Math.hypot(nx, ny, nz) || 1;
+          for (var vj2 = 0; vj2 < vs2.length; vj2++) nrm.setXYZ(vs2[vj2], nx / nl, ny / nl, nz / nl);
+        }
+        nrm.needsUpdate = true;
+      }
+      return g;
+    }
+    function syncFemaleTopGeometry() {
+      var st = slotState.top;
+      if (!st || !st.item || st.item.id !== "top_hoodie") return;
+      var d = modelRoot && modelRoot.userData ? modelRoot.userData._wornTopDesign : null;
+      var isWb = !!(d && FEMALE_WINDBREAKER_TOPS[d]);
+      var isVar = !!(d && FEMALE_VARSITY_TOPS[d]);
+      var bodyHex = "#111827";
+      if (d === "varsity") bodyHex = slotColor && slotColor.top ? slotColor.top : "#FF7A45";
+      else if (d === "loops_varsity") bodyHex = "#111827";
+      else if (d === "cosmic_rocket_varsity") bodyHex = "#0F172A";
+      var bodyCol = new Color(bodyHex);
+      var list = (st.meshes || []).slice();
+      if (st.root) st.root.traverse(function(o) {
+        if (o.isMesh && list.indexOf(o) < 0) list.push(o);
+      });
+      var swapped = false;
+      list.forEach(function(m) {
+        if (!m || !m.geometry || !m.geometry.attributes || !m.geometry.attributes.position) return;
+        var pc = m.geometry.attributes.position.count;
+        if (pc < 1650 || pc > 1800) return;
+        var ud = m.userData || (m.userData = {});
+        if (!ud._origTopGeo) ud._origTopGeo = m.geometry;
+        var orig = ud._origTopGeo;
+        var targetGeo = orig;
+        if (isVar) {
+          if (!orig.userData._varsitySmoothGeo) orig.userData._varsitySmoothGeo = buildVarsitySmoothGeo(orig);
+          targetGeo = orig.userData._varsitySmoothGeo;
+        } else if (isWb) {
+          targetGeo = orig;
+        }
+        if (m.geometry !== targetGeo) {
+          m.geometry = targetGeo;
+          swapped = true;
+        }
+        var u = m.material && m.material.uniforms;
+        if (u && u.uVarsityShirt) {
+          u.uVarsityShirt.value.set(d === "cosmic_rocket_varsity" ? 0.0345 : 0.041, isVar ? 1 : 0, d === "cosmic_rocket_varsity" ? 1 : 0, 0);
+        }
+        if (u && u.uVarsityBodyCol) {
+          u.uVarsityBodyCol.value.copy(bodyCol);
+        }
+      });
+      if (swapped && modelRoot) syncLoweredHood(modelRoot);
+    }
+    function syncSkirtBodyHide() {
+      if (!bodyMesh || !bodyMesh.skeleton) return;
+      patchSkirtBodyHide(bodyMat, bodyMesh.skeleton.bones);
+      patchSkirtBodyHide(bodyOutlineMat, bodyMesh.skeleton.bones, true);
+      var bottom = slotState.bottom, top = slotState.top;
+      var on = bottom && bottom.item && bottom.item.id === "bottom_skirt" && bottom.root && bottom.root.visible && top && top.item && top.root && top.root.visible;
+      skirtBodyHide.value = on ? 1 : 0;
+      var ctd = modelRoot && modelRoot.userData ? modelRoot.userData._wornTopDesign : null;
+      var cOn = !!(top && top.item && top.item.id === "top_hoodie" && top.root && top.root.visible);
+      if (cOn && ctd === "leader_carbon") carbonBodyCover.value.set(0.014, 0.017, 0.024, 1);
+      else if (cOn && ctd === "leader_mist") carbonBodyCover.value.set(0.026, 0.024, 0.031, 1);
+      else if (cOn && ctd === "hivis_windbreaker") {
+        var hc = new Color("#1E2430");
+        carbonBodyCover.value.set(hc.r, hc.g, hc.b, 2);
+      } else if (cOn && ctd === "cosmic_comet_windbreaker") {
+        var cc = new Color("#161B29");
+        carbonBodyCover.value.set(cc.r, cc.g, cc.b, 2);
+      } else if (cOn && ctd === "windbreaker") {
+        var wc = new Color(slotColor && slotColor.top ? slotColor.top : "#FF7A45");
+        carbonBodyCover.value.set(wc.r, wc.g, wc.b, 2);
+      } else if (cOn && ctd && FEMALE_VARSITY_TOPS[ctd]) {
+        var vc = new Color(ctd === "varsity" ? slotColor && slotColor.top ? slotColor.top : "#FF7A45" : ctd === "loops_varsity" ? "#0F121F" : "#101628");
+        carbonBodyCover.value.set(vc.r, vc.g, vc.b, 3);
+      } else carbonBodyCover.value.w = 0;
+    }
+    var skirtLayerActive = /* @__PURE__ */ new Set();
+    function syncSkirtLayering() {
+      var top = slotState.top, bottom = slotState.bottom;
+      var wanted = /* @__PURE__ */ new Set();
+      var tids = { top_button_up: 1, top_t_shirt: 1, top_hoodie: 1 };
+      var enabled = top && bottom && top.item && bottom.item && bottom.item.id === "bottom_skirt" && tids[top.item.id] && top.root && bottom.root && top.root.visible && bottom.root.visible;
+      if (enabled) {
+        var gl = renderer.getContext();
+        var attr = gl.getContextAttributes();
+        enabled = !!(attr && attr.stencil);
+      }
+      if (enabled) {
+        top.meshes.forEach(function(m) {
+          if (/_outline$/.test(m.name) || !m.material || Array.isArray(m.material) || m.material.transparent) return;
+          wanted.add(m);
+          if (!skirtLayerActive.has(m)) {
+            m.userData._skirtLayerOld = { order: m.renderOrder };
+            skirtLayerActive.add(m);
+          }
+          m.material.stencilWrite = true;
+          m.material.stencilWriteMask = 255;
+          m.material.stencilFunc = AlwaysStencilFunc;
+          m.material.stencilRef = 1;
+          m.material.stencilFuncMask = 255;
+          m.material.stencilFail = KeepStencilOp;
+          m.renderOrder = -1;
+          m.material.stencilZFail = KeepStencilOp;
+          m.material.stencilZPass = ReplaceStencilOp;
+        });
+        bottom.meshes.forEach(function(m) {
+          if (!m.material || Array.isArray(m.material)) return;
+          wanted.add(m);
+          if (!skirtLayerActive.has(m)) {
+            m.userData._skirtLayerOld = { order: m.renderOrder };
+            skirtLayerActive.add(m);
+          }
+          m.renderOrder = 3.5;
+          m.material.stencilWrite = true;
+          m.material.stencilWriteMask = 0;
+          m.material.stencilFunc = NotEqualStencilFunc;
+          m.material.stencilRef = 1;
+          m.material.stencilFuncMask = 255;
+          m.material.stencilFail = KeepStencilOp;
+          m.material.stencilZFail = KeepStencilOp;
+          m.material.stencilZPass = KeepStencilOp;
+        });
+      }
+      updateSkirtFit(enabled ? top.item.id : null);
+      if (enabled) bottom.meshes.forEach(function(m) {
+        if (m.material && m.material.isShaderMaterial) patchSkirtFit(m.material);
+      });
+      skirtLayerActive.forEach(function(m) {
+        if (wanted.has(m)) return;
+        m.renderOrder = m.userData._skirtLayerOld.order;
+        delete m.userData._skirtLayerOld;
+        m.material.stencilWrite = false;
+        m.material.stencilWriteMask = 255;
+        m.material.stencilFunc = AlwaysStencilFunc;
+        m.material.stencilRef = 0;
+        m.material.stencilZFail = KeepStencilOp;
+        m.material.stencilZPass = KeepStencilOp;
+        skirtLayerActive.delete(m);
+      });
+    }
     function updateLight() {
+      syncSkirtBodyHide();
       if (LIGHT_MODE === "world") {
         _lv.set(0, 0.22, -1).transformDirection(camera.matrixWorldInverse);
       } else {
         _lv.set(0, 0, 1);
       }
       LIGHT_DIR_VIEW.copy(_lv).normalize();
+      syncSkirtLayering();
     }
     function animate() {
       if (disposed) return;
       rafId = running ? requestAnimationFrame(animate) : 0;
       var dt = clock.getDelta();
       if (mixer && !paused) mixer.update(dt);
+      if (bodyMat && bodyMat.uniforms && bodyMat.uniforms.uGalaxyMode && bodyMat.uniforms.uGalaxyMode.value > 3.5 && bodyMat.uniforms.uGalaxyTime) bodyMat.uniforms.uGalaxyTime.value = getGalaxyTime();
       garmentFx.tick();
       step3Gear.tick();
       if (hairSync.length) syncHairBones();
@@ -44549,13 +45813,54 @@
       g.globalCompositeOperation = "source-over";
       g.clearRect(0, 0, W, H);
       g.drawImage(pcSkinHex && pcBodySkinImg ? pcBodySkinImg : baseBodyImage, 0, 0, W, H);
+      var wornBotMesh = slotState.bottom && slotState.bottom.item ? slotState.bottom.item.id : null;
+      var wornBotFx = modelRoot && modelRoot.userData ? modelRoot.userData._wornBottomId : null;
+      var isStarlightSkirt = wornBotMesh === "bottom_skirt" && wornBotFx === "cosmic_starlight_skirt";
+      var isPlainSkirt = wornBotMesh === "bottom_skirt" && !isStarlightSkirt;
+      if (isPlainSkirt || isStarlightSkirt) {
+        var legCol = "#111827";
+        if (isPlainSkirt) {
+          var bHex = swatchHex(slotColor.bottom) || "#1E3A8A";
+          var rr = Math.round(parseInt(bHex.slice(1, 3), 16) * 0.56);
+          var gg = Math.round(parseInt(bHex.slice(3, 5), 16) * 0.56);
+          var bb = Math.round(parseInt(bHex.slice(5, 7), 16) * 0.56);
+          legCol = "rgb(" + rr + "," + gg + "," + bb + ")";
+        }
+        g.fillStyle = legCol;
+        g.fillRect(0, Math.floor(H * 0.545), Math.floor(W * 0.24), H - Math.floor(H * 0.545));
+        g.fillRect(Math.ceil(W * 0.76), Math.floor(H * 0.545), W - Math.ceil(W * 0.76), H - Math.floor(H * 0.545));
+        g.fillRect(Math.floor(W * 0.24), Math.floor(H * 0.575), Math.ceil(W * 0.52), Math.ceil(H * 0.12));
+      }
+      if (bodyMat && bodyMat.uniforms && bodyMat.uniforms.uGalaxyMode) {
+        bodyMat.uniforms.uGalaxyMode.value = isStarlightSkirt ? 4 : 0;
+        if (isStarlightSkirt && bodyMat.uniforms.uGalaxyTime) bodyMat.uniforms.uGalaxyTime.value = getGalaxyTime();
+      }
       var order = ["socks", "bottom", "top", "shoes"];
+      var isFemNwcSock = !!(modelRoot && modelRoot.userData && modelRoot.userData._nwcSocks);
       for (var i = 0; i < order.length; i++) {
         var st = slotState[order[i]];
         if (!st || !st.overlayImg) continue;
         var col = slotColor[order[i]];
-        if (col !== "orig" && st.overlayTintImg) g.drawImage(tintedCanvas(st.item.id + "_ov", st.overlayTintImg, swatchHex(col)), 0, 0, W, H);
-        else g.drawImage(st.overlayImg, 0, 0, W, H);
+        if (order[i] === "socks" && isFemNwcSock && st.item && st.item.id === "socks_high" && st.overlayTintImg) {
+          var sc = document.createElement("canvas");
+          sc.width = W;
+          sc.height = H;
+          var sg = sc.getContext("2d");
+          sg.drawImage(tintedCanvas("nwc_socks_f_red", st.overlayTintImg, "#DC2626"), 0, 0, W, H);
+          sg.fillStyle = "#DC2626";
+          sg.fillRect(0, Math.round(H * 0.745), Math.floor(W * 0.24), Math.round(H * 0.115));
+          sg.fillRect(Math.ceil(W * 0.76), Math.round(H * 0.745), W - Math.ceil(W * 0.76), Math.round(H * 0.115));
+          sg.globalCompositeOperation = "source-atop";
+          sg.fillStyle = "#FACC15";
+          sg.fillRect(0, Math.round(H * 0.764), W, Math.round(H * 0.015));
+          sg.fillRect(0, Math.round(H * 0.787), W, Math.round(H * 0.01));
+          sg.globalCompositeOperation = "source-over";
+          g.drawImage(sc, 0, 0, W, H);
+        } else if (col !== "orig" && st.overlayTintImg) {
+          g.drawImage(tintedCanvas(st.item.id + "_ov", st.overlayTintImg, swatchHex(col)), 0, 0, W, H);
+        } else {
+          g.drawImage(st.overlayImg, 0, 0, W, H);
+        }
       }
       var any = false;
       eachSlotItem(function(st2) {
@@ -44855,10 +46160,22 @@
             updateWardrobeUI();
             if (cb) cb();
           };
+          if (slot === "bottom" && slotState.bottom && slotState.bottom.item && slotState.bottom.item.id === "bottom_skirt") {
+            slotState.bottom.meshes.forEach(function(m) {
+              if (m.geometry && m.name.replace(/_outline$/, "") === "bottom_skirt") subdivideSkirt(m.geometry);
+            });
+          }
           if (slot === "top" && modelRoot) {
-            if (slotState.top && slotState.top.meshes && slotState.top.item) fixGarmentHem(slotState.top.meshes, slotState.top.item.id, "f");
+            if (slotState.top && slotState.top.meshes && slotState.top.item) {
+              fixGarmentHem(slotState.top.meshes, slotState.top.item.id, "f");
+            }
             syncLoweredHood(modelRoot);
+            syncFemaleTopGeometry();
             garmentCollar.sync(modelRoot);
+            syncCarbonRim();
+          }
+          if (slot === "shoes" && modelRoot) {
+            syncMoonwalkCuff();
           }
           if (modelRoot) {
             raidArmor.sync(modelRoot);
@@ -45265,13 +46582,21 @@
         setSlotColor(s, color);
       });
       else setSlotColor(slot, color);
-      if (slot === "top" || slot === "all") garmentCollar.sync(modelRoot, void 0, color);
+      if (slot === "top" || slot === "all") {
+        syncFemaleTopGeometry();
+        syncSkirtBodyHide();
+        garmentCollar.sync(modelRoot, void 0, color);
+      }
       if (slot === "bottom" || slot === "all") cargoPockets.sync(modelRoot, slotState.bottom && slotState.bottom.item ? slotState.bottom.item.id : null, void 0, color);
       return garmentFx.refresh(slot === "all" ? null : slot);
     };
     var FEMALE_JACKET_TOPS = { varsity: 1, windbreaker: 1, leader_carbon: 1, leader_mist: 1, hivis_windbreaker: 1, loops_varsity: 1, cosmic_rocket_varsity: 1, cosmic_comet_windbreaker: 1, jersey: 1, raid_kraken_hoodie: 1, raid_behemoth_hoodie: 1, raid_moth_hoodie: 1, raid_hydra_hoodie: 1, raid_hammerhead_hoodie: 1, raid_cobra_hoodie: 1 };
     var raidArmor = createRaidArmor("f");
     var garmentCollar = createGarmentCollar("f");
+    var loweredFrogEyes = createLoweredFrogEyes({ female: true });
+    api._syncFrogEyes = function() {
+      loweredFrogEyes.sync(modelRoot);
+    };
     var cargoPockets = createCargoPockets("f", BASE);
     api.setGarmentFx = function(spec) {
       if (spec && Object.prototype.hasOwnProperty.call(spec, "top")) {
@@ -45280,22 +46605,38 @@
           modelRoot.userData._wornTopId = spec.top || null;
         }
         syncLoweredHood(modelRoot, !!(spec.top && FEMALE_JACKET_TOPS[spec.top]), "jacket");
+        loweredFrogEyes.sync(modelRoot);
       }
       if (spec) {
         raidArmor.sync(modelRoot, spec);
         if (Object.prototype.hasOwnProperty.call(spec, "shoes") && modelRoot) {
           modelRoot.userData = modelRoot.userData || {};
           modelRoot.userData._wornShoeIsRaid = /^raid_.*_boots$/.test(spec.shoes || "");
+          modelRoot.userData._wornShoeDesign = spec.shoes || null;
+          syncMoonwalkCuff();
           var _fbId2 = slotState.bottom && slotState.bottom.item ? slotState.bottom.item.id : null;
           var _fsId2 = slotState.shoes && slotState.shoes.item ? slotState.shoes.item.id : null;
           if (slotState.shoes && slotState.shoes.meshes) syncShoeUnderPants(slotState.shoes.meshes, _fbId2, _fsId2, "f", modelRoot.userData._wornShoeIsRaid);
           if (slotState.bottom && slotState.bottom.meshes) syncPantsInRaidBoots(slotState.bottom.meshes, _fbId2, modelRoot.userData._wornShoeIsRaid, "f");
         }
       }
-      if (spec && Object.prototype.hasOwnProperty.call(spec, "bottom")) cargoPockets.sync(modelRoot, slotState.bottom && slotState.bottom.item ? slotState.bottom.item.id : null, spec.bottom || null, slotColor && slotColor.bottom);
+      if (spec && Object.prototype.hasOwnProperty.call(spec, "bottom")) {
+        if (modelRoot) {
+          modelRoot.userData = modelRoot.userData || {};
+          modelRoot.userData._wornBottomId = spec.bottom || null;
+        }
+        cargoPockets.sync(modelRoot, slotState.bottom && slotState.bottom.item ? slotState.bottom.item.id : null, spec.bottom || null, slotColor && slotColor.bottom);
+        refreshBody();
+      }
       if (spec) {
         var tc = Object.prototype.hasOwnProperty.call(spec, "topColor") ? spec.topColor : slotColor && slotColor.top;
+        if (Object.prototype.hasOwnProperty.call(spec, "top") && modelRoot) {
+          modelRoot.userData = modelRoot.userData || {};
+          modelRoot.userData._wornTopDesign = spec.top || null;
+        }
+        syncFemaleTopGeometry();
         garmentCollar.sync(modelRoot, Object.prototype.hasOwnProperty.call(spec, "top") ? spec.top : void 0, tc);
+        syncCarbonRim();
       }
       return garmentFx.set(spec);
     };
@@ -45303,6 +46644,12 @@
       return garmentFx.state();
     };
     api.setStep3Gear = function(spec) {
+      if (spec && Object.prototype.hasOwnProperty.call(spec, "nwcSocks") && modelRoot) {
+        modelRoot.userData = modelRoot.userData || {};
+        var prevN = !!modelRoot.userData._nwcSocks;
+        modelRoot.userData._nwcSocks = !!spec.nwcSocks;
+        if (prevN !== modelRoot.userData._nwcSocks) refreshBody();
+      }
       return step3Gear.set(spec);
     };
     api.step3Gear = function() {
@@ -45945,12 +47292,20 @@
         vroidLock(b, pts, ws, 0.42, outDir, { v0: 0.18, v1: 0.82 });
       }
     }
+    var TIE_WHITE = null;
+    function tieWhiteTex() {
+      if (!TIE_WHITE) {
+        TIE_WHITE = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, RGBAFormat);
+        TIE_WHITE.needsUpdate = true;
+      }
+      return TIE_WHITE;
+    }
     function tieMaterial() {
       var S = getScalp();
       var m = cloneHairMaterial(S.mat, null, false);
       m.name = "MaleClosetHairTie";
       m.userData.slot = "hair_tie";
-      if (m.uniforms.map) m.uniforms.map.value = getWhiteTex();
+      if (m.uniforms.map) m.uniforms.map.value = tieWhiteTex();
       if (m.uniforms.litFactor) m.uniforms.litFactor.value.set(0.06, 0.06, 0.07);
       if (m.uniforms.shadeColorFactor) m.uniforms.shadeColorFactor.value.set(0.03, 0.03, 0.04);
       return m;
@@ -46062,7 +47417,7 @@
             V.x += crown * 5e-3 * rightSide;
           }
           if (V.y < 0.095 && Math.abs(V.x) > 0.072) {
-            V.x *= 0.95;
+            V.x *= 1.005;
           }
         }
       });
@@ -46286,6 +47641,7 @@
         delete fadeMat.defines.USE_ALPHATEST;
         delete fadeMat.defines.ALPHATEST_CUTOFF;
       }
+      fadeMat.userData = Object.assign({}, fadeMat.userData, { isScalpHair: true, isFadeHair: true });
       fadeMat.needsUpdate = true;
       addMesh(fb.geometry(), fadeMat, "fade_sides");
       function crownPoint2(x, z, extraLoft) {
@@ -46565,6 +47921,7 @@
           var head = headBone();
           group = new Group();
           group.name = "MaleClosetHair";
+          group.userData.hairStyle = style;
           head.add(group);
           hideExistingHair();
           if (style === "bald") {
@@ -47421,7 +48778,7 @@
       var steps = 8;
       for (var k = 0; k < steps; k++) {
         var f = k / (steps - 1);
-        var arch = Math.sin(f * Math.PI) * 0.015 + 8e-3 + (extraLoft || 0);
+        var arch = Math.sin(f * Math.PI) * 0.01 + 4e-3 + (extraLoft || 0);
         var sWave = Math.sin(f * Math.PI * 1.9 + phase) * amp;
         var advance = f * len;
         var qDir = base.clone().addScaledVector(tang, advance).sub(HEAD_C2).normalize();
@@ -47798,6 +49155,7 @@
       delete m.defines.USE_ALPHATEST;
       delete m.defines.ALPHATEST_CUTOFF;
     }
+    m.userData = Object.assign({}, m.userData, { isScalpHair: true, isFadeHair: kind === "fade" });
     m.needsUpdate = true;
     mesh.renderOrder = 1;
   }
@@ -48252,18 +49610,18 @@
                 var topW = smooth2(0.115, 0.21, y);
                 if (x >= xPart) {
                   var sideAmt = smooth2(xPart, xPart + 0.055, x);
-                  p[0] += 0.032 * frontW * (0.45 + 0.55 * sideAmt);
-                  p[1] += 6e-3 * topW * (0.5 + 0.5 * sideAmt) + 4e-3 * frontW * (1 - sideAmt * 0.5);
-                  p[2] += 8e-3 * frontW * sideAmt;
+                  p[0] += 0.018 * frontW * (0.45 + 0.55 * sideAmt);
+                  p[1] += 3e-3 * topW * (0.5 + 0.5 * sideAmt) + 2e-3 * frontW * (1 - sideAmt * 0.5);
+                  p[2] += 4e-3 * frontW * sideAmt;
                 } else {
                   var leftAmt = smooth2(xPart, xPart - 0.045, x);
-                  p[0] *= 1 - 0.065 * leftAmt * smooth2(0.04, 0.18, y);
-                  p[1] += 8e-3 * frontW * leftAmt;
-                  p[2] -= 0.014 * frontW * leftAmt;
+                  p[0] *= 1 - 0.032 * leftAmt * smooth2(0.04, 0.18, y);
+                  p[1] += 3e-3 * frontW * leftAmt;
+                  p[2] -= 5e-3 * frontW * leftAmt;
                 }
                 var dPart = Math.abs(x - xPart);
-                if (dPart < 0.02 && y > 0.135 && z > -0.02) {
-                  p[1] -= 7e-3 * (1 - dPart / 0.02);
+                if (dPart < 0.018 && y > 0.135 && z > -0.02) {
+                  p[1] -= 4e-3 * (1 - dPart / 0.018);
                 }
               },
               recomputeNormals: true,
@@ -48333,7 +49691,7 @@
               deform: function(p) {
                 var dx = p[0] - C[0], dy = p[1] - C[1], dz = p[2] - C[2];
                 var r = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
-                var push = 6e-3 * smooth2(-0.02, 0.12, p[1]);
+                var push = 2e-3 * smooth2(-0.02, 0.12, p[1]);
                 p[0] += dx / r * push;
                 p[1] += dy / r * push;
                 p[2] += dz / r * push;
@@ -48393,9 +49751,10 @@
             skipBack: true,
             strandOpts: {
               keepTri: function(cx, cy, cz) {
-                if (cz > 5e-3 && cy > 0.01) return false;
-                if (cz > -0.05 && cy > 0.09) return false;
-                if (cy < -0.118) return false;
+                if (cz > -0.022 && cy > -0.025) return false;
+                if (cz > -0.055 && cy > 0.085) return false;
+                if (cy < -0.108) return false;
+                if (cy < -0.055 && Math.abs(cx) > 0.098) return false;
                 return true;
               },
               deform: function(p) {
@@ -48492,6 +49851,7 @@
       restoreGear();
       current = null;
       syncLoweredHood(root(), false);
+      if (api._syncFrogEyes) api._syncFrogEyes();
     }
     api.setHair = function(n, cb) {
       n = parseInt(n, 10);
@@ -48529,6 +49889,7 @@
             applyHoodGear();
             if (lastHairHex && origSetHairColor) origSetHairColor(lastHairHex);
             syncLoweredHood(root(), style === "hoodup");
+            if (api._syncFrogEyes) api._syncFrogEyes();
             if (style === "hoodup") paintHood(true);
             if (cb) cb();
           });
@@ -48550,6 +49911,7 @@
     }
     function refreshHood() {
       syncLoweredHood(root(), current === "hoodup");
+      if (api._syncFrogEyes) api._syncFrogEyes();
       if (current === "hoodup") paintHood();
     }
     if (origSetClothColor) {
@@ -48616,6 +49978,7 @@
         return Promise.resolve(r).then(function(v) {
           if (current === "hoodup") {
             syncLoweredHood(root(), true, "hoodup");
+            if (api._syncFrogEyes) api._syncFrogEyes();
             paintHood(true);
           }
           return v;
@@ -48636,12 +49999,100 @@
   }
 
   // entry.js
+  var ENGINE_HOODED_TOPS = {
+    pullover_hoodie: 1,
+    zip_hoodie: 1,
+    leader_frog: 1,
+    leader_og: 1,
+    leader_gold: 1,
+    leader_mopar_hoodie: 1,
+    leader_skittles_hoodie: 1,
+    merch_stickerbomb: 1,
+    merch_90_hoodie: 1,
+    hoodie_snowflake: 1,
+    nwc_hoodie: 1,
+    toxic_hex_hoodie: 1,
+    zeon_zip_hoodie: 1,
+    cosmic_nebula_hoodie: 1,
+    cosmic_starfield_zip: 1
+  };
+  function isHoodUpHair(h, isFemale) {
+    return isFemale ? String(h) === "21" || h === "hoodup" : h === "hoodup";
+  }
+  function wrapHoodUpGate(api, isFemale) {
+    if (!api || !api.setHair || !api.setGarmentFx) return api;
+    var origSetHair = api.setHair;
+    var origSetFx = api.setGarmentFx;
+    var origSetOutfit = api.setOutfit;
+    var origSetItem = api.setItem;
+    var curFxTop = "pullover_hoodie";
+    var curMeshTop = "top_hoodie";
+    var lastSafeHair = isFemale ? 17 : "spiky";
+    var curHair = lastSafeHair;
+    var requestedHair = lastSafeHair;
+    if (api.hair) {
+      var origHairFn = api.hair;
+      api.hair = function() {
+        return curHair != null ? curHair : origHairFn.call(api);
+      };
+    }
+    function isCurrentlyHooded() {
+      if (curFxTop) return !!ENGINE_HOODED_TOPS[curFxTop];
+      return curMeshTop === "top_hoodie";
+    }
+    function reconcileHoodUp() {
+      var hooded = isCurrentlyHooded();
+      if (!hooded && isHoodUpHair(curHair, isFemale)) {
+        curHair = lastSafeHair;
+        origSetHair.call(api, lastSafeHair);
+      } else if (hooded && isHoodUpHair(requestedHair, isFemale) && !isHoodUpHair(curHair, isFemale)) {
+        curHair = requestedHair;
+        origSetHair.call(api, requestedHair);
+      }
+    }
+    api.setHair = function(h, cb) {
+      requestedHair = h;
+      if (isHoodUpHair(h, isFemale) && !isCurrentlyHooded()) {
+        curHair = lastSafeHair;
+        return origSetHair.call(api, lastSafeHair, cb);
+      }
+      if (!isHoodUpHair(h, isFemale) && h != null) lastSafeHair = h;
+      curHair = h;
+      return origSetHair.call(api, h, cb);
+    };
+    api.setGarmentFx = function(spec) {
+      if (spec && Object.prototype.hasOwnProperty.call(spec, "top")) {
+        curFxTop = spec.top || null;
+        reconcileHoodUp();
+      }
+      return origSetFx.call(api, spec);
+    };
+    if (origSetOutfit) {
+      api.setOutfit = function(spec) {
+        if (spec && Object.prototype.hasOwnProperty.call(spec, "top")) {
+          curMeshTop = spec.top || "none";
+          reconcileHoodUp();
+        }
+        return origSetOutfit.apply(api, arguments);
+      };
+    }
+    if (origSetItem) {
+      api.setItem = function(slot, id) {
+        if (slot === "top") {
+          curMeshTop = id || "none";
+          reconcileHoodUp();
+        }
+        return origSetItem.apply(api, arguments);
+      };
+    }
+    return api;
+  }
   window.Pilot3DEngine = {
     male: function(opts) {
-      return installMaleClosetHair(create_male(opts));
+      return wrapHoodUpGate(installMaleClosetHair(create_male(opts)), false);
     },
     female: function(opts) {
-      return installFemaleHairStyles(create_female(opts), opts);
+      return wrapHoodUpGate(installFemaleHairStyles(create_female(opts), opts), true);
     }
   };
 })();

@@ -2496,10 +2496,11 @@
         else if (t === 'mappin') S.drawMapPin(c, c.dataset.kind);
         else if (t === 'leader') S.drawLeaderPortrait(c, c.dataset.id);
         else if (t === 'clerk') S.drawAngryClerk(c, Number(c.dataset.clerk) || 1);
-        else if (t === 'hero') S.drawPilotPortrait(c, save.gear, save.avatar, () => S.drawPilotPortrait(c, save.gear, save.avatar));
+        else if (t === 'hero') { S.drawPilotPortrait(c, save.gear, save.avatar, () => S.drawPilotPortrait(c, save.gear, save.avatar)); c._p3d = { mode: 'bust', avatar: save.avatar, gear: save.gear }; }
         else if (t === 'friendhero' || t === 'friendfull') {
           const lk = friendLookOf(friendByUid(c.dataset.uid));
           if (lk) {
+            c._p3d = { mode: t === 'friendhero' ? 'bust' : 'full', avatar: lk.avatar, gear: lk.gear };
             if (t === 'friendhero') drawFriendHeadshot(c, lk);
             else {
               const paintF = () => {
@@ -2512,15 +2513,17 @@
         }
         else if (t === 'boardhero') {   // t766u Pilot Board card
           const lk = friendLookOf(boardCardsByUid.get(c.dataset.uid));
-          if (lk) drawFriendHeadshot(c, lk);
+          if (lk) { c._p3d = { mode: 'bust', avatar: lk.avatar, gear: lk.gear }; drawFriendHeadshot(c, lk); }
         }
         else if (t === 'herofull') {
+          c._p3d = { mode: 'full', avatar: save.avatar, gear: save.gear };
           const paint2dFront = () => {
             const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
             S.drawHeroFront(x, c.width / 2, c.height * 0.52, Math.min(c.width, c.height) * 0.92, save.gear, save.avatar, paint2dFront);
           };
           paint2dFront();
         } else if (t === 'herobattle') {
+          c._p3d = { mode: 'back', avatar: save.avatar, gear: save.gear };
           const paint2dBack = () => {
             const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
             if (window.WS_PLAYER) {
@@ -2541,7 +2544,7 @@
   const withTraits = (colors, traits) => traits ? Object.assign({}, colors, { traits }) : colors;
   const itemIcon = (key, size) => {
     const it = D.ITEMS[key];
-    if (it && it.img) return `<img class="item-img-icon" src="${it.img}"${it.imgFallback ? ` onerror="this.onerror=null;this.src='${it.imgFallback}'"` : ''} alt="${esc(it.name)}" style="width:${size}px;height:${size}px;object-fit:contain;display:block;pointer-events:none;" draggable="false" />`;
+    if (it && it.img) return `<img class="item-img-icon" src="${key === 'giftcard' ? giftCardImg() : it.img}"${it.imgFallback ? ` onerror="this.onerror=null;this.src='${it.imgFallback}'"` : ''} alt="${esc(it.name)}" style="width:${size}px;height:${size}px;object-fit:contain;display:block;pointer-events:none;" draggable="false" />`;
     return iconCanvas(it.icon, it.p, it.a, size);
   };
 
@@ -4925,6 +4928,9 @@
     const now = (typeof trustedNow === 'function') ? trustedNow() : Date.now();
     return window.wsXmasEventOn ? window.wsXmasEventOn({ remote, now }) : !!(D.EVENTS && D.EVENTS.xmas.on);
   }
+  // After Christmas ends, GoodBang GiftCards lose the red bow and daily friend presents become care packages.
+  function postXmas() { return !xmasOn(); }
+  function giftCardImg() { return postXmas() ? 'img/items/giftcard_nobow.webp' : 'img/items/giftcard.webp'; }
   // Event rules (D.EVENTS.xmas.rules): the event value while the Xmas event is on, the normal value when it is off.
   // forceOn: tests / giftRollDrone's override. Turning EVENTS.xmas.on off restores every normal rule at once.
   function xmasRule(name, forceOn) {
@@ -5580,7 +5586,7 @@
       <div class="gb-arrive-kicker">${opts.spirit ? '✨ Christmas Spirit delivery' : '✈️ GoodBang delivery'}</div>
       <div class="gb-arrive-title">${opts.spirit ? 'The Christmas Spirit left you a gift!' : 'Your GoodBang package arrived!'}</div>
       <div class="gb-arrive-stage" id="gb-stage">
-        ${opts.spirit ? '<div class="gb-arrive-box gb-spirit-orb"></div>' : '<img class="gb-arrive-box" src="img/items/giftcard.webp" alt="" draggable="false">'}
+        ${opts.spirit ? '<div class="gb-arrive-box gb-spirit-orb"></div>' : '<img class="gb-arrive-box" src="${giftCardImg()}" alt="" draggable="false">'}
         <div class="gb-arrive-mon" id="gb-mon">${droneArt(d, 190)}</div>
       </div>
       <div class="gb-arrive-banner" id="gb-banner">
@@ -8499,7 +8505,7 @@
         ${r.rareDrop === 'beacon' ? `<div class="rare-drop-banner"><img src="img/items/beacon.webp" alt="Beacon" /><div><div class="rare-drop-kicker">✨ Extremely Rare Community Field Drop!</div><div class="rare-drop-title">+1 Beacon found!</div><div class="rare-drop-sub">Added to your Item Bag · 30 min 3× local spawns</div></div></div>` : ''}
         ${r.rareDrop === 'stick' ? `<div class="rare-drop-banner stick"><img src="img/items/stick_time.webp" alt="Stick Time" /><div><div class="rare-drop-kicker">✨ Extremely Rare Community Field Drop!</div><div class="rare-drop-title">+1 Stick Time found!</div><div class="rare-drop-sub">Added to your Item Bag · 30 min 2× XP</div></div></div>` : ''}
         ${r.rareDrop === 'sciencewall' ? `<div class="rare-drop-banner sciencewall">${itemIcon('sciencewall', 52)}<div><div class="rare-drop-kicker">✨ Rare Community Field Drop!</div><div class="rare-drop-title">+1 Science Wall found!</div><div class="rare-drop-sub">Added to your Item Bag · tear down a drone into 10 Parts</div></div></div>` : ''}
-        ${r.rareDrop === 'giftcard' ? `<div class="rare-drop-banner giftcard"><img src="img/items/giftcard.webp" alt="GoodBang GiftCard" /><div><div class="rare-drop-kicker">✨ Extremely Rare Community Field Drop!</div><div class="rare-drop-title">+1 GoodBang GiftCard found!</div><div class="rare-drop-sub">Added to your Item Bag · orders a drone that arrives in 24 h</div></div></div>` : ''}
+        ${r.rareDrop === 'giftcard' ? `<div class="rare-drop-banner giftcard"><img src="${giftCardImg()}" alt="GoodBang GiftCard" /><div><div class="rare-drop-kicker">✨ Extremely Rare Community Field Drop!</div><div class="rare-drop-title">+1 GoodBang GiftCard found!</div><div class="rare-drop-sub">Added to your Item Bag · orders a drone that arrives in 24 h</div></div></div>` : ''}
         ${isBoss && rewardLeader && rewardCos ? `<div class="boss-cosmetic-banner" style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;border:2px solid #F59E0B;background:linear-gradient(135deg,#FEF3C7,#E0F2FE);box-shadow:0 4px 12px rgba(245,158,11,0.16);">${cosmeticIconHtml(rewardCos, 42)}<div><div class="rare-drop-kicker">★ GYM BOSS GEAR UNLOCKED</div><div class="rare-drop-title">${esc(rewardCos)}</div><div class="rare-drop-sub">${esc(rewardLeader.badge)} · Ready in your Pilot Wardrobe</div></div></div>` : ''}
         <div class="rival-quote-pill">${bustCanvas}<div class="grow"><div style="font-size:10px;font-weight:900;color:#0369A1;text-transform:uppercase;">${esc(who)}</div>
           <div style="font-size:15px;font-weight:900;color:#1E293B;">“${esc(line)}”</div></div>
@@ -10002,6 +10008,17 @@
     return `<div class="card"><div class="cust-toggles">${list.map(t =>
       `<button type="button" class="cust-toggle ${a.raidGoggles === t.id ? 'on' : ''}" data-tog="${t.id}"><img src="${clothingIconUrl('acc', t.id)}" alt="${esc(t.label)}"><span>${esc(t.label)}</span></button>`).join('')}</div></div>`;
   }
+  // Closet browse: list every 3D clothing item. Items the pilot does not own yet show locked and cannot be worn.
+  // Event-only, reward and raid pieces still appear only once owned, and Gen 2 cosmic pieces stay out while Gen 2 is locked.
+  const closetListed = (slot, it) => {
+    if (!it) return false;
+    if (it.cosmetic) return !(it.bossOnly && !save.cosmetics.includes(it.cosmetic));
+    if (isClothOwned(slot, it.id)) return true;
+    if (it.raid || it.nwc || it.reward || it.bossOnly) return false;
+    if (it.xmas && !(typeof xmasOn === 'function' && xmasOn())) return false;
+    return true;
+  };
+  const closetLocked = (slot, it) => !it.cosmetic && !isClothOwned(slot, it.id);
   const isClothOwned = (slot, id) => {
     if (D.CLOTHES_DEFAULTS && D.CLOTHES_DEFAULTS.includes(`${slot}:${id}`)) return true;
     return Array.isArray(save.ownedClothes) && save.ownedClothes.includes(`${slot}:${id}`);
@@ -12775,7 +12792,7 @@
   }
   function friendsBannerFor(req) {
     const name = req.fromName || 'A pilot';
-    if (req.type === 'present') return `🎁 ${name} sent you a present! +$H ${req.bux || 0}`;
+    if (req.type === 'present') return postXmas() ? `📦 ${name} sent you a care package! +$H ${req.bux || 0}` : `🎁 ${name} sent you a present! +$H ${req.bux || 0}`;
     if (req.type === 'battle') return req.won ? `⚔️ ${name} beat your team` : `⚔️ Your team held against ${name}!`;
     if (req.type === 'trade' && req.payload && req.payload.counter) return name + ' replied to your trade. Tap to confirm';
     if (req.type === 'trade' && isGiftRequest(req)) return name + ' is gifting you a drone';
@@ -13239,6 +13256,7 @@
     x.setTransform(1, 0, 0, 1, 0, 0);
     x.clearRect(0, 0, c.width, c.height);
     x.drawImage(icon, 0, 0);
+    if (c._p3d) c._p3dDone = false;   // 3D portrait repaints over the 2D friend icon
   }
   function drawFriendHeadshot(c, lk) {
     const P = window.WS_PLAYER;
@@ -13253,7 +13271,7 @@
       return;
     }
     // Not ready yet: keep whatever the canvas already shows; a brand-new canvas gets an empty round icon, never a bare body.
-    if (!c._iconHas) { try { P.paintBustPlaceholder(c, lk.avatar, lk.gear); } catch (e) { /* ignore */ } c._iconHas = true; }
+    if (!c._iconHas) { try { P.paintBustPlaceholder(c, lk.avatar, lk.gear); } catch (e) { /* ignore */ } c._iconHas = true; if (c._p3d) c._p3dDone = false; }
     const q = friendIconQueue.find(e => e.c === c);
     if (q) { q.lk = lk; q.sig = sig; q.size = c.width; } else friendIconQueue.push({ c, lk, sig, size: c.width });
     kickFriendIcons(0);
@@ -13373,16 +13391,16 @@
   function presentBtnHtml(f) {
     const left = presentCooldownLeftMs(f.uid);
     const label = left > 0 ? formatCooldownPill(left).replace(/\s\d+s$/, '') : 'Send';
-    return `<button type="button" class="friend-present-btn${left > 0 ? ' cooling' : ''}" data-present="${esc(f.uid)}" ${left > 0 ? 'aria-disabled="true"' : ''} title="${left > 0 ? 'Present sent. You can send another when the timer runs out.' : 'Send a daily present'}" aria-label="Send ${esc(f.name || 'friend')} a present"><span class="fp-ic">🎁</span><small>${esc(label)}</small></button>`;
+    return `<button type="button" class="friend-present-btn${left > 0 ? ' cooling' : ''}" data-present="${esc(f.uid)}" ${left > 0 ? 'aria-disabled="true"' : ''} title="${left > 0 ? (postXmas() ? 'Care package sent. You can send another when the timer runs out.' : 'Present sent. You can send another when the timer runs out.') : (postXmas() ? 'Send a daily care package' : 'Send a daily present')}" aria-label="Send ${esc(f.name || 'friend')} a ${postXmas() ? 'care package' : 'present'}"><span class="fp-ic">${postXmas() ? '📦' : '🎁'}</span><small>${esc(label)}</small></button>`;
   }
   let presentSending = false;
   async function sendFriendPresent(uid, onDone) {
     if (presentSending) return;
-    if (!friendsApi || !friendsApi.sendPresent) { toast('Presents need the latest update.', 'warn'); return; }
+    if (!friendsApi || !friendsApi.sendPresent) { toast(postXmas() ? 'Care packages need the latest update.' : 'Presents need the latest update.', 'warn'); return; }
     const f = friendByUid(uid);
-    if (!f) { toast('You can only send presents to friends.', 'warn'); return; }
+    if (!f) { toast(postXmas() ? 'You can only send care packages to friends.' : 'You can only send presents to friends.', 'warn'); return; }
     const left = presentCooldownLeftMs(uid);
-    if (left > 0) { toast(`You can send ${f.name || 'them'} another present in ${formatCooldownPill(left)}.`); return; }
+    if (left > 0) { toast(`You can send ${f.name || 'them'} another ${postXmas() ? 'care package' : 'present'} in ${formatCooldownPill(left)}.`); return; }
     presentSending = true;
     let r = null;
     try { r = await friendsApi.sendPresent(uid); } finally { presentSending = false; }
@@ -13392,8 +13410,8 @@
       fs.presentSentAt[uid] = Date.now();
       persistLocal();
       playSfx('buy');
-      toast(`🎁 Present sent to ${f.name || 'your friend'}!`, 'good');
-    } else toast((r && r.message) || 'Could not send that present.', 'warn');
+      toast(postXmas() ? `📦 Care package sent to ${f.name || 'your friend'}!` : `🎁 Present sent to ${f.name || 'your friend'}!`, 'good');
+    } else toast((r && r.message && !(postXmas() && /present/i.test(r.message))) ? r.message : (postXmas() ? 'Could not send that care package.' : 'Could not send that present.'), 'warn');
     if (onDone) onDone();
   }
   // Receiving: every present addressed to us is opened once (ids are remembered in the save), shown as left-side
@@ -14249,7 +14267,7 @@
 
   // ------------------------------------------------------------------ pilot / wardrobe / repair hub
   function drawHudPortrait() {
-    const c = $('#hud-portrait'); if (c) S.drawPilotPortrait(c, save.gear, save.avatar, () => S.drawPilotPortrait(c, save.gear, save.avatar));
+    const c = $('#hud-portrait'); if (c) { S.drawPilotPortrait(c, save.gear, save.avatar, () => S.drawPilotPortrait(c, save.gear, save.avatar)); c._p3d = { mode: 'bust', avatar: save.avatar, gear: save.gear }; }
     const btn = $('#btn-pilot');
     if (btn && save) {
       const aura = (save.profileAura && isValidRaidAura(save.profileAura) && Array.isArray(save.raidAuras) && save.raidAuras.includes(save.profileAura)) ? save.profileAura : '';
@@ -14430,6 +14448,11 @@
         const val = cv.dataset.val;
         const paint = () => {
           const cx = cv.getContext('2d');
+          if (cv._p3dThumbImg && window.Pilot3DPortraits) {   // keep the 3D thumbnail instead of repainting the old 2D art
+            cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cv.width, cv.height);
+            cx.drawImage(cv._p3dThumbImg, 0, 0, cv.width, cv.height);
+            return;
+          }
           cx.clearRect(0, 0, cv.width, cv.height);
           if (kind === 'face') {
             P.renderThumbnail(cv, `body_${g}`, a.skin, [156, 24, 288, 288], paint);
@@ -14468,6 +14491,11 @@
     const swatchRow = (key, colors) => `<div class="swatch-row">${colors.map(c =>
       `<button type="button" class="swatch ${save.avatar[key].toUpperCase() === c.toUpperCase() ? 'on' : ''}" data-sw="${key}" ${key === 'topColor' ? 'data-g="hoodieColor"' : ''} data-c="${c}" style="background:${c}"></button>`).join('')}</div>`;
 
+    // Hood Up is only offered while a top with a real hood is worn (the 15 hooded tops).
+    const HOODED_TOPS_3D = ['pullover_hoodie', 'zip_hoodie', 'leader_frog', 'leader_og', 'leader_gold', 'leader_mopar_hoodie', 'leader_skittles_hoodie', 'merch_stickerbomb', 'merch_90_hoodie', 'hoodie_snowflake', 'nwc_hoodie', 'toxic_hex_hoodie', 'zeon_zip_hoodie', 'cosmic_nebula_hoodie', 'cosmic_starfield_zip'];
+    const topIsHooded = (top) => HOODED_TOPS_3D.indexOf(top) >= 0;
+    const closetHairList = (a) => P.HAIRSTYLES.filter(h => h.id !== 'hoodup' || topIsHooded(a.top) || a.hair === 'hoodup');
+
     const renderBody = () => {
       const a = save.avatar;
       const bodyEl = $('#cust-body', el);
@@ -14495,18 +14523,18 @@
         }
       } else if (activeTab === 'hair') {
         out = `<div class="card"><div class="card-title">Hair Color</div>${swatchRow('hairColor', P.HAIR_COLORS.map(c => c.hex))}</div>
-          <div class="card"><div class="card-title">Hairstyles (${P.HAIRSTYLES.length})</div>
-          <div class="cust-grid">${P.HAIRSTYLES.map(h =>
+          <div class="card"><div class="card-title">Hairstyles (${closetHairList(a).length})</div>
+          <div class="cust-grid">${closetHairList(a).map(h =>
             `<button type="button" class="cust-item ${a.hair === h.id ? 'on' : ''}" data-set="hair" data-v="${h.id}"><canvas class="cust-thumb" data-thumb="hair" data-val="${h.id}" width="128" height="128"></canvas><span class="cust-item-lbl">${h.label}</span></button>`).join('')}</div></div>`;
       } else if (activeTab === 'gear') {
-        const ownedEye = P.EYEWEAR.filter(ew => ew.cosmetic || isClothOwned('eyewear', ew.id));
+        const ownedEye = P.EYEWEAR.filter(ew => closetListed('eyewear', ew));
         const ownedAcc = P.TOGGLE_ACCESSORIES.filter(t => isClothOwned('acc', t.key));
         out = `<div class="card"><div class="card-title">Eyewear &amp; Boss Specs</div>
           <div class="cust-grid">${ownedEye.map(ew => {
-            const locked = ew.cosmetic && !save.cosmetics.includes(ew.cosmetic);
+            const locked = (ew.cosmetic && !save.cosmetics.includes(ew.cosmetic)) || closetLocked('eyewear', ew);
             const on = a.eyewear === ew.id;
             return `<button type="button" class="cust-item ${ew.cosmetic ? `leader cosmetic-btn ${locked ? '' : 'unlocked'} ${on ? 'equipped' : ''}` : ''} ${on ? 'on' : ''}" ${ew.cosmetic ? `data-cos="${esc(ew.cosmetic)}"` : ''} data-set="eyewear" data-v="${ew.id}" ${locked ? 'disabled' : ''}>
-              ${ew.cosmetic ? `<span class="cust-badge">${locked ? '🔒' : '★'}</span>` : ''}
+              ${ew.cosmetic ? `<span class="cust-badge">${locked ? '🔒' : '★'}</span>` : (locked ? `<span class="cust-badge">🔒</span>` : '')}
               ${ew.id === 'none' ? `<span style="font-size:20px;line-height:50px;">🚫</span>` : `<img class="cust-thumb" src="${clothingIconUrl('eyewear', ew.id)}" alt="${esc(ew.label)}">`}
               <span class="cust-item-lbl">${esc(ew.label)}</span></button>`;
           }).join('')}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more eyewear at Clothing Stores!</div></div>
@@ -14519,38 +14547,38 @@
           `<button type="button" class="cust-subtab ${clothCat === cc.id ? 'on' : ''}" data-ccat="${cc.id}">${cc.label}</button>`).join('')}</div>`;
         if (clothCat === 'top') {
           const curTop = P.TOPS.find(t => t.id === a.top);
-          const visTops = P.TOPS.filter(t => t.cosmetic || isClothOwned('top', t.id));
+          const visTops = P.TOPS.filter(t => closetListed('top', t));
           if (!curTop || curTop.tintable) out += `<div class="card"><div class="card-title">Top Color</div>${swatchRow('topColor', P.CLOTHING_COLORS.top)}</div>`;
           out += `<div class="card"><div class="card-title">Tops &amp; Boss Jackets</div><div class="cust-grid">${visTops.map(t => {
-            const locked = t.cosmetic && !save.cosmetics.includes(t.cosmetic);
+            const locked = (t.cosmetic && !save.cosmetics.includes(t.cosmetic)) || closetLocked('top', t);
             return `<button type="button" class="cust-item ${t.cosmetic ? `leader cosmetic-btn ${locked ? '' : 'unlocked'} ${a.top === t.id ? 'equipped' : ''}` : ''} ${a.top === t.id ? 'on' : ''}" ${t.cosmetic ? `data-cos="${esc(t.cosmetic)}"` : ''} data-set="top" data-v="${t.id}" ${locked ? 'disabled' : ''}>
-              ${t.cosmetic ? `<span class="cust-badge">${locked ? '🔒' : '★'}</span>` : ''}
+              ${t.cosmetic ? `<span class="cust-badge">${locked ? '🔒' : '★'}</span>` : (locked ? `<span class="cust-badge">🔒</span>` : '')}
               <img class="cust-thumb" src="${clothingIconUrl('top', t.id)}" alt="${esc(t.label)}">
               <span class="cust-item-lbl">${esc(t.label)}</span></button>`;
           }).join('')}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more tops at Clothing Stores! Beat Gym Bosses for exclusives.</div></div>`;
         } else if (clothCat === 'bottom') {
-          const bots = P.BOTTOMS.filter(b => b.bodies.includes(a.body) && isClothOwned('bottom', b.id));
+          const bots = P.BOTTOMS.filter(b => b.bodies.includes(a.body) && closetListed('bottom', b));
           out += `<div class="card"><div class="card-title">Bottom Color</div>${swatchRow('bottomColor', P.CLOTHING_COLORS.bottom)}</div>
             <div class="card"><div class="card-title">Bottoms</div><div class="cust-grid">${bots.map(b =>
-              `<button type="button" class="cust-item ${a.bottom === b.id ? 'on' : ''}" data-set="bottom" data-v="${b.id}"><img class="cust-thumb" src="${clothingIconUrl('bottom', b.id)}" alt="${esc(b.label)}"><span class="cust-item-lbl">${esc(b.label)}</span></button>`).join('')}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more bottoms at Clothing Stores!</div></div>`;
+              `<button type="button" class="cust-item ${a.bottom === b.id ? 'on' : ''}" data-set="bottom" data-v="${b.id}" ${closetLocked('bottom', b) ? 'disabled' : ''}>${closetLocked('bottom', b) ? `<span class="cust-badge">🔒</span>` : ''}<img class="cust-thumb" src="${clothingIconUrl('bottom', b.id)}" alt="${esc(b.label)}"><span class="cust-item-lbl">${esc(b.label)}</span></button>`).join('')}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more bottoms at Clothing Stores!</div></div>`;
         } else if (clothCat === 'shoe') {
-          const shoes = P.SHOES.filter(sh => isClothOwned('shoe', sh.id));
+          const shoes = P.SHOES.filter(sh => closetListed('shoe', sh));
           // Keep the Shoe Color picker for other shoes; fixed-color event shoes simply ignore the tint.
           // NWC-EVENT (KEEP: customizer tile shows only for pilots who own the socks)
           const sockTile = isClothOwned('acc', 'nwcSocks') ? `<button type="button" class="cust-item ${a.nwcSocks ? 'on' : ''}" data-tog="nwcSocks"><img class="cust-thumb" src="${clothingIconUrl('acc', 'nwcSocks')}" alt="WeBleed Socks"><span class="cust-item-lbl">WeBleed Socks</span></button>` : '';
           out += `<div class="card"><div class="card-title">Shoe Color</div>${swatchRow('shoeColor', P.CLOTHING_COLORS.shoe)}</div>
             <div class="card"><div class="card-title">Footwear</div><div class="cust-grid">${shoes.map(sh =>
-              `<button type="button" class="cust-item ${a.shoe === sh.id ? 'on' : ''}" data-set="shoe" data-v="${sh.id}"><img class="cust-thumb" src="${clothingIconUrl('shoe', sh.id)}" alt="${esc(sh.label)}"><span class="cust-item-lbl">${esc(sh.label)}</span></button>`).join('')}${sockTile}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more shoes at Clothing Stores!</div></div>`;
+              `<button type="button" class="cust-item ${a.shoe === sh.id ? 'on' : ''}" data-set="shoe" data-v="${sh.id}" ${closetLocked('shoe', sh) ? 'disabled' : ''}>${closetLocked('shoe', sh) ? `<span class="cust-badge">🔒</span>` : ''}<img class="cust-thumb" src="${clothingIconUrl('shoe', sh.id)}" alt="${esc(sh.label)}"><span class="cust-item-lbl">${esc(sh.label)}</span></button>`).join('')}${sockTile}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more shoes at Clothing Stores!</div></div>`;
         } else if (clothCat === 'hat') {
           const curHat = P.HATS.find(h => h.id === a.hat);
-          const hats = P.HATS.filter(h => (h.cosmetic && (!h.bossOnly || save.cosmetics.includes(h.cosmetic))) || isClothOwned('hat', h.id));
+          const hats = P.HATS.filter(h => closetListed('hat', h));
           if (curHat && curHat.tintable) out += `<div class="card"><div class="card-title">Hat Color</div>${swatchRow('hatColor', P.CLOTHING_COLORS.hat)}</div>`;
           // NWC-EVENT (KEEP: customizer tile shows only for pilots who own the sweatband)
           const sweatTile = isClothOwned('acc', 'nwcSweatband') ? `<button type="button" class="cust-item ${a.nwcSweatband ? 'on' : ''}" data-tog="nwcSweatband"><img class="cust-thumb" src="${clothingIconUrl('acc', 'nwcSweatband')}" alt="WeBleed Sweatband"><span class="cust-item-lbl">WeBleed Sweatband</span></button>` : '';
           out += `<div class="card"><div class="card-title">Hats &amp; Boss Headwear</div><div class="cust-grid">${hats.map(h => {
-            const locked = h.cosmetic && !save.cosmetics.includes(h.cosmetic);
+            const locked = (h.cosmetic && !save.cosmetics.includes(h.cosmetic)) || closetLocked('hat', h);
             return `<button type="button" class="cust-item ${h.cosmetic ? `leader cosmetic-btn ${locked ? '' : 'unlocked'} ${a.hat === h.id ? 'equipped' : ''}` : ''} ${a.hat === h.id ? 'on' : ''}" ${h.cosmetic ? `data-cos="${esc(h.cosmetic)}"` : ''} data-set="hat" data-v="${h.id}" ${locked ? 'disabled' : ''}>
-              ${h.cosmetic ? `<span class="cust-badge">${locked ? '🔒' : '★'}</span>` : ''}
+              ${h.cosmetic ? `<span class="cust-badge">${locked ? '🔒' : '★'}</span>` : (locked ? `<span class="cust-badge">🔒</span>` : '')}
               ${h.id === 'none' ? `<span style="font-size:20px;line-height:50px;">🚫</span>` : `<img class="cust-thumb" src="${clothingIconUrl('hat', h.id)}" alt="${esc(h.label)}">`}
               <span class="cust-item-lbl">${esc(h.label)}</span></button>`;
           }).join('')}${sweatTile}</div><div class="muted" style="font-size:10.5px;margin-top:6px;">Buy more hats at Clothing Stores!</div></div>`;
@@ -14595,6 +14623,7 @@
           if (b.dataset.cos) { if (!save.cosmetics.includes(b.dataset.cos)) return; }
           else if (!isClothOwned(k, v)) return;
         }
+        if (k === 'hair' && v === 'hoodup' && !topIsHooded(save.avatar.top)) { toast('Hood Up needs a hoodie with a hood'); return; }
         if (b.dataset.cos && save.avatar[k] === v) {
           save.avatar[k] = k === 'top' ? 'pullover_hoodie' : k === 'hat' ? 'cap_fwd' : k === 'pack' ? 'default' : 'none';
         } else {
@@ -14602,7 +14631,8 @@
         }
         // NWC-EVENT (KEEP: hat and WeBleed sweatband stay exclusive)
         if (k === 'hat' && v && v !== 'none') save.avatar.nwcSweatband = false;
-        const reRender = (k === 'body' || k === 'top' || k === 'hat' || k === 'pack' || k === 'eyewear');
+        if (k === 'top' && save.avatar.hair === 'hoodup' && !topIsHooded(save.avatar.top)) save.avatar.hair = 'spiky';
+        const reRender = (k === 'body' || k === 'top' || k === 'hat' || k === 'pack' || k === 'eyewear' || k === 'hair');
         commit(reRender);
         if (!reRender) bodyEl.querySelectorAll(`[data-set="${k}"]`).forEach(x => x.classList.toggle('on', x === b));
       });
@@ -14969,7 +14999,7 @@
           <div class="radio-ctrl"><span style="font-size:14px;">🔈</span><input type="range" id="st-sfx-vol" min="0" max="100" step="1" value="${Math.round(save.settings.sfxVol * 100)}"><span style="font-size:14px;">🔊</span><button class="radio-btn" id="st-sfx-test" style="background:#F97316;">▶ Test</button></div></div>
         <div class="card" id="st-push-card"><div class="card-title">🔔 Push Notifications</div>
           <div class="muted" id="st-push-status" style="margin-top:6px;line-height:1.4;">${window.WhoopPush ? esc(WhoopPush.statusText(WhoopPush.status(), save.settings.push)) : 'Push notification controls load with the game.'}</div>
-          ${(window.WhoopPush ? WhoopPush.cats : []).map((c, i) => `<div class="row" style="margin-top:${i ? 12 : 10}px;"><div class="grow"><div style="font-size:13px;font-weight:900;">${esc(c.title)}</div><div class="muted">${esc(c.desc)}</div></div>${tg('st-push-' + c.id, !!(save.settings.push && save.settings.push[c.id]))}</div>`).join('')}
+          ${(window.WhoopPush ? WhoopPush.cats : []).map((c, i) => `<div class="row" style="margin-top:${i ? 12 : 10}px;"><div class="grow"><div style="font-size:13px;font-weight:900;">${esc(c.id === 'gifts' && postXmas() ? 'Gifts / Care Packages' : c.title)}</div><div class="muted">${esc(c.id === 'gifts' && postXmas() ? 'When a friend sends you a care package or gifts you a drone' : c.desc)}</div></div>${tg('st-push-' + c.id, !!(save.settings.push && save.settings.push[c.id]))}</div>`).join('')}
           <button class="btn-ghost" id="st-push-os" style="margin-top:10px;width:100%;">Open Android notification settings</button></div>
         <div class="card" id="st-map-card"><div class="card-title">Map &amp; Gameplay</div>
           <div class="row" style="margin-top:8px;"><div class="grow"><div style="font-size:13px;font-weight:900;">Screensaver button</div><div class="muted">Adds a sun button on the map to black out the screen while keeping GPS &amp; walking XP active</div></div>${tg('st-screensaver', save.settings.screensaver)}</div>
@@ -17626,6 +17656,7 @@
         const it = raidClothItems().find(x => x.key === cv.dataset.raidPrev);
         if (!it || !window.WS_PLAYER) return;
         const av = raidClothPreviewAvatar(it);
+        cv._p3d = { mode: 'full', avatar: av, gear: save.gear };
         const paint = () => { const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); WS_PLAYER.composeFull(x, 0, 0, cv.width, cv.height, av, save.gear, paint, { angle: 'front' }); };
         paint();
       });

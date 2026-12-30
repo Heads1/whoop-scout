@@ -294,7 +294,9 @@ public final class PushNotify {
                     String id = ch.getDocument().getId();
                     if (!seenPresents.add(id) || seed) continue;
                     String name = ch.getDocument().getString("fromName");
-                    show(app, "gifts", "Present received", (name == null ? "A friend" : name) + " sent you a present.");
+                    boolean xmasSeason = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) == java.util.Calendar.DECEMBER;
+                    if (xmasSeason) show(app, "gifts", "Present received", (name == null ? "A friend" : name) + " sent you a present.");
+                    else show(app, "gifts", "Care package received", (name == null ? "A friend" : name) + " sent you a care package.");
                 }
             }));
         watchRegs.add(db.collection("requests").whereEqualTo("fromUid", uid).whereEqualTo("status", "declined")

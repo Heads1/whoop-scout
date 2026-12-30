@@ -34,7 +34,9 @@
         out[k] = c;
         if (++n === 2) { stripCache = out; cb(out); }
       };
-      im.src = IMG + k + '.webp';
+      var post = false;
+      try { post = !!(window.__ws && typeof window.__ws.xmasOn === 'function' && !window.__ws.xmasOn()); } catch (e) { post = false; }
+      im.src = IMG + k + (post ? '_nobow' : '') + '.webp';
     });
   }
   var leverImgs = null;
@@ -538,7 +540,7 @@
         if (type === 'coin') { el.src = IMG + 'coin.webp'; w = h = 60; }
         else if (type === 'bcoin') { el.src = IMG + 'coin.webp'; w = h = 54; }
         else if (type === 'xp') { el.src = IMG + 'xp_star.webp'; w = h = 64; }
-        else { el.src = IMG + 'giftcard.webp'; w = h = 150; }
+        else { var postGc = false; try { postGc = !!(window.__ws && typeof window.__ws.xmasOn === 'function' && !window.__ws.xmasOn()); } catch (e) { postGc = false; } el.src = IMG + (postGc ? 'giftcard_nobow.webp' : 'giftcard.webp'); w = h = 150; }
         el.className = 'cas-drop'; el.alt = ''; el.draggable = false;
       }
       el.style.width = w + 'px'; el.style.height = h + 'px';
