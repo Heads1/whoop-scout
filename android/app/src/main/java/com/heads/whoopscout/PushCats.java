@@ -39,7 +39,11 @@ public final class PushCats {
         if ("raid".equals(cat)) return "Raid Boss Ready";
         if ("friends".equals(cat)) return "Friend Requests";
         if ("trades".equals(cat)) return "Trade Requests";
-        if ("gifts".equals(cat)) return "Gifts / Presents";
+        if ("gifts".equals(cat)) {
+            // After the December Christmas window, daily friend presents are care packages.
+            boolean december = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) == java.util.Calendar.DECEMBER;
+            return december ? "Gifts / Presents" : "Gifts / Care Packages";
+        }
         if ("daily".equals(cat)) return "Daily Reset";
         if ("giftcard".equals(cat)) return "GoodBang Order Ready";
         if ("battles".equals(cat)) return "Friend Battles";
