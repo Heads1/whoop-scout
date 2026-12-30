@@ -243,6 +243,7 @@
     var cv = document.createElement('canvas');
     cv.id = 'cust-3d';
     cv.className = 'cust-3d loading';
+    cv.style.visibility = 'hidden'; // stay invisible until this pilot's own look is applied (never show the bare base model)
     cv.setAttribute('aria-label', 'Your 3D pilot. Hold and slide left or right to turn around.');
     bindRotate(cv);
     var entry = { canvas: cv, api: null, ready: false, failed: false, readyP: null };
@@ -331,7 +332,10 @@
     if (!L) return;
     if (L.gender !== C.g) { mountClosetGender(L.gender); return; }
     var sig = lookSig(L);
-    if (!force && sig === C.sig && !C.pendingLook) return;
+    if (!force && sig === C.sig && !C.pendingLook) {
+      if (!C.applying && C.canvas && C.sig) C.canvas.style.visibility = 'visible';
+      return;
+    }
     if (C.applying) {
       C.pendingLook = L;
       C.pendingSig = sig;
@@ -348,9 +352,9 @@
     C.pendingLook = null;
     C.pendingSig = '';
     Promise.resolve(P3().applyLookTo(api, L)).then(function () {
+      if (api === C.api && C.canvas) { C.canvas.classList.remove('loading'); C.canvas.style.visibility = 'visible'; }
       if (gen !== C.gen) return;
       C.applying = false;
-      if (C.canvas) C.canvas.classList.remove('loading');
       if (C.pendingLook && C.pendingSig !== C.sig) {
         var nextL = C.pendingLook, nextS = C.pendingSig;
         applyNextClosetLook(nextL, nextS);

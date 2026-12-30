@@ -49,12 +49,15 @@ html.p3d-on #cust-full, html.p3d-on #cust-bust { display: none !important; }
   -webkit-tap-highlight-color: transparent;
 }
 .cust-3d.turning { cursor: grabbing; }
-.cust-3d.loading {
-  border-radius: 16px;
-  background: radial-gradient(circle at 50% 42%, rgba(148,163,184,0.22) 0%, rgba(148,163,184,0.06) 65%, transparent 100%);
-  animation: p3dPulse 1.1s ease-in-out infinite;
+/* No placeholder box or tint behind the closet pilot: the canvas stays transparent while 3D loads. */
+.cust-3d, .cust-3d.loading { background: transparent !important; }
+/* Stage layout: pilot centered in the stage, Randomize in the bottom-right corner inside the stage. */
+html.p3d-on .cust-stage > .cust-side-col {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 2;
 }
-@keyframes p3dPulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
 
 /* Night mode contrast: #layer is invert(1) hue-rotate(180deg); img/canvas re-invert back to true colors.
    Give closet tiles a distinct dark slate surface, give icon thumbnails a soft light-slate well so both
@@ -78,7 +81,11 @@ html.ws-night #layer .cust-thumb {
   box-sizing: border-box;
 }
 html.ws-night #layer .swatch {
-  filter: invert(1) hue-rotate(180deg);
+  filter: none;
+  border-color: #000000;
+}
+html.ws-night #layer .swatch.on {
+  box-shadow: 0 0 0 3px #F07A16;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
 }
 html.ws-night #layer .shop-row .item-img-icon,
@@ -88,4 +95,116 @@ html.ws-night #layer .shop-row .slot-icon-box canvas {
   border-radius: 10px;
   padding: 2px;
   box-sizing: border-box;
+}
+/* Night mode locked closet tiles: raise contrast while keeping them visibly locked (dimmer than owned tiles, lock badge kept). */
+html.ws-night #layer .cust-item:disabled {
+  opacity: 0.8;
+  border-style: dashed;
+  border-color: #94A3B8;
+}
+html.ws-night #layer .cust-item:disabled .cust-item-lbl {
+  color: #0F172A;
+}
+html.ws-night #layer .cust-item:disabled .cust-thumb {
+  background: #E6ECF3;
+}
+/* Night swatches: the page filter clips some hues, so each swatch is pre-set to the colour that lands closest to its real colour. */
+html.ws-night #layer .swatch { filter: none; }
+html.ws-night #layer .swatch[data-c="#06B6D4"] { background: #0095C5 !important; }
+html.ws-night #layer .swatch[data-c="#06b6d4"] { background: #0095C5 !important; }
+html.ws-night #layer .swatch[data-c="#0EA5E9"] { background: #0091D9 !important; }
+html.ws-night #layer .swatch[data-c="#0ea5e9"] { background: #0091D9 !important; }
+html.ws-night #layer .swatch[data-c="#0F172A"] { background: #E1E9FD !important; }
+html.ws-night #layer .swatch[data-c="#0f172a"] { background: #E1E9FD !important; }
+html.ws-night #layer .swatch[data-c="#14B8A6"] { background: #00938D !important; }
+html.ws-night #layer .swatch[data-c="#14b8a6"] { background: #00938D !important; }
+html.ws-night #layer .swatch[data-c="#15803D"] { background: #4AB572 !important; }
+html.ws-night #layer .swatch[data-c="#15803d"] { background: #4AB572 !important; }
+html.ws-night #layer .swatch[data-c="#1C1917"] { background: #E7E5E3 !important; }
+html.ws-night #layer .swatch[data-c="#1c1917"] { background: #E7E5E3 !important; }
+html.ws-night #layer .swatch[data-c="#1E293B"] { background: #CDD7E9 !important; }
+html.ws-night #layer .swatch[data-c="#1e293b"] { background: #CDD7E9 !important; }
+html.ws-night #layer .swatch[data-c="#1E3A8A"] { background: #9DC1FF !important; }
+html.ws-night #layer .swatch[data-c="#1e3a8a"] { background: #9DC1FF !important; }
+html.ws-night #layer .swatch[data-c="#22C55E"] { background: #009136 !important; }
+html.ws-night #layer .swatch[data-c="#22c55e"] { background: #009136 !important; }
+html.ws-night #layer .swatch[data-c="#334155"] { background: #B3C1D5 !important; }
+html.ws-night #layer .swatch[data-c="#334155"] { background: #B3C1D5 !important; }
+html.ws-night #layer .swatch[data-c="#3B82F6"] { background: #448BFF !important; }
+html.ws-night #layer .swatch[data-c="#3b82f6"] { background: #448BFF !important; }
+html.ws-night #layer .swatch[data-c="#3F2A1D"] { background: #E1CDBF !important; }
+html.ws-night #layer .swatch[data-c="#3f2a1d"] { background: #E1CDBF !important; }
+html.ws-night #layer .swatch[data-c="#475569"] { background: #9FADC1 !important; }
+html.ws-night #layer .swatch[data-c="#475569"] { background: #9FADC1 !important; }
+html.ws-night #layer .swatch[data-c="#5C3824"] { background: #DFBBA7 !important; }
+html.ws-night #layer .swatch[data-c="#5c3824"] { background: #DFBBA7 !important; }
+html.ws-night #layer .swatch[data-c="#6366F1"] { background: #7A81FF !important; }
+html.ws-night #layer .swatch[data-c="#6366f1"] { background: #7A81FF !important; }
+html.ws-night #layer .swatch[data-c="#78350F"] { background: #F7B38D !important; }
+html.ws-night #layer .swatch[data-c="#78350f"] { background: #F7B38D !important; }
+html.ws-night #layer .swatch[data-c="#78716C"] { background: #918B85 !important; }
+html.ws-night #layer .swatch[data-c="#78716c"] { background: #918B85 !important; }
+html.ws-night #layer .swatch[data-c="#7C2D12"] { background: #FFB395 !important; }
+html.ws-night #layer .swatch[data-c="#7c2d12"] { background: #FFB395 !important; }
+html.ws-night #layer .swatch[data-c="#7C3AED"] { background: #AB80FF !important; }
+html.ws-night #layer .swatch[data-c="#7c3aed"] { background: #AB80FF !important; }
+html.ws-night #layer .swatch[data-c="#7C4722"] { background: #DDA783 !important; }
+html.ws-night #layer .swatch[data-c="#7c4722"] { background: #DDA783 !important; }
+html.ws-night #layer .swatch[data-c="#8B5CF6"] { background: #9D74FF !important; }
+html.ws-night #layer .swatch[data-c="#8b5cf6"] { background: #9D74FF !important; }
+html.ws-night #layer .swatch[data-c="#8D5524"] { background: #D19968 !important; }
+html.ws-night #layer .swatch[data-c="#8d5524"] { background: #D19968 !important; }
+html.ws-night #layer .swatch[data-c="#A7F3D0"] { background: #003622 !important; }
+html.ws-night #layer .swatch[data-c="#a7f3d0"] { background: #003622 !important; }
+html.ws-night #layer .swatch[data-c="#B45309"] { background: #EF8D44 !important; }
+html.ws-night #layer .swatch[data-c="#b45309"] { background: #EF8D44 !important; }
+html.ws-night #layer .swatch[data-c="#BAE6FD"] { background: #002A44 !important; }
+html.ws-night #layer .swatch[data-c="#bae6fd"] { background: #002A44 !important; }
+html.ws-night #layer .swatch[data-c="#BBF7D0"] { background: #002A0E !important; }
+html.ws-night #layer .swatch[data-c="#bbf7d0"] { background: #002A0E !important; }
+html.ws-night #layer .swatch[data-c="#C68642"] { background: #A76824 !important; }
+html.ws-night #layer .swatch[data-c="#c68642"] { background: #A76824 !important; }
+html.ws-night #layer .swatch[data-c="#CBD5E1"] { background: #222C38 !important; }
+html.ws-night #layer .swatch[data-c="#cbd5e1"] { background: #222C38 !important; }
+html.ws-night #layer .swatch[data-c="#DDD6FE"] { background: #282048 !important; }
+html.ws-night #layer .swatch[data-c="#ddd6fe"] { background: #282048 !important; }
+html.ws-night #layer .swatch[data-c="#E0AC69"] { background: #7A4602 !important; }
+html.ws-night #layer .swatch[data-c="#e0ac69"] { background: #7A4602 !important; }
+html.ws-night #layer .swatch[data-c="#E11D48"] { background: #FF7C7E !important; }
+html.ws-night #layer .swatch[data-c="#e11d48"] { background: #FF7C7E !important; }
+html.ws-night #layer .swatch[data-c="#E2E8F0"] { background: #121820 !important; }
+html.ws-night #layer .swatch[data-c="#e2e8f0"] { background: #121820 !important; }
+html.ws-night #layer .swatch[data-c="#EAB308"] { background: #B96200 !important; }
+html.ws-night #layer .swatch[data-c="#eab308"] { background: #B96200 !important; }
+html.ws-night #layer .swatch[data-c="#EC4899"] { background: #FF64AF !important; }
+html.ws-night #layer .swatch[data-c="#ec4899"] { background: #FF64AF !important; }
+html.ws-night #layer .swatch[data-c="#EF4444"] { background: #FF6E5E !important; }
+html.ws-night #layer .swatch[data-c="#ef4444"] { background: #FF6E5E !important; }
+html.ws-night #layer .swatch[data-c="#F59E0B"] { background: #CD6000 !important; }
+html.ws-night #layer .swatch[data-c="#f59e0b"] { background: #CD6000 !important; }
+html.ws-night #layer .swatch[data-c="#F5CBA7"] { background: #522804 !important; }
+html.ws-night #layer .swatch[data-c="#f5cba7"] { background: #522804 !important; }
+html.ws-night #layer .swatch[data-c="#F8FAFC"] { background: #040608 !important; }
+html.ws-night #layer .swatch[data-c="#f8fafc"] { background: #040608 !important; }
+html.ws-night #layer .swatch[data-c="#F97316"] { background: #E56002 !important; }
+html.ws-night #layer .swatch[data-c="#f97316"] { background: #E56002 !important; }
+html.ws-night #layer .swatch[data-c="#FACC15"] { background: #AF5600 !important; }
+html.ws-night #layer .swatch[data-c="#facc15"] { background: #AF5600 !important; }
+html.ws-night #layer .swatch[data-c="#FBCFE8"] { background: #461A34 !important; }
+html.ws-night #layer .swatch[data-c="#fbcfe8"] { background: #461A34 !important; }
+html.ws-night #layer .swatch[data-c="#FDE2CD"] { background: #301400 !important; }
+html.ws-night #layer .swatch[data-c="#fde2cd"] { background: #301400 !important; }
+html.ws-night #layer .swatch[data-c="#FED7AA"] { background: #4E2200 !important; }
+html.ws-night #layer .swatch[data-c="#fed7aa"] { background: #4E2200 !important; }
+html.ws-night #layer .swatch[data-c="#FEF08A"] { background: #522A00 !important; }
+html.ws-night #layer .swatch[data-c="#fef08a"] { background: #522A00 !important; }
+html.ws-night #layer .swatch[data-c="#FF7A45"] { background: #F93C06 !important; }
+html.ws-night #layer .swatch[data-c="#ff7a45"] { background: #F93C06 !important; }
+
+/* Hairstyle, face and beard icons: larger so the head and hair fill the tile. */
+canvas.cust-thumb[data-thumb="hair"],
+canvas.cust-thumb[data-thumb="face"],
+canvas.cust-thumb[data-thumb="beard"] {
+  width: 74px;
+  height: 74px;
 }

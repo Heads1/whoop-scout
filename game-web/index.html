@@ -185,6 +185,10 @@
   <link rel="stylesheet" href="css/game.css" />
   <link rel="stylesheet" href="css/features.css" />
   <link rel="stylesheet" href="css/pilot3d.css" />
+  <!-- Start fetching the 3D engine and pilot models while the game scripts load. -->
+  <link rel="preload" href="vroid3d/pilot3d.bundle.js" as="script" />
+  <link rel="preload" href="vroid3d/pilot_m_vroid_webp.glb" as="fetch" crossorigin />
+  <link rel="preload" href="vroid3d/pilot_f_vroid_webp.glb" as="fetch" crossorigin />
   <link rel="stylesheet" href="css/compat.css" />
 </head>
 <body>
