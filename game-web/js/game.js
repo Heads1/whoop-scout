@@ -2496,13 +2496,18 @@
         else if (t === 'mappin') S.drawMapPin(c, c.dataset.kind);
         else if (t === 'leader') S.drawLeaderPortrait(c, c.dataset.id);
         else if (t === 'clerk') S.drawAngryClerk(c, Number(c.dataset.clerk) || 1);
-        else if (t === 'hero') { S.drawPilotPortrait(c, save.gear, save.avatar, () => S.drawPilotPortrait(c, save.gear, save.avatar)); c._p3d = { mode: 'bust', avatar: save.avatar, gear: save.gear }; }
+        else if (t === 'hero') {
+          if (window.Pilot3DPortraits && !window.Pilot3DPortraits.failed()) window.Pilot3DPortraits.attach(c, 'bust', save.avatar, save.gear, true);
+          else S.drawPilotPortrait(c, save.gear, save.avatar, () => S.drawPilotPortrait(c, save.gear, save.avatar));
+        }
         else if (t === 'friendhero' || t === 'friendfull') {
           const lk = friendLookOf(friendByUid(c.dataset.uid));
           if (lk) {
-            c._p3d = { mode: t === 'friendhero' ? 'bust' : 'full', avatar: lk.avatar, gear: lk.gear };
-            if (t === 'friendhero') drawFriendHeadshot(c, lk);
-            else {
+            if (window.Pilot3DPortraits && !window.Pilot3DPortraits.failed()) {
+              window.Pilot3DPortraits.attach(c, t === 'friendhero' ? 'bust' : 'full', lk.avatar, lk.gear, true);
+            } else if (t === 'friendhero') {
+              drawFriendHeadshot(c, lk);
+            } else {
               const paintF = () => {
                 const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
                 S.drawHeroFront(x, c.width / 2, c.height * 0.52, Math.min(c.width, c.height) * 0.92, lk.gear, lk.avatar, paintF);
@@ -2513,26 +2518,35 @@
         }
         else if (t === 'boardhero') {   // t766u Pilot Board card
           const lk = friendLookOf(boardCardsByUid.get(c.dataset.uid));
-          if (lk) { c._p3d = { mode: 'bust', avatar: lk.avatar, gear: lk.gear }; drawFriendHeadshot(c, lk); }
+          if (lk) {
+            if (window.Pilot3DPortraits && !window.Pilot3DPortraits.failed()) window.Pilot3DPortraits.attach(c, 'bust', lk.avatar, lk.gear, false);
+            else drawFriendHeadshot(c, lk);
+          }
         }
         else if (t === 'herofull') {
-          c._p3d = { mode: 'full', avatar: save.avatar, gear: save.gear };
-          const paint2dFront = () => {
-            const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
-            S.drawHeroFront(x, c.width / 2, c.height * 0.52, Math.min(c.width, c.height) * 0.92, save.gear, save.avatar, paint2dFront);
-          };
-          paint2dFront();
+          if (window.Pilot3DPortraits && !window.Pilot3DPortraits.failed()) {
+            window.Pilot3DPortraits.attach(c, 'full', save.avatar, save.gear, true);
+          } else {
+            const paint2dFront = () => {
+              const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
+              S.drawHeroFront(x, c.width / 2, c.height * 0.52, Math.min(c.width, c.height) * 0.92, save.gear, save.avatar, paint2dFront);
+            };
+            paint2dFront();
+          }
         } else if (t === 'herobattle') {
-          c._p3d = { mode: 'back', avatar: save.avatar, gear: save.gear };
-          const paint2dBack = () => {
-            const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
-            if (window.WS_PLAYER) {
-              window.WS_PLAYER.composeFull(x, 0, 0, c.width, c.height, save.avatar, save.gear, paint2dBack, { shadow: true, angle: 'back', flip: false });
-            } else {
-              S.drawHeroFront(x, c.width / 2, c.height * 0.52, Math.min(c.width, c.height) * 0.92, save.gear, save.avatar, paint2dBack);
-            }
-          };
-          paint2dBack();
+          if (window.Pilot3DPortraits && !window.Pilot3DPortraits.failed()) {
+            window.Pilot3DPortraits.attach(c, 'back', save.avatar, save.gear, true);
+          } else {
+            const paint2dBack = () => {
+              const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
+              if (window.WS_PLAYER) {
+                window.WS_PLAYER.composeFull(x, 0, 0, c.width, c.height, save.avatar, save.gear, paint2dBack, { shadow: true, angle: 'back', flip: false });
+              } else {
+                S.drawHeroFront(x, c.width / 2, c.height * 0.52, Math.min(c.width, c.height) * 0.92, save.gear, save.avatar, paint2dBack);
+              }
+            };
+            paint2dBack();
+          }
         }
       } catch (e) { console.warn('draw failed', t, e); }
     });
@@ -14267,7 +14281,7 @@
 
   // ------------------------------------------------------------------ pilot / wardrobe / repair hub
   function drawHudPortrait() {
-    const c = $('#hud-portrait'); if (c) { S.drawPilotPortrait(c, save.gear, save.avatar, () => S.drawPilotPortrait(c, save.gear, save.avatar)); c._p3d = { mode: 'bust', avatar: save.avatar, gear: save.gear }; }
+    const c = $('#hud-portrait'); if (c) { if (window.Pilot3DPortraits && !window.Pilot3DPortraits.failed()) window.Pilot3DPortraits.attach(c, 'bust', save.avatar, save.gear, true); else S.drawPilotPortrait(c, save.gear, save.avatar, () => S.drawPilotPortrait(c, save.gear, save.avatar)); }
     const btn = $('#btn-pilot');
     if (btn && save) {
       const aura = (save.profileAura && isValidRaidAura(save.profileAura) && Array.isArray(save.raidAuras) && save.raidAuras.includes(save.profileAura)) ? save.profileAura : '';
@@ -14423,6 +14437,10 @@
 
     const cfPreview = $('#cust-full', el);
     const drawPreviews = () => {
+      if (window.Pilot3DPortraits && !window.Pilot3DPortraits.failed()) {
+        if (window.Pilot3DPortraits.syncCloset) window.Pilot3DPortraits.syncCloset();
+        return;
+      }
       const cb = $('#cust-bust', el);
       if (cfPreview) {
         const xf = cfPreview.getContext('2d');
@@ -14440,35 +14458,63 @@
       }
     };
 
+    const closetThumbCache = window.__wsClosetThumbCache || (window.__wsClosetThumbCache = {});
+    const loadClosetThumb = (url, cb) => {
+      let rec = closetThumbCache[url];
+      if (!rec) {
+        const im = new Image();
+        rec = { img: im, ok: false, cbs: [] };
+        im.onload = () => { rec.ok = true; const list = rec.cbs.splice(0); list.forEach(fn => fn()); };
+        im.src = url;
+        closetThumbCache[url] = rec;
+      }
+      if (rec.ok) return rec.img;
+      if (cb) rec.cbs.push(cb);
+      return null;
+    };
+    const thumbScratch = document.createElement('canvas');
+    thumbScratch.width = 128; thumbScratch.height = 128;
+    const drawTintedImg = (cx, im, color, w, h) => {
+      const sx = thumbScratch.getContext('2d');
+      sx.setTransform(1, 0, 0, 1, 0, 0);
+      sx.globalCompositeOperation = 'source-over';
+      sx.clearRect(0, 0, 128, 128);
+      sx.drawImage(im, 0, 0, 128, 128);
+      sx.globalCompositeOperation = 'multiply';
+      sx.fillStyle = color || '#1C1917';
+      sx.fillRect(0, 0, 128, 128);
+      sx.globalCompositeOperation = 'destination-in';
+      sx.drawImage(im, 0, 0, 128, 128);
+      sx.globalCompositeOperation = 'source-over';
+      cx.drawImage(thumbScratch, 0, 0, w, h);
+    };
+
     const drawThumbs = () => {
       const a = save.avatar;
-      const g = a.body;
+      const g = a.body === 'f' ? 'f' : 'm';
       el.querySelectorAll('canvas[data-thumb]').forEach(cv => {
         const kind = cv.dataset.thumb;
         const val = cv.dataset.val;
         const paint = () => {
+          if (!cv.isConnected) return;
           const cx = cv.getContext('2d');
-          if (cv._p3dThumbImg && window.Pilot3DPortraits) {   // keep the 3D thumbnail instead of repainting the old 2D art
-            cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cv.width, cv.height);
-            cx.drawImage(cv._p3dThumbImg, 0, 0, cv.width, cv.height);
-            return;
-          }
+          cx.setTransform(1, 0, 0, 1, 0, 0);
           cx.clearRect(0, 0, cv.width, cv.height);
           if (kind === 'face') {
-            P.renderThumbnail(cv, `body_${g}`, a.skin, [156, 24, 288, 288], paint);
-            const rec = P.loadLayer(`face_${g}_${val}`, paint);
-            if (rec.loaded) cx.drawImage(rec.img, 156, 24, 288, 288, 0, 0, cv.width, cv.height);
+            const im = loadClosetThumb(`img/items/closet/face_${g}_${val}.webp`, paint);
+            if (im) cx.drawImage(im, 0, 0, cv.width, cv.height);
           } else if (kind === 'beard') {
-            P.renderThumbnail(cv, 'body_m', a.skin, [156, 56, 288, 288], paint);
-            if (val !== 'none') P.renderThumbnail(cv, `beard_${val}`, a.hairColor, [156, 56, 288, 288], paint);
+            const im = loadClosetThumb(`img/items/closet/beard_${val}.webp`, paint);
+            if (im) cx.drawImage(im, 0, 0, cv.width, cv.height);
           } else if (kind === 'hair') {
-            if (val === 'bald') {
-              P.renderThumbnail(cv, `body_${g}`, a.skin, [148, 8, 304, 304], paint);
-            } else {
-              const hMeta = P.HAIRSTYLES.find(h => h.id === val);
-              const tCol = (val === 'hoodup' && P.resolveHoodColor) ? P.resolveHoodColor(a, save.gear) : a.hairColor;
-              if (hMeta && hMeta.back) P.renderThumbnail(cv, `hair_${val}_back`, tCol, [128, 0, 344, 344], paint);
-              P.renderThumbnail(cv, `hair_${val}_front`, tCol, [128, 0, 344, 344], paint);
+            const headIm = loadClosetThumb(`img/items/closet/head_${g}.webp`, paint);
+            if (headIm) cx.drawImage(headIm, 0, 0, cv.width, cv.height);
+            if (val !== 'bald') {
+              const hairIm = loadClosetThumb(`img/items/closet/hair_${g}_${val}.webp`, paint);
+              if (hairIm) {
+                const tCol = (val === 'hoodup' && P.resolveHoodColor) ? P.resolveHoodColor(a, save.gear) : a.hairColor;
+                drawTintedImg(cx, hairIm, tCol, cv.width, cv.height);
+              }
             }
           }
         };
@@ -17656,9 +17702,12 @@
         const it = raidClothItems().find(x => x.key === cv.dataset.raidPrev);
         if (!it || !window.WS_PLAYER) return;
         const av = raidClothPreviewAvatar(it);
-        cv._p3d = { mode: 'full', avatar: av, gear: save.gear };
-        const paint = () => { const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); WS_PLAYER.composeFull(x, 0, 0, cv.width, cv.height, av, save.gear, paint, { angle: 'front' }); };
-        paint();
+        if (window.Pilot3DPortraits && !window.Pilot3DPortraits.failed()) {
+          window.Pilot3DPortraits.attach(cv, 'full', av, save.gear, false);
+        } else {
+          const paint = () => { const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); WS_PLAYER.composeFull(x, 0, 0, cv.width, cv.height, av, save.gear, paint, { angle: 'front' }); };
+          paint();
+        }
       });
       gscreen.querySelectorAll('[data-rs-cloth]').forEach(btn => {
         btn.onclick = () => {

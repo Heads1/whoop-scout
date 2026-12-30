@@ -392,7 +392,7 @@
     return chain.catch(function (e) { console.warn('pilot3d', e); });
   }
   function closetTick() {
-    if (!following()) return;
+    if (!following() || covered()) return;
     var changed = refreshCloset();
     if (!changed) return;
     syncGenderToCloset();
@@ -671,6 +671,7 @@
     stopLoop();
     destroyEngine();
     if (canvas) { canvas.style.display = 'none'; clearCanvas(); }
+    document.documentElement.classList.remove('p3d-on');
     setHeroHidden(false);
     if (pill) pill.classList.remove('p3d-on');
     syncSettingsToggle();
@@ -687,8 +688,11 @@
     if (state.on) {
       failed = false;
       pill.classList.add('p3d-on');
+      document.documentElement.classList.add('p3d-on');
+      setHeroHidden(true);
       startEngine();
     } else {
+      document.documentElement.classList.remove('p3d-on');
       loadGen++;
       loading = false;
       active = false;
@@ -902,7 +906,11 @@
   function boot() {
     if (!document.getElementById('hero')) { setTimeout(boot, 200); return; }
     buildDom();
-    if (state.on) pill.classList.add('p3d-on');
+    if (state.on) {
+      pill.classList.add('p3d-on');
+      setHeroHidden(true);
+      document.documentElement.classList.add('p3d-on');
+    }
     canvas.style.display = 'none';
     var mo = new MutationObserver(function () { injectSettings(); });
     mo.observe(document.getElementById('layer') || document.body, { childList: true, subtree: true });
@@ -915,23 +923,80 @@
 
 
   // Apply a resolved closet look (resolveAppearance output) to any engine instance (closet preview, portraits, icons).
+  // Diff-based: only updates slots/properties that actually changed since the last apply on this engine.
   function applyLookDirect(api, L) {
     if (!api || !L) return Promise.resolve();
     var g = L.gender;
+    var prev = api._p3dLast && api._p3dLast.gender === g ? api._p3dLast : null;
+    var spec = {}, cols = {};
+    SLOTS[g].forEach(function (s) {
+      spec[s] = (L.items && L.items[s]) || 'none';
+      cols[s] = (L.colors && L.colors[s]) || 'orig';
+    });
+    var hc = L && hex6(L.hairColor) ? hex6(L.hairColor) : '#1C1917';
+    var sk = L && hex6(L.skin) ? hex6(L.skin) : '#F5CBA7';
+    var realTop = (L && L.resolved && L.resolved.top) ? L.resolved.top : ((L.fx && L.fx.top) || null);
+    var fxSig = JSON.stringify([realTop, L.fx ? L.fx.bottom : null, L.fx ? L.fx.shoes : null, L.fx ? L.fx.topColor : null, L.fx ? L.fx.bottomColor : null, L.fx ? L.fx.full : null]);
+    var gearSig = JSON.stringify(L.gear3d || {});
+    var hair = L.hair;
+    var beard = g === 'male' ? (L.beard || 'none') : 'none';
+    var face = L.face || 0;
+
     var chain = Promise.resolve();
-    var spec = {};
-    SLOTS[g].forEach(function (s) { spec[s] = (L.items && L.items[s]) || 'none'; });
-    chain = chain.then(function () { return applyGarmentFx(api, L); });
-    chain = chain.then(function () { return api.setOutfit(spec); });
-    SLOTS[g].forEach(function (s) { chain = chain.then(function () { return api.setClothColor(s, (L.colors && L.colors[s]) || 'orig'); }); });
-    chain = chain.then(function () { return applyPilotColors(api, L); });
-    chain = chain.then(function () { return applyGarmentFx(api, L); });
-    chain = chain.then(function () { return applyStep3Gear(api, L); });
-    chain = chain.then(function () { return api.setHair(L.hair); });
-    if (g === 'male') chain = chain.then(function () { return api.setBeard(L.beard || 'none'); });
-    chain = chain.then(function () { return applyFace(api, L); });
-    chain = chain.then(function () { return applyGarmentFx(api, L); });
-    return chain;
+    if (!prev) {
+      chain = chain.then(function () { return applyGarmentFx(api, L); });
+      chain = chain.then(function () { return api.setOutfit(spec); });
+      SLOTS[g].forEach(function (s) { chain = chain.then(function () { return api.setClothColor(s, cols[s]); }); });
+      chain = chain.then(function () { return applyPilotColors(api, L); });
+      chain = chain.then(function () { return applyGarmentFx(api, L); });
+      chain = chain.then(function () { return applyStep3Gear(api, L); });
+      chain = chain.then(function () { return api.setHair(hair); });
+      if (g === 'male') chain = chain.then(function () { return api.setBeard(beard); });
+      chain = chain.then(function () { return applyFace(api, L); });
+      chain = chain.then(function () { return applyGarmentFx(api, L); });
+    } else {
+      var changedSlots = [];
+      SLOTS[g].forEach(function (s) { if (spec[s] !== prev.items[s]) changedSlots.push(s); });
+      var meshChanged = changedSlots.length > 0;
+      if (meshChanged) {
+        if (fxSig !== prev.fxSig) chain = chain.then(function () { return applyGarmentFx(api, L); });
+        if (typeof api.setSlot === 'function') {
+          changedSlots.forEach(function (s) { chain = chain.then(function () { return api.setSlot(s, spec[s]); }); });
+        } else {
+          chain = chain.then(function () { return api.setOutfit(spec); });
+        }
+      }
+      SLOTS[g].forEach(function (s) {
+        if (changedSlots.indexOf(s) >= 0 || cols[s] !== prev.colors[s]) {
+          chain = chain.then(function () { return api.setClothColor(s, cols[s]); });
+        }
+      });
+      if (hc !== prev.hairColor && typeof api.setHairColor === 'function') {
+        chain = chain.then(function () { return api.setHairColor(hc); });
+      }
+      if (sk !== prev.skin && typeof api.setSkinColor === 'function') {
+        chain = chain.then(function () { return api.setSkinColor(sk); });
+      }
+      if (gearSig !== prev.gearSig) {
+        chain = chain.then(function () { return applyStep3Gear(api, L); });
+      }
+      var hairNeedsUpdate = (hair !== prev.hair) || (hair === 'hoodup' && (spec.top !== prev.items.top || cols.top !== prev.colors.top || realTop !== prev.realTop));
+      if (hairNeedsUpdate) {
+        chain = chain.then(function () { return api.setHair(hair); });
+      }
+      if (g === 'male' && beard !== prev.beard) {
+        chain = chain.then(function () { return api.setBeard(beard); });
+      }
+      if (face !== prev.face) {
+        chain = chain.then(function () { return applyFace(api, L); });
+      }
+      if (fxSig !== prev.fxSig || meshChanged || hairNeedsUpdate) {
+        chain = chain.then(function () { return applyGarmentFx(api, L); });
+      }
+    }
+    return chain.then(function () {
+      api._p3dLast = { gender: g, items: spec, colors: cols, hairColor: hc, skin: sk, realTop: realTop, fxSig: fxSig, gearSig: gearSig, hair: hair, beard: beard, face: face };
+    });
   }
 
   window.Pilot3D = {

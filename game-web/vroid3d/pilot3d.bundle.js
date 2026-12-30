@@ -43407,11 +43407,13 @@
         return loadImageCached(clothUrl(f));
       }));
       return Promise.all(loads).then(function(imgs) {
-        if (req !== bodyComposeReq) return;
+        if (disposed || req !== bodyComposeReq || !bodySkinMat || !origBodyMap) return;
         var skinBaseTex = pcBodyBaseTex();
         var baseImg = skinBaseTex && skinBaseTex !== origBodyMap && skinBaseTex.image ? skinBaseTex.image : origBodyMap.image;
-        var w = baseImg.width || baseImg.naturalWidth || 1024;
-        var h = baseImg.height || baseImg.naturalHeight || 1024;
+        if (!baseImg) return;
+        var w = baseImg.width || baseImg.naturalWidth || 0;
+        var h = baseImg.height || baseImg.naturalHeight || 0;
+        if (!w || !h) return;
         var c = document.createElement("canvas");
         c.width = w;
         c.height = h;

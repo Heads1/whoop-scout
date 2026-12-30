@@ -33,11 +33,15 @@
 .p3d-hint { font-size: 11px; color: #64748B; font-weight: 700; }
 .p3d-note.p3d-preview-note { color: #475569; }
 
-/* 3D closet preview (release candidate) */
+/* 3D closet preview & b149 polish */
+html.p3d-on #hero { opacity: 0 !important; }
+html.p3d-on #cust-full, html.p3d-on #cust-bust { display: none !important; }
+.cust-stage { overflow: hidden; }
 .cust-3d {
   display: block;
   width: 138px;
   height: 184px;
+  flex: 0 0 138px;
   touch-action: none;
   cursor: grab;
   -webkit-user-select: none;
@@ -45,3 +49,43 @@
   -webkit-tap-highlight-color: transparent;
 }
 .cust-3d.turning { cursor: grabbing; }
+.cust-3d.loading {
+  border-radius: 16px;
+  background: radial-gradient(circle at 50% 42%, rgba(148,163,184,0.22) 0%, rgba(148,163,184,0.06) 65%, transparent 100%);
+  animation: p3dPulse 1.1s ease-in-out infinite;
+}
+@keyframes p3dPulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+
+/* Night mode contrast: #layer is invert(1) hue-rotate(180deg); img/canvas re-invert back to true colors.
+   Give closet tiles a distinct dark slate surface, give icon thumbnails a soft light-slate well so both
+   dark and light clothing/hair pop clearly, and un-invert color swatches so they show their true color. */
+html.ws-night #layer .cust-item {
+  background: #DCE3EC;
+  border-color: #B8C4D4;
+}
+html.ws-night #layer .cust-item.on {
+  background: #CBE7FA;
+  border-color: #0284C7;
+}
+html.ws-night #layer .cust-item.leader {
+  background: #EAE2CC;
+  border-color: #D97706;
+}
+html.ws-night #layer .cust-thumb {
+  background: #DCE4EE;
+  border-radius: 10px;
+  padding: 2px;
+  box-sizing: border-box;
+}
+html.ws-night #layer .swatch {
+  filter: invert(1) hue-rotate(180deg);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+html.ws-night #layer .shop-row .item-img-icon,
+html.ws-night #layer .shop-row .cloth-icon-img,
+html.ws-night #layer .shop-row .slot-icon-box canvas {
+  background: #DCE4EE;
+  border-radius: 10px;
+  padding: 2px;
+  box-sizing: border-box;
+}
