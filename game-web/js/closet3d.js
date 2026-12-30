@@ -8,8 +8,8 @@
   'use strict';
   var BASE = 'vroid3d/';
   var LS_KEY = 'ws.p3d.portraits.v1';
-  var LS_MAX = 20;
-  var MEM_MAX = 120;
+  var LS_MAX = 64;
+  var MEM_MAX = 180;
   var globalFailed = false;
 
   function P3() { return window.Pilot3D; }
@@ -163,7 +163,11 @@
         });
       });
     };
-    R.chain = R.chain.then(job, job);
+    // Yield a frame between live renders so lists stay scrollable and responsive while portraits fill in.
+    var yielded = function () {
+      return new Promise(function (res) { setTimeout(function () { res(job()); }, 16); });
+    };
+    R.chain = R.chain.then(yielded, yielded);
     return R.chain;
   }
 
@@ -202,17 +206,76 @@
     c._p3dDone = true;
   }
 
-  function request(c, L, mode, persist) {
+  // Lazy viewport observer for scrollable lists (Friends, Pilot Board):
+  // opens instantly with cached portraits or placeholders and renders only visible rows off the critical path.
+  var lazyObs = null;
+  function nearViewport(c) {
+    try {
+      var r = c.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) return false;
+      var vh = window.innerHeight || 800;
+      return r.bottom > -160 && r.top < vh + 160;
+    } catch (e) { return true; }
+  }
+  function kickLazy(c) {
+    var p = c && c._p3dPending;
+    if (!p || c._p3dDone || c._p3dSig !== p.sig) { if (c) c._p3dPending = null; return; }
+    c._p3dPending = null;
+    if (memCache[p.key]) { paint(c, memCache[p.key]); return; }
+    renderLookLive(p.L, p.mode, p.w, p.h, p.key, p.persist, function () {
+      if (c._p3dSig !== p.sig || !document.body.contains(c)) return false;
+      if (!nearViewport(c)) {
+        // Scrolled out of view before its turn: re-observe instead of wasting a render off-screen.
+        c._p3dPending = p;
+        if (lazyObs) lazyObs.observe(c);
+        return false;
+      }
+      return true;
+    }).then(function (img) {
+      if (img && c._p3dSig === p.sig && document.body.contains(c)) paint(c, img);
+    }).catch(function (e) { console.warn('3D portrait', e); });
+  }
+  function ensureLazyObs() {
+    if (lazyObs || typeof IntersectionObserver !== 'function') return lazyObs;
+    lazyObs = new IntersectionObserver(function (entries) {
+      for (var i = 0; i < entries.length; i++) {
+        if (!entries[i].isIntersecting) continue;
+        var el = entries[i].target;
+        lazyObs.unobserve(el);
+        kickLazy(el);
+      }
+    }, { rootMargin: '120px 0px' });
+    return lazyObs;
+  }
+
+  function request(c, L, mode, persist, lazy) {
     if (!c || !L) return false;
     var sig = mode + '|' + lookSig(L);
     if (c._p3dSig === sig && c._p3dDone) return true;
-    c._p3dSig = sig; c._p3dDone = false;
+    c._p3dSig = sig; c._p3dDone = false; c._p3dPending = null;
     var w = Math.max(64, Math.min(512, c.width || 128)), h = Math.max(64, Math.min(768, c.height || 128));
     if (mode === 'bust') { w = h = Math.max(96, Math.min(256, Math.max(c.width, c.height) || 128)); }
     var key = mode + '|' + w + 'x' + h + '|' + lookSig(L);
     if (memCache[key]) { paint(c, memCache[key]); return true; }
     paintPlaceholder(c, mode);
-    renderLook(L, mode, w, h, persist, function () {
+    var lsP = getLsImage(key);
+    if (lsP) {
+      lsP.then(function (im) {
+        if (c._p3dSig !== sig || !document.body.contains(c)) return;
+        if (im) { paint(c, im); return; }
+        if (lazy && ensureLazyObs()) { c._p3dPending = { L: L, mode: mode, w: w, h: h, key: key, persist: !!persist, sig: sig }; lazyObs.observe(c); }
+        else renderLookLive(L, mode, w, h, key, !!persist, function () { return c._p3dSig === sig && document.body.contains(c); }).then(function (img) {
+          if (img && c._p3dSig === sig && document.body.contains(c)) paint(c, img);
+        }).catch(function (e) { console.warn('3D portrait', e); });
+      });
+      return true;
+    }
+    if (lazy && ensureLazyObs()) {
+      c._p3dPending = { L: L, mode: mode, w: w, h: h, key: key, persist: !!persist, sig: sig };
+      lazyObs.observe(c);
+      return true;
+    }
+    renderLookLive(L, mode, w, h, key, !!persist, function () {
       return c._p3dSig === sig && document.body.contains(c);
     }).then(function (img) {
       if (img && c._p3dSig === sig && document.body.contains(c)) paint(c, img);
@@ -220,12 +283,12 @@
     return true;
   }
 
-  function attach(c, mode, avatar, gear, persist) {
+  function attach(c, mode, avatar, gear, persist, lazy) {
     if (!c) return false;
-    c._p3d = { mode: mode, avatar: avatar, gear: gear, persist: !!persist };
+    c._p3d = { mode: mode, avatar: avatar, gear: gear, persist: !!persist, lazy: !!lazy };
     var L = lookOf(avatar, gear);
     if (!L) { paintPlaceholder(c, mode); return true; }
-    return request(c, L, mode, !!persist);
+    return request(c, L, mode, !!persist, !!lazy);
   }
 
   // ---------------- warm closet preview pool (one per gender, never disposed on close) ----------------
@@ -478,7 +541,7 @@
     pending = true;
     setTimeout(function () {
       pending = false;
-      try { setupCloset(); scanPortraits(document); } catch (e) { console.warn('3d closet scan', e); }
+      try { setupCloset(); } catch (e) { console.warn('3d closet scan', e); }
     }, 24);
   }
 
