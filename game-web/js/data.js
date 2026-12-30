@@ -749,7 +749,8 @@ window.WS_DATA = {
       ] },
       { icon: '🦖', title: 'New Raid Bosses & Raid Outfits', bullets: [
         'Two new giant mutant raid bosses join the crew raids: Apex Hammerhead and Signal Cobra, each with its own Boss Aura.',
-        'Matching raid outfits and drone bag skins for both new bosses are sold in the Raid Shop.'
+        'Matching raid outfits and drone bag skins for both new bosses are sold in the Raid Shop.',
+        'New Crew button on the map opens your Crew screen directly on Raid Boss.'
       ] },
       { icon: '📖', title: 'DroneDex', bullets: [
         'Drones in the DroneDex sit still instead of bobbing.',
