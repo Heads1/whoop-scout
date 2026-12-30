@@ -12792,7 +12792,7 @@
   }
   function friendsBannerFor(req) {
     const name = req.fromName || 'A pilot';
-    if (req.type === 'present') return postXmas() ? `📦 ${name} sent you a care package! +$H ${req.bux || 0}` : `🎁 ${name} sent you a present! +$H ${req.bux || 0}`;
+    if (req.type === 'present') return postXmas() ? `📫 ${name} sent you a care package! +$H ${req.bux || 0}` : `🎁 ${name} sent you a present! +$H ${req.bux || 0}`;
     if (req.type === 'battle') return req.won ? `⚔️ ${name} beat your team` : `⚔️ Your team held against ${name}!`;
     if (req.type === 'trade' && req.payload && req.payload.counter) return name + ' replied to your trade. Tap to confirm';
     if (req.type === 'trade' && isGiftRequest(req)) return name + ' is gifting you a drone';
@@ -13391,7 +13391,7 @@
   function presentBtnHtml(f) {
     const left = presentCooldownLeftMs(f.uid);
     const label = left > 0 ? formatCooldownPill(left).replace(/\s\d+s$/, '') : 'Send';
-    return `<button type="button" class="friend-present-btn${left > 0 ? ' cooling' : ''}" data-present="${esc(f.uid)}" ${left > 0 ? 'aria-disabled="true"' : ''} title="${left > 0 ? (postXmas() ? 'Care package sent. You can send another when the timer runs out.' : 'Present sent. You can send another when the timer runs out.') : (postXmas() ? 'Send a daily care package' : 'Send a daily present')}" aria-label="Send ${esc(f.name || 'friend')} a ${postXmas() ? 'care package' : 'present'}"><span class="fp-ic">${postXmas() ? '📦' : '🎁'}</span><small>${esc(label)}</small></button>`;
+    return `<button type="button" class="friend-present-btn${left > 0 ? ' cooling' : ''}" data-present="${esc(f.uid)}" ${left > 0 ? 'aria-disabled="true"' : ''} title="${left > 0 ? (postXmas() ? 'Care package sent. You can send another when the timer runs out.' : 'Present sent. You can send another when the timer runs out.') : (postXmas() ? 'Send a daily care package' : 'Send a daily present')}" aria-label="Send ${esc(f.name || 'friend')} a ${postXmas() ? 'care package' : 'present'}"><span class="fp-ic">${postXmas() ? '<svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true" style="display:inline-block;vertical-align:middle"><rect x="14" y="20" width="4" height="10" fill="#64748b"/><path d="M3 12 Q3 5 10 5 H22 Q29 5 29 12 V21 H3 Z" fill="#2563eb" stroke="#1e3a5f" stroke-width="1.5" stroke-linejoin="round"/><path d="M3 21 V12 Q3 5 9.5 5 Q16 5 16 12 V21 Z" fill="#60a5fa" stroke="#1e3a5f" stroke-width="1.5"/><path d="M6.5 12 H12.5" stroke="white" stroke-width="2" stroke-linecap="round"/><path d="M21 15 V3 H28 V7 H21" fill="#fbbf24" stroke="#78350f" stroke-width="1.2"/></svg>' : '🎁'}</span><small>${esc(label)}</small></button>`;
   }
   let presentSending = false;
   async function sendFriendPresent(uid, onDone) {
@@ -13410,7 +13410,7 @@
       fs.presentSentAt[uid] = Date.now();
       persistLocal();
       playSfx('buy');
-      toast(postXmas() ? `📦 Care package sent to ${f.name || 'your friend'}!` : `🎁 Present sent to ${f.name || 'your friend'}!`, 'good');
+      toast(postXmas() ? `📫 Care package sent to ${f.name || 'your friend'}!` : `🎁 Present sent to ${f.name || 'your friend'}!`, 'good');
     } else toast((r && r.message && !(postXmas() && /present/i.test(r.message))) ? r.message : (postXmas() ? 'Could not send that care package.' : 'Could not send that present.'), 'warn');
     if (onDone) onDone();
   }
