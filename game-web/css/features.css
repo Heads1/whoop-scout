@@ -1991,7 +1991,7 @@
 .raid-cloth-card .raid-aura-price { font-size: 10.5px; padding: 2px 7px; max-width: 100%; box-sizing: border-box; }
 .raid-cloth-card .raid-aura-btns { margin-top: auto; padding-top: 6px; }
 .raid-cloth-card .raid-aura-btn { width: 100%; padding: 6px 6px; font-size: 10.5px; text-align: center; box-sizing: border-box; }
-.raid-cloth-prev { width: 100%; height: auto; aspect-ratio: 3 / 4; display: block; }
+.raid-cloth-prev { width: 100%; height: auto; aspect-ratio: 1 / 1; object-fit: contain; padding: 8px; box-sizing: border-box; display: block; }
 
 /* Beast Beacon (Raid Shop item + its called drone on the map) */
 .beast-pedestal { margin-top: 0; }

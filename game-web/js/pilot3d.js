@@ -30,7 +30,7 @@
     if (raw) {
       var o = JSON.parse(raw);
       if (o && typeof o === 'object') {
-        if (typeof o.on === 'boolean') state.on = o.on;
+        state.on = true; // 3D pilot is always on
         if (o.gender === 'male' || o.gender === 'female') state.gender = o.gender;
         if (o.anim === 'auto' || o.anim === 'idle' || o.anim === 'run') state.anim = o.anim;
         if (typeof o.angle === 'number' && isFinite(o.angle)) state.angle = o.angle;
@@ -465,13 +465,7 @@
     canvas.setAttribute('aria-hidden', 'true');
     hero.parentNode.insertBefore(canvas, hero.nextSibling);
 
-    pill = el('button', 'p3d-pill', '3D');
-    pill.id = 'p3d-pill';
-    pill.type = 'button';
-    pill.title = '3D Pilot tester';
-    pill.setAttribute('aria-label', '3D Pilot tester');
-    app.appendChild(pill);
-    pill.addEventListener('click', function (e) { e.stopPropagation(); toggleDrawer(); });
+    pill = null;
 
     drawer = el('div', 'p3d-drawer');
     drawer.id = 'p3d-drawer';
@@ -482,7 +476,7 @@
     // keep map gestures from starting inside the drawer
     ['touchstart', 'touchmove', 'pointerdown', 'mousedown', 'wheel'].forEach(function (ev) {
       drawer.addEventListener(ev, function (e) { e.stopPropagation(); });
-      pill.addEventListener(ev, function (e) { e.stopPropagation(); });
+
     });
   }
 
@@ -536,7 +530,7 @@
   function toggleDrawer(force) {
     var open = force === undefined ? !drawerOpen() : !!force;
     drawer.classList.toggle('open', open);
-    pill.classList.toggle('open', open);
+    if (pill) pill.classList.toggle('open', open);
     if (canvas) canvas.classList.toggle('p3d-preview', open);
     if (open) { if (following()) refreshCloset(); loadManifest(curGender()).then(renderDrawer, renderDrawer); renderDrawer(); }
   }
@@ -576,7 +570,7 @@
   }
 
   // ---------- settings row ----------
-  function injectSettings() {
+  function injectSettings() { return;
     var card = document.getElementById('st-map-card');
     if (!card || document.getElementById('st-pilot3d-row')) return;
     var row = el('div', 'row');
@@ -602,14 +596,7 @@
 
   // ---------- engine lifecycle ----------
   function setHeroHidden(hidden) {
-    if (!hero) return;
-    if (hidden) {
-      if (heroHiddenSaved === null) heroHiddenSaved = hero.style.opacity || '';
-      hero.style.opacity = '0';
-    } else if (heroHiddenSaved !== null) {
-      hero.style.opacity = heroHiddenSaved;
-      heroHiddenSaved = null;
-    }
+    if (hero) hero.style.opacity = '0';
   }
 
   function destroyEngine() {
@@ -702,11 +689,12 @@
   }
 
   function setOn(on) {
-    state.on = !!on;
+    // 3D pilot is always on.
+    state.on = true;
     saveState();
     if (state.on) {
       failed = false;
-      pill.classList.add('p3d-on');
+      if (pill) pill.classList.add('p3d-on');
       document.documentElement.classList.add('p3d-on');
       setHeroHidden(true);
       startEngine();
@@ -720,7 +708,7 @@
       canvas.style.display = 'none';
       clearCanvas();
       setHeroHidden(false);
-      pill.classList.remove('p3d-on');
+      if (pill) pill.classList.remove('p3d-on');
     }
     syncSettingsToggle();
     if (drawerOpen()) renderDrawer();
@@ -938,7 +926,7 @@
     if (!document.getElementById('hero')) { setTimeout(boot, 200); return; }
     buildDom();
     if (state.on) {
-      pill.classList.add('p3d-on');
+      if (pill) pill.classList.add('p3d-on');
       setHeroHidden(true);
       document.documentElement.classList.add('p3d-on');
     }

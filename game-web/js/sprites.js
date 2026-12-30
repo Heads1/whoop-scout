@@ -518,7 +518,7 @@ window.WhoopSprites = (function () {
   }
 
   // Draw Multi-Angle Idle / Walk / Run Hero Frame (frames 0..5 for 6-frame cycle)
-  function drawHeroWalkFrame(ctx, cx, cy, size, frameIdx = 0, gear = {}, avatar = null, onReady = null, opts = {}) {
+  function drawHeroWalkFrame(ctx, cx, cy, size, frameIdx = 0, gear = {}, avatar = null, onReady = null, opts = {}) { return;
     if (window.WS_PLAYER) {
       const angle = opts.angle || "back";
       const flip = !!opts.flip;
@@ -725,7 +725,7 @@ window.WhoopSprites = (function () {
   }
 
   // Front-facing Cute Pilot Portrait (for Profile & Wardrobe)
-  function drawPilotPortrait(canvas, gear = {}, avatar = null, onReady = null) {
+  function drawPilotPortrait(canvas, gear = {}, avatar = null, onReady = null) { return;
     if (window.WS_PLAYER) {
       const ctx = canvas.getContext('2d');
       const w = canvas.width, h = canvas.height;
@@ -1143,7 +1143,7 @@ window.WhoopSprites.drawLeaderPortrait = function (canvas, id) {
 })();
 
 // Front-facing full-body pilot (Pilot screen / wardrobe). Coordinates in a 100-unit box centred on (cx, cy).
-window.WhoopSprites.drawHeroFront = function (ctx, cx, cy, size, gear = {}, avatar = null, onReady = null) {
+window.WhoopSprites.drawHeroFront = function (ctx, cx, cy, size, gear = {}, avatar = null, onReady = null) { return;
   if (window.WS_PLAYER) {
     const h = size * 1.06;
     const w = h * 0.75;
