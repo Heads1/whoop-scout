@@ -42159,11 +42159,16 @@
       var pcV = pcI / 255;
       PC_SRGB2LIN[pcI] = pcV <= 0.04045 ? pcV / 12.92 : Math.pow((pcV + 0.055) / 1.055, 2.4);
     }
+    var PC_LIN2SRGB = new Uint8Array(4096);
+    for (var pcL = 0; pcL < 4096; pcL++) {
+      var pcC = pcL / 4095;
+      var pcS = pcC <= 31308e-7 ? pcC * 12.92 : 1.055 * Math.pow(pcC, 1 / 2.4) - 0.055;
+      PC_LIN2SRGB[pcL] = Math.round(pcS * 255);
+    }
     function pcLin2SrgbByte(c) {
       if (c <= 0) return 0;
       if (c >= 1) return 255;
-      var s = c <= 31308e-7 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
-      return Math.round(s * 255);
+      return PC_LIN2SRGB[(c * 4095 + 0.5) | 0];
     }
     function pcHexRgb(hex) {
       return [parseInt(hex.substr(1, 2), 16), parseInt(hex.substr(3, 2), 16), parseInt(hex.substr(5, 2), 16)];
@@ -44417,11 +44422,16 @@
       var pcV = pcI / 255;
       PC_SRGB2LIN[pcI] = pcV <= 0.04045 ? pcV / 12.92 : Math.pow((pcV + 0.055) / 1.055, 2.4);
     }
+    var PC_LIN2SRGB = new Uint8Array(4096);
+    for (var pcL = 0; pcL < 4096; pcL++) {
+      var pcC = pcL / 4095;
+      var pcS = pcC <= 31308e-7 ? pcC * 12.92 : 1.055 * Math.pow(pcC, 1 / 2.4) - 0.055;
+      PC_LIN2SRGB[pcL] = Math.round(pcS * 255);
+    }
     function pcLin2SrgbByte(c) {
       if (c <= 0) return 0;
       if (c >= 1) return 255;
-      var s = c <= 31308e-7 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
-      return Math.round(s * 255);
+      return PC_LIN2SRGB[(c * 4095 + 0.5) | 0];
     }
     function pcHexRgb(hex) {
       return [parseInt(hex.substr(1, 2), 16), parseInt(hex.substr(3, 2), 16), parseInt(hex.substr(5, 2), 16)];

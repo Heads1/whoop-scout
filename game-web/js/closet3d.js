@@ -82,18 +82,21 @@
     memCache[key] = cv;
     while (memOrder.length > MEM_MAX) delete memCache[memOrder.shift()];
     if (persist) {
-      try {
-        var st = loadLs();
-        var url = cv.toDataURL('image/webp', 0.82);
-        if (url && url.length < 48000) {
-          var ix = st.order.indexOf(key);
-          if (ix >= 0) st.order.splice(ix, 1);
-          st.order.push(key);
-          st.map[key] = url;
-          while (st.order.length > LS_MAX) delete st.map[st.order.shift()];
-          saveLsSoon();
-        }
-      } catch (e) { }
+      setTimeout(function () {
+        try {
+          if (memCache[key] !== cv) return;
+          var st = loadLs();
+          var url = cv.toDataURL('image/webp', 0.82);
+          if (url && url.length < 48000) {
+            var ix = st.order.indexOf(key);
+            if (ix >= 0) st.order.splice(ix, 1);
+            st.order.push(key);
+            st.map[key] = url;
+            while (st.order.length > LS_MAX) delete st.map[st.order.shift()];
+            saveLsSoon();
+          }
+        } catch (e) { }
+      }, 120);
     }
   }
   function getLsImage(key) {

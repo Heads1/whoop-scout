@@ -15211,7 +15211,7 @@
   // never appears with the pilot still loading. Never traps the player: 3D off, 3D failed, no WebGL, or the
   // safety timeout releases it, and the 2D pilot is used as before.
   const BOOT_3D_TIMEOUT_MS = 30000;
-  let boot3dHold = false, boot3dDone = false, boot3dTimer = 0;
+  let boot3dHold = false, boot3dDone = false, boot3dTimer = 0, boot3dAfter = null;
   function boot3dStatus() {
     try {
       const P = window.Pilot3D;
@@ -15228,6 +15228,9 @@
     const el = document.getElementById('boot-splash');
     if (el) { el.classList.add('hidden'); el.style.pointerEvents = ''; }
     if (loginEl && !gameStarted) hideBootSplash();
+    const cb = boot3dAfter;
+    boot3dAfter = null;
+    if (cb) { try { cb(); } catch (e) { console.warn('boot3d after', e); } }
   }
   function holdBootSplashFor3d() {
     if (boot3dDone || boot3dHold) return;
@@ -15305,8 +15308,11 @@
   function onSignedIn(user) {
     if (gameBooted && account && account.uid === user.uid) return;   // already running on this account
     account = user;
-    if (!loginEl) showLogin();
-    setLoginStatus('Loading your pilot…', true);
+    // Signed-in cold boot: keep #boot-splash up continuously instead of flashing the login screen.
+    const bs = document.getElementById('boot-splash');
+    const splashUp = !!(bs && !bs.classList.contains('hidden'));
+    if (!loginEl && !splashUp) showLogin();
+    if (loginEl) setLoginStatus('Loading your pilot…', true);
     cloudReady = false; reconciling = false; cloudRetryN = 0;
     clearTimeout(loadTimer);
     loadTimer = setTimeout(() => window.onNativeCloudLoad('offline', null, 0, 'timeout'), Number(params.get('loadtimeout')) || 12000);
@@ -15376,6 +15382,7 @@
     if (!real) {
       if (!cand.local) {
         // Never invent a pilot while the cloud copy might exist. Keep trying; the pilot is safe in the cloud.
+        if (!loginEl) showLogin();
         setLoginStatus(status === 'denied' ? 'Signing in to your cloud save… retrying' : 'Can\'t reach your cloud save yet. Retrying… (your progress is safe)', true);
         scheduleCloudRetry();
         return;
@@ -15527,31 +15534,38 @@
   function startGame() {
     if (!boot3dHold) hideBootSplash();
     gameStarted = true;
-    achSchedule();
     try { startFriendsService(); } catch (e) { console.warn('friends start', e); }
     try { if (window.WhoopPush) WhoopPush.sync(save, trustedNow()); } catch (e) { /* ignore */ }
-    setTimeout(() => { try { enableFriendsBanners(); } catch (e) { } }, 500);
     if (window.WhoopSfx) window.WhoopSfx.init({ enabled: save.settings.sfx && params.get('nosfx') !== '1', volume: save.settings.sfxVol });
     startRadio();
-    startCosmicPoll();
     if (save && save.resetNoticePending) justWipedForLaunch = true;
-    const goWelcome = () => {
-      if (needsWelcome()) openWelcome(() => continueAfterWelcome());
-      else continueAfterWelcome();
+    const deferLocPrompt = !pos && NATIVE && !(window.Android && window.Android.hasLocationPermission && window.Android.hasLocationPermission());
+    const runAfterSplash = () => {
+      achSchedule();
+      setTimeout(() => { try { enableFriendsBanners(); } catch (e) { } }, 500);
+      startCosmicPoll();
+      const goWelcome = () => {
+        if (needsWelcome()) openWelcome(() => continueAfterWelcome());
+        else continueAfterWelcome();
+      };
+      const goNotes = () => {
+        if (shouldShowLaunchPatchNotes()) openPatchNotes({ onClose: goWelcome });
+        else goWelcome();
+      };
+      const goLaunch = () => {
+        if (save && save.resetNoticePending) openResetNotice({ onClose: goNotes });
+        else goNotes();
+      };
+      if (!maybePlaySpiritVideos(goLaunch)) goLaunch();   // Spirit news videos play first, then the normal launch pop-ups
+      setTimeout(() => checkGiftOrders(), 1500);
+      if (testEventPreview() === 'xmasday') setTimeout(() => { try { xmasDayTick(); } catch (e) {} }, 700);
+      if (deferLocPrompt && !pos) startLocation();
     };
-    const goNotes = () => {
-      if (shouldShowLaunchPatchNotes()) openPatchNotes({ onClose: goWelcome });
-      else goWelcome();
-    };
-    const goLaunch = () => {
-      if (save && save.resetNoticePending) openResetNotice({ onClose: goNotes });
-      else goNotes();
-    };
-    if (!maybePlaySpiritVideos(goLaunch)) goLaunch();   // Spirit news videos play first, then the normal launch pop-ups
+    if (boot3dHold) boot3dAfter = runAfterSplash;
+    else runAfterSplash();
     $('#hud').classList.remove('hidden');
-    checkBeaconExpiry(); checkStickTimeExpiry(); setTimeout(() => checkGiftOrders(), 1500); updateHud(); updateBeaconHud(); updateStickHud(); refreshBagBar(); syncEnv();
-    if (pos) onFirstFix(); else startLocation();
-    if (testEventPreview() === 'xmasday') setTimeout(() => { try { xmasDayTick(); } catch (e) {} }, 700);
+    checkBeaconExpiry(); checkStickTimeExpiry(); updateHud(); updateBeaconHud(); updateStickHud(); refreshBagBar(); syncEnv();
+    if (pos) onFirstFix(); else if (!deferLocPrompt) startLocation();
     if (!NATIVE && !navigator.onLine) setBanner('Whoop Scout needs internet');
     if (NATIVE && !window.Android.isOnline()) setBanner('Whoop Scout needs internet');
   }
@@ -15873,7 +15887,7 @@
   // Test builds only: ?cosmicintro=1 lets it run in tests that suppress popups; ?cosmicspeed=N plays faster; ?cosmicfs=MS shortens the watchdog's stuck time.
   let cosmicEl = null, cosmicHandle = null, cosmicIdle = 0, cosmicPollTimer = 0;
   function cosmicBlocked() {
-    if (!save || !gameStarted || !window.WhoopCosmic || cosmicEl) return true;
+    if (boot3dHold || !save || !gameStarted || !window.WhoopCosmic || cosmicEl) return true;
     if (save.cosmicIntroSeen) return true;
     if (!gen2LiveState) return true;                                                     // GEN2-LOCK: only once Gen 2 is live
     const suppressed = params.get('shot') || params.get('starter') || params.get('fresh') || params.get('seedlegacy') || params.get('autologin');
