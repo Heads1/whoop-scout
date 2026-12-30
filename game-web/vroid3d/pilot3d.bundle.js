@@ -30658,10 +30658,10 @@
       // Smirk: one corner up
       { Fcl_BRW_Angry: 0.45, Fcl_MTH_Close: 0.3 },
       // Focused: straight, serious mouth
-      { Fcl_MTH_Down: 0.35, Fcl_BRW_Angry: 0.3 },
-      // Wink (2D art: flat, slightly firm mouth)
       { blink_l: 1, Fcl_MTH_Fun: 0.85, Fcl_BRW_Fun: 0.3 },
-      // Stoked: winking smile
+      // Wink: winking smile
+      { Fcl_MTH_Down: 0.35, Fcl_BRW_Angry: 0.3 },
+      // Stoked: flat, slightly firm mouth
       { Fcl_MTH_Joy: 0.85, Fcl_BRW_Angry: 0.45 },
       // Bold: confident open grin
       { Fcl_MTH_Fun: 0.3, Fcl_BRW_Angry: 0.3 }
