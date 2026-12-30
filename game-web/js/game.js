@@ -5552,7 +5552,7 @@
       <div class="gb-arrive-kicker">${opts.spirit ? '✨ Christmas Spirit delivery' : '✈️ GoodBang delivery'}</div>
       <div class="gb-arrive-title">${opts.spirit ? 'The Christmas Spirit left you a gift!' : 'Your GoodBang package arrived!'}</div>
       <div class="gb-arrive-stage" id="gb-stage">
-        ${opts.spirit ? '<div class="gb-arrive-box gb-spirit-orb"></div>' : '<img class="gb-arrive-box" src="${giftCardImg()}" alt="" draggable="false">'}
+        ${opts.spirit ? '<div class="gb-arrive-box gb-spirit-orb"></div>' : `<img class="gb-arrive-box" src="${giftCardImg()}" alt="" draggable="false">`}
         <div class="gb-arrive-mon" id="gb-mon">${droneArt(d, 190)}</div>
       </div>
       <div class="gb-arrive-banner" id="gb-banner">
