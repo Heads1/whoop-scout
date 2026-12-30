@@ -40139,10 +40139,32 @@
       return !hasHair;
     }
     var hairSampleCanvas = null;
+    var hairSampleCache = null;
     function sampleRenderedHairColor() {
       var fallback = linColor(getHairColor() || "#1A1512");
       var root = getModelRoot();
       if (!root || typeof document === "undefined") return fallback;
+      // Same inputs give the same colour, so reuse the last sample instead of reading pixels every frame.
+      var hcKey = getHairColor() || "#1A1512";
+      var c = hairSampleCache;
+      if (c && c.root === root && c.hc === hcKey) {
+        var ok = true;
+        for (var ci = 0; ci < c.meshes.length; ci++) {
+          var cm = c.meshes[ci];
+          if (cm.parent !== c.parents[ci] || cm.visible !== c.vis[ci] || cm.material !== c.mats[ci]) { ok = false; break; }
+          for (var cp = cm.parent; cp; cp = cp.parent) { if (!cp.visible) { ok = false; break; } }
+          if (!ok) break;
+        }
+        if (ok && c.best) {
+          var bt = c.best.uniforms && c.best.uniforms.map && c.best.uniforms.map.value;
+          var lf0 = c.best.uniforms && c.best.uniforms.litFactor && c.best.uniforms.litFactor.value;
+          if (bt !== c.tex || (bt && bt.version !== c.texVer) || (bt && bt.image !== c.img) || lf0 !== c.lf || (lf0 && (lf0.r !== c.lfr || lf0.g !== c.lfg || lf0.b !== c.lfb || lf0.x !== c.lfx || lf0.y !== c.lfy || lf0.z !== c.lfz))) ok = false;
+        }
+        if (ok) { c.frame = hairSampleFrame; return c.color.clone(); }
+      }
+      hairSampleFrame++;
+      var meshes = [], parents = [], vis = [], mats = [];
+      root.traverse(function(o) { meshes.push(o); parents.push(o.parent); vis.push(o.visible); mats.push(o.material); });
       var bestMat = null;
       root.traverse(function(o) {
         if (!o.isMesh || !o.material) return;
@@ -40161,7 +40183,10 @@
           }
         }
       });
-      if (!bestMat || !bestMat.uniforms) return fallback;
+      if (!bestMat || !bestMat.uniforms) {
+        hairSampleCache = { root: root, hc: hcKey, meshes: meshes, parents: parents, vis: vis, mats: mats, best: null, color: fallback.clone() };
+        return fallback;
+      }
       try {
         var tex = bestMat.uniforms.map && bestMat.uniforms.map.value;
         var img = tex && tex.image;
@@ -40194,6 +40219,8 @@
               c.g *= lf.y;
               c.b *= lf.z;
             }
+            var lfc = bestMat.uniforms.litFactor && bestMat.uniforms.litFactor.value;
+            hairSampleCache = { root: root, hc: hcKey, meshes: meshes, parents: parents, vis: vis, mats: mats, best: bestMat, tex: tex, texVer: tex ? tex.version : 0, img: img, lf: lfc, lfr: lfc && lfc.r, lfg: lfc && lfc.g, lfb: lfc && lfc.b, lfx: lfc && lfc.x, lfy: lfc && lfc.y, lfz: lfc && lfc.z, color: c.clone() };
             return c;
           }
         }
@@ -40201,6 +40228,7 @@
       }
       return fallback;
     }
+    var hairSampleFrame = 0;
     function classifyCapHair() {
       var root = getModelRoot();
       if (!root) return "bare";
