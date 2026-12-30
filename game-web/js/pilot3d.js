@@ -949,8 +949,8 @@
     var g = L.gender;
     var prev = api._p3dLast && api._p3dLast.gender === g ? api._p3dLast : null;
     var bustOnly = !!(opts && opts.bustOnly);
-    // Bust/head portraits crop above the waist: skip bottom (pants), socks and shoes, while keeping full-set raid glow.
-    var activeSlots = bustOnly ? SLOTS[g].filter(function (s) { return s !== 'bottom' && s !== 'socks' && s !== 'shoes'; }) : SLOTS[g];
+    // Bust/head portraits skip only socks and shoes, which are out of frame. Pants, pack and full-set glow stay.
+    var activeSlots = bustOnly ? SLOTS[g].filter(function (s) { return s !== 'socks' && s !== 'shoes'; }) : SLOTS[g];
     var spec = {}, cols = {};
     SLOTS[g].forEach(function (s) {
       if (bustOnly && activeSlots.indexOf(s) < 0) {
@@ -964,7 +964,7 @@
     var Lfx = L;
     if (bustOnly) {
       var srcFx = L.fx || {};
-      Lfx = { resolved: L.resolved, fx: Object.assign({}, srcFx, { bottom: null, bottomColor: null, shoes: null }) };
+      Lfx = { resolved: L.resolved, fx: Object.assign({}, srcFx, { shoes: null }) };
     }
     var hc = L && hex6(L.hairColor) ? hex6(L.hairColor) : '#1C1917';
     var sk = L && hex6(L.skin) ? hex6(L.skin) : '#F5CBA7';
@@ -974,6 +974,8 @@
     var hair = L.hair;
     var beard = g === 'male' ? (L.beard || 'none') : 'none';
     var face = L.face || 0;
+    var isHood = (hair === 'hoodup' || String(hair) === '21');
+    var wasHood = !!(prev && (prev.hair === 'hoodup' || String(prev.hair) === '21'));
 
     var chain = Promise.resolve();
     if (!prev) {
@@ -981,14 +983,15 @@
       activeSlots.forEach(function (s) { chain = chain.then(function () { return api.setClothColor(s, cols[s], true); }); });
       chain = chain.then(function () { return applyPilotColors(api, L); });
       chain = chain.then(function () { return applyGarmentFx(api, Lfx); });
-      chain = chain.then(function () { return applyStep3Gear(api, L); });
       chain = chain.then(function () { return api.setHair(hair); });
+      chain = chain.then(function () { return applyStep3Gear(api, L); });
       if (g === 'male') chain = chain.then(function () { return api.setBeard(beard); });
       chain = chain.then(function () { return applyFace(api, L); });
+      if (isHood) chain = chain.then(function () { return applyGarmentFx(api, Lfx); });
     } else {
       var changedSlots = [];
       activeSlots.forEach(function (s) {
-        if (spec[s] !== prev.items[s] || (!bustOnly && prev.bustOnly && (s === 'bottom' || s === 'socks' || s === 'shoes'))) changedSlots.push(s);
+        if (spec[s] !== prev.items[s] || (!bustOnly && prev.bustOnly && (s === 'socks' || s === 'shoes'))) changedSlots.push(s);
       });
       var meshChanged = changedSlots.length > 0;
       if (meshChanged) {
@@ -1011,21 +1014,24 @@
       if (sk !== prev.skin && typeof api.setSkinColor === 'function') {
         chain = chain.then(function () { return api.setSkinColor(sk); });
       }
-      if (gearSig !== prev.gearSig) {
-        chain = chain.then(function () { return applyStep3Gear(api, L); });
-      }
       if (fxSig !== prev.fxSig || meshChanged || colorChanged) {
         chain = chain.then(function () { return applyGarmentFx(api, Lfx); });
       }
-      var hairNeedsUpdate = (hair !== prev.hair) || (hair === 'hoodup' && (spec.top !== prev.items.top || cols.top !== prev.colors.top || realTop !== prev.realTop));
+      var hairNeedsUpdate = (hair !== prev.hair) || (isHood && (spec.top !== prev.items.top || cols.top !== prev.colors.top || realTop !== prev.realTop));
       if (hairNeedsUpdate) {
         chain = chain.then(function () { return api.setHair(hair); });
+      }
+      if (gearSig !== prev.gearSig || hairNeedsUpdate || hc !== prev.hairColor) {
+        chain = chain.then(function () { return applyStep3Gear(api, L); });
       }
       if (g === 'male' && beard !== prev.beard) {
         chain = chain.then(function () { return api.setBeard(beard); });
       }
       if (face !== prev.face) {
         chain = chain.then(function () { return applyFace(api, L); });
+      }
+      if (hairNeedsUpdate && (isHood || wasHood)) {
+        chain = chain.then(function () { return applyGarmentFx(api, Lfx); });
       }
     }
     return chain.then(function () {
