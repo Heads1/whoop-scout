@@ -728,14 +728,11 @@ window.WS_DATA = {
   // Test build 1.1.3-test6: in-game patch notes (shown once after updating, and from Settings).
   // Live 1.1.3 (b139): in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.1.5',
+    version: '1.1.6',
     sections: [
       { icon: '', title: '', bullets: [
-        'Your pilot is now in 3D',
-        'Drone Bags upgraded by 50%',
-        'Push notifications can now be turned on in Settings',
-        '2 new raid bosses are online!',
-        'Minor bug fixes'
+        'Fixed an issue where your pilot could disappear on the map after loading',
+        'Added automatic fallback and recovery for the 3D map pilot'
       ] }
     ]
   },
