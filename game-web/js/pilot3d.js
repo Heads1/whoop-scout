@@ -275,6 +275,7 @@
   function realAvatar() {
     try {
       var ws = window.__ws;
+      if (ws && ws.saveLoaded === false) return null;
       var sv = ws && ws.save;
       if (!sv) return null;
       var P = window.WS_PLAYER;
@@ -361,7 +362,7 @@
   function syncGenderToCloset() {
     var g = curGender();
     if (!state.on || failed) return;
-    if (engine && engineGender !== g) swapGender(g);
+    if ((engine && engineGender !== g) || (loading && loadingGender && loadingGender !== g)) swapGender(g);
     else if (!engine && !loading) startEngine();
   }
   var applySeq = 0;
@@ -414,6 +415,7 @@
     if (!following() || (covered() && !bootSplashUp())) return;
     var changed = refreshCloset();
     if (!changed) return;
+    if (failed) { paintHeroFallback(); return; }
     syncGenderToCloset();
     applyCurrentLook();
     if (drawerOpen()) renderDrawer();
@@ -422,7 +424,8 @@
 
   // ---- runtime ----
   var app = null, hero = null, canvas = null, pill = null, drawer = null;
-  var engine = null, engineGender = null, loading = false, failed = false, loadGen = 0;
+  var engine = null, engineGender = null, loading = false, loadingGender = null, failed = false, loadGen = 0;
+  var ctxRetryCount = 0, ctxRetryTimer = 0;
   var bundlePromise = null;
   var manifests = {};
   var active = false;        // 3D currently shown (engine ready and toggle on)
@@ -595,8 +598,49 @@
   }
 
   // ---------- engine lifecycle ----------
+  function clearHeroFallback() {
+    if (!hero) return;
+    try {
+      hero._p3d = null;
+      var ctx = hero.getContext && hero.getContext('2d');
+      if (ctx) ctx.clearRect(0, 0, hero.width, hero.height);
+    } catch (e) { /* ignore */ }
+  }
+  function drawHeroBadgeFallback() {
+    if (!hero) return;
+    try {
+      var ctx = hero.getContext && hero.getContext('2d');
+      if (!ctx) return;
+      var w = hero.width || 288, h = hero.height || 288;
+      ctx.clearRect(0, 0, w, h);
+      var cx = w * 0.5, cy = h * 0.78;
+      ctx.fillStyle = 'rgba(15,23,42,0.28)';
+      ctx.beginPath(); ctx.ellipse(cx, cy + 16, 46, 16, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#0EA5E9';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 8;
+      ctx.beginPath(); ctx.arc(cx, cy - 36, 42, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#F5CBA7';
+      ctx.beginPath(); ctx.arc(cx, cy - 92, 28, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } catch (e) { /* ignore */ }
+  }
+  function paintHeroFallback() {
+    if (!hero) return;
+    hero.style.opacity = '';
+    try {
+      var ws = window.__ws;
+      var sv = ws && ws.save;
+      if (sv && window.Pilot3DPortraits && typeof window.Pilot3DPortraits.attach === 'function' && (!window.Pilot3DPortraits.failed || !window.Pilot3DPortraits.failed())) {
+        window.Pilot3DPortraits.attach(hero, 'full', sv.avatar, sv.gear, true);
+        return;
+      }
+    } catch (e) { /* fall through */ }
+    drawHeroBadgeFallback();
+  }
   function setHeroHidden(hidden) {
-    if (hero) hero.style.opacity = '0';
+    if (!hero) return;
+    hero.style.opacity = hidden ? '0' : '';
+    if (hidden) clearHeroFallback();
   }
 
   function destroyEngine() {
@@ -605,19 +649,21 @@
     engine = null; engineGender = null; curAnim = null;
   }
 
-  function applyLook(api, g) {
+  function applyLook(api, g, live) {
+    function ok() { return !live || live(); }
+    if (!ok()) return Promise.resolve();
     var L = curLook(g);
     var spec = {};
     SLOTS[g].forEach(function (s) { spec[s] = L.items[s] || 'none'; });
     var chain = Promise.resolve();
-    chain = chain.then(function () { return api.setOutfit(spec); });
-    SLOTS[g].forEach(function (s) { chain = chain.then(function () { return api.setClothColor(s, L.colors[s] || 'orig', true); }); });
-    chain = chain.then(function () { return applyPilotColors(api, L); });
-    chain = chain.then(function () { return applyGarmentFx(api, L); });
-    chain = chain.then(function () { return applyStep3Gear(api, L); });
-    chain = chain.then(function () { return api.setHair(L.hair); });
-    if (g === 'male') chain = chain.then(function () { return api.setBeard(L.beard); });
-    chain = chain.then(function () { return applyFace(api, L); });
+    chain = chain.then(function () { return ok() ? api.setOutfit(spec) : null; });
+    SLOTS[g].forEach(function (s) { chain = chain.then(function () { return ok() ? api.setClothColor(s, L.colors[s] || 'orig', true) : null; }); });
+    chain = chain.then(function () { return ok() ? applyPilotColors(api, L) : null; });
+    chain = chain.then(function () { return ok() ? applyGarmentFx(api, L) : null; });
+    chain = chain.then(function () { return ok() ? applyStep3Gear(api, L) : null; });
+    chain = chain.then(function () { return ok() ? api.setHair(L.hair) : null; });
+    if (g === 'male') chain = chain.then(function () { return ok() ? api.setBeard(L.beard) : null; });
+    chain = chain.then(function () { return ok() ? applyFace(api, L) : null; });
     return chain;
   }
   function applyFace(api, L) {
@@ -637,36 +683,44 @@
     loading = true;
     var gen = ++loadGen;
     var g = curGender();
+    loadingGender = g;
     Promise.all([loadBundle(), loadManifest(g).catch(function () { return null; })]).then(function () {
-      if (gen !== loadGen || !state.on) { loading = false; return; }
+      if (gen !== loadGen || !state.on) return;
       var factory = window.Pilot3DEngine && window.Pilot3DEngine[g];
       if (!factory) throw new Error('3D engine missing');
       var api = factory({ canvas: canvas, base: BASE });
       engine = api; engineGender = g;
       api.__gen = gen;
       sizeCanvas();
+      function live() { return gen === loadGen && engine === api && state.on; }
       function applyLookUntilClean() {
         lookDirty = false;
-        return applyLook(api, g).then(function () {
-          if (gen !== loadGen || engine !== api) return;
+        return applyLook(api, g, live).then(function () {
+          if (!live()) return;
           if (lookDirty) return applyLookUntilClean();
         });
       }
       return api.ready().then(function () {
-        if (gen !== loadGen || engine !== api) return;
+        if (!live()) return;
         return applyLookUntilClean();
       }).then(function () {
+        if (!live()) return;
         loading = false;
-        if (gen !== loadGen || engine !== api || !state.on) return;
+        loadingGender = null;
+        ctxRetryCount = 0;
         active = true;
+        document.documentElement.classList.add('p3d-on');
         canvas.style.display = 'block';
         setHeroHidden(true);
         startLoop();
         if (drawerOpen()) renderDrawer();
       });
     }).catch(function (e) {
-      console.warn('3D pilot unavailable, using 2D pilot:', e);
+      // Ignore errors from a stale/cancelled engine load (e.g. disposed during gender swap).
+      if (gen !== loadGen) return;
+      console.warn('3D pilot unavailable, using fallback pilot:', e);
       loading = false;
+      loadingGender = null;
       failed = true;
       fallback2D();
     });
@@ -679,6 +733,7 @@
     if (canvas) { canvas.style.display = 'none'; clearCanvas(); }
     document.documentElement.classList.remove('p3d-on');
     setHeroHidden(false);
+    paintHeroFallback();
     if (pill) pill.classList.remove('p3d-on');
     syncSettingsToggle();
     if (drawerOpen()) renderDrawer();
@@ -719,6 +774,7 @@
     loadGen++;
     active = false;
     loading = false;
+    loadingGender = null;
     destroyEngine();
     clearCanvas();
     if (state.on && !failed) startEngine();
@@ -934,7 +990,29 @@
     var mo = new MutationObserver(function () { injectSettings(); });
     mo.observe(document.getElementById('layer') || document.body, { childList: true, subtree: true });
     window.addEventListener('resize', function () { if (engine) sizeCanvas(); });
-    canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); failed = true; fallback2D(); });
+    function recoverFromContextLoss() {
+      if (ctxRetryTimer) { clearTimeout(ctxRetryTimer); ctxRetryTimer = 0; }
+      if (!state.on || engine || loading) return;
+      failed = false;
+      document.documentElement.classList.add('p3d-on');
+      startEngine();
+    }
+    canvas.addEventListener('webglcontextlost', function (e) {
+      e.preventDefault();
+      loadGen++;
+      loading = false;
+      loadingGender = null;
+      failed = true;
+      fallback2D();
+      if (ctxRetryCount < 2) {
+        ctxRetryCount++;
+        if (ctxRetryTimer) clearTimeout(ctxRetryTimer);
+        ctxRetryTimer = setTimeout(recoverFromContextLoss, 1500);
+      }
+    });
+    canvas.addEventListener('webglcontextrestored', function () {
+      recoverFromContextLoss();
+    });
     if (following()) refreshCloset();
     if (state.on) startEngine();
     if (!closetTimer) closetTimer = setInterval(closetTick, 300);

@@ -42337,15 +42337,20 @@ function createGarmentFx(THREE_, opts) {
       var sc = __P3D_SHARED;
       var cached = sc && sc.pcSrcMap ? sc.pcSrcMap.get(img) : null;
       if (cached) return cached;
-      var w = img.width || img.naturalWidth, h = img.height || img.naturalHeight;
-      var c = document.createElement("canvas");
-      c.width = w;
-      c.height = h;
-      var g = c.getContext("2d", { willReadFrequently: true });
-      g.drawImage(img, 0, 0, w, h);
-      var entry = { data: g.getImageData(0, 0, w, h).data, w: w, h: h, ratios: null };
-      if (sc && sc.pcSrcMap) sc.pcSrcMap.set(img, entry);
-      return entry;
+      var w = img && (img.width || img.naturalWidth), h = img && (img.height || img.naturalHeight);
+      if (!w || !h) return null;
+      try {
+        var c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        var g = c.getContext("2d", { willReadFrequently: true });
+        g.drawImage(img, 0, 0, w, h);
+        var entry = { data: g.getImageData(0, 0, w, h).data, w: w, h: h, ratios: null };
+        if (sc && sc.pcSrcMap) sc.pcSrcMap.set(img, entry);
+        return entry;
+      } catch (e) {
+        return null;
+      }
     }
     function pcMedianLum(d) {
       var hist = new Float64Array(1024), n = 0;
@@ -42371,7 +42376,7 @@ function createGarmentFx(THREE_, opts) {
       if (sc && sc.pcOut[gKey]) return sc.pcOut[gKey];
       var key = kind + "|" + pcTexId(srcTex) + "|" + hex + (overlayImg ? "|ov" + pcImgId(overlayImg) : "");
       if (pcCanvasCache[key]) return pcCanvasCache[key];
-      var src = pcReadPixels(img);
+      var src = pcReadPixels(img); if (!src) return null;
       var sd = src.data, w = src.w, h = src.h;
       var outC = document.createElement("canvas");
       outC.width = w; outC.height = h;
@@ -42482,13 +42487,18 @@ function createGarmentFx(THREE_, opts) {
       if (!img) return 0.08;
       var sc = __P3D_SHARED;
       if (sc && sc.yrefMap && sc.yrefMap.has(img)) return sc.yrefMap.get(img);
-      var c = document.createElement("canvas");
-      c.width = 64; c.height = 64;
-      var g = c.getContext("2d", { willReadFrequently: true });
-      g.drawImage(img, 0, 0, 64, 64);
-      var yref = pcMedianLum(g.getImageData(0, 0, 64, 64).data);
-      if (sc && sc.yrefMap) sc.yrefMap.set(img, yref);
-      return yref;
+      if (!(img.width || img.naturalWidth) || !(img.height || img.naturalHeight)) return 0.08;
+      try {
+        var c = document.createElement("canvas");
+        c.width = 64; c.height = 64;
+        var g = c.getContext("2d", { willReadFrequently: true });
+        g.drawImage(img, 0, 0, 64, 64);
+        var yref = pcMedianLum(g.getImageData(0, 0, 64, 64).data);
+        if (sc && sc.yrefMap) sc.yrefMap.set(img, yref);
+        return yref;
+      } catch (e) {
+        return 0.08;
+      }
     }
     function pcApplyGpuRecolor(mat, kind, hex, origTex) {
       if (!mat || !mat.uniforms || !mat.uniforms.uRecolorMode) return false;
@@ -44732,15 +44742,20 @@ function createGarmentFx(THREE_, opts) {
       var sc = __P3D_SHARED;
       var cached = sc && sc.pcSrcMap ? sc.pcSrcMap.get(img) : null;
       if (cached) return cached;
-      var w = img.width || img.naturalWidth, h = img.height || img.naturalHeight;
-      var c = document.createElement("canvas");
-      c.width = w;
-      c.height = h;
-      var g = c.getContext("2d", { willReadFrequently: true });
-      g.drawImage(img, 0, 0, w, h);
-      var entry = { data: g.getImageData(0, 0, w, h).data, w: w, h: h, ratios: null };
-      if (sc && sc.pcSrcMap) sc.pcSrcMap.set(img, entry);
-      return entry;
+      var w = img && (img.width || img.naturalWidth), h = img && (img.height || img.naturalHeight);
+      if (!w || !h) return null;
+      try {
+        var c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        var g = c.getContext("2d", { willReadFrequently: true });
+        g.drawImage(img, 0, 0, w, h);
+        var entry = { data: g.getImageData(0, 0, w, h).data, w: w, h: h, ratios: null };
+        if (sc && sc.pcSrcMap) sc.pcSrcMap.set(img, entry);
+        return entry;
+      } catch (e) {
+        return null;
+      }
     }
     function pcMedianLum(d) {
       var hist = new Float64Array(1024), n = 0;
@@ -44766,7 +44781,7 @@ function createGarmentFx(THREE_, opts) {
       if (sc && sc.pcOut[gKey]) return sc.pcOut[gKey];
       var key = kind + "|" + pcTexId(srcTex) + "|" + hex + (overlayImg ? "|ov" + pcImgId(overlayImg) : "");
       if (pcCanvasCache[key]) return pcCanvasCache[key];
-      var src = pcReadPixels(img);
+      var src = pcReadPixels(img); if (!src) return null;
       var sd = src.data, w = src.w, h = src.h;
       var outC = document.createElement("canvas");
       outC.width = w; outC.height = h;
@@ -44877,13 +44892,18 @@ function createGarmentFx(THREE_, opts) {
       if (!img) return 0.08;
       var sc = __P3D_SHARED;
       if (sc && sc.yrefMap && sc.yrefMap.has(img)) return sc.yrefMap.get(img);
-      var c = document.createElement("canvas");
-      c.width = 64; c.height = 64;
-      var g = c.getContext("2d", { willReadFrequently: true });
-      g.drawImage(img, 0, 0, 64, 64);
-      var yref = pcMedianLum(g.getImageData(0, 0, 64, 64).data);
-      if (sc && sc.yrefMap) sc.yrefMap.set(img, yref);
-      return yref;
+      if (!(img.width || img.naturalWidth) || !(img.height || img.naturalHeight)) return 0.08;
+      try {
+        var c = document.createElement("canvas");
+        c.width = 64; c.height = 64;
+        var g = c.getContext("2d", { willReadFrequently: true });
+        g.drawImage(img, 0, 0, 64, 64);
+        var yref = pcMedianLum(g.getImageData(0, 0, 64, 64).data);
+        if (sc && sc.yrefMap) sc.yrefMap.set(img, yref);
+        return yref;
+      } catch (e) {
+        return 0.08;
+      }
     }
     function pcApplyGpuRecolor(mat, kind, hex, origTex) {
       if (!mat || !mat.uniforms || !mat.uniforms.uRecolorMode) return false;
