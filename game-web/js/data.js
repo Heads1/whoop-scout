@@ -728,37 +728,14 @@ window.WS_DATA = {
   // Test build 1.1.3-test6: in-game patch notes (shown once after updating, and from Settings).
   // Live 1.1.3 (b139): in-game patch notes (shown once after updating, and from Settings).
   PATCH_NOTES: {
-    version: '1.1.4',
+    version: '1.1.5',
     sections: [
-      { icon: '🧍', title: '3D Pilots', bullets: [
-        'Your pilot is now a 3D pilot everywhere: on the map, in the closet, on your Pilot screen, the HUD portrait, friends, the Pilot Board and raid previews.',
-        'Male and female 3D pilots wear the full wardrobe: tops, bottoms, shoes, hats, eyewear, backpacks and accessories, with their colors, prints and raid glows.',
-        'Hood Up is available with hooded tops.'
-      ] },
-      { icon: '👕', title: '3D Closet & New Item Pictures', bullets: [
-        'Customize Pilot shows your 3D pilot. Press and hold on your pilot and slide left or right to turn them all the way around and see the full outfit.',
-        'The closet lists every hairstyle, and clothes you do not own yet show locked so you can browse them. Locked clothes still have to be earned or bought before you can wear them.',
-        'Hair, face and facial hair pictures in the closet, and every clothing, hat, shoe, backpack and accessory picture in the shops, merch stores and closet, now show the new 3D clothing.'
-      ] },
-      { icon: '🎒', title: 'Bigger Drone Bags & Drone Bag Teardown', bullets: [
-        'Every drone bag holds 50% more drones. The Beginner Bag goes from 70 to 105, and the biggest bag holds 525. Your bag tier and your drones stay the same.',
-        'The Android Back button now leaves teardown multi-select first, then closes the Drone Bag.'
-      ] },
-      { icon: '🔔', title: 'Push Notifications', bullets: [
-        'New Push Notifications section in Settings, with separate on/off switches for Raid Boss Ready, Friend Requests, Trade Requests, Gifts / Presents, Daily Reset, GoodBang Order Ready and Friend Battles.'
-      ] },
-      { icon: '🦖', title: 'New Raid Bosses & Raid Outfits', bullets: [
-        'Two new giant mutant raid bosses join the crew raids: Apex Hammerhead and Signal Cobra, each with its own Boss Aura.',
-        'Matching raid outfits and drone bag skins for both new bosses are sold in the Raid Shop.',
-        'New Crew button on the map opens your Crew screen directly on Raid Boss.'
-      ] },
-      { icon: '📖', title: 'DroneDex', bullets: [
-        'Drones in the DroneDex sit still instead of bobbing.',
-        'When you evolve into a drone you have never had before, the Registered to DroneDex reveal plays right after the evolution.',
-        'Night-mode colors on the Registered to DroneDex scene are fixed, and the drone name sits on a light pill so it is easier to read.'
-      ] },
-      { icon: '🎁', title: 'After Christmas', bullets: [
-        'When the Christmas event ends, GoodBang GiftCards lose the red bow, and daily friend presents become care packages with a mail-box icon.'
+      { icon: '', title: '', bullets: [
+        'Your pilot is now in 3D',
+        'Drone Bags upgraded by 50%',
+        'Push notifications can now be turned on in Settings',
+        '2 new raid bosses are online!',
+        'Minor bug fixes'
       ] }
     ]
   },

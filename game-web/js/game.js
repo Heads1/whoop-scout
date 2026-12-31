@@ -16140,7 +16140,7 @@
             // 1.0.1: players wiped on this launch (coming from 0.9.x) also get the full 1.0.0 notes underneath.
             const older = (justWipedForLaunch && D.PATCH_NOTES_1_0_0 && D.PATCH_NOTES_1_0_0 !== N) ? D.PATCH_NOTES_1_0_0 : null;
             return older ? N.sections.concat([{ icon: '🚀', title: `Also new in ${older.version}`, bullets: [] }], older.sections) : N.sections;
-          })().map(sec => `<div class="pn-sec"><div class="pn-sec-title"><span class="pn-ic">${sec.icon}</span>${esc(sec.title)}</div>
+          })().map(sec => `<div class="pn-sec">${sec.title || sec.icon ? `<div class="pn-sec-title"><span class="pn-ic">${sec.icon}</span>${esc(sec.title)}</div>` : ''}
             <ul class="pn-list">${(sec.bullets || []).map(b => `<li>${esc(b)}</li>`).join('')}</ul></div>`).join('')}
         </div>
         <button class="btn-primary pn-close" id="pn-close">Close</button>
