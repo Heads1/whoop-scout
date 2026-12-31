@@ -731,8 +731,7 @@ window.WS_DATA = {
     version: '1.1.6',
     sections: [
       { icon: '', title: '', bullets: [
-        'Fixed an issue where your pilot could disappear on the map after loading',
-        'Added automatic fallback and recovery for the 3D map pilot'
+        'Fixed pilot not showing on the map'
       ] }
     ]
   },
