@@ -39,14 +39,10 @@ public final class PushNotify {
     static final String ACTION_ALARM = "com.heads.whoopscout.PUSH_ALARM";
 
     private static Context app;
-    private static volatile boolean foreground = true;
+    // A fresh process started by an alarm, boot, background job or FCM has no visible activity.
+    private static volatile boolean foreground = false;
     private static final List<ListenerRegistration> watchRegs = new ArrayList<>();
-    private static final Set<String> seenRequests = new HashSet<>();
-    private static final Set<String> seenPresents = new HashSet<>();
-    private static final Set<String> seenDeclined = new HashSet<>();
-    private static final Set<String> seenResults = new HashSet<>();
-    private static final Set<String> seenBattles = new HashSet<>();
-    private static boolean watchSeededReq, watchSeededPresent, watchSeededDeclined, watchSeededResult, watchSeededBattle;
+    private static int watchGeneration = 0;
 
     private PushNotify() {}
 
@@ -116,11 +112,17 @@ public final class PushNotify {
         try {
             JSONObject o = new JSONObject(json == null ? "{}" : json);
             JSONObject prefs = PushCats.normalize(o.optJSONObject("prefs"));
+            org.json.JSONArray gifts = o.optJSONArray("giftTimes");
+            if (gifts == null) {
+                gifts = new org.json.JSONArray();
+                if (o.optLong("giftcardAt", 0L) > 0) gifts.put(o.optLong("giftcardAt", 0L));
+            }
             prefs(c).edit()
                 .putString("prefs", prefs.toString())
                 .putLong("raidAt", o.optLong("raidAt", 0L))
                 .putLong("dailyAt", o.optLong("dailyAt", 0L))
                 .putLong("giftcardAt", o.optLong("giftcardAt", 0L))
+                .putString("giftTimes", gifts.toString())
                 .apply();
             reschedule(c);
             uploadTokenAndPrefs(c);
@@ -135,6 +137,26 @@ public final class PushNotify {
         scheduleOne(c, "raid", prefs(c).getLong("raidAt", 0L), now);
         scheduleOne(c, "daily", prefs(c).getLong("dailyAt", 0L), now);
         scheduleOne(c, "giftcard", prefs(c).getLong("giftcardAt", 0L), now);
+        PushSocial.schedule(c);
+    }
+
+    static long nextMidnight(long now) {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.setTimeInMillis(now);
+        cal.add(java.util.Calendar.DAY_OF_MONTH, 1);
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        cal.set(java.util.Calendar.MINUTE, 0);
+        cal.set(java.util.Calendar.SECOND, 0);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        return cal.getTimeInMillis();
+    }
+
+    static void clockChanged(Context c) {
+        long now = System.currentTimeMillis();
+        SharedPreferences.Editor e = prefs(c).edit();
+        if (prefs(c).getLong("dailyAt", 0L) > now) e.putLong("dailyAt", nextMidnight(now));
+        if (prefs(c).getLong("raidAt", 0L) > now) e.putLong("raidAt", nextMidnight(now));
+        e.apply();
     }
 
     private static void scheduleOne(Context c, String cat, long at, long now) {
@@ -158,10 +180,32 @@ public final class PushNotify {
         return PendingIntent.getBroadcast(c, PushCats.alarmReq(cat), i, flags);
     }
 
-    public static void onAlarm(Context c, String cat) {
-        if (!PushCats.known(cat)) return;
+    public static synchronized void onAlarm(Context c, String cat) {
+        if (!"raid".equals(cat) && !"daily".equals(cat) && !"giftcard".equals(cat)) return;
         String key = cat + "At";
-        prefs(c).edit().putLong(key, 0L).apply();
+        long scheduled = prefs(c).getLong(key, 0L);
+        if (scheduled <= 0L) return;
+        long now = System.currentTimeMillis();
+        long next = 0L;
+        if ("daily".equals(cat) && categoryOn(c, cat)) {
+            next = nextMidnight(Math.max(now, scheduled));
+        } else if ("giftcard".equals(cat) && categoryOn(c, cat)) {
+            try {
+                org.json.JSONArray gifts = new org.json.JSONArray(prefs(c).getString("giftTimes", "[]"));
+                org.json.JSONArray remaining = new org.json.JSONArray();
+                long threshold = Math.max(now, scheduled);
+                for (int i = 0; i < gifts.length(); i++) {
+                    long t = gifts.optLong(i, 0L);
+                    if (t > threshold) {
+                        remaining.put(t);
+                        if (next == 0L || t < next) next = t;
+                    }
+                }
+                prefs(c).edit().putString("giftTimes", remaining.toString()).apply();
+            } catch (Exception e) { Log.w(TAG, "gift schedule", e); }
+        }
+        prefs(c).edit().putLong(key, next).apply();
+        scheduleOne(c, cat, next, now);
         if (!categoryOn(c, cat)) return;
         if (foreground) return;
         if ("raid".equals(cat)) {
@@ -263,129 +307,75 @@ public final class PushNotify {
         }
     }
 
-    /** While the activity is paused the normal friends listeners are dropped. Keep a slim watch so social alerts still fire if the process stays alive. */
+    /** While the activity is paused, keep realtime listeners for as long as the process stays alive.
+     * PushSocialJob checks the same collections after the process is gone. */
     public static void startSocialWatch() {
+        if (app == null) return;
+        PushSocial.schedule(app);
         if (app == null || !anySocialOn(app)) return;
         FirebaseUser u = FirebaseAuth.getInstance().getCurrentUser();
         if (u == null) return;
         stopSocialWatch();
         final String uid = u.getUid();
+        final Context c = app;
+        final int generation = ++watchGeneration;
         FirebaseFirestore db = FirebaseFirestore.getInstance();
-        watchRegs.add(db.collection("requests").whereEqualTo("toUid", uid).whereEqualTo("status", "pending")
-            .addSnapshotListener((snap, err) -> {
-                if (err != null || snap == null) return;
-                boolean seed = !watchSeededReq;
-                watchSeededReq = true;
-                for (DocumentChange ch : snap.getDocumentChanges()) {
-                    if (ch.getType() != DocumentChange.Type.ADDED) continue;
-                    QueryDocumentSnapshot d = ch.getDocument();
-                    String id = d.getId();
-                    if (!seenRequests.add(id) || seed) continue;
-                    notifyRequest(d);
-                }
-            }));
-        watchRegs.add(db.collection("presents").whereEqualTo("toUid", uid)
-            .addSnapshotListener((snap, err) -> {
-                if (err != null || snap == null) return;
-                boolean seed = !watchSeededPresent;
-                watchSeededPresent = true;
-                for (DocumentChange ch : snap.getDocumentChanges()) {
-                    if (ch.getType() != DocumentChange.Type.ADDED) continue;
-                    String id = ch.getDocument().getId();
-                    if (!seenPresents.add(id) || seed) continue;
-                    String name = ch.getDocument().getString("fromName");
-                    boolean xmasSeason = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) == java.util.Calendar.DECEMBER;
-                    if (xmasSeason) show(app, "gifts", "Present received", (name == null ? "A friend" : name) + " sent you a present.");
-                    else show(app, "gifts", "Care package received", (name == null ? "A friend" : name) + " sent you a care package.");
-                }
-            }));
-        watchRegs.add(db.collection("requests").whereEqualTo("fromUid", uid).whereEqualTo("status", "declined")
-            .addSnapshotListener((snap, err) -> {
-                if (err != null || snap == null) return;
-                boolean seed = !watchSeededDeclined;
-                watchSeededDeclined = true;
-                for (DocumentChange ch : snap.getDocumentChanges()) {
-                    if (ch.getType() != DocumentChange.Type.ADDED && ch.getType() != DocumentChange.Type.MODIFIED) continue;
-                    QueryDocumentSnapshot d = ch.getDocument();
-                    if (!"trade".equals(d.getString("type"))) continue;
-                    String id = d.getId();
-                    if (!seenDeclined.add(id) || seed) continue;
-                    String name = d.getString("toName");
-                    show(app, "trades", "Trade declined", (name == null ? "Your friend" : name) + " declined your trade.");
-                }
-            }));
-        watchRegs.add(db.collection("tradeResults").document(uid).collection("items")
-            .addSnapshotListener((snap, err) -> {
-                if (err != null || snap == null) return;
-                boolean seed = !watchSeededResult;
-                watchSeededResult = true;
-                for (DocumentChange ch : snap.getDocumentChanges()) {
-                    if (ch.getType() != DocumentChange.Type.ADDED) continue;
-                    String id = ch.getDocument().getId();
-                    if (!seenResults.add(id) || seed) continue;
-                    boolean gift = Boolean.TRUE.equals(ch.getDocument().getBoolean("gift"));
-                    String name = ch.getDocument().getString("friendName");
-                    if (gift) show(app, "gifts", "Gift received", (name == null ? "A friend" : name) + " sent you a drone gift.");
-                    else show(app, "trades", "Trade update", (name == null ? "A friend" : name) + " answered your trade.");
-                }
-            }));
-        watchRegs.add(db.collection("battleResults").whereEqualTo("toUid", uid)
-            .addSnapshotListener((snap, err) -> {
-                if (err != null || snap == null) return;
-                boolean seed = !watchSeededBattle;
-                watchSeededBattle = true;
-                for (DocumentChange ch : snap.getDocumentChanges()) {
-                    if (ch.getType() != DocumentChange.Type.ADDED) continue;
-                    String id = ch.getDocument().getId();
-                    if (!seenBattles.add(id) || seed) continue;
-                    String name = ch.getDocument().getString("fromName");
-                    boolean won = Boolean.TRUE.equals(ch.getDocument().getBoolean("won"));
-                    show(app, "battles", "Friend battle", won
-                        ? ((name == null ? "A friend" : name) + " beat your team.")
-                        : ("Your team held against " + (name == null ? "a friend" : name) + "."));
-                }
-            }));
-    }
-
-    private static void notifyRequest(QueryDocumentSnapshot d) {
-        String type = d.getString("type");
-        String name = d.getString("fromName");
-        if (name == null || name.isEmpty()) name = "A pilot";
-        if ("trade".equals(type)) {
-            boolean gift = false;
-            boolean counter = false;
-            Object payload = d.get("payload");
-            if (payload instanceof java.util.Map) {
-                Object g = ((java.util.Map<?, ?>) payload).get("gift");
-                Object c = ((java.util.Map<?, ?>) payload).get("counter");
-                gift = Boolean.TRUE.equals(g);
-                counter = Boolean.TRUE.equals(c) || (c instanceof java.util.Map);
-            }
-            if (gift) show(app, "gifts", "Drone gift", name + " is gifting you a drone.");
-            else if (counter) show(app, "trades", "Trade reply", name + " replied to your trade.");
-            else show(app, "trades", "Trade request", name + " sent you a trade request.");
-        } else {
-            show(app, "friends", "Friend request", name + " sent you a friend request.");
+        for (final String kind : PushSocial.KINDS) {
+            final boolean[] seeded = { false };
+            watchRegs.add(PushSocial.query(db, uid, kind)
+                .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE, (snap, err) -> {
+                    if (generation != watchGeneration || err != null || snap == null) return;
+                    if (!seeded[0]) {
+                        // Wait for the server snapshot: an empty or stale cache must not become the baseline.
+                        if (snap.getMetadata().isFromCache()) return;
+                        seeded[0] = true;
+                        synchronized (PushSocial.class) {
+                            PushSocial.baseline(c, uid, kind, snap.getDocuments());
+                        }
+                        return;
+                    }
+                    for (DocumentChange ch : snap.getDocumentChanges()) {
+                        if (ch.getType() == DocumentChange.Type.ADDED) {
+                            PushSocial.liveEvent(c, uid, kind, ch.getDocument());
+                        }
+                    }
+                }));
         }
     }
 
     public static void stopSocialWatch() {
+        watchGeneration++;
         for (ListenerRegistration r : watchRegs) {
             try { r.remove(); } catch (Exception ignored) { }
         }
         watchRegs.clear();
-        watchSeededReq = watchSeededPresent = watchSeededDeclined = watchSeededResult = watchSeededBattle = false;
     }
 
     public static void handleRemote(Context c, java.util.Map<String, String> data, String title, String body) {
         if (data == null) return;
         String cat = data.get("cat");
         if (!PushCats.known(cat)) return;
+        String kind = data.get("kind");
+        String eventId = data.get("eventId");
+        boolean dedup = kind != null && eventId != null && !eventId.isEmpty();
+        String uid = PushSocial.signedIn();
+        if (data.get("toUid") != null && (uid == null || !uid.equals(data.get("toUid")))) return;
         if (foreground) return;
-        // The paused-process Firestore watch already covers social events while the activity is alive.
-        if (!watchRegs.isEmpty()) return;
+        if (dedup && uid != null) {
+            synchronized (PushSocial.class) {
+                if (PushSocial.store(c).contains(uid + "/" + kind) && !PushSocial.mark(c, uid, kind, eventId)) return;
+            }
+        } else if (!watchRegs.isEmpty()) {
+            // Older server messages have no event id; the paused-process Firestore watch covers those.
+            return;
+        }
         String t = title != null && !title.isEmpty() ? title : data.get("title");
         String b = body != null && !body.isEmpty() ? body : data.get("body");
+        if ("present".equals(kind) && java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) != java.util.Calendar.DECEMBER) {
+            String name = data.get("fromName");
+            t = "Care package received";
+            b = (name == null || name.isEmpty() ? "A friend" : name) + " sent you a care package.";
+        }
         if (t == null || t.isEmpty()) t = PushCats.channelName(cat);
         if (b == null) b = "";
         show(c, cat, t, b);

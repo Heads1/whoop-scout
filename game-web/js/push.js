@@ -55,16 +55,20 @@
     var crew = save && save.crew;
     var raidUsed = !!(crew && crew.raidRunsDay === dayKey(now) && Number(crew.raidRunsUsed) > 0);
     var giftAt = 0;
+    var giftTimes = [];
     var orders = save && Array.isArray(save.giftOrders) ? save.giftOrders : [];
     for (var i = 0; i < orders.length; i++) {
       var at = Number(orders[i] && orders[i].readyAt) || 0;
       if (at > now && (!giftAt || at < giftAt)) giftAt = at;
+      if (at > now && giftTimes.indexOf(at) < 0) giftTimes.push(at);
     }
+    giftTimes.sort(function (a, b) { return a - b; });
     return {
       prefs: prefs,
       raidAt: prefs.raid && raidUsed ? midnight : 0,
       dailyAt: prefs.daily ? midnight : 0,
-      giftcardAt: prefs.giftcard ? giftAt : 0
+      giftcardAt: prefs.giftcard ? giftAt : 0,
+      giftTimes: prefs.giftcard ? giftTimes : []
     };
   }
 

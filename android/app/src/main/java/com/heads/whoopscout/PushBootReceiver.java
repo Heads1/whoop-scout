@@ -10,8 +10,10 @@ public class PushBootReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         if (intent == null || intent.getAction() == null) return;
         String a = intent.getAction();
-        if (!Intent.ACTION_BOOT_COMPLETED.equals(a) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) return;
+        boolean clock = Intent.ACTION_TIME_CHANGED.equals(a) || Intent.ACTION_TIMEZONE_CHANGED.equals(a);
+        if (!Intent.ACTION_BOOT_COMPLETED.equals(a) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(a) && !clock) return;
         PushNotify.init(context);
+        if (clock) PushNotify.clockChanged(context);
         long now = System.currentTimeMillis();
         android.content.SharedPreferences p = PushNotify.prefs(context);
         fireIfDue(context, "raid", p.getLong("raidAt", 0L), now);

@@ -838,6 +838,8 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     @Override
     protected void onDestroy() {
+        // Closing the activity must leave native notifications enabled for background delivery.
+        if (isFinishing()) PushNotify.setForeground(false);
         stopLocation();
         if (friends != null) friends.stop();
         if (web != null) { web.destroy(); web = null; }

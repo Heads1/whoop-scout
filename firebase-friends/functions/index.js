@@ -12,7 +12,7 @@ const { getMessaging } = require('firebase-admin/messaging');
 
 initializeApp();
 
-async function sendTo(uid, cat, title, body) {
+async function sendTo(uid, cat, title, body, kind, eventId, fromName) {
   if (!uid || !cat) return;
   const snap = await getFirestore().collection('pushTokens').doc(uid).get();
   if (!snap.exists) return;
@@ -24,7 +24,10 @@ async function sendTo(uid, cat, title, body) {
   try {
     await getMessaging().send({
       token,
-      data: { cat, title, body },
+      data: {
+        cat, title, body, toUid: uid,
+        kind: kind || '', eventId: eventId || '', fromName: fromName || ''
+      },
       android: { priority: 'high' }
     });
   } catch (e) {
@@ -47,15 +50,15 @@ exports.onIncomingRequest = onDocumentCreated('requests/{id}', async (event) => 
   const name = d.fromName || 'A pilot';
   if (d.type === 'trade') {
     if (payloadFlag(d.payload, 'gift')) {
-      await sendTo(d.toUid, 'gifts', 'Drone gift', name + ' is gifting you a drone.');
+      await sendTo(d.toUid, 'gifts', 'Drone gift', name + ' is gifting you a drone.', 'request', event.params.id);
     } else if (payloadFlag(d.payload, 'counter')) {
-      await sendTo(d.toUid, 'trades', 'Trade reply', name + ' replied to your trade.');
+      await sendTo(d.toUid, 'trades', 'Trade reply', name + ' replied to your trade.', 'request', event.params.id);
     } else {
-      await sendTo(d.toUid, 'trades', 'Trade request', name + ' sent you a trade request.');
+      await sendTo(d.toUid, 'trades', 'Trade request', name + ' sent you a trade request.', 'request', event.params.id);
     }
     return;
   }
-  await sendTo(d.toUid, 'friends', 'Friend request', name + ' sent you a friend request.');
+  await sendTo(d.toUid, 'friends', 'Friend request', name + ' sent you a friend request.', 'request', event.params.id);
 });
 
 exports.onTradeDeclined = onDocumentUpdated('requests/{id}', async (event) => {
@@ -64,14 +67,14 @@ exports.onTradeDeclined = onDocumentUpdated('requests/{id}', async (event) => {
   if (!before || !after) return;
   if (after.type !== 'trade' || before.status === 'declined' || after.status !== 'declined') return;
   const name = after.toName || 'Your friend';
-  await sendTo(after.fromUid, 'trades', 'Trade declined', name + ' declined your trade.');
+  await sendTo(after.fromUid, 'trades', 'Trade declined', name + ' declined your trade.', 'declined', event.params.id);
 });
 
 exports.onPresent = onDocumentCreated('presents/{id}', async (event) => {
   const d = event.data && event.data.data();
   if (!d) return;
   const name = d.fromName || 'A friend';
-  await sendTo(d.toUid, 'gifts', 'Present received', name + ' sent you a present.');
+  await sendTo(d.toUid, 'gifts', 'Present received', name + ' sent you a present.', 'present', event.params.id, name);
 });
 
 exports.onTradeResult = onDocumentCreated('tradeResults/{uid}/items/{id}', async (event) => {
@@ -79,8 +82,8 @@ exports.onTradeResult = onDocumentCreated('tradeResults/{uid}/items/{id}', async
   const uid = event.params.uid;
   if (!d) return;
   const name = d.friendName || 'A friend';
-  if (d.gift) await sendTo(uid, 'gifts', 'Gift update', name + ' sent a drone gift.');
-  else await sendTo(uid, 'trades', 'Trade update', name + ' answered your trade.');
+  if (d.gift) await sendTo(uid, 'gifts', 'Gift update', name + ' sent a drone gift.', 'result', event.params.id);
+  else await sendTo(uid, 'trades', 'Trade update', name + ' answered your trade.', 'result', event.params.id);
 });
 
 exports.onBattleResult = onDocumentCreated('battleResults/{id}', async (event) => {
@@ -88,5 +91,5 @@ exports.onBattleResult = onDocumentCreated('battleResults/{id}', async (event) =
   if (!d) return;
   const name = d.fromName || 'A friend';
   const body = d.won ? (name + ' beat your team.') : ('Your team held against ' + name + '.');
-  await sendTo(d.toUid, 'battles', 'Friend battle', body);
+  await sendTo(d.toUid, 'battles', 'Friend battle', body, 'battle', event.params.id);
 });
