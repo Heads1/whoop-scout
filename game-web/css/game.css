@@ -3540,13 +3540,16 @@ html.ws-night #layer.casino-open .casino-layer img, html.ws-night #layer.casino-
 #dex-reveal.dd .dd-grid { position: absolute; left: 14px; right: 14px; bottom: calc(64px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; opacity: 0; -webkit-transform: translateY(20px); transform: translateY(20px); transition: opacity .4s .3s, transform .4s .3s, -webkit-transform .4s .3s; }
 #dex-reveal.dd.revealed .dd-grid { opacity: 1; -webkit-transform: none; transform: none; }
 #dex-reveal.dd .dd-tile { position: relative; aspect-ratio: 1 / 1; border-radius: 10px; background: rgba(200,240,255,.22); border: 2px solid rgba(230,250,255,.55); display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; -webkit-justify-content: center; justify-content: center; }
-#dex-reveal.dd .dd-tile span { font-size: 20px; font-weight: 900; color: rgba(240,252,255,.9); letter-spacing: 1px; }
-#dex-reveal.dd .dd-tile img { width: 78%; height: 78%; object-fit: contain; opacity: 0; -webkit-transform: translateY(-60px) scale(.6); transform: translateY(-60px) scale(.6); transition: opacity .3s, transform .45s cubic-bezier(.3,1.4,.5,1), -webkit-transform .45s cubic-bezier(.3,1.4,.5,1); position: absolute; }
+#dex-reveal.dd .dd-tile > .dd-num { font-size: 20px; font-weight: 900; color: rgba(240,252,255,.9); letter-spacing: 1px; z-index: 2; pointer-events: none; }
+#dex-reveal.dd .dd-tile > img, #dex-reveal.dd .dd-tile > .gold-wrap { position: absolute; left: 50%; top: 56%; width: 74% !important; height: 74% !important; opacity: 0; -webkit-transform: translate(-50%, -50%) translateY(-60px) scale(.6); transform: translate(-50%, -50%) translateY(-60px) scale(.6); transition: opacity .3s, transform .45s cubic-bezier(.3,1.4,.5,1), -webkit-transform .45s cubic-bezier(.3,1.4,.5,1); }
+#dex-reveal.dd .dd-tile > img { object-fit: contain; }
+#dex-reveal.dd .dd-tile > .gold-wrap { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; -webkit-justify-content: center; justify-content: center; }
+#dex-reveal.dd .dd-tile > .gold-wrap > img { position: static; width: 100% !important; height: 100% !important; object-fit: contain; opacity: 1; -webkit-transform: none; transform: none; transition: none; }
 #dex-reveal.dd .dd-tile.hl { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,.55), 0 0 18px rgba(255,255,255,.7); }
-#dex-reveal.dd .dd-tile.hl span { position: absolute; top: 4px; font-size: 12px; }
-#dex-reveal.dd.placed .dd-tile img { opacity: 1; -webkit-transform: none; transform: none; }
-#dex-reveal.dd .dd-tile.owned span, #dex-reveal.dd .dd-tile.seen span { position: absolute; top: 4px; font-size: 12px; }
-#dex-reveal.dd .dd-tile.owned img, #dex-reveal.dd .dd-tile.seen img { opacity: 1; -webkit-transform: none; transform: none; transition: none; }
+#dex-reveal.dd .dd-tile.hl > .dd-num { position: absolute; top: 3px; left: 0; right: 0; text-align: center; font-size: 11px; line-height: 1; }
+#dex-reveal.dd.placed .dd-tile > img, #dex-reveal.dd.placed .dd-tile > .gold-wrap { opacity: 1; -webkit-transform: translate(-50%, -50%); transform: translate(-50%, -50%); }
+#dex-reveal.dd .dd-tile.owned > .dd-num, #dex-reveal.dd .dd-tile.seen > .dd-num { position: absolute; top: 3px; left: 0; right: 0; text-align: center; font-size: 11px; line-height: 1; }
+#dex-reveal.dd .dd-tile.owned > img, #dex-reveal.dd .dd-tile.owned > .gold-wrap, #dex-reveal.dd .dd-tile.seen > img, #dex-reveal.dd .dd-tile.seen > .gold-wrap { opacity: 1; -webkit-transform: translate(-50%, -50%); transform: translate(-50%, -50%); transition: none; }
 #dex-reveal.dd .dd-tile.seen img { -webkit-filter: brightness(0) opacity(.72); filter: brightness(0) opacity(.72); }
 #dex-reveal.dd .dd-tap { position: absolute; left: 0; right: 0; bottom: calc(22px + env(safe-area-inset-bottom)); text-align: center; font-size: 12px; font-weight: 900; color: #0f3d5c; opacity: 0; transition: opacity .35s; }
 #dex-reveal.dd .dd-tap i { font-style: normal; background: rgba(255,255,255,.85); padding: 5px 14px; border-radius: 999px; }
@@ -3830,7 +3833,7 @@ html.ws-night .dex-reveal-wrap.dd .gold-wrap::after, html.ws-night .dex-reveal-w
 #dex-reveal.dd .dd-name b { display: inline-block; max-width: 100%; box-sizing: border-box; font-size: 28px; line-height: 1.15; letter-spacing: 2px; color: #0b2f4a; background: #f2fbff; border-radius: 999px; padding: 5px 24px 6px; text-shadow: none; box-shadow: 0 3px 12px rgba(0,30,70,.35); overflow-wrap: anywhere; }
 #dex-reveal.dd .dd-name small { margin-top: 8px; font-size: 14px; color: #fff; text-shadow: 0 1px 4px rgba(0,30,70,.6); }
 #dex-reveal.dd .dd-added { margin-top: 4px; color: #fff; text-shadow: 0 1px 4px rgba(0,30,70,.6); }
-#dex-reveal.dd .dd-tile span { color: #fff; text-shadow: 0 1px 3px rgba(0,30,70,.55); }
+#dex-reveal.dd .dd-tile > .dd-num { color: #fff; text-shadow: 0 1px 3px rgba(0,30,70,.55); }
 #dex-reveal.dd .dd-tile { border-color: rgba(240,252,255,.8); }
 @media (max-width: 380px) {
   #dex-reveal.dd .dd-title { font-size: 20px; letter-spacing: 1px; }
