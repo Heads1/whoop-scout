@@ -265,7 +265,11 @@ window.WS_DATA = {
     { id: 'frederickeden', lat: 39.433700, lon: -77.392945, fixed: 'casino' },
     // Permanent Whoop Casino and permanent Item Exchange at 7332 E 63rd St, Tulsa, OK 74133 (flanking tulsa63, ~42 m E / W).
     { id: 'tulsa63casino', lat: 36.07245, lon: -95.89404, fixed: 'casino' },
-    { id: 'tulsa63exchange', lat: 36.07245, lon: -95.89498, fixed: 'exchange' }
+    { id: 'tulsa63exchange', lat: 36.07245, lon: -95.89498, fixed: 'exchange' },
+    // Permanent regular Clothing Store near 801 Eden Court, Frederick, MD 21701. Replaces the closest Community Field
+    // (playground osm-way-1580676349, ~331 m ENE, tile -9674:6572): same spot, and the field pin within 22 m is left out.
+    // fixed: 'shop' = always a plain Clothing Store (special spots skip the daily Merch / Casino / Raid Shop rolls).
+    { id: 'frederickedenfieldshop', lat: 39.435691, lon: -77.390076, fixed: 'shop' }
   ],
   // Permanent Raid Shops that replace an existing clothing store pin (never an extra pin, never rotates to Merch or Casino).
   // Matched by stable store id or within radiusM of (lat, lon) so it survives map refreshes and cached tiles.
